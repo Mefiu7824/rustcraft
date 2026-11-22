@@ -58,8 +58,10 @@ pub struct ChatState {
     pub selection_anchor: Option<(usize, usize)>,
     pub selection_focus: Option<(usize, usize)>,
     pub(super) input_selection: Option<(usize, usize)>,
+    pub(super) input_selection_anchor: usize,
     pub(super) context_menu: Option<ChatContextMenu>,
     pub(super) selecting_text: bool,
+    pub(super) selecting_input: bool,
     pub(super) was_mouse_left: bool,
     pub(super) was_mouse_right: bool,
     pub(super) was_copy: bool,
@@ -100,8 +102,10 @@ impl ChatState {
             selection_anchor: None,
             selection_focus: None,
             input_selection: None,
+            input_selection_anchor: 0,
             context_menu: None,
             selecting_text: false,
+            selecting_input: false,
             was_mouse_left: false,
             was_mouse_right: false,
             was_copy: false,
@@ -137,8 +141,10 @@ impl ChatState {
         self.selection_anchor = None;
         self.selection_focus = None;
         self.input_selection = None;
+        self.input_selection_anchor = 0;
         self.context_menu = None;
         self.selecting_text = false;
+        self.selecting_input = false;
         crate::log_debug!("Chat", "Chat opened with prefix: '{}'", initial_text);
     }
 
@@ -154,8 +160,10 @@ impl ChatState {
         self.selection_anchor = None;
         self.selection_focus = None;
         self.input_selection = None;
+        self.input_selection_anchor = 0;
         self.context_menu = None;
         self.selecting_text = false;
+        self.selecting_input = false;
         crate::log_debug!("Chat", "Chat closed");
     }
 

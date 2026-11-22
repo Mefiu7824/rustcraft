@@ -266,3 +266,72 @@ fn test_chat_weather_commands() {
     chat.execute_command("/weather clear", &mut ctx);
     assert_eq!(ctx.world.weather.current_type, WeatherType::Clear);
 }
+
+#[test]
+fn mouse_drag_past_line_end_selects_full_line_and_ctrl_c_copies() {
+    let _clipboard_lock = CLIPBOARD_TEST_LOCK
+        .lock()
+        .expect("clipboard test lock poisoned");
+    let mut chat = ChatState::new();
+    chat.add_message("hello world", pack_color(1.0, 1.0, 1.0));
+    chat.open("");
+
+    let line_y = 200 - 18 - 3 - 11;
+    let mut input = crate::app::InputState {
+        mouse_pos: Some((8.0, line_y as f32)),
+        mouse_left: true,
+        ..Default::default()
+    };
+    chat.update_text_selection(&input, 320, 200);
+
+    input.mouse_pos = Some((300.0, line_y as f32));
+    chat.update_text_selection(&input, 320, 200);
+    assert_eq!(chat.selected_text().as_deref(), Some("hello world"));
+
+    input.mouse_left = false;
+    chat.update_text_selection(&input, 320, 200);
+    chat.handle_input(
+        &crate::app::InputState {
+            key_ctrl: true,
+            key_c: true,
+            ..Default::default()
+        },
+        &[],
+    );
+    assert_eq!(internal_clipboard_text(), "hello world");
+}
+
+#[test]
+fn input_mouse_drag_selection_and_ctrl_c_copies() {
+    let _clipboard_lock = CLIPBOARD_TEST_LOCK
+        .lock()
+        .expect("clipboard test lock poisoned");
+    let mut chat = ChatState::new();
+    chat.open("say hello");
+
+    let input_y = 200 - 18;
+    let start_x = 8 + font::measure_text("> say ", 1, 1);
+    let end_x = 8 + font::measure_text("> say hello", 1, 1) + 20;
+    let mut input = crate::app::InputState {
+        mouse_pos: Some((start_x as f32, input_y as f32)),
+        mouse_left: true,
+        ..Default::default()
+    };
+    chat.update_text_selection(&input, 320, 200);
+
+    input.mouse_pos = Some((end_x as f32, input_y as f32));
+    chat.update_text_selection(&input, 320, 200);
+    assert_eq!(chat.selected_copy_text().as_deref(), Some("hello"));
+
+    input.mouse_left = false;
+    chat.update_text_selection(&input, 320, 200);
+    chat.handle_input(
+        &crate::app::InputState {
+            key_ctrl: true,
+            key_c: true,
+            ..Default::default()
+        },
+        &[],
+    );
+    assert_eq!(internal_clipboard_text(), "hello");
+}

@@ -19,6 +19,7 @@ impl ChatState {
 
         if !self.is_open {
             self.selecting_text = false;
+            self.selecting_input = false;
             self.context_menu = None;
             return;
         }
@@ -40,7 +41,16 @@ impl ChatState {
                     });
                     return;
                 }
-                if let Some((message_index, _)) = self.message_position_at(x, y, width, height) {
+                let hit_message = self
+                    .message_position_at(x, y, width, height, false)
+                    .or_else(|| {
+                        self.selected_text().and_then(|_| {
+                            (x >= 5 && x < width as i32 - 5)
+                                .then(|| self.message_row_at_y(y, height))
+                                .flatten()
+                        })
+                    });
+                if let Some((message_index, _)) = hit_message {
                     self.context_menu = Some(ChatContextMenu {
                         x: x.clamp(0, (width as i32 - 116).max(0)),
                         y: y.clamp(0, (height as i32 - 57).max(0)),
@@ -72,16 +82,18 @@ impl ChatState {
             }
         }
 
-        let cursor = input
-            .mouse_pos
-            .and_then(|(x, y)| self.message_position_at(x as i32, y as i32, width, height));
         if left_pressed {
             if input
                 .mouse_pos
                 .is_some_and(|(x, y)| self.input_rect_contains(x as i32, y as i32, width, height))
             {
                 if let Some((x, _)) = input.mouse_pos {
-                    self.cursor_pos = self.input_cursor_at(x as i32, width);
+                    let clicked = self.input_cursor_at(x as i32, width);
+                    self.cursor_pos = clicked;
+                    self.input_selection_anchor = clicked;
+                    self.selecting_input = true;
+                } else {
+                    self.selecting_input = false;
                 }
                 self.input_selection = None;
                 self.selection_anchor = None;
@@ -89,16 +101,34 @@ impl ChatState {
                 self.selecting_text = false;
                 return;
             }
+            let cursor = input.mouse_pos.and_then(|(x, y)| {
+                self.message_position_at(x as i32, y as i32, width, height, false)
+            });
             self.selection_anchor = cursor;
             self.selection_focus = cursor;
             self.input_selection = None;
+            self.selecting_input = false;
             self.selecting_text = cursor.is_some();
+        } else if self.selecting_input && input.mouse_left {
+            if let Some((x, _)) = input.mouse_pos {
+                let cursor = self.input_cursor_at(x as i32, width);
+                self.cursor_pos = cursor;
+                self.input_selection = (cursor != self.input_selection_anchor).then(|| {
+                    (
+                        self.input_selection_anchor.min(cursor),
+                        self.input_selection_anchor.max(cursor),
+                    )
+                });
+            }
         } else if self.selecting_text && input.mouse_left {
-            if let Some(cursor) = cursor {
+            if let Some(cursor) = input.mouse_pos.and_then(|(x, y)| {
+                self.message_position_at(x as i32, y as i32, width, height, true)
+            }) {
                 self.selection_focus = Some(cursor);
             }
         } else if !input.mouse_left {
             self.selecting_text = false;
+            self.selecting_input = false;
         }
     }
 
@@ -237,43 +267,75 @@ impl ChatState {
         (rows, row_count)
     }
 
+    fn message_row_at_y(&self, py: i32, height: usize) -> Option<(usize, usize)> {
+        let (rows, row_count) = self.visible_message_rows(height);
+        for (index, y) in rows.into_iter().take(row_count) {
+            if py >= y - 2 && py < y + 9 {
+                return Some((index, self.messages[index].text.chars().count()));
+            }
+        }
+        None
+    }
+
     fn message_position_at(
         &self,
         px: i32,
         py: i32,
         width: usize,
         height: usize,
+        clamp_x: bool,
     ) -> Option<(usize, usize)> {
         let base_x = 8;
         let (rows, row_count) = self.visible_message_rows(height);
+        if row_count == 0 {
+            return None;
+        }
+        let mut target_row = None;
         for (index, y) in rows.into_iter().take(row_count) {
-            if py < y - 2 || py >= y + 9 {
-                continue;
+            if py >= y - 2 && py < y + 9 {
+                target_row = Some(index);
+                break;
             }
-            let text = &self.messages[index].text;
-            let text_width = font::measure_text(text, 1, 1);
-            if px < base_x || px > (base_x + text_width).min(width as i32 - base_x) {
+        }
+        let index = match target_row {
+            Some(index) => index,
+            None if clamp_x => {
+                let (bottom_index, bottom_y) = rows[0];
+                let (top_index, top_y) = rows[row_count - 1];
+                if py < top_y - 2 {
+                    return Some((top_index, 0));
+                }
+                if py >= bottom_y + 9 {
+                    return Some((bottom_index, self.messages[bottom_index].text.chars().count()));
+                }
                 return None;
             }
-            let relative_x = px - base_x;
-            let mut closest = (0, i32::MAX);
-            let mut prefix = String::new();
-            for (char_index, ch) in text.chars().enumerate() {
-                let char_x = font::measure_text(&prefix, 1, 1);
-                let distance = (relative_x - char_x).abs();
-                if distance < closest.1 {
-                    closest = (char_index, distance);
-                }
-                prefix.push(ch);
-            }
-            let end_index = text.chars().count();
-            let end_x = font::measure_text(text, 1, 1);
-            if (relative_x - end_x).abs() < closest.1 {
-                closest.0 = end_index;
-            }
-            return Some((index, closest.0));
+            None => return None,
+        };
+        let text = &self.messages[index].text;
+        let text_width = font::measure_text(text, 1, 1);
+        let max_x = (base_x + text_width).min(width as i32 - base_x).max(base_x);
+        if !clamp_x && (px < base_x || px > max_x) {
+            return None;
         }
-        None
+        let clamped_px = if clamp_x { px.clamp(base_x, max_x) } else { px };
+        let relative_x = clamped_px - base_x;
+        let mut closest = (0, i32::MAX);
+        let mut prefix = String::new();
+        for (char_index, ch) in text.chars().enumerate() {
+            let char_x = font::measure_text(&prefix, 1, 1);
+            let distance = (relative_x - char_x).abs();
+            if distance < closest.1 {
+                closest = (char_index, distance);
+            }
+            prefix.push(ch);
+        }
+        let end_index = text.chars().count();
+        let end_x = font::measure_text(text, 1, 1);
+        if (relative_x - end_x).abs() < closest.1 {
+            closest.0 = end_index;
+        }
+        Some((index, closest.0))
     }
 
     pub(super) fn selected_text(&self) -> Option<String> {
