@@ -55,9 +55,12 @@ fn world_vertex(input: VertexInput) -> VertexOutput {
     let torch_light = torch_color * block_factor;
 
     let cave_ambient = vec3<f32>(0.045, 0.045, 0.055);
+    let brightness = globals.fog_color.w;
+    let ambient_boost = brightness * 0.16;
+    let bright_scale = 1.0 + brightness * 0.22;
 
-    let total_light = (natural_light + torch_light + cave_ambient) * input.light.x;
-    output.light_color = clamp(total_light, vec3<f32>(0.04), vec3<f32>(1.35));
+    let total_light = (natural_light + torch_light + cave_ambient + vec3<f32>(ambient_boost)) * input.light.x * bright_scale;
+    output.light_color = clamp(total_light, vec3<f32>(0.04), vec3<f32>(1.45));
     return output;
 }
 

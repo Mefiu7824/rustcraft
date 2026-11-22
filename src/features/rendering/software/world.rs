@@ -126,6 +126,7 @@ impl Renderer {
                 self.total_time,
                 &self.chunk_spawn_times,
                 daylight,
+                self.brightness,
                 world.day_fraction(),
                 world.sun_direction(),
                 (sky_top, sky_bottom, fog_col),
