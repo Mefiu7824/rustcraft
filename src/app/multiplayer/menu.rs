@@ -341,7 +341,6 @@ impl RustCraftApp {
                         format!("[Relay] Share this invite: {invite}"),
                         crate::ui::pack_color(0.35, 0.9, 1.0),
                     );
-                    crate::platform::clipboard::set_clipboard(invite);
                 }
                 self.state = GameState::Playing;
                 out.request_capture_mouse = true;

@@ -164,6 +164,11 @@ impl RustCraftApp {
         self.multiplayer_invite = Some(invite);
         if let Some(invite) = &self.multiplayer_invite {
             crate::platform::clipboard::set_clipboard(invite);
+            crate::log_info!(
+                "NETWORK",
+                "Copied host invite ({}) to clipboard",
+                redact_invite_address(invite)
+            );
         }
         self.is_hosting_multiplayer = true;
         self.multiplayer_status = Some("Starting hosted multiplayer session...".to_string());
