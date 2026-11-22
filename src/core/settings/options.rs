@@ -108,7 +108,7 @@ impl GameSettings {
     }
 
     pub fn cycle_render_distance(&mut self, forward: bool) {
-        const ALL: [i32; 7] = [2, 4, 6, 8, 10, 12, 16];
+        const ALL: [i32; 13] = [2, 4, 6, 8, 10, 12, 16, 24, 32, 48, 64, 96, 128];
         let max = max_render_distance();
         let choices: Vec<i32> = ALL.iter().copied().filter(|&d| d <= max).collect();
         let idx = choices.iter().position(|&d| d == self.render_distance).unwrap_or(0);

@@ -128,3 +128,18 @@ fn test_cycle_brightness() {
     assert_eq!(settings.brightness, 1.0);
 }
 
+#[test]
+fn test_cycle_render_distance_reaches_128_on_desktop() {
+    let mut settings = GameSettings::default();
+    settings.render_distance = 16;
+    let expected = [24, 32, 48, 64, 96, 128];
+    for &tier in &expected {
+        settings.cycle_render_distance(true);
+        assert_eq!(settings.render_distance, tier);
+    }
+    settings.cycle_render_distance(true);
+    assert_eq!(settings.render_distance, 2);
+    settings.cycle_render_distance(false);
+    assert_eq!(settings.render_distance, 128);
+}
+

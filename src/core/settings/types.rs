@@ -23,10 +23,10 @@ pub fn max_ram_mb() -> Option<u64> {
 pub fn max_render_distance() -> i32 {
     let platform_cap = crate::platform::capabilities().max_render_distance;
     let ram_cap = match max_ram_mb() {
-        None => 16,
+        None => platform_cap,
         Some(mb) => {
             let chunks = mb.saturating_sub(300) as f64;
-            (((chunks.sqrt() - 1.0) / 2.0).floor() as i32).clamp(2, 16)
+            (((chunks.sqrt() - 1.0) / 2.0).floor() as i32).clamp(2, platform_cap)
         }
     };
     ram_cap.min(platform_cap).max(2)

@@ -80,6 +80,6 @@ impl Camera {
     }
 
     pub fn projection_matrix(&self, aspect: f32) -> Mat4 {
-        Mat4::perspective(self.fov_y, aspect, 0.05, 400.0)
+        Mat4::perspective(self.fov_y, aspect, 0.05, 2500.0)
     }
 }

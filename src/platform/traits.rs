@@ -240,7 +240,7 @@ pub const fn capabilities() -> PlatformCapabilities {
             default_msaa: 1,
             default_fps_limit: 0,
             initial_spawn_radius: 2,
-            max_render_distance: 16,
+            max_render_distance: 128,
             chunk_voxel_ram_bytes: 16 * 16 * 128,
             max_chunk_mesh_triangles: None,
             max_chunks_integrated_per_frame: 8,

@@ -301,11 +301,20 @@ impl VulkanContext {
         }
 
         if !all_offsets.is_empty() {
-            let max_count = 8192.min(all_offsets.len());
+            if all_offsets.len() > self.instance_capacity {
+                let new_capacity = all_offsets.len().next_power_of_two();
+                self.instance_buffer = self.device.create_buffer(&::wgpu::BufferDescriptor {
+                    label: Some("RustCraft chunk instance buffer"),
+                    size: (new_capacity * std::mem::size_of::<f32>()) as u64,
+                    usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.instance_capacity = new_capacity;
+            }
             self.queue.write_buffer(
                 &self.instance_buffer,
                 0,
-                bytemuck::cast_slice(&all_offsets[..max_count]),
+                bytemuck::cast_slice(&all_offsets),
             );
         }
 

@@ -167,6 +167,7 @@ impl VulkanContext {
             portal_bind_groups: built.portal_bind_groups,
             portal_quad_buffers: built.portal_quad_buffers,
             instance_buffer: built.instance_buffer,
+            instance_capacity: 8192,
             chunk_buffers: HashMap::new(),
             portal_chunk_buffers: HashMap::new(),
             target_view,
