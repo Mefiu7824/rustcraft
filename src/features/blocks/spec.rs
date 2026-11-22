@@ -71,6 +71,7 @@ const fn set_non_solid(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
         B::GoldHelmet, B::GoldChestplate, B::GoldLeggings, B::GoldBoots,
         B::DiamondHelmet, B::DiamondChestplate, B::DiamondLeggings, B::DiamondBoots,
         B::Bow, B::Arrow, B::Shield, B::StringItem, B::SpiderEye, B::SpiderSpawnEgg,
+        B::RetherQuartz, B::FlintAndSteel,
     ];
     let mut i = 0;
     while i < non_solid.len() {
@@ -98,7 +99,7 @@ const fn set_transparent_and_flags(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT])
         B::IronHelmet, B::IronChestplate, B::IronLeggings, B::IronBoots,
         B::GoldHelmet, B::GoldChestplate, B::GoldLeggings, B::GoldBoots,
         B::DiamondHelmet, B::DiamondChestplate, B::DiamondLeggings, B::DiamondBoots,
-        B::Bow, B::Arrow, B::Shield,
+        B::Bow, B::Arrow, B::Shield, B::RetherQuartz, B::FlintAndSteel,
     ];
     let mut i = 0;
     while i < transparent.len() {
@@ -141,6 +142,7 @@ const fn set_transparent_and_flags(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT])
         B::GoldHelmet, B::GoldChestplate, B::GoldLeggings, B::GoldBoots,
         B::DiamondHelmet, B::DiamondChestplate, B::DiamondLeggings, B::DiamondBoots,
         B::Bow, B::Arrow, B::Shield, B::StringItem, B::SpiderEye, B::SpiderSpawnEgg,
+        B::RetherQuartz, B::FlintAndSteel,
     ];
     i = 0;
     while i < non_placeable.len() {
@@ -186,7 +188,7 @@ const fn set_break_and_mining(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
         w += 1;
     }
 
-    let break_times: [(BlockId, f32); 67] = [
+    let break_times: [(BlockId, f32); 72] = [
         (B::Grass, 0.6), (B::Dirt, 0.5), (B::Stone, 1.5), (B::Sand, 0.5), (B::Wood, 2.0),
         (B::Leaves, 0.2), (B::CherryLeaves, 0.2), (B::AutumnLeaves, 0.2), (B::Snow, 0.2), (B::Cactus, 0.4),
         (B::CoalOre, 1.5), (B::IronOre, 1.5), (B::GoldOre, 3.0), (B::DiamondOre, 3.0), (B::EmeraldOre, 3.0),
@@ -202,6 +204,7 @@ const fn set_break_and_mining(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
         (B::PressurePlate, 0.5), (B::PressurePlatePressed, 0.5), (B::Clay, 0.6), (B::Gravel, 0.6),
         (B::Cobblestone, 2.0), (B::MossyCobblestone, 2.0), (B::CobblestoneStairs, 2.0), (B::CobblestoneSlab, 2.0),
         (B::Bricks, 2.0), (B::BrickStairs, 2.0), (B::BrickSlab, 2.0),
+        (B::Retherrack, 0.4), (B::RetherBricks, 2.0), (B::Glowstone, 0.4), (B::SoulSand, 0.5), (B::RetherQuartzOre, 2.2),
     ];
     let mut i = 0;
     while i < break_times.len() {
@@ -222,11 +225,12 @@ const fn set_break_and_mining(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
         B::CoalBlock, B::StoneSlab, B::StoneStairs, B::RustStoneOre, B::RustStoneBlock, B::RustStoneLamp, B::RustStoneLampLit,
         B::Cobblestone, B::MossyCobblestone, B::CobblestoneStairs, B::CobblestoneSlab, B::Bricks, B::BrickStairs, B::BrickSlab,
         B::Sandstone, B::SandstoneStairs, B::SandstoneSlab, B::SmoothStone,
+        B::Retherrack, B::RetherBricks, B::RetherQuartzOre,
     ]);
     assign_field!(mining_category = M::PickaxeTier2; [B::DiamondOre, B::DiamondBlock, B::EmeraldOre, B::EmeraldBlock]);
     specs[B::Obsidian.to_u8() as usize].mining_category = M::PickaxeObsidian;
     assign_field!(mining_category = M::AxeTarget; [B::Wood, B::Planks, B::CraftingTable, B::Door, B::Cactus, B::Chest, B::WoodenSlab, B::WoodenStairs, B::Bed, B::Ladder, B::Bookshelf]);
-    assign_field!(mining_category = M::ShovelTarget; [B::Dirt, B::Grass, B::Sand, B::Snow, B::Mud, B::Farmland, B::FarmlandWet, B::Clay, B::Gravel]);
+    assign_field!(mining_category = M::ShovelTarget; [B::Dirt, B::Grass, B::Sand, B::Snow, B::Mud, B::Farmland, B::FarmlandWet, B::Clay, B::Gravel, B::SoulSand]);
     assign_field!(mining_category = M::HoeCropTarget; [B::WheatCrop, B::CarrotCrop, B::PotatoCrop, B::Sapling]);
 }
 

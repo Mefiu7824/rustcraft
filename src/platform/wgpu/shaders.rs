@@ -11,6 +11,7 @@ struct Globals {
     fog_color: vec4<f32>,
     sun_dir: vec4<f32>,
     moon_dir: vec4<f32>,
+    clip_plane: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -67,6 +68,9 @@ struct FragmentOutput {
 
 @fragment
 fn world_fragment(input: VertexOutput) -> FragmentOutput {
+    if (dot(input.world_position, globals.clip_plane.xyz) + globals.clip_plane.w < 0.0) {
+        discard;
+    }
     let texel = textureSample(textures, texture_sampler, input.uv, i32(input.texture_layer));
     let distance_to_camera = distance(input.world_position, globals.camera_position.xyz);
     let lit = texel.rgb * input.light_color;
@@ -78,6 +82,9 @@ fn world_fragment(input: VertexOutput) -> FragmentOutput {
 
 @fragment
 fn world_fragment_cutout(input: VertexOutput) -> FragmentOutput {
+    if (dot(input.world_position, globals.clip_plane.xyz) + globals.clip_plane.w < 0.0) {
+        discard;
+    }
     let texel = textureSample(textures, texture_sampler, input.uv, i32(input.texture_layer));
     let distance_to_camera = distance(input.world_position, globals.camera_position.xyz);
     if (texel.a < 0.1) {
@@ -94,6 +101,9 @@ fn world_fragment_cutout(input: VertexOutput) -> FragmentOutput {
 
 @fragment
 fn world_fragment_trans(input: VertexOutput) -> FragmentOutput {
+    if (dot(input.world_position, globals.clip_plane.xyz) + globals.clip_plane.w < 0.0) {
+        discard;
+    }
     let texel = textureSample(textures, texture_sampler, input.uv, i32(input.texture_layer));
     let distance_to_camera = distance(input.world_position, globals.camera_position.xyz);
     let lit = texel.rgb * input.light_color;
@@ -136,40 +146,61 @@ fn sky_fragment(input: SkyOutput) -> SkyFragmentOutput {
     let t = clamp(ray_dir.y * 0.8 + 0.2, 0.0, 1.0);
     var col = mix(globals.sky_bot.xyz, globals.sky_top.xyz, t);
 
-    let sun_dir = normalize(globals.sun_dir.xyz);
-    let sun_dot = dot(ray_dir, sun_dir);
-    if (sun_dot > 0.993) {
-        let sun_disc = smoothstep(0.993, 0.997, sun_dot);
-        col = mix(col, vec3<f32>(1.0, 0.98, 0.75), sun_disc);
-    }
-    if (sun_dot > 0.85) {
-        let sun_glow = pow(sun_dot, 32.0) * 0.45;
-        col += vec3<f32>(1.0, 0.65, 0.25) * sun_glow;
-    }
+    if (globals.sky_bot.w < 0.5) {
+        let sun_dir = normalize(globals.sun_dir.xyz);
+        let sun_dot = dot(ray_dir, sun_dir);
+        if (sun_dot > 0.993) {
+            let sun_disc = smoothstep(0.993, 0.997, sun_dot);
+            col = mix(col, vec3<f32>(1.0, 0.98, 0.75), sun_disc);
+        }
+        if (sun_dot > 0.85) {
+            let sun_glow = pow(sun_dot, 32.0) * 0.45;
+            col += vec3<f32>(1.0, 0.65, 0.25) * sun_glow;
+        }
 
-    let moon_dir = normalize(globals.moon_dir.xyz);
-    let moon_dot = dot(ray_dir, moon_dir);
-    if (moon_dot > 0.995) {
-        let moon_disc = smoothstep(0.995, 0.998, moon_dot);
-        col = mix(col, vec3<f32>(0.92, 0.95, 1.0), moon_disc);
-    }
-    if (moon_dot > 0.90) {
-        let moon_glow = pow(moon_dot, 40.0) * 0.25;
-        col += vec3<f32>(0.5, 0.65, 0.95) * moon_glow;
-    }
+        let moon_dir = normalize(globals.moon_dir.xyz);
+        let moon_dot = dot(ray_dir, moon_dir);
+        if (moon_dot > 0.995) {
+            let moon_disc = smoothstep(0.995, 0.998, moon_dot);
+            col = mix(col, vec3<f32>(0.92, 0.95, 1.0), moon_disc);
+        }
+        if (moon_dot > 0.90) {
+            let moon_glow = pow(moon_dot, 40.0) * 0.25;
+            col += vec3<f32>(0.5, 0.65, 0.95) * moon_glow;
+        }
 
-    let daylight = globals.camera_pitch.w;
-    if (daylight < 0.65 && ray_dir.y > 0.02) {
-        let star_alpha = clamp((0.65 - daylight) / 0.50, 0.0, 1.0);
-        let star_grid = floor(ray_dir * 160.0);
-        let star_rand = fract(sin(dot(star_grid, vec3<f32>(12.9898, 78.233, 45.164))) * 43758.5453);
-        if (star_rand > 0.988) {
-            let star_bright = (star_rand - 0.988) / 0.012 * star_alpha;
-            col += vec3<f32>(star_bright * 0.9, star_bright * 0.95, star_bright * 1.0);
+        let daylight = globals.camera_pitch.w;
+        if (daylight < 0.65 && ray_dir.y > 0.02) {
+            let star_alpha = clamp((0.65 - daylight) / 0.50, 0.0, 1.0);
+            let star_grid = floor(ray_dir * 160.0);
+            let star_rand = fract(sin(dot(star_grid, vec3<f32>(12.9898, 78.233, 45.164))) * 43758.5453);
+            if (star_rand > 0.988) {
+                let star_bright = (star_rand - 0.988) / 0.012 * star_alpha;
+                col += vec3<f32>(star_bright * 0.9, star_bright * 0.95, star_bright * 1.0);
+            }
         }
     }
 
     return SkyFragmentOutput(vec4<f32>(col, 1.0), bitcast<f32>(0x7F800000u));
+}
+
+@vertex
+fn portal_quad_vertex(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    let clip = globals.view_proj * vec4<f32>(pos, 1.0);
+    return vec4<f32>(clip.x, clip.y, clip.z * 0.5 + clip.w * 0.5, clip.w);
+}
+
+@fragment
+fn portal_mask_fragment() -> FragmentOutput {
+    return FragmentOutput(vec4<f32>(0.0), 1e9);
+}
+
+@vertex
+fn portal_depth_clear_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    var positions = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0)
+    );
+    return vec4<f32>(positions[index], 1.0, 1.0);
 }
 "#;
 

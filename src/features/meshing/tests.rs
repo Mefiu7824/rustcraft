@@ -45,7 +45,8 @@ fn drain_one_result(mesher: &AsyncMesher) -> ((i32, i32), Vec<Triangle>) {
     while Instant::now() < deadline {
         let mut results = mesher.drain_completed();
         if !results.is_empty() {
-            return results.remove(0);
+            let (_, key, mesh) = results.remove(0);
+            return (key, mesh);
         }
         std::thread::yield_now();
         std::thread::sleep(Duration::from_millis(2));
@@ -360,4 +361,44 @@ fn test_async_mesher_invalidate_pending_drops_stale_results() {
     let (key, mesh) = drain_one_result(&mesher);
     assert_eq!(key, (1, 0));
     assert!(!mesh.is_empty());
+}
+
+#[test]
+fn glowstone_emits_block_light_on_self_and_nearby_retherrack() {
+    let mut world = empty_superflat_world();
+    world.swap_active_dimension();
+
+    let mut chunk = empty_chunk(0, 0);
+    chunk.set_local(8, 30, 8, BlockId::Glowstone);
+    chunk.set_local(8, 28, 8, BlockId::Retherrack);
+    world.index_chunk_lights(&chunk);
+    world.chunks.insert((0, 0), chunk);
+
+    let mesh = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);
+    let glow_tris: Vec<&Triangle> = mesh
+        .iter()
+        .filter(|t| t.texture == TextureId::Glowstone)
+        .collect();
+    assert!(!glow_tris.is_empty());
+    for tri in glow_tris {
+        assert!(tri.v0.block_light >= 0.99);
+        assert!(tri.v1.block_light >= 0.99);
+        assert!(tri.v2.block_light >= 0.99);
+    }
+
+    let rack_tris: Vec<&Triangle> = mesh
+        .iter()
+        .filter(|t| {
+            t.texture == TextureId::Retherrack
+                && (t.v0.pos.y - 29.0).abs() < 1e-4
+                && (t.v1.pos.y - 29.0).abs() < 1e-4
+                && (t.v2.pos.y - 29.0).abs() < 1e-4
+        })
+        .collect();
+    assert!(!rack_tris.is_empty());
+    for tri in rack_tris {
+        assert!(tri.v0.block_light > 0.5);
+        assert!(tri.v1.block_light > 0.5);
+        assert!(tri.v2.block_light > 0.5);
+    }
 }

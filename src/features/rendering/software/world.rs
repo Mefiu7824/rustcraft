@@ -6,7 +6,7 @@ use crate::features::meshing::{NUM_SUBCHUNKS, SUBCHUNK_SIZE};
 use crate::features::player::Camera;
 use crate::features::rendering::atlas::TextureId;
 use crate::features::rendering::chunk_spawn_y_offset;
-use crate::features::world::{CHUNK_SIZE_X, CHUNK_SIZE_Z, World};
+use crate::features::world::{DimensionId, CHUNK_SIZE_X, CHUNK_SIZE_Z, World};
 use crate::platform::threading;
 
 use super::clip::{clip_near_ao, orient_screen_triangle, project_to_screen_ao, to_clip_ao};
@@ -27,7 +27,9 @@ impl Renderer {
 
         if !self.gpu.is_active() {
             self.clear_sky(camera.pitch, sky_top, sky_bottom);
-            self.draw_celestials(camera, &view_proj, world.day_fraction());
+            if world.active_dimension == DimensionId::Overworld {
+                self.draw_celestials(camera, &view_proj, world.day_fraction());
+            }
         }
 
         self.loaded_keys.clear();
@@ -41,11 +43,19 @@ impl Renderer {
         }
 
         // 1. Drain completed meshes from background threads
-        for (key, mesh) in self.async_mesher.drain_completed() {
-            self.pending_mesh_keys.remove(&key);
-            if world.chunks.contains_key(&key) {
-                self.mesh_cache.insert(key, mesh);
-                self.dirty_keys.insert(key);
+        for (dim, key, mesh) in self.async_mesher.drain_completed() {
+            if dim == world.active_dimension {
+                self.pending_mesh_keys.remove(&key);
+                if world.chunks.contains_key(&key) {
+                    self.mesh_cache.insert(key, mesh);
+                    self.dirty_keys.insert(key);
+                }
+            } else if dim == world.other_dim.dimension {
+                self.portal_pending_mesh_keys.remove(&key);
+                if world.other_dim.chunks.contains_key(&key) {
+                    self.portal_mesh_cache.insert(key, mesh);
+                    self.portal_dirty_keys.insert(key);
+                }
             }
         }
 
@@ -75,6 +85,11 @@ impl Renderer {
                 self.pending_mesh_keys.insert(key);
                 self.async_mesher.submit_job(job);
             }
+        }
+
+        let portal_views = self.collect_portal_views(world, camera, &proj, &view_proj);
+        if !portal_views.is_empty() {
+            self.prepare_other_dim_meshes(world, &portal_views);
         }
 
         if self.gpu.is_active() {
@@ -114,6 +129,13 @@ impl Renderer {
                 world.day_fraction(),
                 world.sun_direction(),
                 (sky_top, sky_bottom, fog_col),
+                world.active_dimension == DimensionId::Rether,
+                &portal_views,
+                &self.portal_mesh_cache,
+                &self.portal_loaded_keys,
+                &self.portal_dirty_keys,
+                &self.portal_visible_keys,
+                &self.portal_chunk_spawn_times,
                 &mut self.color_buffer,
                 &mut self.depth_buffer,
             ) {
@@ -139,6 +161,9 @@ impl Renderer {
                     .len()
                     .saturating_sub(self.visible_keys.len())
                     * NUM_SUBCHUNKS) as u32;
+                if !portal_views.is_empty() {
+                    self.portal_dirty_keys.clear();
+                }
                 return;
             }
         }
@@ -328,6 +353,9 @@ impl Renderer {
                 }
             },
         );
+
+        self.render_software_portals(&portal_views, &view_proj, camera.pitch);
+        self.portal_dirty_keys.clear();
     }
 
     pub(super) fn chunk_visible(key: (i32, i32), view_proj: &Mat4) -> bool {

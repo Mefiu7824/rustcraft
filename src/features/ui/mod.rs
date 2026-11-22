@@ -52,9 +52,9 @@ pub use hud::{
     draw_pie_chart, draw_underwater_overlay, pause_menu_button_rects,
 };
 pub use inventory::{
-    CREATIVE_TABS, InventoryLayout, InventorySlotTarget, creative_tab_blocks,
+    CREATIVE_TABS, InventoryLayout, InventorySlotTarget, creative_tab_blocks, creative_tab_label,
     draw_armor_and_offhand_slots, draw_inventory_screen, draw_item_icon,
-    draw_player_inventory_preview, draw_trash_icon,
+    draw_player_inventory_preview, draw_trash_icon, filter_creative_blocks,
 };
 pub use menu::{draw_main_menu, draw_rustcraft_logo, main_menu_button_rects};
 pub use minimap::{

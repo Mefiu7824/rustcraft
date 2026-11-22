@@ -19,14 +19,19 @@ impl RustCraftApp {
         let block_below = self.world.get_block(block_below_pos);
 
         let p_block = self.camera.position.floor_to_ivec();
-        let (current_biome, _) = crate::world::get_biome_at(p_block.x, p_block.z, self.world.seed);
-        let unlocked = self.achievements.visit_biome(current_biome);
-        self.process_achievement_unlocks(unlocked);
-        let q_bio = self
-            .quests
-            .sync_biomes(self.achievements.visited_biome_count());
-        self.process_quest_completions(q_bio);
-        let target_tint = current_biome.color_filter();
+        let in_rether = self.world.active_dimension == crate::world::DimensionId::Rether;
+        let target_tint = if in_rether {
+            [1.12, 0.90, 0.86]
+        } else {
+            let (current_biome, _) = crate::world::get_biome_at(p_block.x, p_block.z, self.world.seed);
+            let unlocked = self.achievements.visit_biome(current_biome);
+            self.process_achievement_unlocks(unlocked);
+            let q_bio = self
+                .quests
+                .sync_biomes(self.achievements.visited_biome_count());
+            self.process_quest_completions(q_bio);
+            current_biome.color_filter()
+        };
         let factor = (1.0 - (-1.8 * dt).exp()).clamp(0.0, 1.0);
         for i in 0..3 {
             self.biome_filter_tint[i] += (target_tint[i] - self.biome_filter_tint[i]) * factor;
@@ -37,10 +42,11 @@ impl RustCraftApp {
         if self.ambient_probe_timer <= 0.0 {
             self.ambient_probe_timer = 0.35;
             let (biome, _) = crate::world::get_biome_at(p_block.x, p_block.z, self.world.seed);
-            let is_desert = matches!(
-                biome,
-                crate::world::Biome::Desert | crate::world::Biome::Badlands
-            );
+            let is_desert = !in_rether
+                && matches!(
+                    biome,
+                    crate::world::Biome::Desert | crate::world::Biome::Badlands
+                );
 
             let mut solid_above = 0;
             for &dy in &[2, 4, 8, 14, 22] {
@@ -49,8 +55,8 @@ impl RustCraftApp {
                     solid_above += 1;
                 }
             }
-            let is_underground = p_block.y < 55 && solid_above >= 2;
-            let sky_exposed = solid_above == 0;
+            let is_underground = in_rether || (p_block.y < 55 && solid_above >= 2);
+            let sky_exposed = !in_rether && solid_above == 0;
 
             let mut near_water = in_water;
             let mut water_pos = if in_water {
@@ -112,7 +118,7 @@ impl RustCraftApp {
                 leaves_pos,
                 is_desert,
                 sand_pos,
-                rain_intensity: self.world.weather.rain_strength,
+                rain_intensity: if in_rether { 0.0 } else { self.world.weather.rain_strength },
                 reverb_wet,
                 reverb_decay_seconds,
             };

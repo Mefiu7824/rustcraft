@@ -180,7 +180,7 @@ impl SoundId {
             | BlockId::Door
             | BlockId::DoorOpen
             | BlockId::Bookshelf => SoundId::StepWood,
-            BlockId::Sand => SoundId::StepSand,
+            BlockId::Sand | BlockId::SoulSand => SoundId::StepSand,
             BlockId::Water => SoundId::StepWater,
             _ => SoundId::StepStone,
         }
@@ -206,7 +206,7 @@ impl SoundId {
             | BlockId::DoorOpen
             | BlockId::Bookshelf => SoundId::DigWood,
             BlockId::Glass => SoundId::BreakGlass,
-            BlockId::Sand => SoundId::DigSand,
+            BlockId::Sand | BlockId::SoulSand => SoundId::DigSand,
             _ => SoundId::DigStone,
         }
     }
@@ -231,7 +231,7 @@ impl SoundId {
             | BlockId::DoorOpen
             | BlockId::Bookshelf => SoundId::BreakWood,
             BlockId::Glass => SoundId::BreakGlass,
-            BlockId::Sand => SoundId::BreakSand,
+            BlockId::Sand | BlockId::SoulSand => SoundId::BreakSand,
             _ => SoundId::BreakStone,
         }
     }
@@ -254,7 +254,7 @@ impl SoundId {
             | BlockId::Chest
             | BlockId::Door
             | BlockId::Bookshelf => SoundId::PlaceWood,
-            BlockId::Sand => SoundId::PlaceSand,
+            BlockId::Sand | BlockId::SoulSand => SoundId::PlaceSand,
             _ => SoundId::PlaceStone,
         }
     }

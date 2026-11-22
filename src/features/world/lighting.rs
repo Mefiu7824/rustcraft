@@ -5,8 +5,9 @@ use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 
 use super::chunk::Chunk;
-use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z, MAX_BLOCK_LIGHT_RADIUS};
-use super::world_state::{ruststone_light_params, World};
+use super::constants::{CHUNK_SIZE_Y, MAX_BLOCK_LIGHT_RADIUS};
+use super::dimension::{index_chunk_lights_into, DimensionId};
+use super::world_state::World;
 
 impl World {
     pub fn advance_time(&mut self, dt: f32) {
@@ -28,13 +29,28 @@ impl World {
     }
 
     #[inline]
-    pub fn sunlight_factor(&self) -> f32 {
+    pub fn sunlight_factor_for(&self, dim: DimensionId) -> f32 {
+        if dim == DimensionId::Rether {
+            return 0.38;
+        }
         let t = ((self.sun_angle().sin() + 0.2) / 0.4).clamp(0.0, 1.0);
         let ease = t * t * (3.0 - 2.0 * t);
         self.weather.modulate_daylight(0.08 + 0.92 * ease)
     }
 
-    pub fn sky_colors(&self) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    #[inline]
+    pub fn sunlight_factor(&self) -> f32 {
+        self.sunlight_factor_for(self.active_dimension)
+    }
+
+    pub fn sky_colors_for(&self, dim: DimensionId) -> ([f32; 3], [f32; 3], [f32; 3]) {
+        if dim == DimensionId::Rether {
+            return (
+                [0.16, 0.03, 0.03],
+                [0.34, 0.07, 0.04],
+                [0.30, 0.06, 0.04],
+            );
+        }
         let elev = self.sun_angle().sin();
         let day_t = ((elev + 0.25) / 0.50).clamp(0.0, 1.0);
         let day_smooth = day_t * day_t * (3.0 - 2.0 * day_t);
@@ -67,6 +83,10 @@ impl World {
         }
 
         (final_top, final_bot, final_fog)
+    }
+
+    pub fn sky_colors(&self) -> ([f32; 3], [f32; 3], [f32; 3]) {
+        self.sky_colors_for(self.active_dimension)
     }
 
     pub fn get_highest_block_y(&self, wx: i32, wz: i32) -> i32 {
@@ -122,35 +142,12 @@ impl World {
     #[inline(always)]
 
     pub fn index_chunk_lights(&mut self, chunk: &Chunk) {
-        let torch_id = BlockId::Torch.to_u8();
-        let ore_id = BlockId::RustStoneOre.to_u8();
-        let block_id = BlockId::RustStoneBlock.to_u8();
-        let lamp_id = BlockId::RustStoneLampLit.to_u8();
-        let wire_id = BlockId::RustStoneWireLit.to_u8();
-        let (base_x, base_z) = (chunk.cx * CHUNK_SIZE_X, chunk.cz * CHUNK_SIZE_Z);
-
-        // Linear slice scan keeps 16 KB chunk block reads sequential in L1 cache.
-        for (idx, &b_u8) in chunk.blocks.iter().enumerate() {
-            if b_u8 == torch_id
-                || b_u8 == ore_id
-                || b_u8 == block_id
-                || b_u8 == lamp_id
-                || b_u8 == wire_id
-            {
-                let lx = (idx >> 10) as i32;
-                let ly = ((idx >> 4) & 63) as i32;
-                let lz = (idx & 15) as i32;
-                let pos = IVec3::new(base_x + lx, ly, base_z + lz);
-                let b = BlockId::from_u8(b_u8);
-                if b == BlockId::Torch {
-                    self.torches.insert(pos);
-                    self.mark_light_affected_chunks_dirty(pos);
-                } else if let Some(params) = ruststone_light_params(b) {
-                    self.ruststone_lights.insert(pos, params);
-                    self.mark_light_affected_chunks_dirty(pos);
-                }
-            }
-        }
+        index_chunk_lights_into(
+            chunk,
+            &mut self.torches,
+            &mut self.ruststone_lights,
+            &mut self.chunks,
+        );
     }
 
 

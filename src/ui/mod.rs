@@ -36,7 +36,10 @@ pub use hud::{
     draw_armor_icon, draw_heart_icon, draw_hotbar, draw_hunger_icon, draw_lava_overlay, draw_burning_fire_overlay, draw_low_health_vignette, draw_pause_menu, draw_multiplayer_toast,
     draw_pie_chart, draw_underwater_overlay, pause_menu_button_rects, ArmorIconState, BubbleState, HeartIconState, HungerIconState,
 };
-pub use inventory_ui::{draw_inventory_screen, draw_item_icon, CREATIVE_TABS, InventoryLayout, InventorySlotTarget};
+pub use inventory_ui::{
+    creative_tab_label, draw_inventory_screen, draw_item_icon, filter_creative_blocks,
+    CREATIVE_TABS, InventoryLayout, InventorySlotTarget,
+};
 pub use menu::{draw_main_menu, draw_rustcraft_logo, main_menu_button_rects};
 pub use save_select::{draw_save_select_menu, save_bottom_button_rects, save_card_rects, MAX_SAVE_SLOTS, VISIBLE_SAVE_ROWS};
 pub use settings_ui::{

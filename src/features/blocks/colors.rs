@@ -235,6 +235,13 @@ const fn build_face_colors() -> [FaceColorPattern; VANILLA_BLOCK_COUNT] {
     set!(B::StringItem, Uniform([0.92, 0.92, 0.95]));
     set!(B::SpiderEye, Uniform([0.65, 0.12, 0.15]));
     set!(B::SpiderSpawnEgg, Uniform([0.18, 0.14, 0.14]));
+    set!(B::Retherrack, Uniform([0.46, 0.14, 0.14]));
+    set!(B::RetherBricks, Uniform([0.22, 0.10, 0.12]));
+    set!(B::Glowstone, Uniform([0.96, 0.80, 0.35]));
+    set!(B::SoulSand, Uniform([0.33, 0.25, 0.20]));
+    set!(B::RetherQuartzOre, Uniform([0.62, 0.38, 0.36]));
+    set!(B::RetherQuartz, Uniform([0.92, 0.90, 0.86]));
+    set!(B::FlintAndSteel, Uniform([0.70, 0.70, 0.74]));
 
     t
 }

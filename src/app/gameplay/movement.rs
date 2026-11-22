@@ -215,6 +215,8 @@ impl RustCraftApp {
         is_sprinting: bool,
         out: &mut AppOutput,
     ) {
+        self.prev_camera_pos = self.camera.position;
+
         let move_speed = if is_crouching {
             SNEAK_SPEED
         } else if is_sprinting {
@@ -250,6 +252,7 @@ impl RustCraftApp {
             );
             self.player.air = self.player.max_air;
             self.drown_damage_timer = 0.0;
+            self.check_seamless_portal_crossing();
             return;
         }
 
@@ -263,6 +266,7 @@ impl RustCraftApp {
         let in_water = matches!(feet_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass)
             || matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass);
         let in_lava = feet_block == BlockId::Lava || eye_block == BlockId::Lava;
+        let on_soul_sand = feet_block == BlockId::SoulSand;
 
         // Dolphin's Grace: swimming near a dolphin grants * 1.85 swim speed boost
         let near_dolphin = in_water
@@ -277,13 +281,18 @@ impl RustCraftApp {
             SWIM_SPEED
         };
 
+        let effective_walk = if on_soul_sand {
+            move_speed * 0.55
+        } else {
+            move_speed
+        };
         let target_horiz = wish_dir
             * (if in_lava {
                 SWIM_SPEED * 0.55
             } else if in_water {
                 swim_speed
             } else {
-                move_speed
+                effective_walk
             });
         let on_ice = feet_block == BlockId::Ice;
         let in_ladder = player_touches_ladder(
@@ -405,8 +414,54 @@ impl RustCraftApp {
             self.player.fall_distance = 0.0;
         }
 
+        self.check_seamless_portal_crossing();
         self.update_ambient_and_biome(dt, is_sprinting, in_water);
         self.update_player_vitals(dt, wish_dir, is_sprinting, feet_pos, eye_block, in_water, in_lava, out);
+    }
+
+    fn check_seamless_portal_crossing(&mut self) {
+        if self.world.portals.is_empty() {
+            return;
+        }
+        let p0 = self.prev_camera_pos;
+        let p1 = self.camera.position;
+        if (p1 - p0).length_sq() < 1e-10 {
+            return;
+        }
+        let active_dim = self.world.active_dimension;
+        let mut crossed_delta = None;
+        for link in &self.world.portals {
+            let src = link.frame_for(active_dim);
+            let d0 = src.plane_signed_dist(p0);
+            let d1 = src.plane_signed_dist(p1);
+            let crossed = (d0 <= 0.0 && d1 > 0.0) || (d0 >= 0.0 && d1 < 0.0);
+            if !crossed {
+                continue;
+            }
+            let denom = (d0 - d1).abs();
+            if denom < 1e-6 {
+                continue;
+            }
+            let t = (d0.abs() / denom).clamp(0.0, 1.0);
+            let hit_p = p0.lerp(p1, t);
+            if src.contains_point_in_opening(hit_p, 0.15) {
+                crossed_delta = Some(link.translation_from(active_dim));
+                break;
+            }
+        }
+        if let Some(delta) = crossed_delta {
+            self.world.swap_active_dimension();
+            self.camera.position = self.camera.position + delta;
+            self.prev_camera_pos = self.camera.position;
+            self.renderer.swap_dimension_caches();
+            self.audio
+                .play_sound(crate::audio::SoundId::UiClick, 0.55, 0.55);
+            crate::log_info!(
+                "PORTAL",
+                "Seamless transition into {:?}",
+                self.world.active_dimension
+            );
+        }
     }
 
     pub(super) fn update_post_movement_bounds_and_hotbar(&mut self, dt: f32, input: &InputState) {

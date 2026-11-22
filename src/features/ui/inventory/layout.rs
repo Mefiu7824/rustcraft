@@ -15,6 +15,8 @@ pub enum InventorySlotTarget {
     Offhand,
     Creative(u8),
     CreativeTab(usize),
+    CreativeSearchBox,
+    CreativeSearchClear,
     CreativeScrollUp,
     CreativeScrollDown,
     RecipeBookToggle,
@@ -30,6 +32,21 @@ pub const CREATIVE_TABS: [&str; 6] = [
     "ALL",
     "INVENTORY",
 ];
+
+pub fn creative_tab_label(tab: usize) -> &'static str {
+    use crate::core::i18n::{current_language, Language};
+    match current_language() {
+        Language::Polish => match tab {
+            0 => "BLOKI",
+            1 => "NARZEDZIA",
+            2 => "RDZAWNIK",
+            3 => "ROLNICTWO",
+            4 => "WSZYSTKIE",
+            _ => "EKWIPUNEK",
+        },
+        Language::English => CREATIVE_TABS.get(tab).copied().unwrap_or("INVENTORY"),
+    }
+}
 
 pub fn creative_tab_blocks(tab: usize) -> &'static [BlockId] {
     use std::sync::OnceLock;
@@ -58,6 +75,7 @@ pub fn creative_tab_blocks(tab: usize) -> &'static [BlockId] {
                 Planks, WoodenSlab, StoneSlab, WoodenStairs, StoneStairs, BrickStairs, BrickSlab, Cobblestone,
                 MossyCobblestone, CobblestoneStairs, CobblestoneSlab, Bricks, Sandstone, SandstoneStairs, SandstoneSlab, SmoothStone,
                 Clay, Gravel, Obsidian, Bookshelf, Ladder, Door, CraftingTable, Furnace,
+                Retherrack, RetherBricks, Glowstone, SoulSand, RetherQuartzOre,
                 FurnaceLit, Chest, Bed, Tnt, Torch, RustStone, RustStoneLamp, RustStoneLampLit,
                 Lever, Button, PressurePlate, PigSpawnEgg, CowSpawnEgg, ChickenSpawnEgg, SheepSpawnEgg, VillagerSpawnEgg,
                 IronGolemSpawnEgg, DolphinSpawnEgg, FishSpawnEgg, SpiderSpawnEgg, StringItem, SpiderEye, Kelp, Seagrass,
@@ -68,11 +86,11 @@ pub fn creative_tab_blocks(tab: usize) -> &'static [BlockId] {
                 WoodenPickaxe, StonePickaxe, IronPickaxe, GoldPickaxe, DiamondPickaxe, WoodenAxe, StoneAxe, IronAxe,
                 GoldAxe, DiamondAxe, WoodenShovel, StoneShovel, IronShovel, GoldShovel, DiamondShovel, WoodenSword,
                 StoneSword, IronSword, GoldSword, DiamondSword, WoodenHoe, StoneHoe, IronHoe, GoldHoe,
-                DiamondHoe, Shears, Bow, Arrow, Shield, Leather, LeatherHelmet, LeatherChestplate,
+                DiamondHoe, Shears, FlintAndSteel, Bow, Arrow, Shield, Leather, LeatherHelmet, LeatherChestplate,
                 LeatherLeggings, LeatherBoots, IronHelmet, IronChestplate, IronLeggings, IronBoots, GoldHelmet, GoldChestplate,
                 GoldLeggings, GoldBoots, DiamondHelmet, DiamondChestplate, DiamondLeggings, DiamondBoots, Stick, Bone,
                 BoneMeal, Gunpowder, Feather, Torch, IronOunce, IronIngot, GoldOunce, GoldIngot,
-                Diamond, Emerald, EmeraldBlock, ClayBall, Brick, Flint, Clay, Gravel,
+                Diamond, RetherQuartz, Emerald, EmeraldBlock, ClayBall, Brick, Flint, Clay, Gravel,
                 Cobblestone, Bricks, Sandstone, SmoothStone, Obsidian, Bookshelf, RustStone, RustStoneBlock,
                 RustStoneLamp, Lever, Button, PressurePlate, Apple, WheatSeeds, Wheat, Bread,
                 Carrot, Potato, BakedPotato, RawPorkchop, CookedPorkchop, RawBeef, CookedBeef, RawChicken,
@@ -94,40 +112,44 @@ pub fn creative_tab_blocks(tab: usize) -> &'static [BlockId] {
                 CookedCod, RawSalmon, CookedSalmon, Pufferfish, TropicalFish, DriedKelp, Kelp, Seagrass,
                 RawPorkchop, CookedPorkchop, RawBeef, CookedBeef, RawChicken, CookedChicken, Feather,
             ],
-            _ => blk_vec![
-                Grass, Dirt, Farmland, FarmlandWet, Stone, Sand, Mud, Wood,
-                Leaves, SnowLeaves, CherryLeaves, AutumnLeaves, Sapling, Cactus, Snow, Ice,
-                Water, Lava, Bedrock, CoalOre, IronOre, GoldOre, DiamondOre, EmeraldOre,
-                RustStoneOre, CoalBlock, IronBlock, GoldBlock, DiamondBlock, EmeraldBlock, RustStoneBlock, Planks,
-                WoodenSlab, StoneSlab, WoodenStairs, StoneStairs, BrickStairs, BrickSlab, Cobblestone, MossyCobblestone,
-                CobblestoneStairs, CobblestoneSlab, Bricks, Sandstone, SandstoneStairs, SandstoneSlab, SmoothStone, Clay,
-                Gravel, Obsidian, Bookshelf, Ladder, Glass, Door, CraftingTable, Furnace,
-                FurnaceLit, Chest, Bed, Tnt, Torch, RustStone, RustStoneWireLit, RustStoneLamp,
-                RustStoneLampLit, Lever, LeverOn, Button, ButtonPressed, PressurePlate, PressurePlatePressed, WoodenPickaxe,
-                StonePickaxe, IronPickaxe, GoldPickaxe, DiamondPickaxe, WoodenAxe, StoneAxe, IronAxe, GoldAxe,
-                DiamondAxe, WoodenShovel, StoneShovel, IronShovel, GoldShovel, DiamondShovel, WoodenSword, StoneSword,
-                IronSword, GoldSword, DiamondSword, WoodenHoe, StoneHoe, IronHoe, GoldHoe, DiamondHoe,
-                Shears, Bow, Arrow, Shield, Leather, LeatherHelmet, LeatherChestplate, LeatherLeggings,
-                LeatherBoots, IronHelmet, IronChestplate, IronLeggings, IronBoots, GoldHelmet, GoldChestplate, GoldLeggings,
-                GoldBoots, DiamondHelmet, DiamondChestplate, DiamondLeggings, DiamondBoots, WheatSeeds, Wheat, WheatCrop,
-                Bread, Carrot, CarrotCrop, Potato, PotatoCrop, BakedPotato, Apple, Stick,
-                Bone, BoneMeal, Gunpowder, Feather, IronOunce, IronIngot, GoldOunce, GoldIngot,
-                Diamond, Emerald, ClayBall, Brick, Flint, PigSpawnEgg, CowSpawnEgg, ChickenSpawnEgg,
-                SheepSpawnEgg, VillagerSpawnEgg, IronGolemSpawnEgg, DolphinSpawnEgg, FishSpawnEgg, SpiderSpawnEgg, StringItem, SpiderEye,
-                FishingRod, RawCod, CookedCod, RawSalmon, CookedSalmon, Pufferfish, TropicalFish, DriedKelp,
-                Kelp, Seagrass, RawPorkchop, CookedPorkchop, RawBeef, CookedBeef, RawChicken, CookedChicken,
-                WhiteWool, OrangeWool, MagentaWool, LightBlueWool, YellowWool, LimeWool, PinkWool, GrayWool,
-                LightGrayWool, CyanWool, PurpleWool, BlueWool, BrownWool, GreenWool, RedWool, BlackWool,
-            ],
+            _ => {
+                let mut all = BlockId::VANILLA_ALL[1..].to_vec();
+                for custom in crate::engine::modding::get_custom_creative_blocks()
+                    .into_iter()
+                    .chain(crate::engine::modding::get_custom_creative_items())
+                {
+                    if !all.contains(&custom) {
+                        all.push(custom);
+                    }
+                }
+                all
+            }
         };
-        if tab == 0 || tab == 4 {
+        if tab == 0 {
             list.extend(crate::engine::modding::get_custom_creative_blocks());
         }
-        if tab == 1 || tab == 4 {
+        if tab == 1 {
             list.extend(crate::engine::modding::get_custom_creative_items());
         }
         Box::leak(list.into_boxed_slice())
     })
+}
+
+pub fn filter_creative_blocks(tab: usize, query: &str) -> Vec<BlockId> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return creative_tab_blocks(tab).to_vec();
+    }
+    let needle = trimmed.to_lowercase();
+    creative_tab_blocks(4)
+        .iter()
+        .copied()
+        .filter(|b| {
+            b.name().to_lowercase().contains(&needle)
+                || b.name_en().to_lowercase().contains(&needle)
+                || b.variant_name().to_lowercase().contains(&needle)
+        })
+        .collect()
 }
 
 pub struct InventoryLayout {
@@ -187,14 +209,43 @@ impl InventoryLayout {
         Rect::new(self.start_x + 420, self.start_y + offset_y, 36, 38)
     }
 
+    #[inline]
+    pub const fn creative_search_rect(&self) -> Rect {
+        Rect::new(self.start_x + 216, self.start_y + 10, 182, 20)
+    }
+
+    #[inline]
+    pub const fn creative_search_clear_rect(&self) -> Rect {
+        Rect::new(self.start_x + 400, self.start_y + 10, 22, 20)
+    }
+
     pub fn find_slot_at(&self, px: i32, py: i32, player: &Player) -> Option<InventorySlotTarget> {
+        self.find_slot_at_with_search(px, py, player, "")
+    }
+
+    pub fn find_slot_at_with_search(
+        &self,
+        px: i32,
+        py: i32,
+        player: &Player,
+        search_query: &str,
+    ) -> Option<InventorySlotTarget> {
         if player.gamemode == GameMode::Creative {
             if let Some(tab_idx) = self.creative_tabs_grid().hit_test(px, py) {
                 return Some(InventorySlotTarget::CreativeTab(tab_idx));
             }
 
             if player.creative_tab < CREATIVE_TABS.len() - 1 {
-                let blocks = creative_tab_blocks(player.creative_tab);
+                if self.creative_search_rect().contains_point(px, py) {
+                    return Some(InventorySlotTarget::CreativeSearchBox);
+                }
+                if !search_query.trim().is_empty()
+                    && self.creative_search_clear_rect().contains_point(px, py)
+                {
+                    return Some(InventorySlotTarget::CreativeSearchClear);
+                }
+
+                let blocks = filter_creative_blocks(player.creative_tab, search_query);
                 let total_rows = (blocks.len() + 8) / 9;
                 let max_scroll = total_rows.saturating_sub(4);
                 let scroll_row = player.creative_scroll.min(max_scroll);

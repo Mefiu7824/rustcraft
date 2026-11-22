@@ -180,12 +180,55 @@ fn test_draw_inventory_screen_renders_player_preview_and_background() {
         false,
         0,
         None,
+        "",
+        false,
         Some((320.0, 240.0)),
         false,
     );
 
     let colored_pixels = buffer.iter().filter(|&&p| p != 0).count();
     assert!(colored_pixels > 1000);
+}
+
+#[test]
+fn creative_all_tab_contains_every_vanilla_item_and_search_filters() {
+    let all_tab = creative_tab_blocks(4);
+    for &b in &BlockId::VANILLA_ALL[1..] {
+        assert!(all_tab.contains(&b), "ALL tab missing {:?}", b);
+    }
+    assert!(all_tab.contains(&BlockId::Retherrack));
+    assert!(all_tab.contains(&BlockId::FlintAndSteel));
+
+    let pl_match = filter_creative_blocks(0, "krzesiwo");
+    assert_eq!(pl_match, vec![BlockId::FlintAndSteel]);
+
+    let en_match = filter_creative_blocks(0, "RETHER");
+    assert!(en_match.contains(&BlockId::Retherrack));
+    assert!(en_match.contains(&BlockId::RetherBricks));
+    assert!(en_match.contains(&BlockId::RetherQuartzOre));
+    assert!(en_match.contains(&BlockId::RetherQuartz));
+
+    let layout = InventoryLayout::new(960, 544, false);
+    let mut player = Player::new();
+    player.gamemode = GameMode::Creative;
+    player.creative_tab = 0;
+
+    let sb = layout.creative_search_rect();
+    assert_eq!(
+        layout.find_slot_at_with_search(sb.x + 10, sb.y + 10, &player, ""),
+        Some(InventorySlotTarget::CreativeSearchBox)
+    );
+    let cl = layout.creative_search_clear_rect();
+    assert_eq!(
+        layout.find_slot_at_with_search(cl.x + 5, cl.y + 5, &player, "krzesiwo"),
+        Some(InventorySlotTarget::CreativeSearchClear)
+    );
+    let cell0_x = layout.start_x + 30;
+    let cell0_y = layout.start_y + 45;
+    assert_eq!(
+        layout.find_slot_at_with_search(cell0_x, cell0_y, &player, "krzesiwo"),
+        Some(InventorySlotTarget::Creative(BlockId::FlintAndSteel.to_u8()))
+    );
 }
 
 #[test]

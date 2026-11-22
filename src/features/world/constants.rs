@@ -7,7 +7,7 @@ pub const CHUNK_SIZE_X: i32 = 16;
 pub const CHUNK_SIZE_Y: i32 = 64;
 pub const CHUNK_SIZE_Z: i32 = 16;
 
-pub const MAX_BLOCK_LIGHT_RADIUS: i32 = 14;
+pub const MAX_BLOCK_LIGHT_RADIUS: i32 = 15;
 
 pub const VIEW_DISTANCE: i32 = 4;
 pub const DEFAULT_WORLD_SEED: u32 = 1337;

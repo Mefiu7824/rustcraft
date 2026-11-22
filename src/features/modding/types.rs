@@ -1,9 +1,9 @@
 //! Typy danych systemu modów (`ModManifest`, `CustomBlockDef`, `TexturePattern`, `ModAction`, `ModMobDrop`) oraz stałe zakresu ID.
 
-use crate::features::blocks::BlockId;
+use crate::features::blocks::{BlockId, CUSTOM_BLOCK_ID_START};
 use crate::features::rendering::atlas::{Texture, TextureId};
 
-pub(super) const MOD_BLOCK_ID_MIN: u8 = 186;
+pub(super) const MOD_BLOCK_ID_MIN: u8 = CUSTOM_BLOCK_ID_START;
 pub(super) const MOD_BLOCK_ID_MAX: u8 = 249;
 
 #[derive(Clone, Debug, PartialEq)]

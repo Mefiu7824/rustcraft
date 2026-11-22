@@ -12,6 +12,7 @@ use crate::platform::threading::{configure_worker_thread_affinity, worker_thread
 use super::biome::WorldGeneratorType;
 use super::chunk::Chunk;
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Z};
+use super::dimension::{DimensionId, DimensionStorage};
 use super::weather::WeatherState;
 use super::world_state::World;
 
@@ -24,8 +25,9 @@ impl World {
         crate::log_info!("WORLD", "Initializing world with seed {} (type: {:?})", seed, generator_type);
         let num_threads = worker_thread_count(2, 6, 1);
         let (chunk_req_tx, chunk_res_rx) = if num_threads > 0 {
-            let (req_tx, req_rx) = std::sync::mpsc::channel::<(i32, i32, u32, WorldGeneratorType)>();
-            let (res_tx, res_rx) = std::sync::mpsc::channel::<Chunk>();
+            let (req_tx, req_rx) =
+                std::sync::mpsc::channel::<(i32, i32, u32, WorldGeneratorType, DimensionId)>();
+            let (res_tx, res_rx) = std::sync::mpsc::channel::<(DimensionId, Chunk)>();
             let req_rx = std::sync::Arc::new(std::sync::Mutex::new(req_rx));
             crate::log_debug!("WORLD", "Spawned {} asynchronous chunk generation worker threads", num_threads);
 
@@ -36,19 +38,23 @@ impl World {
                     .name(format!("chunk_gen_{}", i))
                     .spawn(move || {
                         configure_worker_thread_affinity(i, false);
-                        while let Some((cx, cz, chunk_seed, gen_type)) =
+                        while let Some((cx, cz, chunk_seed, gen_type, dim)) =
                             req_rx_clone.lock().ok().and_then(|rx| rx.recv().ok())
                         {
                             crate::log_debug!(
                                 "CHUNK",
-                                "Worker generating chunk ({}, {}) [seed={}, type={:?}]",
+                                "Worker generating {:?} chunk ({}, {}) [seed={}, type={:?}]",
+                                dim,
                                 cx,
                                 cz,
                                 chunk_seed,
                                 gen_type
                             );
                             if res_tx_clone
-                                .send(Chunk::generate_with_type(cx, cz, chunk_seed, gen_type))
+                                .send((
+                                    dim,
+                                    Chunk::generate_for_dimension(cx, cz, chunk_seed, gen_type, dim),
+                                ))
                                 .is_err()
                             {
                                 break;
@@ -88,6 +94,10 @@ impl World {
             name: "New World".to_string(),
             gamemode: GameMode::Survival,
             generator_type,
+            active_dimension: DimensionId::Overworld,
+            other_dim: Box::new(DimensionStorage::new(DimensionId::Rether)),
+            portals: Vec::new(),
+            next_portal_id: 1,
             chunks: HashMap::new(),
             block_overrides: HashMap::new(),
             pending_network_changes: HashMap::new(),
@@ -163,31 +173,67 @@ impl World {
     }
 
     pub fn create_mesh_job(&self, key: (i32, i32)) -> Option<ChunkMeshJob> {
-        let chunk = self.chunks.get(&key)?;
+        Self::build_mesh_job_from(
+            self.active_dimension,
+            key,
+            &self.chunks,
+            &self.torches,
+            &self.ruststone_lights,
+            &self.fluid_levels,
+            self.seed,
+            self.generator_type,
+        )
+    }
+
+    pub fn create_other_dim_mesh_job(&self, key: (i32, i32)) -> Option<ChunkMeshJob> {
+        Self::build_mesh_job_from(
+            self.other_dim.dimension,
+            key,
+            &self.other_dim.chunks,
+            &self.other_dim.torches,
+            &self.other_dim.ruststone_lights,
+            &self.other_dim.fluid_levels,
+            self.seed,
+            self.generator_type,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_mesh_job_from(
+        dimension: DimensionId,
+        key: (i32, i32),
+        chunks: &HashMap<(i32, i32), Chunk>,
+        torches: &HashSet<crate::core::math::IVec3>,
+        ruststone_lights: &HashMap<crate::core::math::IVec3, (f32, f32)>,
+        fluid_levels: &HashMap<crate::core::math::IVec3, u8>,
+        seed: u32,
+        generator_type: WorldGeneratorType,
+    ) -> Option<ChunkMeshJob> {
+        let chunk = chunks.get(&key)?;
         let (cx, cz) = key;
         let (center_x, center_z) = (cx * CHUNK_SIZE_X + 8, cz * CHUNK_SIZE_Z + 8);
 
         let mut lights = Vec::new();
-        if !self.torches.is_empty() {
-            for &pos in &self.torches {
+        if !torches.is_empty() {
+            for &pos in torches {
                 if (pos.x - center_x).abs() <= 24 && (pos.z - center_z).abs() <= 24 {
                     lights.push(LightSource { pos, radius: 14.0, intensity: 1.0 });
                 }
             }
         }
-        if !self.ruststone_lights.is_empty() {
-            for (&pos, &(radius, intensity)) in &self.ruststone_lights {
+        if !ruststone_lights.is_empty() {
+            for (&pos, &(radius, intensity)) in ruststone_lights {
                 if (pos.x - center_x).abs() <= 24 && (pos.z - center_z).abs() <= 24 {
                     lights.push(LightSource { pos, radius, intensity });
                 }
             }
         }
 
-        let get_nb = |dx: i32, dz: i32| self.chunks.get(&(cx + dx, cz + dz)).map(|c| Arc::clone(&c.blocks));
-        let fluid_map: HashMap<_, _> = if self.fluid_levels.is_empty() {
+        let get_nb = |dx: i32, dz: i32| chunks.get(&(cx + dx, cz + dz)).map(|c| Arc::clone(&c.blocks));
+        let fluid_map: HashMap<_, _> = if fluid_levels.is_empty() {
             HashMap::new()
         } else {
-            self.fluid_levels
+            fluid_levels
                 .iter()
                 .filter(|(pos, _)| (pos.x - center_x).abs() <= 10 && (pos.z - center_z).abs() <= 10)
                 .map(|(&pos, &lvl)| (pos, lvl))
@@ -205,8 +251,9 @@ impl World {
             sw_blocks: get_nb(-1, 1),
             ne_blocks: get_nb(1, -1),
             nw_blocks: get_nb(-1, -1),
-            seed: self.seed,
-            generator_type: self.generator_type,
+            seed,
+            generator_type,
+            dimension,
             lights,
             fluid_map,
         })
@@ -263,22 +310,35 @@ impl World {
                 }
             }
         }
-        for chunk in received_chunks {
+        for (dim, chunk) in received_chunks {
             let (cx, cz) = (chunk.cx, chunk.cz);
-            self.pending_chunks.remove(&(cx, cz));
-            if is_within_region(cx, cz, true) {
+            if dim == self.active_dimension {
+                self.pending_chunks.remove(&(cx, cz));
+                if is_within_region(cx, cz, true) {
+                    let mut chunk = chunk;
+                    self.apply_block_overrides(&mut chunk);
+                    self.index_chunk_lights(&chunk);
+                    self.chunks.insert((cx, cz), chunk);
+                    crate::log_debug!(
+                        "CHUNK",
+                        "Integrated chunk ({}, {}) into active world (loaded: {})",
+                        cx,
+                        cz,
+                        self.chunks.len()
+                    );
+                    self.mark_neighbors_dirty(cx, cz);
+                }
+            } else if dim == self.other_dim.dimension {
+                self.other_dim.pending_chunks.remove(&(cx, cz));
                 let mut chunk = chunk;
-                self.apply_block_overrides(&mut chunk);
-                self.index_chunk_lights(&chunk);
-                self.chunks.insert((cx, cz), chunk);
-                crate::log_debug!(
-                    "CHUNK",
-                    "Integrated chunk ({}, {}) into active world (loaded: {})",
-                    cx,
-                    cz,
-                    self.chunks.len()
-                );
-                self.mark_neighbors_dirty(cx, cz);
+                self.other_dim.apply_block_overrides(&mut chunk);
+                self.other_dim.index_chunk_lights(&chunk);
+                self.other_dim.chunks.insert((cx, cz), chunk);
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    if let Some(nb) = self.other_dim.chunks.get_mut(&(cx + dx, cz + dz)) {
+                        nb.dirty = true;
+                    }
+                }
             }
         }
 
@@ -318,11 +378,17 @@ impl World {
             if let Some(tx) = &self.chunk_req_tx {
                 for (cx, cz) in missing_chunks {
                     self.pending_chunks.insert((cx, cz));
-                    let _ = tx.send((cx, cz, self.seed, self.generator_type));
+                    let _ = tx.send((cx, cz, self.seed, self.generator_type, self.active_dimension));
                 }
             } else {
                 for (cx, cz) in missing_chunks.into_iter().take(1) {
-                    let mut chunk = Chunk::generate_with_type(cx, cz, self.seed, self.generator_type);
+                    let mut chunk = Chunk::generate_for_dimension(
+                        cx,
+                        cz,
+                        self.seed,
+                        self.generator_type,
+                        self.active_dimension,
+                    );
                     self.apply_block_overrides(&mut chunk);
                     self.index_chunk_lights(&chunk);
                     self.chunks.insert((cx, cz), chunk);
@@ -345,6 +411,83 @@ impl World {
         if self.chunks.len() < count_before {
             crate::log_debug!("CHUNK", "Unloaded {} distant chunks (remaining active: {})", count_before - self.chunks.len(), self.chunks.len());
         }
+    }
+
+    /// Pre-streams chunks in `other_dim` around portals near `player_pos` for seamless rendering & entry.
+    pub fn update_portal_streaming(&mut self, player_pos: Vec3) {
+        if self.portals.is_empty() {
+            return;
+        }
+        let active_dim = self.active_dimension;
+        let other_dim = self.other_dim.dimension;
+        let mut portal_centers = Vec::new();
+        for link in &self.portals {
+            let src = link.frame_for(active_dim);
+            if (src.center() - player_pos).length_sq() <= 48.0 * 48.0 {
+                let dst = link.other_frame_for(active_dim).center();
+                portal_centers.push(((dst.x.floor() as i32) >> 4, (dst.z.floor() as i32) >> 4));
+            }
+        }
+        if portal_centers.is_empty() {
+            return;
+        }
+        portal_centers.sort_unstable();
+        portal_centers.dedup();
+
+        let radius = 3i32;
+        let r_sq = radius * radius;
+        let mut missing = Vec::new();
+        for &(pcx, pcz) in &portal_centers {
+            for dz in -radius..=radius {
+                for dx in -radius..=radius {
+                    if dx * dx + dz * dz <= r_sq {
+                        let key = (pcx + dx, pcz + dz);
+                        if !self.other_dim.chunks.contains_key(&key)
+                            && !self.other_dim.pending_chunks.contains(&key)
+                        {
+                            missing.push(key);
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(tx) = &self.chunk_req_tx {
+            for key in missing {
+                self.other_dim.pending_chunks.insert(key);
+                let _ = tx.send((key.0, key.1, self.seed, self.generator_type, other_dim));
+            }
+        } else {
+            for key in missing.into_iter().take(1) {
+                let mut chunk = Chunk::generate_for_dimension(
+                    key.0,
+                    key.1,
+                    self.seed,
+                    self.generator_type,
+                    other_dim,
+                );
+                self.other_dim.apply_block_overrides(&mut chunk);
+                self.other_dim.index_chunk_lights(&chunk);
+                self.other_dim.chunks.insert(key, chunk);
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    if let Some(nb) = self.other_dim.chunks.get_mut(&(key.0 + dx, key.1 + dz)) {
+                        nb.dirty = true;
+                    }
+                }
+            }
+        }
+
+        let retain_r_sq = (radius + 2) * (radius + 2);
+        self.other_dim.chunks.retain(|&(cx, cz), _| {
+            portal_centers
+                .iter()
+                .any(|&(pcx, pcz)| (cx - pcx) * (cx - pcx) + (cz - pcz) * (cz - pcz) <= retain_r_sq)
+        });
+        self.other_dim.pending_chunks.retain(|&(cx, cz)| {
+            portal_centers
+                .iter()
+                .any(|&(pcx, pcz)| (cx - pcx) * (cx - pcx) + (cz - pcz) * (cz - pcz) <= retain_r_sq)
+        });
     }
 
     pub fn mark_all_chunks_dirty(&mut self) {

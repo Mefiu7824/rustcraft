@@ -7,6 +7,7 @@ mod held_items;
 mod items_3d;
 mod overlays;
 mod player_model;
+mod portal;
 mod raster;
 mod sky;
 mod state;

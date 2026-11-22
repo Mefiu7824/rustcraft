@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::rendering::atlas::TextureId;
-use crate::features::world::{Chunk, World, WorldGeneratorType, CHUNK_SIZE_X, CHUNK_SIZE_Z};
+use crate::features::world::{Chunk, DimensionId, World, WorldGeneratorType, CHUNK_SIZE_X, CHUNK_SIZE_Z};
 
 #[derive(Copy, Clone)]
 pub struct Vertex {
@@ -70,6 +70,7 @@ pub struct ChunkMeshJob {
     pub nw_blocks: Option<Arc<Vec<u8>>>,
     pub seed: u32,
     pub generator_type: WorldGeneratorType,
+    pub dimension: DimensionId,
     pub lights: Vec<LightSource>,
     pub fluid_map: std::collections::HashMap<IVec3, u8>,
 }
@@ -114,6 +115,7 @@ impl ChunkMeshJob {
             nw_blocks: copy_blocks(cx - 1, cz - 1),
             seed: world.seed,
             generator_type: world.generator_type,
+            dimension: world.active_dimension,
             lights,
             fluid_map: HashMap::new(),
         }

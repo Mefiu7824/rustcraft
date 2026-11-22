@@ -136,7 +136,9 @@ impl RustCraftApp {
                     .draw_tnt_cube(tnt.pos, tnt.fuse, &effective_camera, &view_proj);
             }
 
-            if self.settings.clouds {
+            if self.settings.clouds
+                && self.world.active_dimension == crate::world::DimensionId::Overworld
+            {
                 let clouds_start = collect_profiling.then(std::time::Instant::now);
                 self.renderer.draw_clouds(
                     effective_camera.position,
@@ -244,14 +246,16 @@ impl RustCraftApp {
                 );
             }
 
-            self.renderer.draw_precipitation(
-                &self.world,
-                &effective_camera,
-                &view_proj,
-                self.total_time,
-            );
-            self.renderer
-                .draw_lightning_bolts(&self.world.weather.active_lightning, &view_proj);
+            if self.world.active_dimension == crate::world::DimensionId::Overworld {
+                self.renderer.draw_precipitation(
+                    &self.world,
+                    &effective_camera,
+                    &view_proj,
+                    self.total_time,
+                );
+                self.renderer
+                    .draw_lightning_bolts(&self.world.weather.active_lightning, &view_proj);
+            }
         }
 
         if let Some(client) = &self.net_client {

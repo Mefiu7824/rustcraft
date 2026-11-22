@@ -8,7 +8,7 @@
   // Custom Blocks placed in the 3D voxel world
   "blocks": [
     {
-      "id": 186,
+      "id": 193,
       "identifier": "emerald_ore",
       "name": "Emerald Ore",
       "solid": true,
@@ -26,7 +26,7 @@
       }
     },
     {
-      "id": 187,
+      "id": 194,
       "identifier": "emerald_block",
       "name": "Block of Emerald",
       "solid": true,
@@ -40,7 +40,7 @@
       }
     },
     {
-      "id": 188,
+      "id": 195,
       "identifier": "ruby_ore",
       "name": "Ruby Ore",
       "solid": true,
@@ -58,7 +58,7 @@
       }
     },
     {
-      "id": 189,
+      "id": 196,
       "identifier": "ruby_block",
       "name": "Block of Ruby",
       "solid": true,
@@ -76,7 +76,7 @@
   // Custom Items (inventory, food, crafting materials)
   "items": [
     {
-      "id": 190,
+      "id": 197,
       "identifier": "emerald",
       "name": "Emerald",
       "is_food": false,
@@ -86,7 +86,7 @@
       }
     },
     {
-      "id": 191,
+      "id": 198,
       "identifier": "ruby",
       "name": "Ruby",
       "is_food": false,
@@ -96,7 +96,7 @@
       }
     },
     {
-      "id": 192,
+      "id": 199,
       "identifier": "emerald_apple",
       "name": "Emerald Apple",
       "is_food": true,

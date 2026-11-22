@@ -3,6 +3,7 @@
 
 use std::sync::mpsc::{Receiver, Sender};
 
+use crate::features::world::DimensionId;
 use crate::platform::capabilities;
 use crate::platform::threading::{configure_worker_thread_affinity, worker_thread_count};
 
@@ -11,8 +12,8 @@ use super::types::{ChunkMeshJob, Triangle};
 
 pub struct AsyncMesher {
     req_tx: Sender<(u64, ChunkMeshJob)>,
-    res_rx: Receiver<(u64, (i32, i32), Vec<Triangle>)>,
-    res_tx: Sender<(u64, (i32, i32), Vec<Triangle>)>,
+    res_rx: Receiver<(u64, DimensionId, (i32, i32), Vec<Triangle>)>,
+    res_tx: Sender<(u64, DimensionId, (i32, i32), Vec<Triangle>)>,
     worker_count: usize,
     max_triangles: Option<usize>,
     generation: u64,
@@ -39,7 +40,8 @@ impl AsyncMesher {
 
     pub fn with_max_triangles(max_triangles: Option<usize>) -> Self {
         let (req_tx, req_rx) = std::sync::mpsc::channel::<(u64, ChunkMeshJob)>();
-        let (res_tx, res_rx) = std::sync::mpsc::channel::<(u64, (i32, i32), Vec<Triangle>)>();
+        let (res_tx, res_rx) =
+            std::sync::mpsc::channel::<(u64, DimensionId, (i32, i32), Vec<Triangle>)>();
 
         let req_rx = std::sync::Arc::new(std::sync::Mutex::new(req_rx));
         let num_threads = worker_thread_count(1, 4, 1);
@@ -62,8 +64,9 @@ impl AsyncMesher {
                         match task {
                             Some((job_gen, job)) => {
                                 let key = job.key;
+                                let dim = job.dimension;
                                 let mesh = build_mesh_for_job(&job, max_triangles);
-                                if res_tx_clone.send((job_gen, key, mesh)).is_err() {
+                                if res_tx_clone.send((job_gen, dim, key, mesh)).is_err() {
                                     break;
                                 }
                             }
@@ -89,18 +92,19 @@ impl AsyncMesher {
     pub fn submit_job(&self, job: ChunkMeshJob) -> bool {
         if self.worker_count == 0 {
             let key = job.key;
+            let dim = job.dimension;
             let mesh = build_mesh_for_job(&job, self.max_triangles);
-            self.res_tx.send((self.generation, key, mesh)).is_ok()
+            self.res_tx.send((self.generation, dim, key, mesh)).is_ok()
         } else {
             self.req_tx.send((self.generation, job)).is_ok()
         }
     }
 
-    pub fn drain_completed(&self) -> Vec<((i32, i32), Vec<Triangle>)> {
+    pub fn drain_completed(&self) -> Vec<(DimensionId, (i32, i32), Vec<Triangle>)> {
         let mut completed = Vec::new();
-        while let Ok((job_gen, key, mesh)) = self.res_rx.try_recv() {
+        while let Ok((job_gen, dim, key, mesh)) = self.res_rx.try_recv() {
             if job_gen == self.generation {
-                completed.push((key, mesh));
+                completed.push((dim, key, mesh));
             }
         }
         completed
@@ -114,7 +118,8 @@ impl AsyncMesher {
     /// Creates a zero-thread inert mesher when 3D world rendering uses an external GPU pipeline.
     pub fn disabled() -> Self {
         let (req_tx, _req_rx) = std::sync::mpsc::channel::<(u64, ChunkMeshJob)>();
-        let (res_tx, res_rx) = std::sync::mpsc::channel::<(u64, (i32, i32), Vec<Triangle>)>();
+        let (res_tx, res_rx) =
+            std::sync::mpsc::channel::<(u64, DimensionId, (i32, i32), Vec<Triangle>)>();
         Self {
             req_tx,
             res_rx,

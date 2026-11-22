@@ -10,6 +10,7 @@ use crate::features::physics::{
 use super::biome::{Biome, WorldGeneratorType};
 use super::chunk::Chunk;
 use super::constants::{CARDINAL_OFFSETS, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
+use super::dimension::apply_block_overrides_map;
 use super::gen::{get_biome_at, get_height_at};
 use super::tile_entity::{ChestData, FurnaceData};
 use super::world_state::{ruststone_light_params, World};
@@ -171,6 +172,10 @@ impl World {
                 self.pending_network_changes.insert(pos, block.to_u8());
             }
 
+            if changed && previous_block == BlockId::Obsidian && block != BlockId::Obsidian {
+                self.invalidate_portals_touching(pos);
+            }
+
             if matches!(block, BlockId::Water | BlockId::Lava) { self.set_fluid_level(pos, 8); } else { self.fluid_levels.remove(&pos); }
             if block == BlockId::Sand { self.active_sand.insert(pos); } else { self.active_sand.remove(&pos); }
             if block == BlockId::Torch { self.torches.insert(pos); } else { self.torches.remove(&pos); }
@@ -212,7 +217,13 @@ impl World {
         }
         let (cx, cz, _, _) = Self::world_to_chunk(pos.x, pos.z);
         if !self.chunks.contains_key(&(cx, cz)) {
-            let mut chunk = Chunk::generate(cx, cz, self.seed);
+            let mut chunk = Chunk::generate_for_dimension(
+                cx,
+                cz,
+                self.seed,
+                self.generator_type,
+                self.active_dimension,
+            );
             self.apply_block_overrides(&mut chunk);
             self.index_chunk_lights(&chunk);
             self.chunks.insert((cx, cz), chunk);
@@ -237,14 +248,7 @@ impl World {
     }
 
     pub(super) fn apply_block_overrides(&self, chunk: &mut Chunk) {
-        if let Some(overrides) = self.block_overrides.get(&(chunk.cx, chunk.cz)) {
-            for (&pos, &block) in overrides {
-                let (_, _, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
-                if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
-                    chunk.set_local(lx, pos.y, lz, BlockId::from_u8(block));
-                }
-            }
-        }
+        apply_block_overrides_map(&self.block_overrides, chunk);
     }
 
 

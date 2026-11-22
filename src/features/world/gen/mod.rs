@@ -1,6 +1,7 @@
 //! Procedural chunk population pipeline (`Chunk::generate`, `generate_superflat`, `generate_with_type`).
 //! Orchestrates base height/biome generation, structure selection, and vegetation stamping.
 
+mod rether;
 mod structures;
 mod terrain;
 mod trees;
@@ -14,6 +15,7 @@ use crate::features::blocks::BlockId;
 use super::biome::{Biome, VillageComponent, WorldGeneratorType};
 use super::chunk::Chunk;
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
+use super::dimension::DimensionId;
 
 use structures::{
     place_cave_dungeon_ruin, place_coral_ruin, place_desert_buried_ruin, place_desert_well,
@@ -358,6 +360,19 @@ impl Chunk {
         match generator_type {
             WorldGeneratorType::Default => Self::generate(cx, cz, seed),
             WorldGeneratorType::Superflat => Self::generate_superflat(cx, cz),
+        }
+    }
+
+    pub fn generate_for_dimension(
+        cx: i32,
+        cz: i32,
+        seed: u32,
+        generator_type: WorldGeneratorType,
+        dimension: DimensionId,
+    ) -> Chunk {
+        match dimension {
+            DimensionId::Overworld => Self::generate_with_type(cx, cz, seed, generator_type),
+            DimensionId::Rether => Self::generate_rether(cx, cz, seed),
         }
     }
 }

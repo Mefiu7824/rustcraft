@@ -448,6 +448,7 @@ impl RustCraftApp {
                 BlockId::Seagrass => (current_held == Some(BlockId::Shears)).then_some(BlockId::Seagrass),
                 BlockId::DiamondOre => Some(BlockId::Diamond),
                 BlockId::EmeraldOre => Some(BlockId::Emerald),
+                BlockId::RetherQuartzOre => Some(BlockId::RetherQuartz),
                 BlockId::Clay => {
                     self.items.push(ItemEntity::new(
                         Vec3::new(bx, by, bz),

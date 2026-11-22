@@ -110,7 +110,7 @@ impl BlockId {
     }
 
     pub fn is_tool(self) -> bool {
-        self.tool_kind().is_some() || matches!(self, BlockId::Stick | BlockId::FishingRod)
+        self.tool_kind().is_some() || matches!(self, BlockId::Stick | BlockId::FishingRod | BlockId::FlintAndSteel)
     }
 
     pub fn attack_damage(self) -> f32 {
@@ -260,6 +260,7 @@ impl BlockId {
             BlockId::DiamondPickaxe | BlockId::DiamondAxe | BlockId::DiamondShovel | BlockId::DiamondSword | BlockId::DiamondHoe => 1561,
             BlockId::Shears => 238,
             BlockId::FishingRod => 64,
+            BlockId::FlintAndSteel => 64,
             BlockId::Bow => 384,
             BlockId::Shield => 336,
             BlockId::LeatherHelmet => 55,

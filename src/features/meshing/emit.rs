@@ -211,11 +211,11 @@ pub(super) fn emit_face(
     let n = face.normal();
     let center_cell = sample_cell(n.x, n.y, n.z);
     let center_sky = center_cell.1;
-    let center_block = if block == BlockId::Lava {
-        1.0
-    } else {
-        center_cell.2
-    };
+    let self_lit = matches!(
+        block,
+        BlockId::Lava | BlockId::Glowstone | BlockId::RustStoneLampLit
+    );
+    let center_block = if self_lit { 1.0 } else { center_cell.2 };
 
     let (a, (ao_a, sky_a, blk_a), b, (ao_b, sky_b, blk_b), c, (ao_c, sky_c, blk_c), d, (ao_d, sky_d, blk_d)) = match face {
         Face::Top => (
@@ -254,6 +254,12 @@ pub(super) fn emit_face(
             c011, vertex_light_and_ao(center_sky, center_block, sample_cell(-1,0, 1), sample_cell(-1, 1,0), sample_cell(-1, 1, 1)),
             c010, vertex_light_and_ao(center_sky, center_block, sample_cell(-1,0,-1), sample_cell(-1, 1,0), sample_cell(-1, 1,-1)),
         ),
+    };
+
+    let (blk_a, blk_b, blk_c, blk_d) = if self_lit {
+        (1.0, 1.0, 1.0, 1.0)
+    } else {
+        (blk_a, blk_b, blk_c, blk_d)
     };
 
     let va = Vertex { pos: a, uv: (0.0, 1.0), ao: shade * ao_a, sky_light: sky_a, block_light: blk_a };

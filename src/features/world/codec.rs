@@ -1,5 +1,5 @@
-//! Binary world save/load serialization (`RUSTCRAFT1`..`RUSTCRAFT8`) and checked slice readers.
-//! Serializes chunks, overrides, fluids, tile entities, and saved player stats.
+//! Binary world save/load serialization (`RUSTCRAFT1`..`RUSTCRAFT9`) and checked slice readers.
+//! Serializes chunks, overrides, fluids, tile entities, saved player stats, and dimension/portal data.
 
 use std::collections::HashMap;
 
@@ -10,14 +10,16 @@ use crate::features::player::{GameMode, ItemStack, SavedPlayerData};
 use super::biome::WorldGeneratorType;
 use super::chunk::Chunk;
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
+use super::dimension::DimensionId;
+use super::portals::{PortalAxis, PortalFrame, PortalLink};
 use super::tile_entity::{ChestData, FurnaceData};
 use super::world_state::World;
 
 impl World {
     pub fn save(&self, path: &str) -> Result<(), String> {
-        crate::log_info!("SAVE", "Serializing world '{}' (seed: {}, mode: {:?}, type: {:?}, chunks: {}, chests: {}, furnaces: {}) to '{}'", self.name, self.seed, self.gamemode, self.generator_type, self.chunks.len(), self.chests.len(), self.furnaces.len(), path);
+        crate::log_info!("SAVE", "Serializing world '{}' (seed: {}, mode: {:?}, type: {:?}, dim: {:?}, chunks: {}, portals: {}) to '{}'", self.name, self.seed, self.gamemode, self.generator_type, self.active_dimension, self.chunks.len(), self.portals.len(), path);
         let mut bytes = Vec::with_capacity(32 + self.chunks.len() * 4);
-        bytes.extend_from_slice(b"RUSTCRAFT8");
+        bytes.extend_from_slice(b"RUSTCRAFT9");
         bytes.extend_from_slice(&self.seed.to_le_bytes());
         bytes.push(match self.gamemode { GameMode::Survival => 0, GameMode::Creative => 1 });
         bytes.push(match self.generator_type { WorldGeneratorType::Default => 0, WorldGeneratorType::Superflat => 1 });
@@ -94,6 +96,63 @@ impl World {
             }
         }
 
+        // Version 9: multi-dimension state, other_dim storage, and seamless portals
+        bytes.push(self.active_dimension.to_u8());
+        bytes.push(self.other_dim.dimension.to_u8());
+
+        bytes.extend_from_slice(&(self.other_dim.chunks.len() as u32).to_le_bytes());
+        for chunk in self.other_dim.chunks.values() {
+            bytes.extend_from_slice(&chunk.cx.to_le_bytes());
+            bytes.extend_from_slice(&chunk.cz.to_le_bytes());
+            bytes.extend_from_slice(&(chunk.blocks.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&chunk.blocks);
+        }
+
+        bytes.extend_from_slice(&(self.other_dim.fluid_levels.len() as u32).to_le_bytes());
+        for (pos, &level) in &self.other_dim.fluid_levels {
+            push_pos(&mut bytes, pos);
+            bytes.push(level);
+        }
+
+        bytes.extend_from_slice(&(self.other_dim.chests.len() as u32).to_le_bytes());
+        for (pos, chest) in &self.other_dim.chests {
+            push_pos(&mut bytes, pos);
+            for item in &chest.items { push_item(&mut bytes, item); }
+        }
+
+        bytes.extend_from_slice(&(self.other_dim.furnaces.len() as u32).to_le_bytes());
+        for (pos, furnace) in &self.other_dim.furnaces {
+            push_pos(&mut bytes, pos);
+            for s in [&furnace.input, &furnace.fuel, &furnace.output] { push_item(&mut bytes, s); }
+            for f in [furnace.burn_time_remaining, furnace.burn_time_total, furnace.cook_progress] {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+
+        let other_override_count: usize = self.other_dim.block_overrides.values().map(HashMap::len).sum();
+        bytes.extend_from_slice(&(other_override_count as u32).to_le_bytes());
+        for overrides in self.other_dim.block_overrides.values() {
+            for (pos, &block) in overrides {
+                push_pos(&mut bytes, pos);
+                bytes.push(block);
+            }
+        }
+
+        bytes.extend_from_slice(&self.next_portal_id.to_le_bytes());
+        bytes.extend_from_slice(&(self.portals.len() as u32).to_le_bytes());
+        let push_frame = |b: &mut Vec<u8>, f: &PortalFrame| {
+            b.push(f.dimension.to_u8());
+            push_pos(b, &f.origin);
+            b.extend_from_slice(&f.width.to_le_bytes());
+            b.extend_from_slice(&f.height.to_le_bytes());
+            b.push(f.axis.to_u8());
+        };
+        for link in &self.portals {
+            bytes.extend_from_slice(&link.id.to_le_bytes());
+            push_frame(&mut bytes, &link.overworld);
+            push_frame(&mut bytes, &link.rether);
+        }
+
         std::fs::write(path, bytes).map_err(|e| format!("failed to save world: {e}"))
     }
 
@@ -105,7 +164,7 @@ impl World {
         let version = match format {
             b"RUSTCRAFT1" => 1, b"RUSTCRAFT2" => 2, b"RUSTCRAFT3" => 3,
             b"RUSTCRAFT4" => 4, b"RUSTCRAFT5" => 5, b"RUSTCRAFT6" => 6,
-            b"RUSTCRAFT7" => 7, b"RUSTCRAFT8" => 8,
+            b"RUSTCRAFT7" => 7, b"RUSTCRAFT8" => 8, b"RUSTCRAFT9" => 9,
             _ => return Err("unknown world file format".to_owned()),
         };
 
@@ -145,6 +204,11 @@ impl World {
         world.gamemode = gamemode;
         world.generator_type = generator_type;
         world.player_position = player_position;
+        if version >= 9 {
+            world.chunks.clear();
+            world.torches.clear();
+            world.ruststone_lights.clear();
+        }
 
         for _ in 0..chunk_count {
             let (cx, cz, block_len) = (read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_u32(&mut cursor)? as usize);
@@ -152,7 +216,9 @@ impl World {
                 return Err("invalid chunk data length in world file".to_owned());
             }
             let blocks = read_bytes(&bytes, &mut cursor, block_len)?.to_vec();
-            world.chunks.insert((cx, cz), Chunk::new(cx, cz, blocks, true));
+            let chunk = Chunk::new(cx, cz, blocks, true);
+            world.index_chunk_lights(&chunk);
+            world.chunks.insert((cx, cz), chunk);
         }
 
         if version >= 3 {
@@ -256,7 +322,74 @@ impl World {
                 }
             }
         }
-        crate::log_info!("SAVE", "Successfully loaded world '{}' (seed: {}, mode: {:?}, chunks: {}, chests: {}, furnaces: {})", world.name, world.seed, world.gamemode, world.chunks.len(), world.chests.len(), world.furnaces.len());
+        if version >= 9 && bytes.len() > cursor {
+            world.active_dimension = DimensionId::from_u8(read_bytes(&bytes, &mut cursor, 1)?[0]);
+            world.other_dim.dimension = DimensionId::from_u8(read_bytes(&bytes, &mut cursor, 1)?[0]);
+
+            let other_chunk_count = read_u32(&mut cursor)? as usize;
+            for _ in 0..other_chunk_count {
+                let (cx, cz, block_len) = (read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_u32(&mut cursor)? as usize);
+                if block_len != expected_len {
+                    return Err("invalid other_dim chunk data length in world file".to_owned());
+                }
+                let blocks = read_bytes(&bytes, &mut cursor, block_len)?.to_vec();
+                let chunk = Chunk::new(cx, cz, blocks, true);
+                world.other_dim.index_chunk_lights(&chunk);
+                world.other_dim.chunks.insert((cx, cz), chunk);
+            }
+
+            let other_fluid_count = read_u32(&mut cursor)? as usize;
+            for _ in 0..other_fluid_count {
+                let pos = IVec3::new(read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_i32(&mut cursor)?);
+                let level = read_bytes(&bytes, &mut cursor, 1)?[0].clamp(1, 8);
+                world.other_dim.fluid_levels.insert(pos, level);
+            }
+
+            let other_chest_count = read_u32(&mut cursor)? as usize;
+            for _ in 0..other_chest_count {
+                let pos = IVec3::new(read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_i32(&mut cursor)?);
+                let mut chest = ChestData::new();
+                for slot in &mut chest.items { *slot = read_item(&mut cursor); }
+                world.other_dim.chests.insert(pos, chest);
+            }
+
+            let other_furnace_count = read_u32(&mut cursor)? as usize;
+            for _ in 0..other_furnace_count {
+                let pos = IVec3::new(read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_i32(&mut cursor)?);
+                let mut furnace = FurnaceData::new();
+                for slot in [&mut furnace.input, &mut furnace.fuel, &mut furnace.output] { *slot = read_item(&mut cursor); }
+                furnace.burn_time_remaining = read_f32(&mut cursor)?;
+                furnace.burn_time_total = read_f32(&mut cursor)?;
+                furnace.cook_progress = read_f32(&mut cursor)?;
+                world.other_dim.furnaces.insert(pos, furnace);
+            }
+
+            let other_override_count = read_u32(&mut cursor)? as usize;
+            for _ in 0..other_override_count {
+                let pos = IVec3::new(read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_i32(&mut cursor)?);
+                let block = read_bytes(&bytes, &mut cursor, 1)?[0];
+                let (cx, cz, _, _) = Self::world_to_chunk(pos.x, pos.z);
+                world.other_dim.block_overrides.entry((cx, cz)).or_default().insert(pos, block);
+            }
+
+            world.next_portal_id = read_u32(&mut cursor)?;
+            let portal_count = read_u32(&mut cursor)? as usize;
+            for _ in 0..portal_count {
+                let id = read_u32(&mut cursor)?;
+                let read_frame = |c: &mut usize| -> Result<PortalFrame, String> {
+                    let dim = DimensionId::from_u8(read_bytes(&bytes, c, 1)?[0]);
+                    let origin = IVec3::new(read_i32(c)?, read_i32(c)?, read_i32(c)?);
+                    let width = read_i32(c)?;
+                    let height = read_i32(c)?;
+                    let axis = PortalAxis::from_u8(read_bytes(&bytes, c, 1)?[0]);
+                    Ok(PortalFrame { dimension: dim, origin, width, height, axis })
+                };
+                let overworld = read_frame(&mut cursor)?;
+                let rether = read_frame(&mut cursor)?;
+                world.portals.push(PortalLink { id, overworld, rether });
+            }
+        }
+        crate::log_info!("SAVE", "Successfully loaded world '{}' (seed: {}, mode: {:?}, dim: {:?}, chunks: {}, portals: {})", world.name, world.seed, world.gamemode, world.active_dimension, world.chunks.len(), world.portals.len());
         Ok(world)
     }
 }

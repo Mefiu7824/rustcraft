@@ -350,6 +350,30 @@ impl RustCraftApp {
                 spawn_pos.z
             );
             self.consume_selected_hotbar_one();
+        } else if BlockId::from_u8(selected_block_id) == BlockId::FlintAndSteel
+            && targeted_block == BlockId::Obsidian
+        {
+            let ignite_pos = hit.block_pos + hit.normal;
+            let sound_pos = Vec3::new(
+                ignite_pos.x as f32 + 0.5,
+                ignite_pos.y as f32 + 0.5,
+                ignite_pos.z as f32 + 0.5,
+            );
+            if self.world.try_ignite_portal(ignite_pos).is_some() {
+                self.play_world_sound_varied(crate::audio::SoundId::UiClick, sound_pos, 1.0);
+                self.particles.spawn_portal_burst(sound_pos);
+                self.hand_animation = 1.0;
+                if self.player.gamemode == GameMode::Survival {
+                    let selected = self.player.selected_hotbar_slot as usize;
+                    if let Some(stack) = &mut self.player.inventory.hotbar[selected] {
+                        if stack.block == BlockId::FlintAndSteel && stack.damage(1) {
+                            self.player.inventory.hotbar[selected] = None;
+                            self.audio
+                                .play_sound(crate::audio::SoundId::ToolBreak, 1.0, 1.0);
+                        }
+                    }
+                }
+            }
         } else {
             self.try_place_selected_block(hit.block_pos + hit.normal, selected_block_id);
         }

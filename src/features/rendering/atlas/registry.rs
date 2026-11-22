@@ -1,6 +1,7 @@
-//! Procedural texture ID enum, array-layer mapping, and `TextureAtlas` registry (`222` built-ins + `34` mod slots).
+//! Procedural texture ID enum, array-layer mapping, and `TextureAtlas` registry (`229` built-ins + `27` mod slots).
 
 use super::types::{speckled, Texture};
+use super::rether::{flint_and_steel, glowstone, rether_bricks, rether_quartz, rether_quartz_ore, retherrack, soul_sand};
 use super::terrain::{bedrock, dirt, grass_side, grass_side_autumn, grass_side_cherry, grass_side_savanna, grass_side_swamp, grass_side_taiga, grass_top, grass_top_autumn, grass_top_cherry, grass_top_savanna, grass_top_swamp, grass_top_taiga, lava, mud, sand, snow, stone, water};
 use super::terrain_mineral::{clay, cobblestone, gravel, mossy_cobblestone, obsidian, sandstone_bottom, sandstone_side, sandstone_top, smooth_stone};
 use super::foliage::{autumn_leaves, cactus_side, cactus_top, cherry_leaves, kelp_texture, leaves, leaves_savanna, leaves_swamp, sapling, seagrass_texture, snow_leaves, wood_side, wood_top};
@@ -24,18 +25,18 @@ pub enum TextureRenderPass {
     Transparent,
 }
 
-pub const BUILTIN_TEXTURE_COUNT: usize = 222;
+pub const BUILTIN_TEXTURE_COUNT: usize = 229;
 /// Must satisfy: BUILTIN_TEXTURE_COUNT + CUSTOM_TEXTURE_LAYERS <= 256
 /// (wgpu minimum guaranteed max_texture_array_layers on all Vulkan adapters).
-/// 222 + 34 = 256 exactly.
-pub const CUSTOM_TEXTURE_LAYERS: u32 = 34;
+/// 229 + 27 = 256 exactly.
+pub const CUSTOM_TEXTURE_LAYERS: u32 = 27;
 
 macro_rules! define_builtin_textures {
     (|$fancy:ident| $(($layer:literal, $variant:ident, $gen:expr)),* $(,)?) => {
         #[derive(Copy, Clone, Debug, PartialEq, Eq)]
         pub enum TextureId {
             $($variant,)*
-            /// Custom modded texture (index 0..=33)
+            /// Custom modded texture (index 0..=26)
             Custom(u8),
         }
 
@@ -329,6 +330,13 @@ define_builtin_textures! {
     (219, IronArmor, iron_armor()),
     (220, GoldArmor, gold_armor()),
     (221, DiamondArmor, diamond_armor()),
+    (222, Retherrack, retherrack()),
+    (223, RetherBricks, rether_bricks()),
+    (224, Glowstone, glowstone()),
+    (225, SoulSand, soul_sand()),
+    (226, RetherQuartzOre, rether_quartz_ore()),
+    (227, RetherQuartz, rether_quartz()),
+    (228, FlintAndSteel, flint_and_steel()),
 }
 
 impl TextureId {
@@ -357,7 +365,9 @@ impl TextureId {
             | Self::Sapling
             | Self::Kelp
             | Self::Seagrass
-            | Self::DriedKelp => TextureRenderPass::Cutout,
+            | Self::DriedKelp
+            | Self::RetherQuartz
+            | Self::FlintAndSteel => TextureRenderPass::Cutout,
             _ => TextureRenderPass::Opaque,
         }
     }

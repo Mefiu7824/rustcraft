@@ -143,6 +143,45 @@ pub(super) fn draw_block_or_misc_icon(g: &mut IconGrid<'_>, block: BlockId) {
                 }
             }
         }
+        BlockId::RetherQuartz => {
+            let (hi, base, sh) = (pack_color(0.99, 0.98, 0.95), pack_color(0.88, 0.85, 0.80), pack_color(0.66, 0.61, 0.56));
+            for ly in 3..=12 {
+                for lx in 4..=11 {
+                    if (lx as f32 - 7.5).abs() * 1.1 + (ly as f32 - 7.5).abs() * 0.85 <= 5.0 {
+                        let col = if lx <= 6 && ly <= 6 { hi } else if lx >= 9 || ly >= 10 { sh } else { base };
+                        g.px(lx, ly, col);
+                    }
+                }
+            }
+        }
+        BlockId::FlintAndSteel => {
+            let (steel_hi, steel, flint_col, spark) = (
+                pack_color(0.90, 0.92, 0.96),
+                pack_color(0.60, 0.62, 0.66),
+                pack_color(0.22, 0.22, 0.25),
+                pack_color(1.00, 0.72, 0.18),
+            );
+            for i in 0..7 {
+                let sx = 4 + i / 2;
+                let sy = 4 + i;
+                g.px(sx, sy, if i % 2 == 0 { steel_hi } else { steel });
+                g.px(sx + 1, sy, steel);
+            }
+            for ly in 4..=6 {
+                for lx in 6..=9 {
+                    g.px(lx, ly, steel_hi);
+                }
+            }
+            for ly in 9..=12 {
+                for lx in 9..=12 {
+                    if (lx - 9) + (ly - 9) <= 4 {
+                        g.px(lx, ly, flint_col);
+                    }
+                }
+            }
+            g.px(8, 8, spark);
+            g.px(9, 7, spark);
+        }
         BlockId::Bed => {
             let (wood, white, red, red_sh, frame) = (
                 pack_color(0.45, 0.28, 0.12),

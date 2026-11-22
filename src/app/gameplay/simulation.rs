@@ -56,6 +56,17 @@ impl RustCraftApp {
             self.settings.render_distance,
             &remote_mob_centers,
         );
+        self.world.update_portal_streaming(self.camera.position);
+        if self.settings.particles && !self.world.portals.is_empty() {
+            let dim = self.world.active_dimension;
+            for link in &self.world.portals {
+                let frame = link.frame_for(dim);
+                if (frame.center() - self.camera.position).length_sq() <= 24.0 * 24.0 {
+                    self.particles
+                        .spawn_portal_rim(frame.quad_corners(), self.total_time);
+                }
+            }
+        }
         let world_io_dur = world_update_start.map(|t| t.elapsed()).unwrap_or_default();
 
         let hand_speed = if self.fly_mode {
@@ -325,7 +336,8 @@ impl RustCraftApp {
         self.world.update_furnaces(dt);
         self.particles.update(dt);
 
-        if let Some(strike) = self.world.update_weather(dt, self.camera.position) {
+        if self.world.active_dimension == crate::world::DimensionId::Overworld {
+            if let Some(strike) = self.world.update_weather(dt, self.camera.position) {
             let strike_pos = strike.pos;
             let dist = (strike_pos - self.camera.position).length();
             if dist < 45.0 {
@@ -363,6 +375,7 @@ impl RustCraftApp {
                 strike_pos.z,
                 dist
             );
+            }
         }
     }
 }

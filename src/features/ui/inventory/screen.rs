@@ -1,12 +1,15 @@
 //! Renderowanie ekranu ekwipunku w trybach Creative i Survival, księgi receptur oraz podpowiedzi.
 
+use crate::core::i18n::{current_language, Language};
 use crate::features::blocks::BlockId;
 use crate::features::player::{GameMode, ItemStack, Player, RecipeBook};
 use crate::features::ui::draw::{draw_cursor_pointer, fill_rect, pack_color};
 use crate::features::ui::widgets::{Grid, Rect, UiCanvas};
 
 use super::icons::draw_item_icon;
-use super::layout::{creative_tab_blocks, InventoryLayout, InventorySlotTarget, CREATIVE_TABS};
+use super::layout::{
+    creative_tab_label, filter_creative_blocks, InventoryLayout, InventorySlotTarget, CREATIVE_TABS,
+};
 use super::preview::{draw_armor_and_offhand_slots, draw_player_inventory_preview, draw_player_vitals_panel};
 
 pub fn draw_trash_icon(buffer: &mut [u32], buf_w: usize, buf_h: usize, x: i32, y: i32) {
@@ -87,19 +90,23 @@ fn draw_crafting_2x2_slots(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_creative_screen(
     ui: &mut UiCanvas<'_>,
     layout: &InventoryLayout,
     player: &Player,
     hovered_slot: Option<InventorySlotTarget>,
     recipes: &RecipeBook,
+    creative_search: &str,
+    creative_search_focused: bool,
     mouse_pos: Option<(f32, f32)>,
     is_gamepad_active: bool,
 ) {
     let start_x = layout.start_x;
     let start_y = layout.start_y;
     let tabs_grid = layout.creative_tabs_grid();
-    for (i, &label) in CREATIVE_TABS.iter().enumerate() {
+    for i in 0..CREATIVE_TABS.len() {
+        let label = creative_tab_label(i);
         let tab_rect = tabs_grid.slot(i);
         let is_active = player.creative_tab == i;
         let is_hovered = hovered_slot == Some(InventorySlotTarget::CreativeTab(i));
@@ -140,17 +147,77 @@ fn draw_creative_screen(
     ui.bevel_border(win_rect, 3, pack_color(0.38, 0.38, 0.42), pack_color(0.05, 0.05, 0.06));
 
     if player.creative_tab < CREATIVE_TABS.len() - 1 {
-        let title = match player.creative_tab {
-            0 => "BUILDING BLOCKS",
-            1 => "TOOLS & COMBAT",
-            2 => "RUSTSTONE & MECHANISMS",
-            3 => "FARMING & CROPS",
-            4 => "ALL ITEMS & BLOCKS",
-            _ => "",
+        let has_query = !creative_search.trim().is_empty();
+        let lang = current_language();
+        let title = if has_query {
+            match lang {
+                Language::Polish => "WYNIKI WYSZUKIWANIA",
+                Language::English => "SEARCH RESULTS",
+            }
+        } else {
+            match (lang, player.creative_tab) {
+                (Language::Polish, 0) => "BLOKI BUDOWLANE",
+                (Language::Polish, 1) => "NARZEDZIA I WALKA",
+                (Language::Polish, 2) => "RDZAWNIK I MECHANIZMY",
+                (Language::Polish, 3) => "ROLNICTWO I UPRAWY",
+                (Language::Polish, 4) => "WSZYSTKIE BLOKI I PRZEDMIOTY",
+                (Language::English, 0) => "BUILDING BLOCKS",
+                (Language::English, 1) => "TOOLS & COMBAT",
+                (Language::English, 2) => "RUSTSTONE & MECHANISMS",
+                (Language::English, 3) => "FARMING & CROPS",
+                (Language::English, 4) => "ALL ITEMS & BLOCKS",
+                _ => "",
+            }
         };
-        ui.text_white(title, start_x + 18, start_y + 14, 2, 1);
+        ui.text_white(title, start_x + 18, start_y + 16, 1, 1);
 
-        let blocks = creative_tab_blocks(player.creative_tab);
+        let search_rect = layout.creative_search_rect();
+        let search_hovered = hovered_slot == Some(InventorySlotTarget::CreativeSearchBox);
+        let search_border = if creative_search_focused {
+            pack_color(1.0, 0.85, 0.3)
+        } else if search_hovered {
+            pack_color(0.65, 0.65, 0.75)
+        } else {
+            pack_color(0.35, 0.38, 0.45)
+        };
+        ui.fill(search_rect, pack_color(0.10, 0.11, 0.14));
+        ui.bevel_border(search_rect, 1, search_border, pack_color(0.18, 0.20, 0.24));
+        let text_y = search_rect.y + (search_rect.h - 7) / 2;
+        if creative_search.is_empty() {
+            let placeholder = match lang {
+                Language::Polish => "SZUKAJ...",
+                Language::English => "SEARCH...",
+            };
+            if creative_search_focused {
+                ui.text("_", search_rect.x + 7, text_y, 1, 1, pack_color(1.0, 0.95, 0.35));
+                ui.text(placeholder, search_rect.x + 15, text_y, 1, 1, pack_color(0.48, 0.50, 0.58));
+            } else {
+                ui.text(placeholder, search_rect.x + 7, text_y, 1, 1, pack_color(0.48, 0.50, 0.58));
+            }
+        } else {
+            let visible_q: String = creative_search.chars().rev().take(24).collect::<Vec<_>>().into_iter().rev().collect();
+            let display_q = if creative_search_focused {
+                format!("{}_", visible_q)
+            } else {
+                visible_q
+            };
+            ui.text(&display_q, search_rect.x + 7, text_y, 1, 1, pack_color(1.0, 0.95, 0.4));
+        }
+
+        if !creative_search.trim().is_empty() {
+            let clear_rect = layout.creative_search_clear_rect();
+            let clear_hovered = hovered_slot == Some(InventorySlotTarget::CreativeSearchClear);
+            let clear_bg = if clear_hovered {
+                pack_color(0.48, 0.18, 0.18)
+            } else {
+                pack_color(0.24, 0.14, 0.14)
+            };
+            ui.fill(clear_rect, clear_bg);
+            ui.bevel_border(clear_rect, 1, pack_color(0.65, 0.30, 0.30), pack_color(0.14, 0.08, 0.08));
+            ui.text_centered_x("X", clear_rect.center_x(), text_y, 1, 1, pack_color(1.0, 0.75, 0.75));
+        }
+
+        let blocks = filter_creative_blocks(player.creative_tab, creative_search);
         let total_rows = (blocks.len() + 8) / 9;
         let max_scroll = total_rows.saturating_sub(4);
         let scroll_row = player.creative_scroll.min(max_scroll);
@@ -167,6 +234,13 @@ fn draw_creative_screen(
             } else {
                 ui.inventory_slot(cell, None, false, Some(pack_color(0.18, 0.18, 0.20)));
             }
+        }
+        if blocks.is_empty() {
+            let empty_msg = match lang {
+                Language::Polish => "BRAK WYNIKOW",
+                Language::English => "NO MATCHES",
+            };
+            ui.text_centered_x(empty_msg, start_x + 193, start_y + 108, 1, 1, pack_color(0.65, 0.65, 0.72));
         }
 
         let sb_x = start_x + 404;
@@ -267,6 +341,7 @@ fn draw_creative_screen(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw_inventory_screen(
     buffer: &mut [u32],
     width: usize,
@@ -279,6 +354,8 @@ pub fn draw_inventory_screen(
     recipe_book_open: bool,
     recipe_book_scroll: usize,
     recipe_book_status: Option<&str>,
+    creative_search: &str,
+    creative_search_focused: bool,
     mouse_pos: Option<(f32, f32)>,
     is_gamepad_active: bool,
 ) {
@@ -290,7 +367,17 @@ pub fn draw_inventory_screen(
     let start_y = layout.start_y;
 
     if player.gamemode == GameMode::Creative {
-        draw_creative_screen(&mut ui, &layout, player, hovered_slot, recipes, mouse_pos, is_gamepad_active);
+        draw_creative_screen(
+            &mut ui,
+            &layout,
+            player,
+            hovered_slot,
+            recipes,
+            creative_search,
+            creative_search_focused,
+            mouse_pos,
+            is_gamepad_active,
+        );
     } else {
         let win_rect = Rect::new(start_x - 8, start_y, 480, 360);
         let (win_x, win_y, win_w, win_h) = (win_rect.x, win_rect.y, win_rect.w, win_rect.h);
@@ -426,7 +513,9 @@ pub fn draw_inventory_screen(
             res.map(|s| (s.block.display_name().to_string(), s.count))
         }
         InventorySlotTarget::Creative(id) => Some((BlockId::from_u8(id).display_name().to_string(), 64)),
-        InventorySlotTarget::CreativeTab(idx) => CREATIVE_TABS.get(idx).map(|t| (format!("Category: {}", t), 1)),
+        InventorySlotTarget::CreativeTab(idx) => (idx < CREATIVE_TABS.len()).then(|| (format!("Category: {}", creative_tab_label(idx)), 1)),
+        InventorySlotTarget::CreativeSearchBox => Some(("Click to search blocks & items".to_string(), 1)),
+        InventorySlotTarget::CreativeSearchClear => Some(("Clear search".to_string(), 1)),
         InventorySlotTarget::CreativeScrollUp => Some(("Scroll Up (Mouse Wheel Up)".to_string(), 1)),
         InventorySlotTarget::CreativeScrollDown => Some(("Scroll Down (Mouse Wheel Down)".to_string(), 1)),
         InventorySlotTarget::RecipeBookToggle => Some(("Open recipe book".to_string(), 1)),

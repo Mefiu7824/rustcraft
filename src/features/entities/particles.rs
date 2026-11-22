@@ -231,6 +231,58 @@ impl ParticleSystem {
         }
     }
 
+    /// Spawns violet/crimson burst particles upon portal ignition.
+    pub fn spawn_portal_burst(&mut self, pos: Vec3) {
+        let mut rng = ParticleRng::from_world_pos(pos);
+        for _ in 0..24 {
+            let vx = (rng.next_f32() - 0.5) * 3.5;
+            let vy = rng.next_f32() * 3.0 + 0.5;
+            let vz = (rng.next_f32() - 0.5) * 3.5;
+            let color = if rng.next_f32() > 0.35 {
+                [0.72, 0.20, 0.95]
+            } else {
+                [0.98, 0.45, 0.25]
+            };
+            self.particles.push(Particle {
+                pos,
+                vel: Vec3::new(vx, vy, vz),
+                color,
+                life: 0.45 + rng.next_f32() * 0.45,
+                size: 0.08 + rng.next_f32() * 0.06,
+            });
+        }
+    }
+
+    /// Spawns subtle glowing rim particles along the 4 inner edges of a seamless portal frame.
+    pub fn spawn_portal_rim(&mut self, corners: [Vec3; 4], seed_time: f32) {
+        let mut rng = ParticleRng::from_world_pos(Vec3::new(
+            corners[0].x + seed_time * 13.7,
+            corners[0].y + seed_time * 7.3,
+            corners[0].z,
+        ));
+        let edge = ((rng.next_f32() * 4.0) as usize).min(3);
+        let a = corners[edge];
+        let b = corners[(edge + 1) % 4];
+        let t = rng.next_f32();
+        let pos = a.lerp(b, t);
+        let color = if rng.next_f32() > 0.3 {
+            [0.65, 0.18, 0.92]
+        } else {
+            [0.92, 0.28, 0.68]
+        };
+        self.particles.push(Particle {
+            pos,
+            vel: Vec3::new(
+                (rng.next_f32() - 0.5) * 0.25,
+                0.35 + rng.next_f32() * 0.35,
+                (rng.next_f32() - 0.5) * 0.25,
+            ),
+            color,
+            life: 0.35 + rng.next_f32() * 0.35,
+            size: 0.055 + rng.next_f32() * 0.035,
+        });
+    }
+
     /// Advances simulation of all active particles by `dt` seconds, applying gravity and drag.
     pub fn update(&mut self, dt: f32) {
         const GRAVITY: f32 = 8.0;

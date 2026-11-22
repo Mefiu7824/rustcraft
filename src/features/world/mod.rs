@@ -6,8 +6,10 @@ mod blocks_access;
 mod chunk;
 mod codec;
 pub mod constants;
+mod dimension;
 pub mod gen;
 mod lighting;
+mod portals;
 mod redstone;
 pub mod save_meta;
 mod simulation;
@@ -17,6 +19,8 @@ pub mod tile_entity;
 pub mod weather;
 mod world_state;
 
+#[cfg(test)]
+mod portal_tests;
 #[cfg(test)]
 mod tests_simulation;
 #[cfg(test)]
@@ -30,7 +34,9 @@ pub use constants::{
     CARDINAL_OFFSETS, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z, DEFAULT_WORLD_SEED,
     MAX_BLOCK_LIGHT_RADIUS, VIEW_DISTANCE,
 };
+pub use dimension::{DimensionId, DimensionStorage};
 pub use gen::{get_biome_at, get_height_at};
+pub use portals::{PortalAxis, PortalFrame, PortalLink, PortalRenderView};
 pub use save_meta::{get_save_metadata, SaveMetadata};
 pub use storage::{
     achievement_progress_path, app_files_dir, capture_thumbnail, delete_save,

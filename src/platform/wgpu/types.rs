@@ -31,6 +31,7 @@ pub(super) struct Globals {
     pub(super) fog_color: [f32; 4],
     pub(super) sun_dir: [f32; 4],
     pub(super) moon_dir: [f32; 4],
+    pub(super) clip_plane: [f32; 4],
 }
 
 pub(super) struct GpuChunk {
@@ -54,10 +55,20 @@ pub struct VulkanContext {
     pub(super) cutout_pipeline: ::wgpu::RenderPipeline,
     pub(super) transparent_pipeline: ::wgpu::RenderPipeline,
     pub(super) sky_pipeline: ::wgpu::RenderPipeline,
+    pub(super) portal_mask_pipeline: ::wgpu::RenderPipeline,
+    pub(super) portal_depth_clear_pipeline: ::wgpu::RenderPipeline,
+    pub(super) portal_pipeline: ::wgpu::RenderPipeline,
+    pub(super) portal_cutout_pipeline: ::wgpu::RenderPipeline,
+    pub(super) portal_transparent_pipeline: ::wgpu::RenderPipeline,
+    pub(super) portal_sky_pipeline: ::wgpu::RenderPipeline,
     pub(super) bind_group: ::wgpu::BindGroup,
     pub(super) globals_buffer: ::wgpu::Buffer,
+    pub(super) portal_globals_buffers: [::wgpu::Buffer; 2],
+    pub(super) portal_bind_groups: [::wgpu::BindGroup; 2],
+    pub(super) portal_quad_buffers: [::wgpu::Buffer; 2],
     pub(super) instance_buffer: ::wgpu::Buffer,
     pub(super) chunk_buffers: HashMap<(i32, i32), GpuChunk>,
+    pub(super) portal_chunk_buffers: HashMap<(i32, i32), GpuChunk>,
     pub(super) target_view: ::wgpu::TextureView,
     pub(super) linear_depth_view: ::wgpu::TextureView,
     pub(super) depth_view: ::wgpu::TextureView,

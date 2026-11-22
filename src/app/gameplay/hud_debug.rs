@@ -280,15 +280,25 @@ impl RustCraftApp {
             );
 
             self.debug_lines[6].clear();
-            let weather_str = match self.world.weather.current_type {
-                crate::world::weather::WeatherType::Clear => "Clear",
-                crate::world::weather::WeatherType::Rain => "Rain",
-                crate::world::weather::WeatherType::Thunder => "Thunder",
+            let weather_str = if self.world.active_dimension == crate::world::DimensionId::Rether {
+                "Rether"
+            } else {
+                match self.world.weather.current_type {
+                    crate::world::weather::WeatherType::Clear => "Clear",
+                    crate::world::weather::WeatherType::Rain => "Rain",
+                    crate::world::weather::WeatherType::Thunder => "Thunder",
+                }
+            };
+            let biome_display = if self.world.active_dimension == crate::world::DimensionId::Rether {
+                "RETHER WASTES"
+            } else {
+                crate::core::i18n::t(biome_key)
             };
             let _ = write!(
                 &mut self.debug_lines[6],
-                "Biome: {} | Light: {:.0}% ({:02}:{:02}) | Weather: {}",
-                crate::core::i18n::t(biome_key),
+                "Dim: {} | Biome: {} | Light: {:.0}% ({:02}:{:02}) | Weather: {}",
+                self.world.active_dimension.name(),
+                biome_display,
                 self.world.sunlight_factor() * 100.0,
                 hours,
                 minutes,

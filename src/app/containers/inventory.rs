@@ -45,6 +45,30 @@ impl RustCraftApp {
 
         self.world.update_furnaces(dt);
 
+        let in_creative_catalog = self.player.gamemode == GameMode::Creative
+            && self.player.creative_tab < crate::ui::CREATIVE_TABS.len() - 1;
+
+        if in_creative_catalog && self.creative_search_focused {
+            let mut search_changed = false;
+            for &ch in &input.typed_chars {
+                if !ch.is_control() && self.creative_search.chars().count() < 24 {
+                    self.creative_search.push(ch);
+                    search_changed = true;
+                }
+            }
+            if input.key_backspace && !self.prev_backspace_down {
+                self.creative_search.pop();
+                search_changed = true;
+            }
+            if input.key_del && !self.prev_del_down {
+                self.creative_search.clear();
+                search_changed = true;
+            }
+            if search_changed {
+                self.player.creative_scroll = 0;
+            }
+        }
+
         let unlocked_recipe_indices = self.recipe_book.unlocked_recipe_indices(&self.achievements);
         if self.crafting_table_open
             && self.player.gamemode != GameMode::Creative
@@ -57,10 +81,11 @@ impl RustCraftApp {
             } else {
                 self.recipe_book_scroll = self.recipe_book_scroll.saturating_sub(1);
             }
-        } else if self.player.gamemode == GameMode::Creative
-            && self.player.creative_tab < crate::ui::CREATIVE_TABS.len() - 1
-        {
-            let blocks = crate::ui::inventory_ui::creative_tab_blocks(self.player.creative_tab);
+        } else if in_creative_catalog {
+            let blocks = crate::ui::filter_creative_blocks(
+                self.player.creative_tab,
+                &self.creative_search,
+            );
             let total_rows = (blocks.len() + 8) / 9;
             let max_scroll = total_rows.saturating_sub(4);
             if input.scroll_delta < 0.0 {
@@ -72,11 +97,17 @@ impl RustCraftApp {
             self.cycle_hotbar_scroll(input);
         }
 
-        if self.is_close_container_pressed(input) {
+        let should_close = if in_creative_catalog && self.creative_search_focused {
+            (input.key_escape && !self.prev_escape_down) || input.gp_east_just_pressed
+        } else {
+            self.is_close_container_pressed(input)
+        };
+        if should_close {
             self.player.inventory.return_crafting_items();
             if self.player.gamemode == GameMode::Creative {
                 self.player.inventory.held_item = None;
             }
+            self.creative_search_focused = false;
             self.crafting_table_open = false;
             self.recipe_book_open = false;
             self.recipe_book_status = None;
@@ -95,7 +126,14 @@ impl RustCraftApp {
         let mut inv_hovered_target = if self.is_gamepad_active && !mouse_moved {
             None
         } else {
-            mouse_pos.and_then(|(mx, my)| layout.find_slot_at(mx as i32, my as i32, &self.player))
+            mouse_pos.and_then(|(mx, my)| {
+                layout.find_slot_at_with_search(
+                    mx as i32,
+                    my as i32,
+                    &self.player,
+                    &self.creative_search,
+                )
+            })
         };
         if self.crafting_table_open
             && self.player.gamemode != GameMode::Creative
@@ -114,8 +152,9 @@ impl RustCraftApp {
             }
         }
 
-        for i in 0..10 {
-            if input.key_digits[i] && !self.prev_key_digits[i] {
+        if !(in_creative_catalog && self.creative_search_focused) {
+            for i in 0..10 {
+                if input.key_digits[i] && !self.prev_key_digits[i] {
                 if let Some(target) = inv_hovered_target {
                     match target {
                         InventorySlotTarget::Creative(id) => {
@@ -144,6 +183,7 @@ impl RustCraftApp {
                             );
                         }
                         _ => {}
+                    }
                     }
                 }
             }
@@ -297,6 +337,8 @@ impl RustCraftApp {
                 self.audio
                     .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                 self.handle_inventory_primary_click(target, click_left, input.key_shift);
+            } else if click_left {
+                self.creative_search_focused = false;
             }
         }
 
@@ -310,6 +352,8 @@ impl RustCraftApp {
             self.recipe_book_open,
             self.recipe_book_scroll,
             self.recipe_book_status,
+            &self.creative_search,
+            self.creative_search_focused,
             mouse_pos,
             self.is_gamepad_active,
         );
@@ -321,7 +365,21 @@ impl RustCraftApp {
         click_left: bool,
         shift_held: bool,
     ) {
+        if !matches!(
+            target,
+            InventorySlotTarget::CreativeSearchBox | InventorySlotTarget::CreativeSearchClear
+        ) {
+            self.creative_search_focused = false;
+        }
         match target {
+            InventorySlotTarget::CreativeSearchBox => {
+                self.creative_search_focused = true;
+            }
+            InventorySlotTarget::CreativeSearchClear => {
+                self.creative_search.clear();
+                self.player.creative_scroll = 0;
+                self.creative_search_focused = true;
+            }
             InventorySlotTarget::CreativeTab(tab_idx) => {
                 self.player.creative_tab = tab_idx;
                 self.player.creative_scroll = 0;
@@ -330,8 +388,10 @@ impl RustCraftApp {
                 self.player.creative_scroll = self.player.creative_scroll.saturating_sub(1);
             }
             InventorySlotTarget::CreativeScrollDown => {
-                let blocks =
-                    crate::ui::inventory_ui::creative_tab_blocks(self.player.creative_tab);
+                let blocks = crate::ui::filter_creative_blocks(
+                    self.player.creative_tab,
+                    &self.creative_search,
+                );
                 let total_rows = (blocks.len() + 8) / 9;
                 let max_scroll = total_rows.saturating_sub(4);
                 self.player.creative_scroll = (self.player.creative_scroll + 1).min(max_scroll);

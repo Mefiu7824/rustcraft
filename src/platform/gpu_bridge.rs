@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use crate::core::math::{Mat4, Vec3};
 use crate::features::meshing::Triangle;
 use crate::features::rendering::atlas::TextureAtlas;
+use crate::features::world::PortalRenderView;
 
 /// Target-agnostic handle to an optional WGPU hardware world renderer.
 pub struct GpuBridge {
@@ -250,6 +251,20 @@ impl GpuBridge {
         }
     }
 
+    pub fn swap_dimension_buffers(&mut self) {
+        #[cfg(all(
+            not(target_arch = "wasm32"),
+            not(target_arch = "powerpc"),
+            not(target_os = "vita"),
+            not(target_os = "xbox360"),
+            not(target_os = "xenon"),
+            not(feature = "xbox360")
+        ))]
+        if let Some(vk) = self.inner.as_mut() {
+            vk.swap_dimension_buffers();
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn render_world(
         &mut self,
@@ -269,6 +284,13 @@ impl GpuBridge {
         day_fraction: f32,
         sun_dir: Vec3,
         sky_colors: ([f32; 3], [f32; 3], [f32; 3]),
+        is_rether: bool,
+        portal_views: &[PortalRenderView],
+        portal_mesh_cache: &HashMap<(i32, i32), Vec<Triangle>>,
+        portal_loaded_keys: &[(i32, i32)],
+        portal_dirty_keys: &HashSet<(i32, i32)>,
+        portal_visible_keys: &[(i32, i32)],
+        portal_chunk_spawn_times: &HashMap<(i32, i32), f32>,
         out_pixels: &mut [u32],
         out_depths: &mut [f32],
     ) -> bool {
@@ -298,6 +320,13 @@ impl GpuBridge {
                 day_fraction,
                 sun_dir,
                 sky_colors,
+                is_rether,
+                portal_views,
+                portal_mesh_cache,
+                portal_loaded_keys,
+                portal_dirty_keys,
+                portal_visible_keys,
+                portal_chunk_spawn_times,
                 out_pixels,
                 out_depths,
             );
@@ -328,6 +357,13 @@ impl GpuBridge {
             day_fraction,
             sun_dir,
             sky_colors,
+            is_rether,
+            portal_views,
+            portal_mesh_cache,
+            portal_loaded_keys,
+            portal_dirty_keys,
+            portal_visible_keys,
+            portal_chunk_spawn_times,
             out_pixels,
             out_depths,
         );

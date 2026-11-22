@@ -13,6 +13,8 @@ use crate::features::player::{GameMode, SavedPlayerData};
 use super::biome::WorldGeneratorType;
 use super::chunk::Chunk;
 use super::constants::DEFAULT_WORLD_SEED;
+use super::dimension::{DimensionId, DimensionStorage};
+use super::portals::PortalLink;
 use super::tile_entity::{ChestData, FurnaceData};
 use super::weather::WeatherState;
 
@@ -27,6 +29,10 @@ pub struct World {
     pub name: String,
     pub gamemode: GameMode,
     pub generator_type: WorldGeneratorType,
+    pub active_dimension: DimensionId,
+    pub other_dim: Box<DimensionStorage>,
+    pub portals: Vec<PortalLink>,
+    pub(super) next_portal_id: u32,
     pub chunks: HashMap<(i32, i32), Chunk>,
     pub(super) block_overrides: HashMap<(i32, i32), HashMap<IVec3, u8>>,
     pub(super) pending_network_changes: HashMap<IVec3, u8>,
@@ -48,8 +54,8 @@ pub struct World {
     pub primed_tnts: Vec<PrimedTnt>,
     pub weather: WeatherState,
     #[allow(dead_code)]
-    pub(super) chunk_req_tx: Option<Sender<(i32, i32, u32, WorldGeneratorType)>>,
-    pub(super) chunk_res_rx: Option<Mutex<Receiver<Chunk>>>,
+    pub(super) chunk_req_tx: Option<Sender<(i32, i32, u32, WorldGeneratorType, DimensionId)>>,
+    pub(super) chunk_res_rx: Option<Mutex<Receiver<(DimensionId, Chunk)>>>,
     pub(super) pending_chunks: HashSet<(i32, i32)>,
     pub(super) last_stream_regions: Vec<(i32, i32, i32, i32)>,
 }
@@ -67,6 +73,7 @@ pub(super) fn ruststone_light_params(b: BlockId) -> Option<(f32, f32)> {
         BlockId::RustStoneBlock => Some((9.0, 0.8)),
         BlockId::RustStoneLampLit => Some((14.0, 1.0)),
         BlockId::RustStoneWireLit => Some((7.0, 0.65)),
+        BlockId::Glowstone => Some((15.0, 1.0)),
         _ => None,
     }
 }
@@ -77,6 +84,25 @@ impl World {
 
     pub fn new() -> Self {
         Self::new_with_seed(DEFAULT_WORLD_SEED)
+    }
+
+    /// O(1) swap between `active_dimension` and `other_dim` for seamless portal transitions.
+    pub fn swap_active_dimension(&mut self) {
+        std::mem::swap(&mut self.active_dimension, &mut self.other_dim.dimension);
+        std::mem::swap(&mut self.chunks, &mut self.other_dim.chunks);
+        std::mem::swap(&mut self.block_overrides, &mut self.other_dim.block_overrides);
+        std::mem::swap(&mut self.fluid_levels, &mut self.other_dim.fluid_levels);
+        std::mem::swap(&mut self.chests, &mut self.other_dim.chests);
+        std::mem::swap(&mut self.furnaces, &mut self.other_dim.furnaces);
+        std::mem::swap(&mut self.torches, &mut self.other_dim.torches);
+        std::mem::swap(&mut self.ruststone_lights, &mut self.other_dim.ruststone_lights);
+        std::mem::swap(&mut self.pending_chunks, &mut self.other_dim.pending_chunks);
+        std::mem::swap(&mut self.last_stream_regions, &mut self.other_dim.last_stream_regions);
+        self.active_sand.clear();
+        self.button_timers.clear();
+        self.active_pressure_plates.clear();
+        self.last_stream_regions.clear();
+        self.other_dim.last_stream_regions.clear();
     }
 
     pub fn raycast(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> Option<RaycastHit> {

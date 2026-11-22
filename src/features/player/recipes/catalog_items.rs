@@ -241,4 +241,11 @@ fn register_ranged_and_food(book: &mut RecipeBook) {
 
     book.add(recipe!(3, 1, [Wheat, Wheat, Wheat] => Bread * 1));
     book.add(recipe!(Bone => BoneMeal * 3));
+
+    // Flint and Steel (shapeless-style variants in 2x1, 1x2, and 2x2 diagonal)
+    book.add(recipe!(2, 1, [IronIngot, Flint] => FlintAndSteel * 1));
+    book.add(recipe!(2, 1, [Flint, IronIngot] => FlintAndSteel * 1));
+    book.add(recipe!(1, 2, [IronIngot, Flint] => FlintAndSteel * 1));
+    book.add(recipe!(1, 2, [Flint, IronIngot] => FlintAndSteel * 1));
+    book.add(recipe!(2, 2, [IronIngot, _, _, Flint] => FlintAndSteel * 1));
 }

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
-use crate::features::world::{get_biome_at, Biome, Chunk, World, WorldGeneratorType, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
+use crate::features::world::{get_biome_at, Biome, Chunk, DimensionId, World, WorldGeneratorType, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 
 use super::types::{ChunkMeshJob, LightSource};
 
@@ -26,6 +26,7 @@ pub struct ChunkNeighborCache<'a> {
     pub base_z: i32,
     pub seed: u32,
     pub generator_type: WorldGeneratorType,
+    pub dimension: DimensionId,
     pub heightmap: [u8; 18 * 18],
     pub leaf_heightmap: [u8; 18 * 18],
     pub max_non_air_y: u8,
@@ -96,6 +97,7 @@ impl<'a> ChunkNeighborCache<'a> {
             base_z,
             seed: world.seed,
             generator_type: world.generator_type,
+            dimension: world.active_dimension,
             heightmap: [0u8; 18 * 18],
             leaf_heightmap: [0u8; 18 * 18],
             max_non_air_y: 0,
@@ -133,6 +135,7 @@ impl<'a> ChunkNeighborCache<'a> {
             base_z,
             seed: job.seed,
             generator_type: job.generator_type,
+            dimension: job.dimension,
             heightmap: [0u8; 18 * 18],
             leaf_heightmap: [0u8; 18 * 18],
             max_non_air_y: 0,
@@ -248,6 +251,9 @@ impl<'a> ChunkNeighborCache<'a> {
 
     #[inline(always)]
     pub fn sample_sky_light(&self, lx: i32, ly: i32, lz: i32) -> f32 {
+        if self.dimension == DimensionId::Rether {
+            return 0.55;
+        }
         let (opaque_h, leaf_h) = self.get_heights(lx, lz);
         if ly >= opaque_h {
             if leaf_h > 0 && ly < leaf_h {

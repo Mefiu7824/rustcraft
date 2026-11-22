@@ -236,6 +236,13 @@ const fn build_face_textures() -> [FaceTexturePattern; VANILLA_BLOCK_COUNT] {
     set!(B::SmoothStone, Uniform(T::SmoothStone));
     set!(B::Obsidian, Uniform(T::Obsidian));
     set!(B::Bookshelf, TopBottomCap(T::BookshelfTop, T::BookshelfSide));
+    set!(B::Retherrack, Uniform(T::Retherrack));
+    set!(B::RetherBricks, Uniform(T::RetherBricks));
+    set!(B::Glowstone, Uniform(T::Glowstone));
+    set!(B::SoulSand, Uniform(T::SoulSand));
+    set!(B::RetherQuartzOre, Uniform(T::RetherQuartzOre));
+    set!(B::RetherQuartz, Uniform(T::RetherQuartz));
+    set!(B::FlintAndSteel, Uniform(T::FlintAndSteel));
 
     t
 }

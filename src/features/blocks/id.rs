@@ -1,5 +1,5 @@
 //! Core block/item enum (`BlockId`), armor slots (`ArmorSlot`), face alias (`Face`), and wool helpers.
-//! Defines numeric `0..=185` vanilla IDs, `Custom(u8)` mod IDs, and i18n display names.
+//! Defines numeric `0..=192` vanilla IDs, `Custom(u8)` mod IDs, and i18n display names.
 
 use super::constants::CUSTOM_BLOCK_ID_START;
 
@@ -10,12 +10,12 @@ macro_rules! define_blocks {
         #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
         pub enum BlockId {
             $($variant,)*
-            /// Custom modded block or item (`ID 186..=255`).
+            /// Custom modded block or item (`ID 193..=255`).
             Custom(u8),
         }
 
         impl BlockId {
-            pub const VANILLA_ALL: [BlockId; 186] = [$(Self::$variant),*];
+            pub const VANILLA_ALL: [BlockId; 193] = [$(Self::$variant),*];
 
             #[inline(always)]
             pub const fn from_u8(v: u8) -> BlockId {
@@ -246,6 +246,13 @@ define_blocks! {
     (183, StringItem, "nic", "String"),
     (184, SpiderEye, "oko pajaka", "Spider Eye"),
     (185, SpiderSpawnEgg, "jajo przyzywajace pajaka", "Spider Spawn Egg"),
+    (186, Retherrack, "retherrack", "Retherrack"),
+    (187, RetherBricks, "cegly retheru", "Rether Bricks"),
+    (188, Glowstone, "jasnoglaz", "Glowstone"),
+    (189, SoulSand, "piasek dusz", "Soul Sand"),
+    (190, RetherQuartzOre, "ruda kwarcu retheru", "Rether Quartz Ore"),
+    (191, RetherQuartz, "kwarc retheru", "Rether Quartz"),
+    (192, FlintAndSteel, "krzesiwo", "Flint and Steel"),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

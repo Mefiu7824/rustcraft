@@ -282,6 +282,8 @@ impl Renderer {
         recipe_book_open: bool,
         recipe_book_scroll: usize,
         recipe_book_status: Option<&str>,
+        creative_search: &str,
+        creative_search_focused: bool,
         mouse_pos: Option<(f32, f32)>,
         is_gamepad_active: bool,
     ) {
@@ -297,6 +299,8 @@ impl Renderer {
             recipe_book_open,
             recipe_book_scroll,
             recipe_book_status,
+            creative_search,
+            creative_search_focused,
             mouse_pos,
             is_gamepad_active,
         );

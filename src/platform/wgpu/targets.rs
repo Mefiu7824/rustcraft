@@ -82,7 +82,7 @@ impl VulkanContext {
         });
 
         let depth = device.create_texture(&::wgpu::TextureDescriptor {
-            label: Some("RustCraft depth target"),
+            label: Some("RustCraft depth stencil target"),
             size: ::wgpu::Extent3d {
                 width,
                 height,
@@ -91,7 +91,7 @@ impl VulkanContext {
             mip_level_count: 1,
             sample_count: 1,
             dimension: ::wgpu::TextureDimension::D2,
-            format: ::wgpu::TextureFormat::Depth32Float,
+            format: ::wgpu::TextureFormat::Depth24PlusStencil8,
             usage: ::wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });

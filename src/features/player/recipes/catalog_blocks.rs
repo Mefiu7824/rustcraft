@@ -83,6 +83,7 @@ pub(super) fn register_building_and_mechanic_recipes(book: &mut RecipeBook) {
     book.add(recipe!(2, 2, [ClayBall, ClayBall, ClayBall, ClayBall] => Clay * 1));
     book.add(recipe!(Clay => ClayBall * 4));
     book.add(recipe!(2, 2, [Brick, Brick, Brick, Brick] => Bricks * 1));
+    book.add(recipe!(2, 2, [Retherrack, Retherrack, Retherrack, Retherrack] => RetherBricks * 4));
     book.add(recipe!(2, 2, [Sand, Sand, Sand, Sand] => Sandstone * 1));
     book.add(recipe!(3, 3, [Planks, Planks, Planks, Wheat, Wheat, Wheat, Planks, Planks, Planks] => Bookshelf * 1));
     book.add(recipe!(1, 2, [Cobblestone, Leaves] => MossyCobblestone * 1));

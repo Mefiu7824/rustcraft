@@ -1,0 +1,448 @@
+//! Seamless portal render view collection, dual-dimension mesh scheduling, and software portal rasterization.
+//! Zero platform `#[cfg]` and zero per-pixel heap allocations.
+
+use crate::core::math::{Mat4, Vec3};
+use crate::features::meshing::Vertex;
+use crate::features::player::Camera;
+use crate::features::rendering::atlas::TextureId;
+use crate::features::world::{PortalAxis, PortalRenderView, World};
+
+use super::clip::{
+    clip_near_ao, edge, orient_screen_triangle, pack_color, project_to_screen_ao, to_clip_ao,
+};
+use super::raster::shade_and_write_pixel;
+use super::types::Renderer;
+
+impl Renderer {
+    pub(super) fn collect_portal_views(
+        &self,
+        world: &World,
+        camera: &Camera,
+        proj: &Mat4,
+        view_proj: &Mat4,
+    ) -> Vec<PortalRenderView> {
+        if world.portals.is_empty() {
+            return Vec::new();
+        }
+        let active_dim = world.active_dimension;
+        let other_dim = world.other_dim.dimension;
+        let dst_sky_colors = world.sky_colors_for(other_dim);
+        let dst_daylight = world.sunlight_factor_for(other_dim);
+        let dst_is_rether = other_dim == crate::features::world::DimensionId::Rether;
+
+        let mut candidates: Vec<(f32, &crate::features::world::PortalLink)> = world
+            .portals
+            .iter()
+            .filter_map(|link| {
+                let src = link.frame_for(active_dim);
+                let dist_sq = (src.center() - camera.position).length_sq();
+                if dist_sq <= 48.0 * 48.0 {
+                    Some((dist_sq, link))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+        let cam_forward = camera.forward();
+        let mut views = Vec::with_capacity(2);
+        for (_, link) in candidates {
+            if views.len() >= 2 {
+                break;
+            }
+            let src = link.frame_for(active_dim);
+            let dst = link.other_frame_for(active_dim);
+            let signed_dist = src.plane_signed_dist(camera.position);
+            let n = src.plane_normal();
+            let n_inward = if signed_dist.abs() > 1e-4 {
+                if signed_dist > 0.0 { -n } else { n }
+            } else if cam_forward.dot(n) >= 0.0 {
+                n
+            } else {
+                -n
+            };
+            let cam_dist = signed_dist.abs();
+            // DLACZEGO: Near plane sits at 0.05 (diagonal frustum corners reach ~0.11 at sprint FOV).
+            // Pushing the mask quad inward up to 0.24 blocks (< 0.5 frame half-depth) prevents gray screen-edge clipping.
+            let push = (0.24 - cam_dist).clamp(0.0, 0.24);
+            let shift = n_inward * push;
+            let axis_h = match src.axis {
+                PortalAxis::X => Vec3::new(1.0, 0.0, 0.0),
+                PortalAxis::Z => Vec3::new(0.0, 0.0, 1.0),
+            };
+            let axis_v = Vec3::new(0.0, 1.0, 0.0);
+            let pad = 0.004;
+            let raw = src.quad_corners();
+            let quad_verts = [
+                raw[0] - axis_h * pad - axis_v * pad + shift,
+                raw[1] + axis_h * pad - axis_v * pad + shift,
+                raw[2] + axis_h * pad + axis_v * pad + shift,
+                raw[3] - axis_h * pad + axis_v * pad + shift,
+            ];
+            let in_front = quad_verts
+                .iter()
+                .any(|&v| (v - camera.position).dot(cam_forward) > 0.05)
+                || (src.center() - camera.position).length_sq() < 6.0;
+            if !in_front {
+                continue;
+            }
+            let any_visible = quad_verts.iter().any(|&v| {
+                let c = view_proj.transform_point(v);
+                c[3] > 0.01
+                    && c[0].abs() <= c[3] * 1.4
+                    && c[1].abs() <= c[3] * 1.4
+            });
+            if !any_visible && (src.center() - camera.position).length_sq() > 9.0 {
+                continue;
+            }
+
+            let delta = dst.center() - src.center();
+            let mut virtual_cam = camera.clone();
+            virtual_cam.position = camera.position + delta;
+            let virtual_vp = proj.mul(&virtual_cam.view_matrix());
+            let m = &virtual_vp.m;
+            let virtual_view_proj = [
+                [m[0], m[1], m[2], m[3]],
+                [m[4], m[5], m[6], m[7]],
+                [m[8], m[9], m[10], m[11]],
+                [m[12], m[13], m[14], m[15]],
+            ];
+
+            // DLACZEGO: Oblique clip plane on the destination portal plane discards destination blocks
+            // behind the viewer side of the portal so they cannot occlude the portal opening.
+            let dst_c = dst.center();
+            let clip_plane = [
+                n_inward.x,
+                n_inward.y,
+                n_inward.z,
+                -n_inward.dot(dst_c) + 0.02,
+            ];
+
+            views.push(PortalRenderView {
+                portal_id: link.id,
+                quad_verts,
+                virtual_camera_pos: virtual_cam.position,
+                virtual_view_proj,
+                clip_plane,
+                dst_sky_colors,
+                dst_daylight,
+                dst_is_rether,
+            });
+        }
+
+        views
+    }
+
+    pub(super) fn prepare_other_dim_meshes(
+        &mut self,
+        world: &mut World,
+        portal_views: &[PortalRenderView],
+    ) {
+        self.portal_loaded_keys.clear();
+        self.portal_loaded_keys.extend(world.other_dim.chunks.keys().copied());
+        self.portal_mesh_cache
+            .retain(|k, _| world.other_dim.chunks.contains_key(k));
+        self.portal_chunk_spawn_times
+            .retain(|k, _| world.other_dim.chunks.contains_key(k));
+        self.portal_pending_mesh_keys
+            .retain(|k| world.other_dim.chunks.contains_key(k));
+
+        for key in &self.portal_loaded_keys {
+            self.portal_chunk_spawn_times
+                .entry(*key)
+                .or_insert(self.total_time);
+        }
+
+        let to_build: Vec<(i32, i32)> = self
+            .portal_loaded_keys
+            .iter()
+            .copied()
+            .filter(|key| {
+                !self.portal_pending_mesh_keys.contains(key)
+                    && world
+                        .other_dim
+                        .chunks
+                        .get(key)
+                        .map_or(false, |c| c.dirty || !self.portal_mesh_cache.contains_key(key))
+            })
+            .collect();
+
+        for key in to_build {
+            if let Some(chunk) = world.other_dim.chunks.get_mut(&key) {
+                chunk.dirty = false;
+            }
+            if let Some(job) = world.create_other_dim_mesh_job(key) {
+                self.portal_pending_mesh_keys.insert(key);
+                self.async_mesher.submit_job(job);
+            }
+        }
+
+        self.portal_visible_keys.clear();
+        for key in &self.portal_loaded_keys {
+            let vis = portal_views.iter().any(|pv| {
+                let vp = Mat4 {
+                    m: [
+                        pv.virtual_view_proj[0][0], pv.virtual_view_proj[0][1], pv.virtual_view_proj[0][2], pv.virtual_view_proj[0][3],
+                        pv.virtual_view_proj[1][0], pv.virtual_view_proj[1][1], pv.virtual_view_proj[1][2], pv.virtual_view_proj[1][3],
+                        pv.virtual_view_proj[2][0], pv.virtual_view_proj[2][1], pv.virtual_view_proj[2][2], pv.virtual_view_proj[2][3],
+                        pv.virtual_view_proj[3][0], pv.virtual_view_proj[3][1], pv.virtual_view_proj[3][2], pv.virtual_view_proj[3][3],
+                    ],
+                };
+                Self::chunk_visible(*key, &vp)
+            });
+            if vis {
+                self.portal_visible_keys.push(*key);
+            }
+        }
+    }
+
+    pub(super) fn render_software_portals(
+        &mut self,
+        views: &[PortalRenderView],
+        main_view_proj: &Mat4,
+        camera_pitch: f32,
+    ) {
+        if views.is_empty() {
+            return;
+        }
+        let width = self.width;
+        let height = self.height;
+        let total_px = width * height;
+        if self.portal_mask.len() != total_px {
+            self.portal_mask.resize(total_px, 0);
+        }
+        self.portal_mask.fill(0);
+
+        let fog_dist = if self.fog_enabled {
+            (self.render_distance as f32 * 16.0).max(32.0)
+        } else {
+            0.0
+        };
+
+        for (p_idx, pv) in views.iter().enumerate() {
+            let mask_id = (p_idx + 1) as u8;
+            let q = pv.quad_verts;
+            let quad_tris = [
+                (q[0], q[1], q[2]),
+                (q[0], q[2], q[3]),
+                (q[0], q[2], q[1]),
+                (q[0], q[3], q[2]),
+            ];
+
+            let mut mask_min_x = width as i32;
+            let mut mask_max_x = -1i32;
+            let mut mask_min_y = height as i32;
+            let mut mask_max_y = -1i32;
+
+            for &(v0, v1, v2) in &quad_tris {
+                let c0 = to_clip_ao(Vertex::new(v0, (0.0, 0.0), 1.0), main_view_proj);
+                let c1 = to_clip_ao(Vertex::new(v1, (0.0, 0.0), 1.0), main_view_proj);
+                let c2 = to_clip_ao(Vertex::new(v2, (0.0, 0.0), 1.0), main_view_proj);
+                let (clipped, clipped_len) = clip_near_ao(&[c0, c1, c2]);
+                if clipped_len < 3 {
+                    continue;
+                }
+                for i in 1..clipped_len - 1 {
+                    let sa = project_to_screen_ao(&clipped[0], width, height);
+                    let sb = project_to_screen_ao(&clipped[i], width, height);
+                    let sc = project_to_screen_ao(&clipped[i + 1], width, height);
+                    let area = edge(sa.x, sa.y, sb.x, sb.y, sc.x, sc.y);
+                    if area <= 0.0 {
+                        continue;
+                    }
+                    let min_x = sa.x.min(sb.x).min(sc.x).floor().max(0.0) as i32;
+                    let max_x = sa.x.max(sb.x).max(sc.x).ceil().min(width as f32 - 1.0) as i32;
+                    let min_y = sa.y.min(sb.y).min(sc.y).floor().max(0.0) as i32;
+                    let max_y = sa.y.max(sb.y).max(sc.y).ceil().min(height as f32 - 1.0) as i32;
+                    if min_x > max_x || min_y > max_y {
+                        continue;
+                    }
+                    let inv_area = 1.0 / area;
+                    for py in min_y..=max_y {
+                        let fy = py as f32 + 0.5;
+                        for px in min_x..=max_x {
+                            let fx = px as f32 + 0.5;
+                            let w0 = edge(sb.x, sb.y, sc.x, sc.y, fx, fy);
+                            let w1 = edge(sc.x, sc.y, sa.x, sa.y, fx, fy);
+                            let w2 = edge(sa.x, sa.y, sb.x, sb.y, fx, fy);
+                            if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                                let inv_w = (w0 * sa.inv_w + w1 * sb.inv_w + w2 * sc.inv_w) * inv_area;
+                                if inv_w > 0.0 {
+                                    let depth = 1.0 / inv_w;
+                                    let idx = py as usize * width + px as usize;
+                                    if depth <= self.depth_buffer[idx] {
+                                        self.portal_mask[idx] = mask_id;
+                                        mask_min_x = mask_min_x.min(px);
+                                        mask_max_x = mask_max_x.max(px);
+                                        mask_min_y = mask_min_y.min(py);
+                                        mask_max_y = mask_max_y.max(py);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if mask_min_x > mask_max_x || mask_min_y > mask_max_y {
+                continue;
+            }
+
+            let (sky_top, sky_bot, fog_col) = pv.dst_sky_colors;
+            let max_h = height.max(1) as f32;
+            for py in mask_min_y..=mask_max_y {
+                let t = ((py as f32 / max_h) + camera_pitch * 0.05).clamp(0.0, 1.0);
+                let sky_packed = pack_color(
+                    sky_top[0] + (sky_bot[0] - sky_top[0]) * t,
+                    sky_top[1] + (sky_bot[1] - sky_top[1]) * t,
+                    sky_top[2] + (sky_bot[2] - sky_top[2]) * t,
+                );
+                let row = py as usize * width;
+                for px in mask_min_x..=mask_max_x {
+                    let idx = row + px as usize;
+                    if self.portal_mask[idx] == mask_id {
+                        self.depth_buffer[idx] = f32::INFINITY;
+                        self.color_buffer[idx] = sky_packed;
+                    }
+                }
+            }
+
+            let vp = Mat4 {
+                m: [
+                    pv.virtual_view_proj[0][0], pv.virtual_view_proj[0][1], pv.virtual_view_proj[0][2], pv.virtual_view_proj[0][3],
+                    pv.virtual_view_proj[1][0], pv.virtual_view_proj[1][1], pv.virtual_view_proj[1][2], pv.virtual_view_proj[1][3],
+                    pv.virtual_view_proj[2][0], pv.virtual_view_proj[2][1], pv.virtual_view_proj[2][2], pv.virtual_view_proj[2][3],
+                    pv.virtual_view_proj[3][0], pv.virtual_view_proj[3][1], pv.virtual_view_proj[3][2], pv.virtual_view_proj[3][3],
+                ],
+            };
+            let cp = pv.clip_plane;
+            let plane_dist = |p: Vec3| p.x * cp[0] + p.y * cp[1] + p.z * cp[2] + cp[3];
+
+            for key in &self.portal_visible_keys {
+                let Some(tris) = self.portal_mesh_cache.get(key) else {
+                    continue;
+                };
+                for tri in tris {
+                    if plane_dist(tri.v0.pos) < 0.0
+                        && plane_dist(tri.v1.pos) < 0.0
+                        && plane_dist(tri.v2.pos) < 0.0
+                    {
+                        continue;
+                    }
+                    let c0 = to_clip_ao(tri.v0, &vp);
+                    let c1 = to_clip_ao(tri.v1, &vp);
+                    let c2 = to_clip_ao(tri.v2, &vp);
+                    let (clipped, clipped_len) = clip_near_ao(&[c0, c1, c2]);
+                    if clipped_len < 3 {
+                        continue;
+                    }
+                    let tex = self.textures.get(tri.texture);
+                    let transparent = matches!(tri.texture, TextureId::Water | TextureId::Glass);
+                    let is_water = tri.texture == TextureId::Water;
+
+                    for i in 1..clipped_len - 1 {
+                        let sa = project_to_screen_ao(&clipped[0], width, height);
+                        let sb = project_to_screen_ao(&clipped[i], width, height);
+                        let sc = project_to_screen_ao(&clipped[i + 1], width, height);
+                        let Some((sa, sb, sc, area)) =
+                            orient_screen_triangle(sa, sb, sc, tri.texture)
+                        else {
+                            continue;
+                        };
+                        let min_x = (sa.x.min(sb.x).min(sc.x).floor() as i32).max(mask_min_x);
+                        let max_x = (sa.x.max(sb.x).max(sc.x).ceil() as i32).min(mask_max_x);
+                        let min_y = (sa.y.min(sb.y).min(sc.y).floor() as i32).max(mask_min_y);
+                        let max_y = (sa.y.max(sb.y).max(sc.y).ceil() as i32).min(mask_max_y);
+                        if min_x > max_x || min_y > max_y {
+                            continue;
+                        }
+                        let inv_area = 1.0 / area;
+                        for py in min_y..=max_y {
+                            let row = py as usize * width;
+                            let fy = py as f32 + 0.5;
+                            for px in min_x..=max_x {
+                                let idx = row + px as usize;
+                                if self.portal_mask[idx] != mask_id {
+                                    continue;
+                                }
+                                let fx = px as f32 + 0.5;
+                                let w0 = edge(sb.x, sb.y, sc.x, sc.y, fx, fy);
+                                let w1 = edge(sc.x, sc.y, sa.x, sa.y, fx, fy);
+                                let w2 = edge(sa.x, sa.y, sb.x, sb.y, fx, fy);
+                                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                                    shade_and_write_pixel(
+                                        px,
+                                        row,
+                                        w0,
+                                        w1,
+                                        w2,
+                                        inv_area,
+                                        &sa,
+                                        &sb,
+                                        &sc,
+                                        transparent,
+                                        is_water,
+                                        false,
+                                        0.0,
+                                        tex,
+                                        &mut self.color_buffer,
+                                        &mut self.depth_buffer,
+                                        fog_dist,
+                                        pv.dst_daylight,
+                                        fog_col,
+                                        self.brightness,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::math::IVec3;
+    use crate::features::blocks::BlockId;
+    use crate::features::world::WorldGeneratorType;
+
+    #[test]
+    fn close_portal_quad_is_pushed_past_near_plane() {
+        let mut world = World::new_with_generator(7, WorldGeneratorType::Superflat);
+        for x in 3..=6 {
+            world.set_block(IVec3::new(x, 3, 4), BlockId::Obsidian);
+            world.set_block(IVec3::new(x, 7, 4), BlockId::Obsidian);
+        }
+        for y in 4..=6 {
+            world.set_block(IVec3::new(3, y, 4), BlockId::Obsidian);
+            world.set_block(IVec3::new(6, y, 4), BlockId::Obsidian);
+        }
+        world.try_ignite_portal(IVec3::new(4, 4, 4)).unwrap();
+
+        let renderer = Renderer::new(320, 180);
+        let aspect = renderer.width as f32 / renderer.height as f32;
+
+        let mut cam_pos_side = Camera::new(Vec3::new(5.0, 5.5, 4.48));
+        cam_pos_side.yaw = std::f32::consts::FRAC_PI_2;
+        let proj = cam_pos_side.projection_matrix(aspect);
+        let vp = proj.mul(&cam_pos_side.view_matrix());
+        let views = renderer.collect_portal_views(&world, &cam_pos_side, &proj, &vp);
+        assert_eq!(views.len(), 1);
+        for v in &views[0].quad_verts {
+            assert!((*v - cam_pos_side.position).dot(Vec3::new(0.0, 0.0, 1.0)) >= 0.20);
+        }
+
+        let mut cam_neg_side = Camera::new(Vec3::new(5.0, 5.5, 4.52));
+        cam_neg_side.yaw = -std::f32::consts::FRAC_PI_2;
+        let vp_neg = proj.mul(&cam_neg_side.view_matrix());
+        let views_neg = renderer.collect_portal_views(&world, &cam_neg_side, &proj, &vp_neg);
+        assert_eq!(views_neg.len(), 1);
+        for v in &views_neg[0].quad_verts {
+            assert!((*v - cam_neg_side.position).dot(Vec3::new(0.0, 0.0, -1.0)) >= 0.20);
+        }
+    }
+}

@@ -38,6 +38,13 @@ impl Renderer {
             loaded_keys: Vec::with_capacity(128),
             dirty_keys: HashSet::with_capacity(64),
             visible_keys: Vec::with_capacity(128),
+            portal_mesh_cache: HashMap::new(),
+            portal_chunk_spawn_times: HashMap::new(),
+            portal_pending_mesh_keys: HashSet::new(),
+            portal_loaded_keys: Vec::with_capacity(64),
+            portal_dirty_keys: HashSet::with_capacity(32),
+            portal_visible_keys: Vec::with_capacity(64),
+            portal_mask: vec![0; width * height],
             opaque_tris_buf: Vec::with_capacity(16384),
             transparent_tris_buf: Vec::with_capacity(4096),
             particles: Vec::new(),
@@ -158,6 +165,7 @@ impl Renderer {
         self.height = height;
         self.color_buffer.resize(width * height, 0);
         self.depth_buffer.resize(width * height, f32::INFINITY);
+        self.portal_mask.resize(width * height, 0);
         self.gpu.resize(width, height);
     }
 
@@ -168,10 +176,14 @@ impl Renderer {
     }
 
     pub fn clear_mesh_cache(&mut self) {
-        let count = self.mesh_cache.len();
+        let count = self.mesh_cache.len() + self.portal_mesh_cache.len();
         self.mesh_cache.clear();
         self.dirty_keys.clear();
         self.pending_mesh_keys.clear();
+        self.portal_mesh_cache.clear();
+        self.portal_dirty_keys.clear();
+        self.portal_pending_mesh_keys.clear();
+        self.portal_chunk_spawn_times.clear();
         self.async_mesher.invalidate_pending();
         self.chunk_spawn_times.clear();
         self.mesh_cache_version = self.mesh_cache_version.wrapping_add(1);
@@ -181,6 +193,15 @@ impl Renderer {
             "Cleared chunk mesh cache (freed {} meshes) and reset dirty queues",
             count
         );
+    }
+
+    /// O(1) swap of active and portal dimension mesh caches on seamless portal crossing.
+    pub fn swap_dimension_caches(&mut self) {
+        std::mem::swap(&mut self.mesh_cache, &mut self.portal_mesh_cache);
+        std::mem::swap(&mut self.chunk_spawn_times, &mut self.portal_chunk_spawn_times);
+        std::mem::swap(&mut self.pending_mesh_keys, &mut self.portal_pending_mesh_keys);
+        std::mem::swap(&mut self.dirty_keys, &mut self.portal_dirty_keys);
+        self.gpu.swap_dimension_buffers();
     }
 
     pub fn selected_block(&self) -> u8 {

@@ -347,7 +347,7 @@ fn raster_scanline_pixel(
 
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-fn shade_and_write_pixel(
+pub(super) fn shade_and_write_pixel(
     px: i32,
     row_offset: usize,
     w0: f32,

@@ -49,7 +49,14 @@ impl GxmRenderer {
         self.evicted_slots_ring[buf_idx].extend(self.freed_slots_scratch.iter().copied());
         self.chunk_spawn_times.retain(|k, _| self.chunk_slots.contains_key(k));
 
-        self.completed_meshes.extend(self.mesh_worker.drain_completed());
+        let active_dim = world.active_dimension;
+        self.completed_meshes.extend(
+            self.mesh_worker
+                .drain_completed()
+                .into_iter()
+                .filter(|(dim, _, _)| *dim == active_dim)
+                .map(|(_, key, tris)| (key, tris)),
+        );
         // Sort farthest-first so `pop()` removes the closest chunk in O(1).
         self.completed_meshes.sort_unstable_by_key(|((mx, mz), _)| {
             let dx = *mx - cam_chunk_x;

@@ -93,7 +93,7 @@ fn test_mod_registration_and_queries() {
     );
     assert_eq!(get_custom_name(212), "Ruby Ore");
     assert_eq!(get_custom_name(213), "Ruby Gem");
-    assert_eq!(get_custom_texture_id(212), TextureId::Custom(26));
+    assert_eq!(get_custom_texture_id(212), TextureId::Custom(19));
     let expected_texture = get_registry()
         .read()
         .unwrap()
@@ -103,7 +103,7 @@ fn test_mod_registration_and_queries() {
         .texture
         .texels
         .clone();
-    assert_eq!(generate_mod_textures()[26].texels, expected_texture);
+    assert_eq!(generate_mod_textures()[19].texels, expected_texture);
     assert!(is_custom_solid(212));
     assert_eq!(
         get_custom_smelting(BlockId::Custom(212)),
@@ -147,7 +147,7 @@ fn test_mod_food_and_nutrition() {
         "name": "Food Mod",
         "items": [
             {
-                "id": 186,
+                "id": 193,
                 "identifier": "super_pie",
                 "name": "Super Pie",
                 "is_food": true,
@@ -159,13 +159,13 @@ fn test_mod_food_and_nutrition() {
     let mut book = RecipeBook::new();
     let _ = ModManager::register_mod_from_str(json, Path::new("mods/food"), &mut book).unwrap();
 
-    assert!(is_custom_food(186));
-    assert_eq!(get_custom_nutrition(186), Some((8.0, 5.0)));
+    assert!(is_custom_food(193));
+    assert_eq!(get_custom_nutrition(193), Some((8.0, 5.0)));
 }
 
 #[test]
 fn test_mod_ids_reject_vanilla_and_unmapped_texture_ranges() {
-    for id in [185, 250] {
+    for id in [192, 250] {
         let json = format!(
             r#"{{"id":"invalid_id","blocks":[{{"id":{id},"identifier":"invalid","name":"Invalid"}}]}}"#
         );

@@ -346,7 +346,7 @@ impl ModManager {
         let id_raw = obj
             .get("id")
             .and_then(|v| v.as_u8())
-            .ok_or("block/item requires 'id' (186-249)")?;
+            .ok_or("block/item requires 'id' (193-249)")?;
         if !(MOD_BLOCK_ID_MIN..=MOD_BLOCK_ID_MAX).contains(&id_raw) {
             return Err(format!(
                 "Mod block/item ID {} conflicts with vanilla IDs or exceeds the custom texture layer range. Use {}..={}.",

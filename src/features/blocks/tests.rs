@@ -33,15 +33,15 @@ fn test_meat_properties_and_textures() {
 #[test]
 fn test_new_blocks_and_tools() {
     assert_eq!(BlockId::VANILLA_ALL.len(), VANILLA_BLOCK_COUNT);
-    for id in 0..=185u8 {
+    for id in 0..=192u8 {
         let block = BlockId::from_u8(id);
         assert_eq!(block.to_u8(), id);
         assert_eq!(block.is_opaque(), block.is_solid() && !block.is_transparent());
     }
 
-    let custom = BlockId::from_u8(186);
-    assert_eq!(custom, BlockId::Custom(186));
-    assert_eq!(custom.to_u8(), 186);
+    let custom = BlockId::from_u8(193);
+    assert_eq!(custom, BlockId::Custom(193));
+    assert_eq!(custom.to_u8(), 193);
 
     assert_eq!(BlockId::DiamondChestplate.armor_defense(), 8.0);
     assert_eq!(BlockId::DiamondChestplate.armor_slot(), Some(ArmorSlot::Chestplate));
