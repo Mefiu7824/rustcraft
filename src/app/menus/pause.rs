@@ -166,10 +166,6 @@ impl RustCraftApp {
                     crate::log_info!("GAMEPLAY", "Toggled Fly Mode: {}", self.fly_mode);
                 }
                 3 => {
-                    self.state = GameState::AchievementTree;
-                    crate::log_info!("MENU", "Opened Achievement Tree from Pause Menu");
-                }
-                4 => {
                     if self.is_hosting_multiplayer {
                         if let Some(invite) = &self.multiplayer_invite {
                             crate::platform::clipboard::set_clipboard(invite);
@@ -188,6 +184,10 @@ impl RustCraftApp {
                             self.show_multiplayer_toast(error, true);
                         }
                     }
+                }
+                4 => {
+                    self.state = GameState::AchievementTree;
+                    crate::log_info!("MENU", "Opened Achievement Tree from Pause Menu");
                 }
                 5 => {
                     if self.is_multiplayer {

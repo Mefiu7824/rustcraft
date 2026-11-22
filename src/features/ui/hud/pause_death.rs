@@ -117,7 +117,15 @@ pub fn draw_pause_menu(
                         "Enable free flight mode without gravity [R3]"
                     }
                 }
-                Some(3) => "Save current game world and return to save select menu [A]",
+                Some(3) => {
+                    if is_hosting {
+                        "Copy active multiplayer invite link to clipboard [A]"
+                    } else if can_host {
+                        "Host a multiplayer session and copy invite link [A]"
+                    } else {
+                        "Multiplayer hosting unavailable while connected as a guest"
+                    }
+                }
                 Some(4) => "Review milestones and the paths between them [A]",
                 Some(5) => "Save world progress and return to main menu [SELECT / Y]",
                 _ => "Navigate with D-PAD / Left Stick, select with [A], back with [B]",
@@ -133,7 +141,15 @@ pub fn draw_pause_menu(
                         "Enable free flight mode without gravity (F)"
                     }
                 }
-                Some(3) => "Save current game world and return to save select menu (M)",
+                Some(3) => {
+                    if is_hosting {
+                        "Copy active multiplayer invite link to clipboard (ENTER)"
+                    } else if can_host {
+                        "Host a multiplayer session and copy invite link (ENTER)"
+                    } else {
+                        "Multiplayer hosting unavailable while connected as a guest"
+                    }
+                }
                 Some(4) => "Review milestones and the paths between them (ENTER)",
                 Some(5) => "Save world progress and return to main menu (M)",
                 _ => "Navigate with mouse, arrow keys, or gamepad stick",
