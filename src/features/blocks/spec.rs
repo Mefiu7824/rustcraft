@@ -216,7 +216,7 @@ const fn set_break_and_mining(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
     specs[B::Obsidian.to_u8() as usize].break_time = 9.0;
     specs[B::Bookshelf.to_u8() as usize].break_time = 1.5;
 
-    assign_field!(required_pickaxe_tier = Some(0); [B::Stone, B::Cobblestone, B::CoalOre]);
+    assign_field!(required_pickaxe_tier = Some(0); [B::Stone, B::Cobblestone, B::CoalOre, B::RetherQuartzOre]);
     specs[B::IronOre.to_u8() as usize].required_pickaxe_tier = Some(1);
     assign_field!(required_pickaxe_tier = Some(2); [B::GoldOre, B::DiamondOre, B::EmeraldOre, B::RustStoneOre]);
 

@@ -143,6 +143,9 @@ fn test_ore_mining_tool_tiers() {
     assert!(BlockId::CoalOre.can_harvest_with_tool(Some(BlockId::GoldPickaxe)));
     assert!(!BlockId::CoalOre.can_harvest_with_tool(None));
 
+    assert!(!BlockId::RetherQuartzOre.can_harvest_with_tool(None));
+    assert!(BlockId::RetherQuartzOre.can_harvest_with_tool(Some(BlockId::WoodenPickaxe)));
+
     assert!(!BlockId::IronOre.can_harvest_with_tool(Some(BlockId::WoodenPickaxe)));
     assert!(!BlockId::IronOre.can_harvest_with_tool(Some(BlockId::GoldPickaxe)));
     assert!(BlockId::IronOre.can_harvest_with_tool(Some(BlockId::StonePickaxe)));
