@@ -171,6 +171,13 @@ impl RustCraftApp {
             self.cpu_time_ms = dt * 1000.0;
             self.fps_display = (1.0 / dt.max(0.001)).round() as u32;
 
+            if !self.profiler_enabled && self.profiler_server.is_none() {
+                let mut snapshot = FrameProfiler::default();
+                self.populate_render_and_memory_stats(&mut snapshot);
+                self.profiler.memory = snapshot.memory;
+                self.profiler.render_stats = snapshot.render_stats;
+            }
+
             let mode_str = if self.fly_mode {
                 "FLY"
             } else if is_crouching {
