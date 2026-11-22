@@ -122,6 +122,7 @@ pub(super) fn index_chunk_lights_into(
     let lamp_id = BlockId::RustStoneLampLit.to_u8();
     let wire_id = BlockId::RustStoneWireLit.to_u8();
     let glowstone_id = BlockId::Glowstone.to_u8();
+    let lava_id = BlockId::Lava.to_u8();
     let (base_x, base_z) = (chunk.cx * CHUNK_SIZE_X, chunk.cz * CHUNK_SIZE_Z);
 
     let mut dirty_positions = Vec::new();
@@ -132,10 +133,42 @@ pub(super) fn index_chunk_lights_into(
             || b_u8 == lamp_id
             || b_u8 == wire_id
             || b_u8 == glowstone_id
+            || b_u8 == lava_id
         {
             let lx = (idx >> 10) as i32;
             let ly = ((idx >> 4) & 63) as i32;
             let lz = (idx & 15) as i32;
+            if b_u8 == lava_id {
+                // DLACZEGO: Only exposed lava blocks emit visible light, and interior lava-sea tiles
+                // are subsampled 2x2 so Rether/underground lava oceans stay fast to mesh while keeping smooth radius-14 glow.
+                let is_exposed_neighbor = |nx: i32, ny: i32, nz: i32| -> bool {
+                    let nb = BlockId::from_u8(chunk.blocks[Chunk::index(nx, ny, nz)]);
+                    nb != BlockId::Lava && !nb.is_opaque()
+                };
+                let on_boundary =
+                    lx == 0 || lx == 15 || lz == 0 || lz == 15 || ly == 0 || ly == 63;
+                let exposed = on_boundary
+                    || is_exposed_neighbor(lx + 1, ly, lz)
+                    || is_exposed_neighbor(lx - 1, ly, lz)
+                    || is_exposed_neighbor(lx, ly + 1, lz)
+                    || is_exposed_neighbor(lx, ly - 1, lz)
+                    || is_exposed_neighbor(lx, ly, lz + 1)
+                    || is_exposed_neighbor(lx, ly, lz - 1);
+                if !exposed {
+                    continue;
+                }
+                let all_horiz_lava = lx > 0
+                    && lx < 15
+                    && lz > 0
+                    && lz < 15
+                    && chunk.blocks[Chunk::index(lx + 1, ly, lz)] == lava_id
+                    && chunk.blocks[Chunk::index(lx - 1, ly, lz)] == lava_id
+                    && chunk.blocks[Chunk::index(lx, ly, lz + 1)] == lava_id
+                    && chunk.blocks[Chunk::index(lx, ly, lz - 1)] == lava_id;
+                if all_horiz_lava && ((lx & 1) != 0 || (lz & 1) != 0) {
+                    continue;
+                }
+            }
             let pos = IVec3::new(base_x + lx, ly, base_z + lz);
             let b = BlockId::from_u8(b_u8);
             if b == BlockId::Torch {

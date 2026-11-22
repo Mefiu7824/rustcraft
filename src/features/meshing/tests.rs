@@ -402,3 +402,32 @@ fn glowstone_emits_block_light_on_self_and_nearby_retherrack() {
         assert!(tri.v2.block_light > 0.5);
     }
 }
+
+#[test]
+fn lava_emits_block_light_and_clears_when_removed() {
+    let mut world = empty_superflat_world();
+    let mut chunk = empty_chunk(0, 0);
+    chunk.set_local(8, 20, 8, BlockId::Stone);
+    chunk.set_local(8, 22, 8, BlockId::Lava);
+    world.index_chunk_lights(&chunk);
+    world.chunks.insert((0, 0), chunk);
+
+    let lava_pos = IVec3::new(8, 22, 8);
+    assert!(world.ruststone_lights.contains_key(&lava_pos));
+    let light_on_stone = ChunkNeighborCache::new(world.chunks.get(&(0, 0)).unwrap(), &world)
+        .sample_block_light(8.5, 21.5, 8.5);
+    assert!(light_on_stone > 0.5, "Expected lava to illuminate adjacent stone, got {light_on_stone}");
+
+    world.set_block(lava_pos, BlockId::Air);
+    assert!(!world.ruststone_lights.contains_key(&lava_pos));
+    let light_after_remove = ChunkNeighborCache::new(world.chunks.get(&(0, 0)).unwrap(), &world)
+        .sample_block_light(8.5, 21.5, 8.5);
+    assert_eq!(light_after_remove, 0.0);
+
+    let lava_placed = IVec3::new(4, 22, 4);
+    world.set_block(lava_placed, BlockId::Lava);
+    assert!(world.ruststone_lights.contains_key(&lava_placed));
+    let light_after_place = ChunkNeighborCache::new(world.chunks.get(&(0, 0)).unwrap(), &world)
+        .sample_block_light(5.5, 22.5, 4.5);
+    assert!(light_after_place > 0.5);
+}

@@ -74,6 +74,7 @@ pub(super) fn ruststone_light_params(b: BlockId) -> Option<(f32, f32)> {
         BlockId::RustStoneLampLit => Some((14.0, 1.0)),
         BlockId::RustStoneWireLit => Some((7.0, 0.65)),
         BlockId::Glowstone => Some((15.0, 1.0)),
+        BlockId::Lava => Some((14.0, 1.0)),
         _ => None,
     }
 }
