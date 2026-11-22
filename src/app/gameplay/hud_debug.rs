@@ -323,6 +323,16 @@ impl RustCraftApp {
                 mode_str
             );
 
+            self.debug_lines[9].clear();
+            let _ = write!(
+                &mut self.debug_lines[9],
+                "Mem (EST): ~{:.2} MB (Chunks: {:.1} MB, Meshes: {:.1} MB, FB: {:.1} MB)",
+                MemoryBreakdown::to_mb(self.profiler.memory.total_ram_bytes),
+                MemoryBreakdown::to_mb(self.profiler.memory.chunk_voxels_bytes),
+                MemoryBreakdown::to_mb(self.profiler.memory.mesh_cache_bytes),
+                MemoryBreakdown::to_mb(self.profiler.memory.framebuffers_bytes)
+            );
+
             if self.profiler_enabled {
                 while self.debug_right_lines.len() < 14 {
                     self.debug_right_lines.push(String::with_capacity(96));
