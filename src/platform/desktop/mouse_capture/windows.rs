@@ -121,3 +121,61 @@ pub fn maximize_win32(window: &minifb::Window) {
     }
 }
 
+static mut PREV_PLACEMENT: windows_sys::Win32::UI::WindowsAndMessaging::WINDOWPLACEMENT =
+    unsafe { std::mem::zeroed() };
+static mut IS_FULLSCREEN: bool = false;
+
+pub fn toggle_fullscreen_win32(window: &minifb::Window) {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, GetWindowPlacement, SetWindowLongW, SetWindowPlacement, SetWindowPos,
+        WINDOWPLACEMENT, GWL_STYLE, HWND_TOP, SWP_FRAMECHANGED, SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SW_RESTORE,
+        WS_OVERLAPPEDWINDOW, WS_POPUP,
+    };
+
+    if let Ok(window_handle) = window.window_handle() {
+        if let RawWindowHandle::Win32(h) = window_handle.as_raw() {
+            let hwnd = h.hwnd.get() as HWND;
+            unsafe {
+                let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                if !IS_FULLSCREEN {
+                    let mut mi: MONITORINFO = std::mem::zeroed();
+                    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                    let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                    if GetMonitorInfoW(monitor, &mut mi) != 0 {
+                        let placement_ptr = std::ptr::addr_of_mut!(PREV_PLACEMENT);
+                        (*placement_ptr).length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+                        GetWindowPlacement(hwnd, placement_ptr);
+                        SetWindowLongW(hwnd, GWL_STYLE, (style & !WS_OVERLAPPEDWINDOW | WS_POPUP) as i32);
+                        SetWindowPos(
+                            hwnd,
+                            HWND_TOP,
+                            mi.rcMonitor.left,
+                            mi.rcMonitor.top,
+                            mi.rcMonitor.right - mi.rcMonitor.left,
+                            mi.rcMonitor.bottom - mi.rcMonitor.top,
+                            SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                        );
+                        IS_FULLSCREEN = true;
+                    }
+                } else {
+                    SetWindowLongW(hwnd, GWL_STYLE, (style & !WS_POPUP | WS_OVERLAPPEDWINDOW) as i32);
+                    let placement_ptr = std::ptr::addr_of!(PREV_PLACEMENT);
+                    SetWindowPlacement(hwnd, placement_ptr);
+                    SetWindowPos(
+                        hwnd,
+                        HWND_TOP,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW | 0x0001 /* SWP_NOSIZE */ | 0x0002 /* SWP_NOMOVE */,
+                    );
+                    ShowWindow(hwnd, SW_RESTORE);
+                    IS_FULLSCREEN = false;
+                }
+            }
+        }
+    }
+}
+

@@ -151,6 +151,7 @@ impl VitaInputTracker {
             mouse_left,
             mouse_right,
             scroll_delta,
+            window_size: Some((crate::platform::vita::display::VITA_WIDTH, crate::platform::vita::display::VITA_HEIGHT)),
 
             key_w: dpad_up,
             key_s: dpad_down,

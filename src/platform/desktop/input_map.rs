@@ -154,6 +154,7 @@ pub(super) fn build_input_state(
         mouse_5: extra_mouse5,
         mouse_extra: extra_mouse_arr,
         scroll_delta,
+        window_size: Some(win_size),
         keys_down,
 
         key_w: window.is_key_down(Key::W),

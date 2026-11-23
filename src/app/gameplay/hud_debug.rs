@@ -150,11 +150,11 @@ impl RustCraftApp {
 
         if self.screenshot_requested {
             self.screenshot_requested = false;
-            self.save_f2_screenshot();
+            self.save_f2_screenshot(input.window_size);
         }
     }
 
-    fn save_f2_screenshot(&mut self) {
+    fn save_f2_screenshot(&mut self, window_size: Option<(usize, usize)>) {
         let dir = std::path::PathBuf::from("screenshots");
         if let Err(err) = std::fs::create_dir_all(&dir) {
             self.chat
@@ -166,10 +166,13 @@ impl RustCraftApp {
             .unwrap_or_default();
         let filename = format!("screenshot_{}_{:03}.bmp", elapsed.as_secs(), elapsed.subsec_millis());
         let file_path = dir.join(&filename);
-        let bmp = crate::core::profiler_server::encode_bmp(
+        let (target_w, target_h) = window_size.unwrap_or((self.width, self.height));
+        let bmp = crate::core::profiler_server::encode_bmp_scaled(
             self.renderer.pixel_buffer(),
             self.width,
             self.height,
+            target_w,
+            target_h,
         );
         match std::fs::write(&file_path, &bmp) {
             Ok(()) => {

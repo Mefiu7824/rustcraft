@@ -151,6 +151,7 @@ impl GameSettings {
                     .unwrap_or(1.0);
                 let force_unicode_font = bytes.get(audio_offset + 11).copied().unwrap_or(0) != 0;
                 let show_music_toast = bytes.get(audio_offset + 12).copied().unwrap_or(1) != 0;
+                let fullscreen = bytes.get(audio_offset + 13).copied().unwrap_or(0) != 0;
 
                 crate::core::i18n::set_language(language);
                 crate::graphics::font::set_force_unicode(force_unicode_font);
@@ -167,6 +168,7 @@ impl GameSettings {
                     fov_deg,
                     brightness,
                     underwater_fx,
+                    fullscreen,
                     debug_overlay,
                     force_unicode_font,
                     msaa,
@@ -264,6 +266,7 @@ impl GameSettings {
         bytes.push((self.gamepad_sensitivity.clamp(0.2, 3.0) * 50.0).round() as u8);
         bytes.push(u8::from(self.force_unicode_font));
         bytes.push(u8::from(self.show_music_toast));
+        bytes.push(u8::from(self.fullscreen));
 
         crate::graphics::font::set_force_unicode(self.force_unicode_font);
         std::fs::write(&path, bytes).map_err(|e| e.to_string())

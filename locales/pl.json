@@ -114,6 +114,7 @@
   "settings.fps_unlimited": "BRAK LIMITU",
   "settings.underwater_fx": "EFEKTY PODWODNE: {}",
   "settings.force_unicode_font": "CZCIONKA UNICODE: {}",
+  "settings.fullscreen": "PELNY EKRAN: {}",
   "settings.debug_overlay": "NAKLADKA DEBUGOWANIA: {}",
   "settings.vibration": "WIBRACJE PADA: {}",
   "settings.damage_tilt": "PRZECHYLENIE OD OBRAZEN: {}",

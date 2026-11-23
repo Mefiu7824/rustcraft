@@ -59,6 +59,42 @@ fn opening_chat_releases_mouse_and_closing_it_recaptures() {
 }
 
 #[test]
+fn test_f11_toggles_fullscreen() {
+    let mut app = RustCraftApp::new(160, 120, "software", 12345);
+    app.state = GameState::Playing;
+    assert!(!app.settings.fullscreen);
+
+    let mut keys = std::collections::HashSet::new();
+    keys.insert(crate::core::controls::KeyCode::F11);
+    let input = InputState {
+        keys_down: keys,
+        ..Default::default()
+    };
+
+    let out = app.update_and_render(0.016, &input);
+    assert!(out.toggle_fullscreen);
+    assert!(app.settings.fullscreen);
+
+    // Second press toggles it back
+    let empty_keys = std::collections::HashSet::new();
+    let input_release = InputState {
+        keys_down: empty_keys,
+        ..Default::default()
+    };
+    app.update_and_render(0.016, &input_release);
+
+    let mut keys2 = std::collections::HashSet::new();
+    keys2.insert(crate::core::controls::KeyCode::F11);
+    let input2 = InputState {
+        keys_down: keys2,
+        ..Default::default()
+    };
+    let out2 = app.update_and_render(0.016, &input2);
+    assert!(out2.toggle_fullscreen);
+    assert!(!app.settings.fullscreen);
+}
+
+#[test]
 fn test_creative_flight_double_tap_space() {
     let mut app = RustCraftApp::new(160, 120, "software", 12345);
     app.state = GameState::Playing;

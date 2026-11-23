@@ -195,6 +195,7 @@ impl WebGame {
             mouse_left,
             mouse_right,
             scroll_delta,
+            window_size: None,
 
             key_w,
             key_s,

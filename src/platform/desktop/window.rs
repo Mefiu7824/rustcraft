@@ -201,6 +201,9 @@ pub fn run_desktop_app() {
             mouse_capture.set_captured(false);
             window.set_cursor_visibility(true);
         }
+        if out.toggle_fullscreen {
+            mouse_capture::toggle_fullscreen_window(&window);
+        }
         if out.quit_requested {
             break;
         }

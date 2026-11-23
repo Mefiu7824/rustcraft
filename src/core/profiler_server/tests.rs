@@ -109,6 +109,11 @@ fn test_encode_bmp_and_screenshot_metadata() {
     assert!(json.contains("\"height\":2"));
     assert!(json.contains("\"fps\":60"));
     assert!(json.contains("\"biome\":\"FOREST\""));
+
+    // Test encode_bmp_scaled to native resolution (e.g. 8x4)
+    let scaled_bmp = encode_bmp_scaled(&color_buffer, width, height, 8, 4);
+    assert_eq!(&scaled_bmp[0..2], b"BM");
+    assert_eq!(scaled_bmp.len(), 54 + (8 * 3) * 4);
 }
 
 #[test]

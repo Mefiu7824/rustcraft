@@ -32,8 +32,8 @@ pub fn settings_audio_rects(width: usize, height: usize) -> [(i32, i32, i32, i32
     settings_column_rects(width, height as i32 / 2 - 135, 24, 7, 6)
 }
 
-pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 14] {
-    settings_column_rects(width, height as i32 / 2 - 156, 19, 2, 5)
+pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 15] {
+    settings_column_rects(width, height as i32 / 2 - 165, 18, 2, 4)
 }
 
 pub fn settings_controls_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 11] {
@@ -44,7 +44,7 @@ pub fn settings_debug_rects(width: usize, height: usize) -> [(i32, i32, i32, i32
     settings_column_rects(width, height as i32 / 2 - 130, 28, 10, 10)
 }
 
-pub fn settings_option_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 14] {
+pub fn settings_option_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 15] {
     settings_graphics_rects(width, height)
 }
 
@@ -232,12 +232,13 @@ pub fn draw_settings_menu(
             t_fmt("settings.fps_limit", &[&fps_str]),
             format!("{}: {}", t("settings.underwater_fx"), if settings.underwater_fx { on_str } else { off_str }),
             t_fmt("settings.force_unicode_font", &[if settings.force_unicode_font { on_str } else { off_str }]),
+            t_fmt("settings.fullscreen", &[if settings.fullscreen { on_str } else { off_str }]),
             t("settings.save_and_back").to_string(),
         ];
 
         let rects = settings_graphics_rects(width, height);
         for (i, (label, &rect)) in options.iter().zip(rects.iter()).enumerate() {
-            draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 13, mouse_pos);
+            draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 14, mouse_pos);
         }
     } else if active_tab == 1 {
         let master_pct = (settings.master_volume * 100.0).round() as i32;

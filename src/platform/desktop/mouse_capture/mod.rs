@@ -121,3 +121,12 @@ pub fn maximize_window(window: &Window) {
     let _ = window;
 }
 
+pub fn toggle_fullscreen_window(window: &Window) {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    unix::toggle_fullscreen_x11(window);
+    #[cfg(windows)]
+    windows::toggle_fullscreen_win32(window);
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", windows)))]
+    let _ = window;
+}
+

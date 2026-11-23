@@ -87,7 +87,7 @@ impl RustCraftApp {
         }
 
         let max_opts = match self.settings_tab {
-            0 => 14,
+            0 => 15,
             1 => 8,
             2 => 11,
             _ => 5,
@@ -241,6 +241,11 @@ impl RustCraftApp {
                             crate::log_info!("SETTINGS", "Force unicode font toggled to {}", self.settings.force_unicode_font);
                         }
                         13 => {
+                            self.settings.fullscreen = !self.settings.fullscreen;
+                            _out.toggle_fullscreen = true;
+                            crate::log_info!("SETTINGS", "Fullscreen toggled to {}", self.settings.fullscreen);
+                        }
+                        14 => {
                             if is_click {
                                 let _ = self.settings.save();
                                 crate::log_info!("SETTINGS", "Saved settings and returned to {:?}", prev);

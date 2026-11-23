@@ -650,6 +650,7 @@ impl Xbox360InputTracker {
             mouse_left,
             mouse_right,
             scroll_delta,
+            window_size: Some((XBOX360_WIDTH, XBOX360_HEIGHT)),
 
             // Movement keys mapped to Left Stick & D-Pad
             key_w: left_y > 0.3 || dpad_up,

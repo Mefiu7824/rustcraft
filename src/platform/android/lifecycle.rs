@@ -255,6 +255,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
         mouse_left: is_mine || (in_menu && ctx.touch_tracker.primary_touch_down && !ctx.touch_tracker.menu_right_click_held),
         mouse_right: is_place || (in_menu && ctx.touch_tracker.menu_right_click_held),
         scroll_delta: 0.0,
+        window_size: None,
 
         key_w: move_fwd,
         key_s: move_back,

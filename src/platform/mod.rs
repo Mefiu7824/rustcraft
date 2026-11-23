@@ -43,7 +43,7 @@ pub mod desktop;
 ))]
 pub use desktop::{
     gamepad, mouse_capture, GamepadEvents, GamepadManager, GamepadState, MouseCapture,
-    maximize_window,
+    maximize_window, toggle_fullscreen_window,
 };
 
 #[cfg(target_os = "macos")]

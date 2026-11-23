@@ -349,6 +349,7 @@ impl RustCraftApp {
             hud_hidden: false,
             prev_f1_down: false,
             prev_f2_down: false,
+            prev_f11_down: false,
             screenshot_requested: false,
             prev_enter_down: false,
             prev_up_arrow_down: false,

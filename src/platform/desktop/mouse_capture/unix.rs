@@ -319,3 +319,62 @@ pub fn maximize_x11(window: &minifb::Window) {
     }
 }
 
+pub fn toggle_fullscreen_x11(window: &minifb::Window) {
+    let (Ok(display_handle), Ok(window_handle)) = (window.display_handle(), window.window_handle())
+    else {
+        return;
+    };
+
+    let xlib_display = match display_handle.as_raw() {
+        RawDisplayHandle::Xlib(h) => h,
+        _ => return,
+    };
+    let xlib_window = match window_handle.as_raw() {
+        RawWindowHandle::Xlib(h) => h,
+        _ => return,
+    };
+
+    let Ok(lib) = xlib::Xlib::open() else {
+        return;
+    };
+    let Some(display_ptr) = xlib_display.display else {
+        return;
+    };
+    let display = display_ptr.as_ptr() as *mut xlib::Display;
+    let xid = xlib_window.window as c_ulong;
+
+    unsafe {
+        let wm_state = (lib.XInternAtom)(display, b"_NET_WM_STATE\0".as_ptr() as *const _, xlib::False);
+        let fs_atom = (lib.XInternAtom)(
+            display,
+            b"_NET_WM_STATE_FULLSCREEN\0".as_ptr() as *const _,
+            xlib::False,
+        );
+
+        let root = (lib.XDefaultRootWindow)(display);
+        let mut xev: xlib::XClientMessageEvent = std::mem::zeroed();
+        xev.type_ = xlib::ClientMessage;
+        xev.window = xid;
+        xev.message_type = wm_state;
+        xev.format = 32;
+        let longs = xev.data.as_longs_mut();
+        // _NET_WM_STATE_TOGGLE = 2
+        longs[0] = 2;
+        longs[1] = fs_atom as std::os::raw::c_long;
+        longs[2] = 0;
+        longs[3] = 1;
+        longs[4] = 0;
+
+        let mut event: xlib::XEvent = std::mem::zeroed();
+        event.client_message = xev;
+        (lib.XSendEvent)(
+            display,
+            root,
+            xlib::False,
+            xlib::SubstructureRedirectMask | xlib::SubstructureNotifyMask,
+            &mut event,
+        );
+        (lib.XFlush)(display);
+    }
+}
+

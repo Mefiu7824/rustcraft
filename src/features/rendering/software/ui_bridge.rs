@@ -136,7 +136,7 @@ impl Renderer {
     }
 
     #[inline(always)]
-    pub fn settings_graphics_rects(&self) -> [(i32, i32, i32, i32); 14] {
+    pub fn settings_graphics_rects(&self) -> [(i32, i32, i32, i32); 15] {
         crate::ui::settings_graphics_rects(self.width, self.height)
     }
 
@@ -151,7 +151,7 @@ impl Renderer {
     }
 
     #[inline(always)]
-    pub fn settings_option_rects(&self) -> [(i32, i32, i32, i32); 14] {
+    pub fn settings_option_rects(&self) -> [(i32, i32, i32, i32); 15] {
         crate::ui::settings_graphics_rects(self.width, self.height)
     }
 

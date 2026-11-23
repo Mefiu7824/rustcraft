@@ -326,6 +326,70 @@ pub fn encode_bmp(color_buffer: &[u32], width: usize, height: usize) -> Vec<u8> 
     bmp
 }
 
+/// Encodes raw `0x00RRGGBB` framebuffer pixels as an uncompressed 24-bit bottom-up BMP
+/// scaled to the specified target dimensions (e.g. native window resolution) using crisp nearest-neighbor sampling.
+pub fn encode_bmp_scaled(
+    color_buffer: &[u32],
+    src_width: usize,
+    src_height: usize,
+    target_width: usize,
+    target_height: usize,
+) -> Vec<u8> {
+    if src_width == 0
+        || src_height == 0
+        || target_width == 0
+        || target_height == 0
+        || color_buffer.len() < src_width * src_height
+    {
+        return Vec::new();
+    }
+
+    if src_width == target_width && src_height == target_height {
+        return encode_bmp(color_buffer, src_width, src_height);
+    }
+
+    let row_bytes = target_width * 3;
+    let padding = (4 - (row_bytes % 4)) % 4;
+    let row_stride = row_bytes + padding;
+    let image_size = row_stride * target_height;
+    let file_size = 54 + image_size;
+
+    let mut bmp = vec![0u8; file_size];
+    bmp[0..2].copy_from_slice(b"BM");
+    bmp[2..6].copy_from_slice(&(file_size as u32).to_le_bytes());
+    bmp[6..10].copy_from_slice(&0u32.to_le_bytes());
+    bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
+
+    bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
+    bmp[18..22].copy_from_slice(&(target_width as i32).to_le_bytes());
+    bmp[22..26].copy_from_slice(&(target_height as i32).to_le_bytes());
+    bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
+    bmp[28..30].copy_from_slice(&24u16.to_le_bytes());
+    bmp[30..34].copy_from_slice(&0u32.to_le_bytes());
+    bmp[34..38].copy_from_slice(&(image_size as u32).to_le_bytes());
+    bmp[38..42].copy_from_slice(&2835u32.to_le_bytes());
+    bmp[42..46].copy_from_slice(&2835u32.to_le_bytes());
+    bmp[46..50].copy_from_slice(&0u32.to_le_bytes());
+    bmp[50..54].copy_from_slice(&0u32.to_le_bytes());
+
+    for y in 0..target_height {
+        let inv_y = target_height - 1 - y;
+        let src_y = (inv_y * src_height) / target_height;
+        let src_row = &color_buffer[src_y * src_width..(src_y + 1) * src_width];
+        let dst_row_off = 54 + y * row_stride;
+        let dst_row = &mut bmp[dst_row_off..dst_row_off + row_bytes];
+        for x in 0..target_width {
+            let src_x = (x * src_width) / target_width;
+            let pixel = src_row[src_x];
+            let out_idx = x * 3;
+            dst_row[out_idx] = (pixel & 0xFF) as u8;
+            dst_row[out_idx + 1] = ((pixel >> 8) & 0xFF) as u8;
+            dst_row[out_idx + 2] = ((pixel >> 16) & 0xFF) as u8;
+        }
+    }
+    bmp
+}
+
 pub(super) fn escape_json(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace('"', "\\\"")

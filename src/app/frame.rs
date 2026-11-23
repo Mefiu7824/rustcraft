@@ -59,6 +59,7 @@ impl RustCraftApp {
         let mut out = AppOutput {
             request_capture_mouse: false,
             request_release_mouse: false,
+            toggle_fullscreen: false,
             quit_requested: false,
             is_playing: matches!(self.state, GameState::Playing),
             title: String::new(),
@@ -143,6 +144,13 @@ impl RustCraftApp {
             self.is_gamepad_active = true;
         } else if kb_mouse_activity || !input.gp_connected {
             self.is_gamepad_active = false;
+        }
+
+        let f11_down = input.is_key_down(crate::core::controls::KeyCode::F11);
+        if f11_down && !self.prev_f11_down {
+            out.toggle_fullscreen = true;
+            self.settings.fullscreen = !self.settings.fullscreen;
+            crate::log_info!("WINDOW", "Toggled fullscreen to {} (F11)", self.settings.fullscreen);
         }
 
         let showing_logo = self.update_and_render_dev_logo(dt, input);
@@ -304,6 +312,7 @@ impl RustCraftApp {
             input.key_f3 || input.is_key_down(crate::core::controls::KeyCode::F3);
         self.prev_f1_down = input.is_key_down(crate::core::controls::KeyCode::F1);
         self.prev_f2_down = input.is_key_down(crate::core::controls::KeyCode::F2);
+        self.prev_f11_down = input.is_key_down(crate::core::controls::KeyCode::F11);
         self.prev_enter_down = input.key_enter;
         self.prev_up_arrow_down = input.key_up;
         self.prev_down_arrow_down = input.key_down;

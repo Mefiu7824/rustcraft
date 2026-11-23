@@ -104,6 +104,7 @@ pub struct InputState {
     pub mouse_5: bool,
     pub mouse_extra: [bool; 4],
     pub scroll_delta: f32,
+    pub window_size: Option<(usize, usize)>,
     pub keys_down: std::collections::HashSet<crate::core::controls::KeyCode>,
 
     pub key_w: bool,
@@ -205,6 +206,7 @@ pub struct RumbleRequest {
 pub struct AppOutput {
     pub request_capture_mouse: bool,
     pub request_release_mouse: bool,
+    pub toggle_fullscreen: bool,
     pub quit_requested: bool,
     pub is_playing: bool,
     pub title: String,
