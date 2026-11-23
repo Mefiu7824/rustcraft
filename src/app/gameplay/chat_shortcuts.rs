@@ -139,6 +139,19 @@ impl RustCraftApp {
         }
         self.chat
             .update_text_selection(input, self.width, self.height);
+        if let Some(folder) = self.chat.take_pending_open_link() {
+            if let Err(err) =
+                crate::platform::system::open_folder_in_file_manager(std::path::Path::new(&folder))
+            {
+                self.chat
+                    .add_error(format!("Could not open folder '{}': {}", folder, err));
+            }
+        }
+
+        let f2_down = input.is_key_down(crate::core::controls::KeyCode::F2);
+        if !self.chat.is_open && f2_down && !self.prev_f2_down {
+            self.screenshot_requested = true;
+        }
 
         let f3_down = input.key_f3 || input.is_key_down(crate::core::controls::KeyCode::F3);
 

@@ -13,6 +13,7 @@ pub struct ChatMessage {
     pub text: String,
     pub color: u32,
     pub age: f32,
+    pub link_path: Option<String>,
 }
 
 pub enum ChatAction {
@@ -60,6 +61,7 @@ pub struct ChatState {
     pub(super) input_selection: Option<(usize, usize)>,
     pub(super) input_selection_anchor: usize,
     pub(super) context_menu: Option<ChatContextMenu>,
+    pub(super) pending_open_link: Option<String>,
     pub(super) selecting_text: bool,
     pub(super) selecting_input: bool,
     pub(super) was_mouse_left: bool,
@@ -104,6 +106,7 @@ impl ChatState {
             input_selection: None,
             input_selection_anchor: 0,
             context_menu: None,
+            pending_open_link: None,
             selecting_text: false,
             selecting_input: false,
             was_mouse_left: false,
@@ -143,6 +146,7 @@ impl ChatState {
         self.input_selection = None;
         self.input_selection_anchor = 0;
         self.context_menu = None;
+        self.pending_open_link = None;
         self.selecting_text = false;
         self.selecting_input = false;
         crate::log_debug!("Chat", "Chat opened with prefix: '{}'", initial_text);
@@ -162,6 +166,7 @@ impl ChatState {
         self.input_selection = None;
         self.input_selection_anchor = 0;
         self.context_menu = None;
+        self.pending_open_link = None;
         self.selecting_text = false;
         self.selecting_input = false;
         crate::log_debug!("Chat", "Chat closed");
@@ -174,10 +179,35 @@ impl ChatState {
             text,
             color,
             age: 0.0,
+            link_path: None,
         });
         if self.messages.len() > 100 {
             self.messages.remove(0);
         }
+    }
+
+    pub fn add_clickable_link(
+        &mut self,
+        text: impl Into<String>,
+        path: impl Into<String>,
+        color: u32,
+    ) {
+        let text = text.into();
+        let path = path.into();
+        crate::log_info!("Chat", "{} -> {}", text, path);
+        self.messages.push(ChatMessage {
+            text,
+            color,
+            age: 0.0,
+            link_path: Some(path),
+        });
+        if self.messages.len() > 100 {
+            self.messages.remove(0);
+        }
+    }
+
+    pub fn take_pending_open_link(&mut self) -> Option<String> {
+        self.pending_open_link.take()
     }
 
     pub fn add_info(&mut self, text: impl Into<String>) {

@@ -131,6 +131,53 @@ pub fn vita_debug_log(msg: &str) {
     }
 }
 
+/// Opens a directory in the host OS file manager.
+pub fn open_folder_in_file_manager(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "windows",
+        target_os = "macos"
+    )))]
+    {
+        let _ = path;
+        Err("Opening folder is not supported on this platform".to_string())
+    }
+}
+
 /// Sentry telemetry bridge (active on desktop targets, zero-cost stub on embedded/WASM).
 pub mod sentry_bridge {
     #[cfg(all(

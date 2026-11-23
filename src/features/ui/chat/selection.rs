@@ -127,6 +127,21 @@ impl ChatState {
                 self.selection_focus = Some(cursor);
             }
         } else if !input.mouse_left {
+            if self.selecting_text {
+                if let (Some(anchor), Some(focus)) = (self.selection_anchor, self.selection_focus) {
+                    if anchor == focus {
+                        if let Some(link) = self
+                            .messages
+                            .get(anchor.0)
+                            .and_then(|msg| msg.link_path.clone())
+                        {
+                            self.pending_open_link = Some(link);
+                            self.selection_anchor = None;
+                            self.selection_focus = None;
+                        }
+                    }
+                }
+            }
             self.selecting_text = false;
             self.selecting_input = false;
         }

@@ -335,3 +335,30 @@ fn input_mouse_drag_selection_and_ctrl_c_copies() {
     );
     assert_eq!(internal_clipboard_text(), "hello");
 }
+
+#[test]
+fn clicking_link_message_queues_open_folder_without_dragging() {
+    let mut chat = ChatState::new();
+    chat.add_clickable_link(
+        "Saved screenshot: test.bmp [Click to open folder]",
+        "/tmp/screenshots",
+        pack_color(0.45, 0.95, 1.0),
+    );
+    chat.open("");
+
+    let line_y = 200 - 18 - 3 - 11;
+    let mut input = crate::app::InputState {
+        mouse_pos: Some((16.0, line_y as f32)),
+        mouse_left: true,
+        ..Default::default()
+    };
+    chat.update_text_selection(&input, 320, 200);
+
+    input.mouse_left = false;
+    chat.update_text_selection(&input, 320, 200);
+    assert_eq!(
+        chat.take_pending_open_link().as_deref(),
+        Some("/tmp/screenshots")
+    );
+    assert!(chat.take_pending_open_link().is_none());
+}

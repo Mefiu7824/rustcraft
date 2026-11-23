@@ -147,6 +147,48 @@ impl RustCraftApp {
                 ));
             }
         }
+
+        if self.screenshot_requested {
+            self.screenshot_requested = false;
+            self.save_f2_screenshot();
+        }
+    }
+
+    fn save_f2_screenshot(&mut self) {
+        let dir = std::path::PathBuf::from("screenshots");
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            self.chat
+                .add_error(format!("Failed to create screenshots directory: {}", err));
+            return;
+        }
+        let elapsed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let filename = format!("screenshot_{}_{:03}.bmp", elapsed.as_secs(), elapsed.subsec_millis());
+        let file_path = dir.join(&filename);
+        let bmp = crate::core::profiler_server::encode_bmp(
+            self.renderer.pixel_buffer(),
+            self.width,
+            self.height,
+        );
+        match std::fs::write(&file_path, &bmp) {
+            Ok(()) => {
+                let dir_str = std::fs::canonicalize(&dir)
+                    .unwrap_or_else(|_| dir.clone())
+                    .to_string_lossy()
+                    .into_owned();
+                crate::log_info!("SCREENSHOT", "Saved screenshot to {}", file_path.display());
+                self.chat.add_clickable_link(
+                    format!("Saved screenshot: {} [Click to open folder]", filename),
+                    dir_str,
+                    crate::ui::pack_color(0.45, 0.95, 1.0),
+                );
+            }
+            Err(err) => {
+                self.chat
+                    .add_error(format!("Failed to save screenshot: {}", err));
+            }
+        }
     }
 
     fn finalize_frame_profiler(

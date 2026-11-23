@@ -63,6 +63,9 @@ impl ChatState {
 
             if text_alpha > 0.05 {
                 ui.text(&msg.text, base_x, y, 1, 1, msg.color);
+                if msg.link_path.is_some() {
+                    ui.fill(Rect::new(base_x, y + 8, text_w, 1), msg.color);
+                }
             }
         }
 

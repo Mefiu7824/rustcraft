@@ -202,6 +202,8 @@ pub struct RustCraftApp {
     pub f3_chord_used: bool,
     pub hud_hidden: bool,
     pub prev_f1_down: bool,
+    pub prev_f2_down: bool,
+    pub screenshot_requested: bool,
     pub(crate) prev_enter_down: bool,
     pub(crate) prev_up_arrow_down: bool,
     pub(crate) prev_down_arrow_down: bool,
