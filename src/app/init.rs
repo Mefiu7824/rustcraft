@@ -343,6 +343,8 @@ impl RustCraftApp {
             prev_f5_down: false,
             prev_f3_down: false,
             f3_chord_used: false,
+            hud_hidden: false,
+            prev_f1_down: false,
             prev_enter_down: false,
             prev_up_arrow_down: false,
             prev_down_arrow_down: false,

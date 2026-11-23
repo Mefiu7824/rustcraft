@@ -166,6 +166,12 @@ impl RustCraftApp {
             self.f3_chord_used = false;
         }
 
+        let f1_down = input.is_key_down(crate::core::controls::KeyCode::F1);
+        if !self.chat.is_open && f1_down && !self.prev_f1_down {
+            self.hud_hidden = !self.hud_hidden;
+            crate::log_info!("UI", "HUD overlay hidden: {} (F1)", self.hud_hidden);
+        }
+
         if !self.chat.is_open && self.controls.is_just_pressed(Action::Save) {
             let path = save_path(self.save_slot);
             match self.save_world_progress() {

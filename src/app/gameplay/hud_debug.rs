@@ -29,68 +29,72 @@ impl RustCraftApp {
         let caps = capabilities();
         let render_ui_start = collect_profiling.then(std::time::Instant::now);
 
-        if self.camera_perspective != CameraPerspective::ThirdPersonFront {
-            self.renderer.draw_crosshair();
-        }
-        self.renderer.draw_break_progress(self.break_progress);
-
-        if !caps.uses_hardware_gxm && self.camera_perspective == CameraPerspective::FirstPerson {
-            let hand_start = collect_profiling.then(std::time::Instant::now);
-            let hand_block: Option<u8> =
-                self.player.inventory.hotbar[self.player.selected_hotbar_slot as usize]
-                    .map(|s| s.block.to_u8());
-            let aspect = (self.width as f32) / (self.height as f32);
-            let hand_proj = Mat4::perspective(68.0_f32.to_radians(), aspect, 0.01, 20.0);
-            let hand_view_proj = hand_proj.mul(&effective_camera.view_matrix());
-            let offhand_block: Option<u8> = self
-                .player
-                .inventory
-                .offhand
-                .as_ref()
-                .map(|s| s.block.to_u8());
-            self.renderer.draw_hand_3d(
-                effective_camera,
-                &hand_view_proj,
-                hand_block,
-                self.walk_phase,
-                hand_speed,
-                self.hand_animation,
-            );
-            self.renderer.draw_offhand_3d(
-                effective_camera,
-                &hand_view_proj,
-                offhand_block,
-                self.walk_phase,
-                hand_speed,
-                self.player.is_blocking,
-            );
-            if let Some(h_start) = hand_start {
-                cur_profiler.render_hand_ms = h_start.elapsed().as_secs_f32() * 1000.0;
+        if !self.hud_hidden {
+            if self.camera_perspective != CameraPerspective::ThirdPersonFront {
+                self.renderer.draw_crosshair();
             }
+            self.renderer.draw_break_progress(self.break_progress);
+
+            if !caps.uses_hardware_gxm && self.camera_perspective == CameraPerspective::FirstPerson {
+                let hand_start = collect_profiling.then(std::time::Instant::now);
+                let hand_block: Option<u8> =
+                    self.player.inventory.hotbar[self.player.selected_hotbar_slot as usize]
+                        .map(|s| s.block.to_u8());
+                let aspect = (self.width as f32) / (self.height as f32);
+                let hand_proj = Mat4::perspective(68.0_f32.to_radians(), aspect, 0.01, 20.0);
+                let hand_view_proj = hand_proj.mul(&effective_camera.view_matrix());
+                let offhand_block: Option<u8> = self
+                    .player
+                    .inventory
+                    .offhand
+                    .as_ref()
+                    .map(|s| s.block.to_u8());
+                self.renderer.draw_hand_3d(
+                    effective_camera,
+                    &hand_view_proj,
+                    hand_block,
+                    self.walk_phase,
+                    hand_speed,
+                    self.hand_animation,
+                );
+                self.renderer.draw_offhand_3d(
+                    effective_camera,
+                    &hand_view_proj,
+                    offhand_block,
+                    self.walk_phase,
+                    hand_speed,
+                    self.player.is_blocking,
+                );
+                if let Some(h_start) = hand_start {
+                    cur_profiler.render_hand_ms = h_start.elapsed().as_secs_f32() * 1000.0;
+                }
+            }
+
+            self.renderer.draw_hotbar(&self.player);
+            crate::ui::minimap::draw_world_waypoint_markers(
+                &mut self.renderer.color_buffer,
+                self.width,
+                self.height,
+                effective_camera,
+                &self.minimap.waypoints,
+            );
+            crate::ui::minimap::draw_minimap(
+                &mut self.renderer.color_buffer,
+                self.width,
+                self.height,
+                &self.world,
+                self.camera.position,
+                self.camera.yaw,
+                &self.mob_manager.mobs,
+                &self.minimap,
+            );
+        }
+        if !self.hud_hidden || self.chat.is_open {
+            self.chat
+                .draw(&mut self.renderer.color_buffer, self.width, self.height);
         }
 
-        self.renderer.draw_hotbar(&self.player);
-        crate::ui::minimap::draw_world_waypoint_markers(
-            &mut self.renderer.color_buffer,
-            self.width,
-            self.height,
-            effective_camera,
-            &self.minimap.waypoints,
-        );
-        crate::ui::minimap::draw_minimap(
-            &mut self.renderer.color_buffer,
-            self.width,
-            self.height,
-            &self.world,
-            self.camera.position,
-            self.camera.yaw,
-            &self.mob_manager.mobs,
-            &self.minimap,
-        );
-        self.chat
-            .draw(&mut self.renderer.color_buffer, self.width, self.height);
-
-        if input.key_tab && !self.chat.is_open {
+        if !self.hud_hidden && input.key_tab && !self.chat.is_open {
             let p_list = if let Some(client) = &self.net_client {
                 &client.player_list[..]
             } else {
@@ -112,7 +116,7 @@ impl RustCraftApp {
 
         if caps.uses_hardware_gxm {
             let dbg_start = collect_profiling.then(std::time::Instant::now);
-            if self.settings.debug_overlay {
+            if self.settings.debug_overlay && !self.hud_hidden {
                 self.update_and_draw_debug_overlay(dt, is_crouching, is_sprinting);
             }
             if let Some(d_start) = dbg_start {
@@ -123,7 +127,7 @@ impl RustCraftApp {
             if collect_profiling {
                 self.finalize_frame_profiler(dt, frame_start_time, cur_profiler);
             }
-            if self.settings.debug_overlay {
+            if self.settings.debug_overlay && !self.hud_hidden {
                 self.update_and_draw_debug_overlay(dt, is_crouching, is_sprinting);
             }
         }
