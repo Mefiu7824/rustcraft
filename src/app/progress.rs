@@ -14,6 +14,10 @@ impl RustCraftApp {
     pub(crate) fn render_menu_world_backdrop(&mut self) {
         if !crate::platform::capabilities().uses_hardware_gxm {
             self.renderer.render_frame(&mut self.world, &self.camera);
+            let aspect = self.width.max(1) as f32 / self.height.max(1) as f32;
+            let view_proj = self.camera.projection_matrix(aspect).mul(&self.camera.view_matrix());
+            let cam = self.camera.clone();
+            self.render_chest_lids(&cam, &view_proj);
             self.renderer.apply_biome_color_filter(self.biome_filter_tint);
         } else {
             self.renderer.color_buffer.fill(0);

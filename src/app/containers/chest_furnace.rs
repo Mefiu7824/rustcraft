@@ -94,6 +94,7 @@ impl RustCraftApp {
         let right_down = input.mouse_right;
 
         self.world.update_furnaces(dt);
+        self.world.update_chest_animations(dt, Some(pos));
         self.cycle_hotbar_scroll(input);
 
         if self.is_close_container_pressed(input) {
@@ -211,6 +212,7 @@ impl RustCraftApp {
         let right_down = input.mouse_right;
 
         self.world.update_furnaces(dt);
+        self.world.update_chest_animations(dt, None);
         self.cycle_hotbar_scroll(input);
 
         if self.is_close_container_pressed(input) {

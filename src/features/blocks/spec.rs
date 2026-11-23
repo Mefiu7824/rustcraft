@@ -86,7 +86,7 @@ const fn set_transparent_and_flags(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT])
     use BlockId as B;
     let transparent = [
         B::Air, B::Leaves, B::Water, B::Lava, B::SnowLeaves, B::Door, B::Glass,
-        B::CherryLeaves, B::AutumnLeaves, B::Torch, B::DoorOpen, B::Bed,
+        B::CherryLeaves, B::AutumnLeaves, B::Torch, B::DoorOpen, B::Chest, B::Bed,
         B::WoodenSlab, B::StoneSlab, B::WoodenStairs, B::StoneStairs, B::Ladder,
         B::WheatCrop, B::CarrotCrop, B::PotatoCrop, B::Sapling,
         B::RustStone, B::RustStoneWireLit,

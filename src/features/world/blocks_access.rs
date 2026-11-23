@@ -181,7 +181,14 @@ impl World {
             if block == BlockId::Torch { self.torches.insert(pos); } else { self.torches.remove(&pos); }
             if let Some(params) = ruststone_light_params(block) { self.ruststone_lights.insert(pos, params); } else { self.ruststone_lights.remove(&pos); }
             if block == BlockId::PressurePlatePressed { self.active_pressure_plates.insert(pos); } else { self.active_pressure_plates.remove(&pos); }
-            if block == BlockId::Chest { self.chests.entry(pos).or_insert_with(ChestData::new); } else { self.chests.remove(&pos); }
+            if block == BlockId::Chest {
+                self.chests.entry(pos).or_insert_with(ChestData::new);
+                self.chest_positions.insert(pos);
+            } else {
+                self.chests.remove(&pos);
+                self.chest_positions.remove(&pos);
+                self.chest_animations.remove(&pos);
+            }
             if matches!(block, BlockId::Furnace | BlockId::FurnaceLit) { self.furnaces.entry(pos).or_insert_with(FurnaceData::new); } else { self.furnaces.remove(&pos); }
 
             for offset in CARDINAL_OFFSETS {
@@ -284,4 +291,84 @@ impl World {
         None
     }
 
+    /// Returns the chest lid facing yaw in radians (toward an open side or stored interaction direction).
+    pub fn chest_facing_yaw(&self, pos: IVec3) -> f32 {
+        if let Some(anim) = self.chest_animations.get(&pos) {
+            return anim.facing_yaw;
+        }
+        let north_opaque = self.get_block(pos + IVec3::new(0, 0, -1)).is_opaque();
+        let south_opaque = self.get_block(pos + IVec3::new(0, 0, 1)).is_opaque();
+        let west_opaque = self.get_block(pos + IVec3::new(-1, 0, 0)).is_opaque();
+        let east_opaque = self.get_block(pos + IVec3::new(1, 0, 0)).is_opaque();
+        if north_opaque && !south_opaque {
+            0.0
+        } else if south_opaque && !north_opaque {
+            std::f32::consts::PI
+        } else if west_opaque && !east_opaque {
+            std::f32::consts::FRAC_PI_2
+        } else if east_opaque && !west_opaque {
+            -std::f32::consts::FRAC_PI_2
+        } else {
+            0.0
+        }
+    }
+
+    /// Faces the chest lid toward the viewer when opening it.
+    pub fn set_chest_facing_towards(&mut self, pos: IVec3, viewer_pos: Vec3) {
+        let dx = viewer_pos.x - (pos.x as f32 + 0.5);
+        let dz = viewer_pos.z - (pos.z as f32 + 0.5);
+        let yaw = if dz.abs() >= dx.abs() {
+            if dz >= 0.0 {
+                0.0
+            } else {
+                std::f32::consts::PI
+            }
+        } else if dx >= 0.0 {
+            std::f32::consts::FRAC_PI_2
+        } else {
+            -std::f32::consts::FRAC_PI_2
+        };
+        self.chest_animations
+            .entry(pos)
+            .and_modify(|s| s.facing_yaw = yaw)
+            .or_insert(super::tile_entity::ChestAnimState {
+                openness: 0.0,
+                facing_yaw: yaw,
+            });
+    }
+
+    /// Returns the chest lid pitch angle in radians (`0..=PI/2`).
+    #[inline]
+    pub fn chest_lid_angle(&self, pos: IVec3) -> f32 {
+        self.chest_animations
+            .get(&pos)
+            .map_or(0.0, super::tile_entity::ChestAnimState::lid_angle_rad)
+    }
+
+    /// Smoothly opens `open_chest` (if `Some`) and closes all other animated chests.
+    pub fn update_chest_animations(&mut self, dt: f32, open_chest: Option<IVec3>) {
+        const SPEED: f32 = 2.5;
+        let chunks = &self.chunks;
+        self.chest_positions
+            .retain(|p| chunks.contains_key(&(p.x >> 4, p.z >> 4)));
+        self.chest_animations
+            .retain(|p, _| chunks.contains_key(&(p.x >> 4, p.z >> 4)));
+
+        if let Some(open_pos) = open_chest {
+            let default_yaw = self.chest_facing_yaw(open_pos);
+            let entry = self.chest_animations.entry(open_pos).or_insert(
+                super::tile_entity::ChestAnimState {
+                    openness: 0.0,
+                    facing_yaw: default_yaw,
+                },
+            );
+            entry.openness = (entry.openness + dt * SPEED).min(1.0);
+        }
+
+        for (&pos, anim) in &mut self.chest_animations {
+            if Some(pos) != open_chest {
+                anim.openness = (anim.openness - dt * SPEED).max(0.0);
+            }
+        }
+    }
 }

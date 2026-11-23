@@ -12,6 +12,28 @@ use crate::world::block::BlockId;
 use super::super::{CameraPerspective, RustCraftApp};
 
 impl RustCraftApp {
+    pub(crate) fn render_chest_lids(
+        &mut self,
+        camera: &Camera,
+        view_proj: &crate::core::math::Mat4,
+    ) {
+        let max_dist_sq = (self.settings.render_distance as f32 * 16.0)
+            .min(96.0)
+            .powi(2);
+        let cam_pos = camera.position;
+        for &pos in &self.world.chest_positions {
+            let dx = pos.x as f32 + 0.5 - cam_pos.x;
+            let dy = pos.y as f32 + 0.5 - cam_pos.y;
+            let dz = pos.z as f32 + 0.5 - cam_pos.z;
+            if dx * dx + dy * dy + dz * dz <= max_dist_sq {
+                let yaw = self.world.chest_facing_yaw(pos);
+                let lid_angle = self.world.chest_lid_angle(pos);
+                self.renderer
+                    .draw_chest_lid(pos, yaw, lid_angle, camera, view_proj);
+            }
+        }
+    }
+
     pub(super) fn render_playing_scene(
         &mut self,
         collect_profiling: bool,
@@ -135,6 +157,8 @@ impl RustCraftApp {
                 self.renderer
                     .draw_tnt_cube(tnt.pos, tnt.fuse, &effective_camera, &view_proj);
             }
+
+            self.render_chest_lids(&effective_camera, &view_proj);
 
             if self.settings.clouds
                 && self.world.active_dimension == crate::world::DimensionId::Overworld

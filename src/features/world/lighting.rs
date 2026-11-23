@@ -151,6 +151,7 @@ impl World {
             chunk,
             &mut self.torches,
             &mut self.ruststone_lights,
+            &mut self.chest_positions,
             &mut self.chunks,
         );
     }

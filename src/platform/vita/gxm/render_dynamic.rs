@@ -17,9 +17,9 @@ use crate::net::RemotePlayer;
 use crate::world::World;
 
 use super::entities::{
-    append_arrows, append_block_break_cracks, append_clouds, append_dropped_item_3d,
-    append_fishing_bobber, append_item_shadow, append_mob, append_particles, append_tnt,
-    EntityBatch,
+    append_arrows, append_block_break_cracks, append_chest_lid, append_clouds,
+    append_dropped_item_3d, append_fishing_bobber, append_item_shadow, append_mob,
+    append_particles, append_tnt, EntityBatch,
 };
 use super::ffi::*;
 use super::models::{append_hand_3d, append_offhand_3d, append_player_model, append_remote_player};
@@ -106,6 +106,23 @@ impl GxmRenderer {
             }
             for tnt in &input.world.primed_tnts {
                 append_tnt(&mut batch, tnt, input.camera.position, input.daylight, input.brightness);
+            }
+            let chest_max_dist_sq = 96.0_f32 * 96.0_f32;
+            for &pos in &input.world.chest_positions {
+                let dx = pos.x as f32 + 0.5 - input.camera.position.x;
+                let dy = pos.y as f32 + 0.5 - input.camera.position.y;
+                let dz = pos.z as f32 + 0.5 - input.camera.position.z;
+                if dx * dx + dy * dy + dz * dz <= chest_max_dist_sq {
+                    append_chest_lid(
+                        &mut batch,
+                        pos,
+                        input.world.chest_facing_yaw(pos),
+                        input.world.chest_lid_angle(pos),
+                        input.camera.position,
+                        input.daylight,
+                        input.brightness,
+                    );
+                }
             }
             for item in input.items {
                 append_dropped_item_3d(&mut batch, item, input.daylight, input.brightness);

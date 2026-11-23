@@ -2,6 +2,7 @@
 //! Strictly isolated from platform-specific `#[cfg]` code.
 
 pub mod atlas;
+pub mod chest_model;
 pub mod clouds;
 pub mod font;
 pub mod lighting;
@@ -10,6 +11,7 @@ pub mod software;
 pub mod traits;
 
 pub use atlas::{Texture, TextureAtlas, TextureId, TextureRenderPass, TEX_SIZE};
+pub use chest_model::{emit_chest_lid_boxes, ChestBox};
 pub use font::{draw_text, measure_text, GLYPH_H, GLYPH_W};
 pub use lighting::{chunk_spawn_y_offset, compute_entity_light_rgb};
 pub use player_parts::{emit_player_model_parts, PlayerBoxPart, PlayerHeldItemPose};

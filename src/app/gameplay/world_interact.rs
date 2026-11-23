@@ -243,6 +243,8 @@ impl RustCraftApp {
             );
         } else if targeted_block == BlockId::Chest && !is_crouching {
             let _ = self.world.get_or_create_chest(hit.block_pos);
+            self.world
+                .set_chest_facing_towards(hit.block_pos, self.camera.position);
             self.state = GameState::Chest { pos: hit.block_pos };
             self.audio
                 .play_sound(crate::audio::SoundId::ChestOpen, 0.8, 1.0);

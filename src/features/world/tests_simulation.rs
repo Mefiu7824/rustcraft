@@ -318,3 +318,32 @@ use super::*;
         world.update_ruststone(0.1, Vec3::new(10.5, 51.0, 10.5), &[]);
         assert_eq!(world.get_block(plate_pos), BlockId::PressurePlate);
     }
+
+    #[test]
+    fn chest_positions_and_lid_animation_track_open_and_close() {
+        let mut world = World::new_with_generator(7, WorldGeneratorType::Superflat);
+        world.chunks.insert(
+            (0, 0),
+            Chunk::new(0, 0, vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false),
+        );
+        let chest_pos = IVec3::new(3, 20, 5);
+        world.set_block(chest_pos, BlockId::Chest);
+        assert!(world.chest_positions.contains(&chest_pos));
+        assert_eq!(world.chest_lid_angle(chest_pos), 0.0);
+
+        world.set_chest_facing_towards(chest_pos, Vec3::new(3.5, 21.0, 8.0));
+        assert_eq!(world.chest_facing_yaw(chest_pos), 0.0);
+
+        world.update_chest_animations(0.2, Some(chest_pos));
+        let mid_angle = world.chest_lid_angle(chest_pos);
+        assert!(mid_angle > 0.5 && mid_angle < std::f32::consts::FRAC_PI_2);
+
+        world.update_chest_animations(0.3, Some(chest_pos));
+        assert!((world.chest_lid_angle(chest_pos) - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+
+        world.update_chest_animations(0.5, None);
+        assert_eq!(world.chest_lid_angle(chest_pos), 0.0);
+
+        world.set_block(chest_pos, BlockId::Air);
+        assert!(!world.chest_positions.contains(&chest_pos));
+    }

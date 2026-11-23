@@ -62,6 +62,22 @@ pub struct ChestData {
     pub items: [Option<ItemStack>; 27],
 }
 
+/// Visual lid animation state for an active chest in the loaded world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChestAnimState {
+    pub openness: f32,
+    pub facing_yaw: f32,
+}
+
+impl ChestAnimState {
+    /// Returns lid pitch in radians (`0..=PI/2`) using Minecraft-style cubic ease-out.
+    #[inline]
+    pub fn lid_angle_rad(&self) -> f32 {
+        let inv = 1.0 - self.openness.clamp(0.0, 1.0);
+        (1.0 - inv * inv * inv) * std::f32::consts::FRAC_PI_2
+    }
+}
+
 fn generate_chest_loot<const N: usize>(
     seed: u32,
     pos: IVec3,

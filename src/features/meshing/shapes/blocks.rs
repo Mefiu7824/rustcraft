@@ -181,6 +181,35 @@ pub(in crate::features::meshing) fn emit_box(
     push_quad(tris, c001, c000, c100, c101, bottom_tex, 0.50, sky, block_l);
 }
 
+pub(in crate::features::meshing) fn emit_chest_base(
+    tris: &mut Vec<Triangle>,
+    wx: i32,
+    wy: i32,
+    wz: i32,
+    cache: &ChunkNeighborCache,
+) {
+    let (sky, block_l) = cache.sample_voxel_lights(wx, wy, wz, 0.1);
+    let (x0, x1) = (wx as f32 + 0.0625, wx as f32 + 0.9375);
+    let (y0, y1) = (wy as f32, wy as f32 + 0.625);
+    let (z0, z1) = (wz as f32 + 0.0625, wz as f32 + 0.9375);
+
+    let c000 = Vec3::new(x0, y0, z0);
+    let c100 = Vec3::new(x1, y0, z0);
+    let c010 = Vec3::new(x0, y1, z0);
+    let c110 = Vec3::new(x1, y1, z0);
+    let c001 = Vec3::new(x0, y0, z1);
+    let c101 = Vec3::new(x1, y0, z1);
+    let c011 = Vec3::new(x0, y1, z1);
+    let c111 = Vec3::new(x1, y1, z1);
+
+    push_quad(tris, c010, c011, c111, c110, TextureId::ChestTop, 0.35, sky, block_l);
+    push_quad(tris, c100, c000, c010, c110, TextureId::ChestSide, 0.85, sky, block_l);
+    push_quad(tris, c001, c101, c111, c011, TextureId::ChestSide, 0.85, sky, block_l);
+    push_quad(tris, c101, c100, c110, c111, TextureId::ChestSide, 0.70, sky, block_l);
+    push_quad(tris, c000, c001, c011, c010, TextureId::ChestSide, 0.70, sky, block_l);
+    push_quad(tris, c001, c000, c100, c101, TextureId::ChestTop, 0.50, sky, block_l);
+}
+
 pub(in crate::features::meshing) fn emit_slab(
     tris: &mut Vec<Triangle>,
     wx: i32, wy: i32, wz: i32,

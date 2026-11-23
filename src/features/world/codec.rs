@@ -208,6 +208,8 @@ impl World {
             world.chunks.clear();
             world.torches.clear();
             world.ruststone_lights.clear();
+            world.chest_positions.clear();
+            world.chest_animations.clear();
         }
 
         for _ in 0..chunk_count {

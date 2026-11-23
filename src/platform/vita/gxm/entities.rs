@@ -363,3 +363,20 @@ pub(super) fn append_tnt(
         batch.push_textured_quad(c0, c1, c2, c3, tex, color, tint);
     }
 }
+
+pub(super) fn append_chest_lid(
+    batch: &mut EntityBatch,
+    pos: IVec3,
+    facing_yaw: f32,
+    lid_angle: f32,
+    camera_pos: Vec3,
+    daylight: f32,
+    brightness: f32,
+) {
+    crate::features::rendering::emit_chest_lid_boxes(pos, facing_yaw, lid_angle, |part| {
+        part.emit_visible_faces(camera_pos, |p0, p1, p2, p3, tex, shade| {
+            let color = entity_lit_color(shade, daylight, brightness);
+            batch.push_textured_quad(p0, p1, p2, p3, tex, color, [0; 4]);
+        });
+    });
+}

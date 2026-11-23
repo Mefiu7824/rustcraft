@@ -105,6 +105,7 @@ impl RustCraftApp {
         );
         self.world
             .update_ruststone(dt, player_feet, &mob_positions);
+        self.world.update_chest_animations(dt, None);
         let sound_events = std::mem::take(&mut self.world.ruststone_sound_events);
         for (s_pos, _is_on) in sound_events {
             let sound_pos = Vec3::new(

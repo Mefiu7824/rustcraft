@@ -76,7 +76,7 @@ cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation
   - `world/` — chunks, `dimension` (`DimensionId::Overworld`/`Rether`, `DimensionStorage`), `portals` (seamless linking/detection), biomes, terrain/caves/structures/villages/trees/`gen/rether`, lighting, fluids, farming, ruststone, TNT, weather, storage.
   - `entities/` — mobs (AI/spawning/combat/breeding/villager trading), dropped items, arrows, particles.
   - `player/` — `Player`, inventory/hotbar/armor, crafting recipes, quests, achievements.
-  - `rendering/` — procedural `atlas` (incl. `atlas/rether`), `camera`, `clouds`, `font`, `lighting`, `player_parts`, `software` rasterizer (`portal` seamless passes), `traits`, `wgpu_facade`.
+  - `rendering/` — procedural `atlas` (incl. `atlas/rether`), `camera`, `chest_model`, `clouds`, `font`, `lighting`, `player_parts`, `software` rasterizer (`portal` seamless passes), `traits`, `wgpu_facade`.
   - `ui/` — `draw`, `widgets`, `hud`, `inventory/`, `minimap/`, `worldmap`, `chat/`, menus (`main_menu`, `pause`, `settings`, `saves`, `multiplayer`, `questbook`, `death`, `loading`, `overlay`).
   - `audio/` — procedural `synth/`, `mixer/`, `engine/`, `spatial`, `sound/` (WAV/OGG/Opus), `soundtrack/`.
   - `net/` — multiplayer `protocol/`, `client/`, `server/`, `relay/`, `discovery`, `server_log`.

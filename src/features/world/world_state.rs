@@ -15,7 +15,7 @@ use super::chunk::Chunk;
 use super::constants::DEFAULT_WORLD_SEED;
 use super::dimension::{DimensionId, DimensionStorage};
 use super::portals::PortalLink;
-use super::tile_entity::{ChestData, FurnaceData};
+use super::tile_entity::{ChestAnimState, ChestData, FurnaceData};
 use super::weather::WeatherState;
 
 #[derive(Clone)]
@@ -41,6 +41,8 @@ pub struct World {
     pub(super) fluid_levels: HashMap<IVec3, u8>,
     pub active_sand: HashSet<IVec3>,
     pub chests: HashMap<IVec3, ChestData>,
+    pub chest_positions: HashSet<IVec3>,
+    pub chest_animations: HashMap<IVec3, ChestAnimState>,
     pub furnaces: HashMap<IVec3, FurnaceData>,
     pub saved_player: Option<SavedPlayerData>,
     pub sim_tick: u64,
@@ -94,12 +96,14 @@ impl World {
         std::mem::swap(&mut self.block_overrides, &mut self.other_dim.block_overrides);
         std::mem::swap(&mut self.fluid_levels, &mut self.other_dim.fluid_levels);
         std::mem::swap(&mut self.chests, &mut self.other_dim.chests);
+        std::mem::swap(&mut self.chest_positions, &mut self.other_dim.chest_positions);
         std::mem::swap(&mut self.furnaces, &mut self.other_dim.furnaces);
         std::mem::swap(&mut self.torches, &mut self.other_dim.torches);
         std::mem::swap(&mut self.ruststone_lights, &mut self.other_dim.ruststone_lights);
         std::mem::swap(&mut self.pending_chunks, &mut self.other_dim.pending_chunks);
         std::mem::swap(&mut self.last_stream_regions, &mut self.other_dim.last_stream_regions);
         self.active_sand.clear();
+        self.chest_animations.clear();
         self.button_timers.clear();
         self.active_pressure_plates.clear();
         self.last_stream_regions.clear();

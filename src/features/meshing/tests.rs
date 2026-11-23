@@ -493,3 +493,37 @@ fn door_orientation_aligns_with_surrounding_wall_axis() {
         "Open N/S door should swing to span X"
     );
 }
+
+#[test]
+fn chest_is_transparent_and_meshes_inset_lower_base() {
+    assert!(BlockId::Chest.is_solid());
+    assert!(BlockId::Chest.is_transparent());
+
+    let mut world = empty_superflat_world();
+    let mut chunk = empty_chunk(0, 0);
+    chunk.set_local(6, 10, 6, BlockId::Chest);
+    world.chunks.insert((0, 0), chunk);
+
+    let mesh = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);
+    let chest_tris: Vec<_> = mesh
+        .iter()
+        .filter(|t| matches!(t.texture, TextureId::ChestSide | TextureId::ChestTop))
+        .collect();
+    assert_eq!(chest_tris.len(), 12);
+
+    let max_y = chest_tris
+        .iter()
+        .flat_map(|t| [t.v0.pos.y, t.v1.pos.y, t.v2.pos.y])
+        .fold(f32::MIN, f32::max);
+    let min_x = chest_tris
+        .iter()
+        .flat_map(|t| [t.v0.pos.x, t.v1.pos.x, t.v2.pos.x])
+        .fold(f32::MAX, f32::min);
+    let max_x = chest_tris
+        .iter()
+        .flat_map(|t| [t.v0.pos.x, t.v1.pos.x, t.v2.pos.x])
+        .fold(f32::MIN, f32::max);
+    assert!((max_y - 10.625).abs() < 1e-4);
+    assert!((min_x - 6.0625).abs() < 1e-4);
+    assert!((max_x - 6.9375).abs() < 1e-4);
+}

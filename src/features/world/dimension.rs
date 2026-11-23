@@ -58,6 +58,7 @@ pub struct DimensionStorage {
     pub block_overrides: HashMap<(i32, i32), HashMap<IVec3, u8>>,
     pub fluid_levels: HashMap<IVec3, u8>,
     pub chests: HashMap<IVec3, ChestData>,
+    pub chest_positions: HashSet<IVec3>,
     pub furnaces: HashMap<IVec3, FurnaceData>,
     pub torches: HashSet<IVec3>,
     pub ruststone_lights: HashMap<IVec3, (f32, f32)>,
@@ -73,6 +74,7 @@ impl DimensionStorage {
             block_overrides: HashMap::new(),
             fluid_levels: HashMap::new(),
             chests: HashMap::new(),
+            chest_positions: HashSet::new(),
             furnaces: HashMap::new(),
             torches: HashSet::new(),
             ruststone_lights: HashMap::new(),
@@ -86,6 +88,7 @@ impl DimensionStorage {
             chunk,
             &mut self.torches,
             &mut self.ruststone_lights,
+            &mut self.chest_positions,
             &mut self.chunks,
         );
     }
@@ -114,6 +117,7 @@ pub(super) fn index_chunk_lights_into(
     chunk: &Chunk,
     torches: &mut HashSet<IVec3>,
     ruststone_lights: &mut HashMap<IVec3, (f32, f32)>,
+    chest_positions: &mut HashSet<IVec3>,
     chunks: &mut HashMap<(i32, i32), Chunk>,
 ) {
     let torch_id = BlockId::Torch.to_u8();
@@ -123,6 +127,7 @@ pub(super) fn index_chunk_lights_into(
     let wire_id = BlockId::RustStoneWireLit.to_u8();
     let glowstone_id = BlockId::Glowstone.to_u8();
     let lava_id = BlockId::Lava.to_u8();
+    let chest_id = BlockId::Chest.to_u8();
     let (base_x, base_z) = (chunk.cx * CHUNK_SIZE_X, chunk.cz * CHUNK_SIZE_Z);
 
     let mut dirty_positions = Vec::new();
@@ -134,10 +139,15 @@ pub(super) fn index_chunk_lights_into(
             || b_u8 == wire_id
             || b_u8 == glowstone_id
             || b_u8 == lava_id
+            || b_u8 == chest_id
         {
             let lx = (idx >> 10) as i32;
             let ly = ((idx >> 4) & 63) as i32;
             let lz = (idx & 15) as i32;
+            if b_u8 == chest_id {
+                chest_positions.insert(IVec3::new(base_x + lx, ly, base_z + lz));
+                continue;
+            }
             if b_u8 == lava_id {
                 // DLACZEGO: Only exposed lava blocks emit visible light, and interior lava-sea tiles
                 // are subsampled 2x2 so Rether/underground lava oceans stay fast to mesh while keeping smooth radius-14 glow.

@@ -106,6 +106,8 @@ impl World {
             fluid_levels: HashMap::new(),
             active_sand: HashSet::new(),
             chests: HashMap::new(),
+            chest_positions: HashSet::new(),
+            chest_animations: HashMap::new(),
             furnaces: HashMap::new(),
             saved_player: None,
             sim_tick: 0,
