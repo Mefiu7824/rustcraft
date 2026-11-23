@@ -9,6 +9,7 @@ pub mod menus;
 pub mod multiplayer;
 pub mod profiler;
 mod progress;
+mod text_input;
 pub mod types;
 
 pub use types::*;
@@ -57,6 +58,7 @@ pub struct RustCraftApp {
     pub recipe_book_status: Option<&'static str>,
     pub creative_search: String,
     pub creative_search_focused: bool,
+    pub creative_search_selected: bool,
     pub settings: GameSettings,
     pub state: GameState,
     pub save_slot: u8,
@@ -114,6 +116,7 @@ pub struct RustCraftApp {
     pub multiplayer_menu_rects: [(i32, i32, i32, i32); MULTIPLAYER_RECT_COUNT],
     pub multiplayer_server_addr: String,
     pub multiplayer_focus: usize,
+    pub multiplayer_text_selected: bool,
     pub multiplayer_status: Option<String>,
     pub multiplayer_is_connecting: bool,
     pub multiplayer_toast: Option<(String, f32, bool)>,
@@ -155,6 +158,7 @@ pub struct RustCraftApp {
     pub rebinding_target: Option<(Action, RebindSlot)>,
     pub rebind_cursor_timer: f32,
     pub rebind_search_focused: bool,
+    pub rebind_search_selected: bool,
     pub is_gamepad_active: bool,
     pub last_mouse_pos: Option<(f32, f32)>,
     pub pending_rumble: Option<RumbleRequest>,

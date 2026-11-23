@@ -20,14 +20,7 @@ impl RustCraftApp {
         let mouse_pos = input.mouse_pos;
         let left_down = input.mouse_left;
         let escape_down = input.key_escape;
-        let a_down = input.key_a;
-        let c_down = input.key_c;
-        let v_down = input.key_v;
-        let x_down = input.key_x;
-        let ctrl_down = input.key_ctrl;
         let enter_down = input.key_enter;
-        let del_down = input.key_del;
-        let backspace_down = input.key_backspace;
         let tab_down = input.key_tab;
         let left_arrow_down = input.key_left;
         let right_arrow_down = input.key_right;
@@ -99,103 +92,23 @@ impl RustCraftApp {
             self.create_world_selected = false;
         }
 
-        let a_just = a_down && !self.prev_a_down;
-        let c_just = c_down && !self.prev_c_down;
-        let v_just = v_down && !self.prev_v_down;
-        let x_just = x_down && !self.prev_x_down;
-
-        if ctrl_down {
-            if a_just {
-                if (self.create_world_focus == 0 && !self.create_world_name.is_empty())
-                    || (self.create_world_focus == 1 && !self.create_world_seed.is_empty())
-                {
-                    self.create_world_selected = true;
-                }
-            } else if c_just {
-                if self.create_world_focus == 0 {
-                    crate::platform::clipboard::set_clipboard(&self.create_world_name);
-                } else if self.create_world_focus == 1 {
-                    crate::platform::clipboard::set_clipboard(&self.create_world_seed);
-                }
-            } else if x_just {
-                if self.create_world_focus == 0 {
-                    crate::platform::clipboard::set_clipboard(&self.create_world_name);
-                    self.create_world_name.clear();
-                    self.create_world_selected = false;
-                } else if self.create_world_focus == 1 {
-                    crate::platform::clipboard::set_clipboard(&self.create_world_seed);
-                    self.create_world_seed.clear();
-                    self.create_world_selected = false;
-                }
-            } else if v_just {
-                let clip = crate::platform::clipboard::get_clipboard();
-                let filtered: String = clip.chars().filter(|c| !c.is_control()).collect();
-                if self.create_world_focus == 0 {
-                    if self.create_world_selected {
-                        self.create_world_name.clear();
-                        self.create_world_selected = false;
-                    }
-                    for ch in filtered.chars() {
-                        if self.create_world_name.len() < 24 {
-                            self.create_world_name.push(ch);
-                        }
-                    }
-                } else if self.create_world_focus == 1 {
-                    if self.create_world_selected {
-                        self.create_world_seed.clear();
-                        self.create_world_selected = false;
-                    }
-                    for ch in filtered.chars() {
-                        if self.create_world_seed.len() < 16 {
-                            self.create_world_seed.push(ch);
-                        }
-                    }
-                }
-            }
-        }
-
-        if !ctrl_down {
-            for &ch in &input.typed_chars {
-                if !ch.is_control() {
-                    if self.create_world_focus == 0 {
-                        if self.create_world_selected {
-                            self.create_world_name.clear();
-                            self.create_world_selected = false;
-                        }
-                        if self.create_world_name.len() < 24 {
-                            self.create_world_name.push(ch);
-                        }
-                    } else if self.create_world_focus == 1 {
-                        if self.create_world_selected {
-                            self.create_world_seed.clear();
-                            self.create_world_selected = false;
-                        }
-                        if self.create_world_seed.len() < 16 {
-                            self.create_world_seed.push(ch);
-                        }
-                    }
-                }
-            }
-        }
-
-        let backspace_just =
-            (backspace_down && !self.prev_backspace_down) || (del_down && !self.prev_del_down);
-        if backspace_just {
-            if self.create_world_focus == 0 {
-                if self.create_world_selected {
-                    self.create_world_name.clear();
-                    self.create_world_selected = false;
-                } else {
-                    self.create_world_name.pop();
-                }
-            } else if self.create_world_focus == 1 {
-                if self.create_world_selected {
-                    self.create_world_seed.clear();
-                    self.create_world_selected = false;
-                } else {
-                    self.create_world_seed.pop();
-                }
-            }
+        let text_edit = crate::app::text_input::TextEditInput::from_app(self, input);
+        if self.create_world_focus == 0 {
+            crate::app::text_input::apply_standard_text_edit(
+                &mut self.create_world_name,
+                &mut self.create_world_selected,
+                24,
+                |_| true,
+                &text_edit,
+            );
+        } else if self.create_world_focus == 1 {
+            crate::app::text_input::apply_standard_text_edit(
+                &mut self.create_world_seed,
+                &mut self.create_world_selected,
+                16,
+                |_| true,
+                &text_edit,
+            );
         }
 
         if input.gp_north_just_pressed {

@@ -173,13 +173,7 @@ impl RustCraftApp {
         let left_down = input.mouse_left;
         let escape_down = input.key_escape;
         let q_down = input.key_q;
-        let a_down = input.key_a;
-        let c_down = input.key_c;
-        let v_down = input.key_v;
-        let ctrl_down = input.key_ctrl;
         let enter_down = input.key_enter;
-        let del_down = input.key_del;
-        let backspace_down = input.key_backspace;
         let tab_down = input.key_tab;
         let left_arrow_down = input.key_left;
         let right_arrow_down = input.key_right;
@@ -221,51 +215,14 @@ impl RustCraftApp {
             }
         }
 
-        // Typing handling
-        if !ctrl_down {
-            for &ch in &input.typed_chars {
-                if !ch.is_control() && (ch.is_alphanumeric() || ch == '_' || ch == '-') {
-                    if self.nickname_selected {
-                        self.nickname_input.clear();
-                        self.nickname_selected = false;
-                    }
-                    if self.nickname_input.len() < 24 {
-                        self.nickname_input.push(ch);
-                    }
-                }
-            }
-        }
-
-        let backspace_just = (backspace_down && !self.prev_backspace_down) || (del_down && !self.prev_del_down);
-        if backspace_just {
-            if self.nickname_selected {
-                self.nickname_input.clear();
-                self.nickname_selected = false;
-            } else {
-                self.nickname_input.pop();
-            }
-        }
-
-        // Clipboard shortcuts: Ctrl+A, Ctrl+C, Ctrl+V
-        if ctrl_down {
-            if a_down && !self.prev_a_down {
-                self.nickname_selected = true;
-            } else if c_down && !self.prev_c_down {
-                crate::ui::clipboard::set_clipboard(&self.nickname_input);
-            } else if v_down && !self.prev_v_down {
-                let clip = crate::ui::clipboard::get_clipboard();
-                let filtered: String = clip.chars().filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-').collect();
-                if self.nickname_selected {
-                    self.nickname_input.clear();
-                    self.nickname_selected = false;
-                }
-                for ch in filtered.chars() {
-                    if self.nickname_input.len() < 24 {
-                        self.nickname_input.push(ch);
-                    }
-                }
-            }
-        }
+        let text_edit = crate::app::text_input::TextEditInput::from_app(self, input);
+        crate::app::text_input::apply_standard_text_edit(
+            &mut self.nickname_input,
+            &mut self.nickname_selected,
+            24,
+            |ch| ch.is_alphanumeric() || ch == '_' || ch == '-',
+            &text_edit,
+        );
 
         // Randomize shortcut: Gamepad West (X)
         let r_just = input.gp_west_just_pressed;

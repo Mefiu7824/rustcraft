@@ -49,22 +49,14 @@ impl RustCraftApp {
             && self.player.creative_tab < crate::ui::CREATIVE_TABS.len() - 1;
 
         if in_creative_catalog && self.creative_search_focused {
-            let mut search_changed = false;
-            for &ch in &input.typed_chars {
-                if !ch.is_control() && self.creative_search.chars().count() < 24 {
-                    self.creative_search.push(ch);
-                    search_changed = true;
-                }
-            }
-            if input.key_backspace && !self.prev_backspace_down {
-                self.creative_search.pop();
-                search_changed = true;
-            }
-            if input.key_del && !self.prev_del_down {
-                self.creative_search.clear();
-                search_changed = true;
-            }
-            if search_changed {
+            let text_edit = crate::app::text_input::TextEditInput::from_app(self, input);
+            if crate::app::text_input::apply_standard_text_edit(
+                &mut self.creative_search,
+                &mut self.creative_search_selected,
+                24,
+                |_| true,
+                &text_edit,
+            ) {
                 self.player.creative_scroll = 0;
             }
         }
@@ -358,6 +350,7 @@ impl RustCraftApp {
                 self.handle_inventory_primary_click(target, click_left, input.key_shift);
             } else if click_left {
                 self.creative_search_focused = false;
+                self.creative_search_selected = false;
             }
         }
 
@@ -389,6 +382,7 @@ impl RustCraftApp {
             InventorySlotTarget::CreativeSearchBox | InventorySlotTarget::CreativeSearchClear
         ) {
             self.creative_search_focused = false;
+            self.creative_search_selected = false;
         }
         match target {
             InventorySlotTarget::CreativeSearchBox => {
@@ -396,6 +390,7 @@ impl RustCraftApp {
             }
             InventorySlotTarget::CreativeSearchClear => {
                 self.creative_search.clear();
+                self.creative_search_selected = false;
                 self.player.creative_scroll = 0;
                 self.creative_search_focused = true;
             }

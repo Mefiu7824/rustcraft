@@ -115,23 +115,14 @@ impl RustCraftApp {
                 return;
             }
 
-            // Search typing: characters, backspace, delete
-            let mut search_changed = false;
-            for ch in &input.typed_chars {
-                if !ch.is_control() && self.rebind_search.len() < 32 {
-                    self.rebind_search.push(*ch);
-                    search_changed = true;
-                }
-            }
-            if input.key_backspace && !self.prev_backspace_down {
-                self.rebind_search.pop();
-                search_changed = true;
-            }
-            if input.key_del && !self.prev_del_down {
-                self.rebind_search.clear();
-                search_changed = true;
-            }
-            if search_changed {
+            let text_edit = crate::app::text_input::TextEditInput::from_app(self, input);
+            if crate::app::text_input::apply_standard_text_edit(
+                &mut self.rebind_search,
+                &mut self.rebind_search_selected,
+                32,
+                |_| true,
+                &text_edit,
+            ) {
                 self.rebind_scroll = 0;
                 self.rebind_search_focused = true;
             }
@@ -164,12 +155,14 @@ impl RustCraftApp {
                         self.audio.play_sound(crate::audio::SoundId::UiClick, 0.6, 1.2);
                     } else {
                         self.rebind_search_focused = false;
+                        self.rebind_search_selected = false;
                     }
 
                     // Search clear button
                     let (scx, scy, scw, sch) = layout.search_clear_btn;
                     if px >= scx && px < scx + scw && py >= scy && py < scy + sch {
                         self.rebind_search.clear();
+                        self.rebind_search_selected = false;
                         self.rebind_scroll = 0;
                         self.rebind_search_focused = true;
                         self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);

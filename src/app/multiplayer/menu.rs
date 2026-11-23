@@ -24,11 +24,6 @@ impl RustCraftApp {
         let escape_down = input.key_escape;
         let q_down = input.key_q;
         let enter_down = input.key_enter;
-        let backspace_down = input.key_backspace;
-        let ctrl_down = input.key_ctrl;
-        let a_down = input.key_a;
-        let c_down = input.key_c;
-        let v_down = input.key_v;
 
         self.lan_discovery.update();
 
@@ -58,11 +53,13 @@ impl RustCraftApp {
                 match idx {
                     0 => {
                         self.multiplayer_focus = 0;
+                        self.multiplayer_text_selected = false;
                         let nick = self.settings.nickname.clone();
                         self.request_ime("Multiplayer Nickname", &nick);
                     }
                     1 => {
                         self.settings.nickname = crate::core::settings::generate_default_nickname();
+                        self.multiplayer_text_selected = false;
                         let _ = self.settings.save();
                         crate::log_info!(
                             "SETTINGS",
@@ -70,7 +67,10 @@ impl RustCraftApp {
                             self.settings.nickname
                         );
                     }
-                    2 => self.multiplayer_focus = 1,
+                    2 => {
+                        self.multiplayer_focus = 1;
+                        self.multiplayer_text_selected = false;
+                    }
                     3 => {
                         self.start_multiplayer_connect();
                     }
@@ -107,6 +107,7 @@ impl RustCraftApp {
             || (down_arrow_down && !self.prev_down_arrow_down)
         {
             self.multiplayer_focus = 1 - self.multiplayer_focus;
+            self.multiplayer_text_selected = false;
         }
         if (escape_down && !self.prev_escape_down)
             || (q_down && !self.prev_q_down)
@@ -124,62 +125,23 @@ impl RustCraftApp {
             self.start_multiplayer_connect();
         }
 
-        if backspace_down && !self.prev_backspace_down {
-            if self.multiplayer_focus == 0 {
-                self.settings.nickname.pop();
-            } else {
-                self.multiplayer_server_addr.pop();
-            }
-        }
-        if ctrl_down && a_down && !self.prev_a_down {
-            if self.multiplayer_focus == 0 {
-                self.settings.nickname.clear();
-            } else {
-                self.multiplayer_server_addr.clear();
-            }
-        }
-        if ctrl_down && c_down && !self.prev_c_down {
-            let copied = if self.multiplayer_focus == 0 {
-                self.settings.nickname.as_str()
-            } else {
-                self.multiplayer_server_addr.as_str()
-            };
-            crate::platform::clipboard::set_clipboard(copied);
-        }
-        if ctrl_down && v_down && !self.prev_v_down {
-            let pasted = crate::platform::clipboard::get_clipboard();
-            if self.multiplayer_focus == 0 {
-                self.settings.nickname = pasted
-                    .chars()
-                    .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
-                    .take(24)
-                    .collect();
-            } else {
-                self.multiplayer_server_addr = pasted
-                    .chars()
-                    .filter(|ch| !ch.is_control() && !ch.is_whitespace())
-                    .take(256)
-                    .collect();
-            }
-        }
-        if !ctrl_down {
-            for &ch in &input.typed_chars {
-                if ch.is_control() {
-                    continue;
-                }
-                if self.multiplayer_focus == 0 {
-                    if self.settings.nickname.len() < 24
-                        && (ch.is_alphanumeric() || ch == '_' || ch == '-')
-                    {
-                        self.settings.nickname.push(ch);
-                    }
-                } else if self.multiplayer_server_addr.len() < 256
-                    && ch.is_ascii()
-                    && !ch.is_whitespace()
-                {
-                    self.multiplayer_server_addr.push(ch);
-                }
-            }
+        let text_edit = crate::app::text_input::TextEditInput::from_app(self, input);
+        if self.multiplayer_focus == 0 {
+            crate::app::text_input::apply_standard_text_edit(
+                &mut self.settings.nickname,
+                &mut self.multiplayer_text_selected,
+                24,
+                |ch| ch.is_alphanumeric() || ch == '_' || ch == '-',
+                &text_edit,
+            );
+        } else {
+            crate::app::text_input::apply_standard_text_edit(
+                &mut self.multiplayer_server_addr,
+                &mut self.multiplayer_text_selected,
+                256,
+                |ch| ch.is_ascii() && !ch.is_whitespace(),
+                &text_edit,
+            );
         }
 
         self.renderer.draw_multiplayer_menu(

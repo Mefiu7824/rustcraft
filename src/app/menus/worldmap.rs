@@ -20,11 +20,11 @@ impl RustCraftApp {
         let c_down = input.key_c && !self.prev_c_down;
         let space_down = input.key_space && !self.prev_space_down;
         let enter_down = input.key_enter && !self.prev_enter_down;
-        let backspace_down = input.key_backspace && !self.prev_backspace_down;
 
         if self.worldmap.creating_waypoint {
             if escape_down {
                 self.worldmap.creating_waypoint = false;
+                self.worldmap.waypoint_name_selected = false;
                 self.audio.play_sound(crate::audio::SoundId::UiClick, 0.6, 1.0);
             } else if enter_down {
                 if !self.worldmap.waypoint_name_input.trim().is_empty() {
@@ -41,15 +41,16 @@ impl RustCraftApp {
                     self.audio.play_sound(crate::audio::SoundId::UiClick, 0.8, 1.2);
                 }
                 self.worldmap.creating_waypoint = false;
+                self.worldmap.waypoint_name_selected = false;
             } else {
-                if backspace_down {
-                    self.worldmap.waypoint_name_input.pop();
-                }
-                for &ch in &input.typed_chars {
-                    if !ch.is_control() && self.worldmap.waypoint_name_input.len() < 20 {
-                        self.worldmap.waypoint_name_input.push(ch);
-                    }
-                }
+                let text_edit = crate::app::text_input::TextEditInput::from_app(self, input);
+                crate::app::text_input::apply_standard_text_edit(
+                    &mut self.worldmap.waypoint_name_input,
+                    &mut self.worldmap.waypoint_name_selected,
+                    20,
+                    |_| true,
+                    &text_edit,
+                );
                 let dia_w = 320i32;
                 let dia_h = 180i32;
                 let dx = (self.width as i32 - dia_w) / 2;
@@ -83,8 +84,10 @@ impl RustCraftApp {
                                 self.audio.play_sound(crate::audio::SoundId::UiClick, 0.8, 1.2);
                             }
                             self.worldmap.creating_waypoint = false;
+                            self.worldmap.waypoint_name_selected = false;
                         } else if px >= cancel_rect.0 && px < cancel_rect.0 + cancel_rect.2 && py >= cancel_rect.1 && py < cancel_rect.1 + cancel_rect.3 {
                             self.worldmap.creating_waypoint = false;
+                            self.worldmap.waypoint_name_selected = false;
                             self.audio.play_sound(crate::audio::SoundId::UiClick, 0.6, 1.0);
                         }
                     }
@@ -103,6 +106,7 @@ impl RustCraftApp {
                 self.worldmap.showing_waypoint_manager = false;
                 self.worldmap.creating_waypoint = true;
                 self.worldmap.waypoint_name_input = format!("Waypoint {}", self.minimap.waypoints.len() + 1);
+                self.worldmap.waypoint_name_selected = false;
                 self.worldmap.waypoint_coords_input = coords;
                 self.worldmap.waypoint_color_idx = (self.minimap.waypoints.len()) % crate::ui::minimap::WAYPOINT_COLORS.len();
                 self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.2);

@@ -3,11 +3,11 @@
 //! Maintains `INTERNAL_CLIPBOARD` for embedded targets, WASM, and unit tests.
 
 static INTERNAL_CLIPBOARD: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
+#[cfg(all(not(test), any(target_os = "linux", target_os = "freebsd", target_os = "windows")))]
 static SYSTEM_CLIPBOARD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub fn get_clipboard() -> String {
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[cfg(all(not(test), any(target_os = "linux", target_os = "freebsd")))]
     {
         let on_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
         let read_x11 = || {
@@ -33,7 +33,7 @@ pub fn get_clipboard() -> String {
         }
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(all(not(test), target_os = "windows"))]
     {
         if let Some(text) = read_from_command(
             std::process::Command::new("powershell")
@@ -55,7 +55,7 @@ pub fn set_clipboard(text: &str) {
         *g = text.to_string();
     }
 
-    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
+    #[cfg(all(not(test), any(target_os = "linux", target_os = "freebsd", target_os = "windows")))]
     {
         let text = text.to_string();
         if let Err(error) = std::thread::Builder::new()
@@ -78,7 +78,7 @@ pub(crate) fn internal_clipboard_text() -> String {
 #[cfg(test)]
 pub(crate) static CLIPBOARD_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(all(not(test), any(target_os = "linux", target_os = "freebsd")))]
 fn set_system_clipboard(text: &str) {
     let _guard = SYSTEM_CLIPBOARD_LOCK.lock().ok();
     let on_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
@@ -107,7 +107,7 @@ fn set_system_clipboard(text: &str) {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(not(test), target_os = "windows"))]
 fn set_system_clipboard(text: &str) {
     let _guard = SYSTEM_CLIPBOARD_LOCK.lock().ok();
     if !write_to_command(&mut std::process::Command::new("clip"), text) {
@@ -121,7 +121,7 @@ fn set_system_clipboard(text: &str) {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
+#[cfg(all(not(test), any(target_os = "linux", target_os = "freebsd", target_os = "windows")))]
 fn read_from_command(command: &mut std::process::Command) -> Option<String> {
     let out = command.stderr(std::process::Stdio::null()).output().ok()?;
     if !out.status.success() {
@@ -132,7 +132,7 @@ fn read_from_command(command: &mut std::process::Command) -> Option<String> {
     (!trimmed.is_empty()).then_some(trimmed)
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))]
+#[cfg(all(not(test), any(target_os = "linux", target_os = "freebsd", target_os = "windows")))]
 fn write_to_command(command: &mut std::process::Command, text: &str) -> bool {
     use std::io::Write;
     let Ok(mut child) = command

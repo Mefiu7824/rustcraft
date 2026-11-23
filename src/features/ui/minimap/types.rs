@@ -96,6 +96,7 @@ pub struct WorldMapState {
     pub drag_start_center: (f32, f32),
     pub creating_waypoint: bool,
     pub waypoint_name_input: String,
+    pub waypoint_name_selected: bool,
     pub waypoint_coords_input: (i32, i32, i32),
     pub waypoint_color_idx: usize,
     pub hovered_world_pos: Option<(i32, i32, i32)>,
@@ -122,6 +123,7 @@ impl WorldMapState {
             drag_start_center: (player_pos.x, player_pos.z),
             creating_waypoint: false,
             waypoint_name_input: String::from("Waypoint"),
+            waypoint_name_selected: false,
             waypoint_coords_input: (
                 player_pos.x.round() as i32,
                 player_pos.y.round() as i32,
