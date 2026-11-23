@@ -22,10 +22,18 @@ impl RustCraftApp {
                 || input.key_space
                 || input.gp_south_just_pressed
                 || input.gp_start_just_pressed);
-        if skip || self.dev_logo_timer >= crate::ui::dev_logo::DEV_LOGO_DURATION {
+        if skip {
+            let fade = crate::ui::dev_logo::DevLogo::fade_at(self.dev_logo_timer);
+            self.renderer.draw_dev_logo(logo, fade);
             self.dev_logo = None;
             self.menu_fade_timer = crate::ui::dev_logo::MENU_FADE_IN;
             // Progress bar / now-playing toast only appears after the intro.
+            self.soundtrack.show_current_toast();
+            return true;
+        }
+        if self.dev_logo_timer >= crate::ui::dev_logo::DEV_LOGO_DURATION {
+            self.dev_logo = None;
+            self.menu_fade_timer = crate::ui::dev_logo::MENU_FADE_IN;
             self.soundtrack.show_current_toast();
             return false;
         }
