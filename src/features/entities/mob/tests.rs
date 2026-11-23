@@ -366,3 +366,39 @@ fn test_daytime_natural_spawns_stay_underground() {
 
     assert!(manager.mobs.is_empty(), "Natural daytime spawns must not appear on the surface");
 }
+
+#[test]
+fn test_spider_neutral_in_daylight_unless_provoked() {
+    let mut world = World::new_with_seed(1);
+    world.chunks.clear();
+    world.time_of_day = 240.0; // Noon
+    assert!(world.sunlight_factor() >= 0.5);
+
+    let mut manager = MobManager::new();
+    let spider_id = manager.spawn_mob(MobKind::Spider, Vec3::new(0.0, 60.0, 0.0));
+    let player_pos = Vec3::new(6.0, 60.0, 0.0);
+
+    manager.update(0.05, &world, player_pos, None, false);
+    let spider = manager.mobs.iter().find(|m| m.id == spider_id).unwrap();
+    assert!(
+        (spider.target_yaw - std::f32::consts::FRAC_PI_2).abs() > 0.05
+            || !spider.ai_state_is_moving,
+        "Daytime unprovoked spider should not pursue player"
+    );
+
+    // Provoking the spider makes it aggressive even in daylight
+    manager.mobs[0].player_anger_timer = 30.0;
+    manager.update(0.05, &world, player_pos, None, false);
+    let spider = manager.mobs.iter().find(|m| m.id == spider_id).unwrap();
+    assert!((spider.target_yaw - std::f32::consts::FRAC_PI_2).abs() < 0.01);
+    assert!(spider.ai_state_is_moving);
+
+    // Nighttime makes unprovoked spider aggressive
+    manager.mobs[0].player_anger_timer = 0.0;
+    world.time_of_day = 0.0; // Midnight
+    assert!(world.sunlight_factor() < 0.5);
+    manager.update(0.05, &world, player_pos, None, false);
+    let spider = manager.mobs.iter().find(|m| m.id == spider_id).unwrap();
+    assert!((spider.target_yaw - std::f32::consts::FRAC_PI_2).abs() < 0.01);
+    assert!(spider.ai_state_is_moving);
+}

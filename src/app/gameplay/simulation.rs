@@ -231,8 +231,12 @@ impl RustCraftApp {
             let is_angry_golem = mob.kind == crate::gameplay::mob::MobKind::IronGolem
                 && mob.player_anger_timer > 0.0
                 && mob.attack_cooldown <= 0.0;
-            let is_hostile_melee =
-                mob.kind.is_hostile() && mob.kind != crate::gameplay::mob::MobKind::Reaper;
+            let is_passive_day_spider = mob.kind == crate::gameplay::mob::MobKind::Spider
+                && self.world.is_daytime()
+                && mob.player_anger_timer <= 0.0;
+            let is_hostile_melee = mob.kind.is_hostile()
+                && mob.kind != crate::gameplay::mob::MobKind::Reaper
+                && !is_passive_day_spider;
             let attack_range = if is_angry_golem { 2.2 } else { 1.4 };
             if !is_creative
                 && (is_hostile_melee || is_angry_golem)

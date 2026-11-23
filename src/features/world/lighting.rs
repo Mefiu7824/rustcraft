@@ -43,6 +43,11 @@ impl World {
         self.sunlight_factor_for(self.active_dimension)
     }
 
+    #[inline]
+    pub fn is_daytime(&self) -> bool {
+        self.active_dimension != DimensionId::Rether && self.sunlight_factor() >= 0.5
+    }
+
     pub fn sky_colors_for(&self, dim: DimensionId) -> ([f32; 3], [f32; 3], [f32; 3]) {
         if dim == DimensionId::Rether {
             return (

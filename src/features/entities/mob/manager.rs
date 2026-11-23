@@ -143,6 +143,7 @@ impl MobManager {
     }
 
     pub fn update_for_players(&mut self, dt: f32, world: &World, players: &[MobPlayerContext]) {
+        let is_daytime = world.is_daytime();
         let fallback_player =
             MobPlayerContext { position: Vec3::zero(), held_item: None, is_creative: false };
         let players = if players.is_empty() { std::slice::from_ref(&fallback_player) } else { players };
@@ -164,7 +165,7 @@ impl MobManager {
             let (player_pos, player_held, is_creative) =
                 (target_player.position, target_player.held_item, target_player.is_creative);
 
-            if mob.kind == MobKind::IronGolem {
+            if mob.kind == MobKind::IronGolem || mob.kind == MobKind::Spider {
                 mob.player_anger_timer = (mob.player_anger_timer - dt).max(0.0);
             }
             if mob.kind == MobKind::IronGolem || mob.kind == MobKind::Zombie {
@@ -181,7 +182,7 @@ impl MobManager {
             }
 
             let was_exploding = mob.kind == MobKind::Reaper && mob.fuse >= REAPER_FUSE_DURATION;
-            let target_pos = resolve_visible_target(mob, player_pos, player_held, is_creative);
+            let target_pos = resolve_visible_target(mob, player_pos, player_held, is_creative, is_daytime);
             if is_creative && mob.kind == MobKind::Reaper && mob.is_ignited {
                 mob.is_ignited = false;
                 mob.fuse = 0.0;
@@ -296,8 +297,12 @@ fn resolve_visible_target(
     player_pos: Vec3,
     player_held: Option<BlockId>,
     is_creative: bool,
+    is_daytime: bool,
 ) -> Option<Vec3> {
     if !is_creative {
+        if mob.kind == MobKind::Spider && is_daytime && mob.player_anger_timer <= 0.0 {
+            return None;
+        }
         return Some(player_pos);
     }
     if mob.kind.is_hostile() {

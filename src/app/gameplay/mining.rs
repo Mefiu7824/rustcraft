@@ -76,6 +76,9 @@ impl RustCraftApp {
                     let was_alive = !mob.is_dead;
                     let hit_pos = mob.center_pos();
                     mob.take_damage(dmg, forward);
+                    if mob.kind == crate::gameplay::mob::MobKind::Spider {
+                        mob.player_anger_timer = 30.0;
+                    }
                     self.particles.spawn_mob_hit(hit_pos);
                     (mob.id, mob.kind, mob.health, mob.pos, was_alive)
                 };
