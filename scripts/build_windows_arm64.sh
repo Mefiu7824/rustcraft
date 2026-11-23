@@ -34,16 +34,16 @@ echo "=== Compiling RustCraft for Windows ARM64 (${TARGET}) ==="
 if ! [[ "$(uname -s)" =~ (MINGW|MSYS|CYGWIN|Windows_NT) ]] && [ "$TARGET" = "aarch64-pc-windows-msvc" ]; then
     if command -v cargo-xwin &> /dev/null; then
         echo "==> Using cargo-xwin for Windows ARM64 MSVC cross-compilation..."
-        cargo xwin build --release --target "$TARGET"
+        cargo xwin build --release --target "$TARGET" --bin rustcraft
     else
         echo "==> Note: Cross-compiling for Windows MSVC (aarch64-pc-windows-msvc) from Linux"
         echo "    requires 'cargo-xwin' (for MSVC CRT & Windows SDK headers)."
         echo "    Install via: cargo install cargo-xwin"
         echo "    Or cross-compile via LLVM: RUST_TARGET=aarch64-pc-windows-gnullvm ./scripts/build_windows_arm64.sh"
-        cargo build --release --target "$TARGET"
+        cargo build --release --target "$TARGET" --bin rustcraft
     fi
 else
-    cargo build --release --target "$TARGET"
+    cargo build --release --target "$TARGET" --bin rustcraft
 fi
 
 if [ -f "$BINARY_PATH" ]; then

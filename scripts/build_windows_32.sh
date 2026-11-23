@@ -26,13 +26,11 @@ if command -v rustup &> /dev/null; then
     fi
 fi
 
-# Detect cross-linker when not using containerized cross
-if ! cross_available; then
-    if command -v i686-w64-mingw32-gcc &> /dev/null; then
-        export CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER="i686-w64-mingw32-gcc"
-    elif command -v zig &> /dev/null; then
-        export CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER="zig cc -target i386-windows-gnu"
-    fi
+# Detect cross-linker
+if command -v i686-w64-mingw32-gcc &> /dev/null; then
+    export CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER="i686-w64-mingw32-gcc"
+elif command -v zig &> /dev/null; then
+    export CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER="zig cc -target i386-windows-gnu"
 fi
 
 echo "=== Compiling RustCraft for Windows 32-bit (${TARGET}) ==="

@@ -129,6 +129,40 @@ cross_build() {
         return 1
     fi
 
+    # Windows targets cross-compilation
+    if [[ "$target" == *windows* ]]; then
+        local bin_flag=()
+        if [[ -n "${BINARY_NAME:-}" ]]; then
+            local raw_bin="${BINARY_NAME%.exe}"
+            bin_flag=(--bin "$raw_bin")
+        fi
+
+        # Prefer native host MinGW / MSVC / zig when available, as host toolchains
+        # are updated and contain all modern Windows import libs (e.g. libsynchronization).
+        if [[ "$(uname -s)" =~ (MINGW|MSYS|CYGWIN|Windows_NT) ]] \
+            || { [[ "$target" == x86_64* ]] && command -v x86_64-w64-mingw32-gcc &> /dev/null; } \
+            || { [[ "$target" == i686* ]] && command -v i686-w64-mingw32-gcc &> /dev/null; } \
+            || command -v zig &> /dev/null; then
+            echo "==> Using host cross-compiler / plain cargo for $target"
+            cargo build --release --target "$target" "${bin_flag[@]}"
+            return
+        fi
+
+        if cross_available; then
+            export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target/cross-${target}}"
+            BINARY_PATH="${CARGO_TARGET_DIR}/${target}/release/${BINARY_NAME}"
+            echo "==> Using 'cross' (container-based cross-compilation) for $target"
+            cross build --release --target "$target" "${bin_flag[@]}"
+            sync_canonical_binary "$target"
+            return
+        fi
+
+        echo "==> ERROR: no cross-compiler found for Windows target $target."
+        echo "    Fix (recommended): install MinGW (e.g. mingw-w64-gcc on Arch, gcc-mingw-w64 on Debian/Ubuntu)."
+        echo "    Alternative: install Docker or Podman and 'cargo install cross'."
+        return 1
+    fi
+
     if cross_available; then
         # Container images have their own glibc and cannot run host-built build scripts
         # cached in target/release, so use a dedicated target dir for container builds.
@@ -138,24 +172,6 @@ cross_build() {
         cross build --release --target "$target"
         sync_canonical_binary "$target"
         return
-    fi
-
-    # Windows targets cross-compilation without container
-    if [[ "$target" == *windows* ]]; then
-        if [[ "$(uname -s)" =~ (MINGW|MSYS|CYGWIN|Windows_NT) ]] \
-            || command -v x86_64-w64-mingw32-gcc &> /dev/null \
-            || command -v i686-w64-mingw32-gcc &> /dev/null \
-            || command -v zig &> /dev/null; then
-            echo "==> Using plain cargo for $target"
-            cargo build --release --target "$target"
-            return
-        fi
-
-        echo "==> ERROR: no cross-compiler found for Windows target $target."
-        echo "    Fix (recommended): install Docker or Podman, then:  cargo install cross"
-        echo "      and re-run this script - it will cross-compile for Windows via container."
-        echo "    Alternative (Linux/macOS): install MinGW (e.g. gcc-mingw-w64, mingw64-gcc, or brew install mingw-w64)."
-        return 1
     fi
 
     if [ -n "${PKG_CONFIG_SYSROOT_DIR:-}" ] \

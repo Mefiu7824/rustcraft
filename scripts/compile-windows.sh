@@ -20,13 +20,11 @@ if command -v rustup &> /dev/null; then
     fi
 fi
 
-# Detect cross-linker when not using containerized cross
-if ! cross_available; then
-    if command -v x86_64-w64-mingw32-gcc &> /dev/null; then
-        export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="x86_64-w64-mingw32-gcc"
-    elif command -v zig &> /dev/null; then
-        export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="zig cc -target x86_64-windows-gnu"
-    fi
+# Detect cross-linker
+if command -v x86_64-w64-mingw32-gcc &> /dev/null; then
+    export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="x86_64-w64-mingw32-gcc"
+elif command -v zig &> /dev/null; then
+    export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="zig cc -target x86_64-windows-gnu"
 fi
 
 echo "==> Compiling project for Windows (${TARGET})..."
