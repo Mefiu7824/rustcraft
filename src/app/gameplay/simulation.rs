@@ -98,8 +98,13 @@ impl RustCraftApp {
             .filter(|m| !m.is_dead)
             .map(|m| m.pos)
             .collect();
+        let player_feet = Vec3::new(
+            self.camera.position.x,
+            self.camera.position.y - self.current_eye_offset,
+            self.camera.position.z,
+        );
         self.world
-            .update_ruststone(dt, self.camera.position, &mob_positions);
+            .update_ruststone(dt, player_feet, &mob_positions);
         let sound_events = std::mem::take(&mut self.world.ruststone_sound_events);
         for (s_pos, _is_on) in sound_events {
             let sound_pos = Vec3::new(

@@ -293,3 +293,28 @@ use super::*;
         // Camera embedded inside an opaque block: occluded.
         assert!(world.is_view_fully_occluded(Vec3::new(9.5, 20.5, 8.5), 0.0, 0.0));
     }
+
+    #[test]
+    fn pressure_plate_responds_to_feet_position_and_releases() {
+        let mut world = World::new_with_generator(42, WorldGeneratorType::Superflat);
+        world.chunks.insert(
+            (0, 0),
+            Chunk::new(0, 0, vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false),
+        );
+        let plate_pos = IVec3::new(4, 51, 4);
+        world.set_block(IVec3::new(4, 50, 4), BlockId::Stone);
+        world.set_block(plate_pos, BlockId::PressurePlate);
+        assert_eq!(world.get_block(plate_pos), BlockId::PressurePlate);
+
+        // Eye height above the plate (y + 1.62) must NOT trigger a floor plate.
+        world.update_ruststone(0.1, Vec3::new(4.5, 52.62, 4.5), &[]);
+        assert_eq!(world.get_block(plate_pos), BlockId::PressurePlate);
+
+        // Player feet directly on the plate depresses it.
+        world.update_ruststone(0.1, Vec3::new(4.5, 51.0, 4.5), &[]);
+        assert_eq!(world.get_block(plate_pos), BlockId::PressurePlatePressed);
+
+        // Stepping away releases the plate back to unpressed state.
+        world.update_ruststone(0.1, Vec3::new(10.5, 51.0, 10.5), &[]);
+        assert_eq!(world.get_block(plate_pos), BlockId::PressurePlate);
+    }

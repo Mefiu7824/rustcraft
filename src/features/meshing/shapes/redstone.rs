@@ -96,7 +96,7 @@ pub(in crate::features::meshing) fn emit_pressure_plate(
 ) {
     let (sky, block_l) = cache.sample_voxel_lights(wx, wy, wz, 0.1);
     let tex = TextureId::PressurePlate;
-    let h = if is_pressed { 0.025 } else { 0.0625 };
+    let h = if is_pressed { 0.015 } else { 0.0625 };
     emit_box(
         tris,
         wx as f32 + 0.0625, wy as f32, wz as f32 + 0.0625,
