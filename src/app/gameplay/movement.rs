@@ -383,7 +383,7 @@ impl RustCraftApp {
             }
 
             if should_jump {
-                self.vertical_velocity = JUMP_SPEED;
+                self.vertical_velocity = self.player.effective_jump_speed(JUMP_SPEED);
                 self.audio
                     .play_sound(crate::audio::SoundId::PlayerJump, 0.75, 1.0);
                 if is_sprinting && wish_dir.length_sq() > 0.01 {
@@ -473,6 +473,7 @@ impl RustCraftApp {
     }
 
     pub(super) fn update_post_movement_bounds_and_hotbar(&mut self, dt: f32, input: &InputState) {
+        self.player.tick_effects(dt);
         if self.player.invulnerability_timer > 0.0 {
             self.player.invulnerability_timer -= dt;
         }

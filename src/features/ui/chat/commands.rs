@@ -51,6 +51,7 @@ impl ChatState {
                 self.add_info("/fly - Toggle flight mode");
                 self.add_info("/weather <clear|rain|thunder|query> [duration] - Control weather");
                 self.add_info("/difficulty <peaceful|easy|normal|hard>");
+                self.add_info("/effect <give|clear> [@s] <jump_boost> [seconds|infinite] [amplifier]");
 
                 let mod_cmds = crate::engine::modding::get_all_mod_commands();
                 if !mod_cmds.is_empty() {
@@ -182,6 +183,10 @@ impl ChatState {
                 let d = parts.next().unwrap_or("normal");
                 self.add_info(format!("Set difficulty to {}", d));
             }
+            "effect" => {
+                let args: Vec<&str> = parts.collect();
+                self.execute_effect_command(&args, ctx);
+            }
             unknown => {
                 if let Some(cmd_def) = crate::engine::modding::find_mod_command(&cmd) {
                     crate::engine::modding::execute_mod_command(&cmd_def, self, ctx);
@@ -193,6 +198,138 @@ impl ChatState {
                 }
             }
         }
+    }
+
+    fn execute_effect_command(&mut self, args: &[&str], ctx: &mut CommandContext<'_>) {
+        let is_target_token = |tok: &str| tok.starts_with('@') || tok.eq_ignore_ascii_case("player");
+        let is_jump_boost = |tok: &str| {
+            matches!(
+                tok.trim().to_ascii_lowercase().as_str(),
+                "jump_boost" | "minecraft:jump_boost" | "jump"
+            )
+        };
+
+        let Some(&first) = args.first() else {
+            self.add_error(
+                "Usage: /effect <give|clear> [@s] <jump_boost> [seconds|infinite] [amplifier]",
+            );
+            return;
+        };
+
+        if first.eq_ignore_ascii_case("clear") {
+            let rem = &args[1..];
+            let rest = if rem.first().is_some_and(|t| is_target_token(t))
+                || (!rem.first().is_some_and(|t| is_jump_boost(t)) && rem.len() >= 2)
+            {
+                &rem[1..]
+            } else {
+                rem
+            };
+            if rest.is_empty() {
+                ctx.player.clear_effects();
+                self.add_success("Cleared every effect from Player");
+            } else if rest.len() == 1 && is_jump_boost(rest[0]) {
+                ctx.player.clear_effects();
+                self.add_success("Removed effect Jump Boost from Player");
+            } else {
+                self.add_error(format!(
+                    "Unknown effect '{}'. Available: jump_boost",
+                    rest[0]
+                ));
+            }
+            return;
+        }
+
+        let rest = if first.eq_ignore_ascii_case("give") {
+            let rem = &args[1..];
+            if rem.is_empty() {
+                self.add_error(
+                    "Usage: /effect give [@s] <jump_boost> [seconds|infinite] [amplifier]",
+                );
+                return;
+            }
+            if is_target_token(rem[0]) || (!is_jump_boost(rem[0]) && rem.len() >= 2) {
+                &rem[1..]
+            } else {
+                rem
+            }
+        } else if is_target_token(first) {
+            &args[1..]
+        } else {
+            args
+        };
+
+        let Some(&effect_name) = rest.first() else {
+            self.add_error(
+                "Usage: /effect give [@s] <jump_boost> [seconds|infinite] [amplifier]",
+            );
+            return;
+        };
+        if !is_jump_boost(effect_name) {
+            self.add_error(format!(
+                "Unknown effect '{}'. Available: jump_boost",
+                effect_name
+            ));
+            return;
+        }
+        if rest.len() > 3 {
+            self.add_error(
+                "Usage: /effect give [@s] <jump_boost> [seconds|infinite] [amplifier]",
+            );
+            return;
+        }
+
+        let duration_secs = match rest.get(1) {
+            None => 30.0,
+            Some(&tok) if tok.eq_ignore_ascii_case("infinite") || tok.eq_ignore_ascii_case("inf") => {
+                f32::INFINITY
+            }
+            Some(&tok) => match tok.parse::<f32>() {
+                Ok(v) if v.is_finite() && v >= 0.0 => v,
+                _ => {
+                    self.add_error(format!(
+                        "Invalid duration '{}'. Expected seconds (>= 0) or 'infinite'.",
+                        tok
+                    ));
+                    return;
+                }
+            },
+        };
+
+        let amplifier = match rest.get(2) {
+            None => 0,
+            Some(&tok) => match tok.parse::<u8>() {
+                Ok(v) => v,
+                _ => {
+                    self.add_error(format!(
+                        "Invalid amplifier '{}'. Expected integer 0..=255.",
+                        tok
+                    ));
+                    return;
+                }
+            },
+        };
+
+        ctx.player.set_jump_boost(duration_secs, amplifier);
+        if duration_secs == 0.0 {
+            self.add_success("Removed effect Jump Boost from Player");
+        } else if duration_secs.is_infinite() {
+            self.add_success(format!(
+                "Applied Jump Boost (amplifier {}) to Player for infinite duration",
+                amplifier
+            ));
+        } else {
+            self.add_success(format!(
+                "Applied Jump Boost (amplifier {}) to Player for {:.1}s",
+                amplifier, duration_secs
+            ));
+        }
+        crate::log_debug!(
+            "Command",
+            "Set Jump Boost amp={} duration={}s",
+            amplifier,
+            duration_secs
+        );
     }
 }
 

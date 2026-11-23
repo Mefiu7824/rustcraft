@@ -40,6 +40,8 @@ pub struct Player {
     pub last_selected_slot: u8,
     pub is_blocking: bool,
     pub bow_draw_time: f32,
+    pub jump_boost_amplifier: Option<u8>,
+    pub jump_boost_timer: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +100,8 @@ impl Player {
             last_selected_slot: 0,
             is_blocking: false,
             bow_draw_time: 0.0,
+            jump_boost_amplifier: None,
+            jump_boost_timer: 0.0,
         }
     }
 
@@ -209,6 +213,45 @@ impl Player {
         self.has_landed = false;
         self.is_blocking = false;
         self.bow_draw_time = 0.0;
+        self.jump_boost_amplifier = None;
+        self.jump_boost_timer = 0.0;
+    }
+
+    pub fn set_jump_boost(&mut self, duration_secs: f32, amplifier: u8) {
+        if duration_secs <= 0.0 {
+            self.clear_effects();
+            return;
+        }
+        self.jump_boost_amplifier = Some(amplifier);
+        self.jump_boost_timer = duration_secs;
+    }
+
+    pub fn clear_effects(&mut self) {
+        self.jump_boost_amplifier = None;
+        self.jump_boost_timer = 0.0;
+    }
+
+    pub fn tick_effects(&mut self, dt: f32) {
+        if self.jump_boost_amplifier.is_some() && self.jump_boost_timer.is_finite() {
+            self.jump_boost_timer -= dt;
+            if self.jump_boost_timer <= 0.0 {
+                self.clear_effects();
+            }
+        }
+    }
+
+    pub fn effective_jump_speed(&self, base_jump_speed: f32) -> f32 {
+        match self.jump_boost_amplifier {
+            Some(amp) => base_jump_speed + (amp.min(25) as f32 + 1.0) * 1.5,
+            None => base_jump_speed,
+        }
+    }
+
+    pub fn jump_boost_fall_reduction(&self) -> f32 {
+        match self.jump_boost_amplifier {
+            Some(amp) => amp as f32 + 1.0,
+            None => 0.0,
+        }
     }
 
     pub fn take_damage(&mut self, amount: f32) -> bool {

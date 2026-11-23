@@ -335,8 +335,9 @@ impl RustCraftApp {
             if !self.player.has_landed {
                 self.player.has_landed = true;
                 self.player.fall_distance = 0.0;
-            } else if self.player.fall_distance > 3.0 {
-                let damage = self.player.fall_distance - 3.0;
+            } else if self.player.fall_distance > 3.0 + self.player.jump_boost_fall_reduction() {
+                let safe_fall = 3.0 + self.player.jump_boost_fall_reduction();
+                let damage = self.player.fall_distance - safe_fall;
                 if self.player.take_damage(damage) {
                     self.audio
                         .play_sound(crate::audio::SoundId::PlayerHurt, 0.9, 1.0);

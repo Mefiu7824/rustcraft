@@ -362,3 +362,71 @@ fn clicking_link_message_queues_open_folder_without_dragging() {
     );
     assert!(chat.take_pending_open_link().is_none());
 }
+
+#[test]
+fn effect_command_applies_scales_ticks_and_clears_jump_boost() {
+    let mut chat = ChatState::new();
+    let mut mob_manager = MobManager::new();
+    let mut player = Player::new();
+    let mut camera = Camera::new(Vec3::new(0.0, 64.0, 0.0));
+    let mut world = World::new();
+    let mut items = Vec::new();
+    let mut particles = ParticleSystem::new();
+    let mut is_flying = false;
+    let mut fly_vel = Vec3::zero();
+    let mut horiz_vel = Vec3::zero();
+    let mut reload_chunks = false;
+
+    let mut ctx = CommandContext {
+        player: &mut player,
+        camera: &mut camera,
+        world: &mut world,
+        mob_manager: &mut mob_manager,
+        items: &mut items,
+        particles: &mut particles,
+        is_flying: &mut is_flying,
+        fly_velocity: &mut fly_vel,
+        horiz_velocity: &mut horiz_vel,
+        reload_chunks_requested: &mut reload_chunks,
+    };
+
+    let base = 8.8;
+    assert_eq!(ctx.player.effective_jump_speed(base), base);
+    assert_eq!(ctx.player.jump_boost_fall_reduction(), 0.0);
+
+    chat.execute_command("/effect give @s jump_boost 60 2", &mut ctx);
+    assert_eq!(ctx.player.jump_boost_amplifier, Some(2));
+    assert_eq!(ctx.player.jump_boost_timer, 60.0);
+    assert!((ctx.player.effective_jump_speed(base) - (base + 4.5)).abs() < 1e-4);
+    assert_eq!(ctx.player.jump_boost_fall_reduction(), 3.0);
+
+    chat.execute_command("/effect jump_boost 10 4", &mut ctx);
+    assert_eq!(ctx.player.jump_boost_amplifier, Some(4));
+    assert_eq!(ctx.player.jump_boost_timer, 10.0);
+    assert!((ctx.player.effective_jump_speed(base) - (base + 7.5)).abs() < 1e-4);
+    assert_eq!(ctx.player.jump_boost_fall_reduction(), 5.0);
+
+    ctx.player.tick_effects(5.0);
+    assert_eq!(ctx.player.jump_boost_amplifier, Some(4));
+    assert!((ctx.player.jump_boost_timer - 5.0).abs() < 1e-4);
+
+    ctx.player.tick_effects(5.5);
+    assert_eq!(ctx.player.jump_boost_amplifier, None);
+    assert_eq!(ctx.player.jump_boost_timer, 0.0);
+    assert_eq!(ctx.player.effective_jump_speed(base), base);
+
+    chat.execute_command("/effect give @s jump_boost infinite 1", &mut ctx);
+    assert_eq!(ctx.player.jump_boost_amplifier, Some(1));
+    assert!(ctx.player.jump_boost_timer.is_infinite());
+    ctx.player.tick_effects(120.0);
+    assert_eq!(ctx.player.jump_boost_amplifier, Some(1));
+
+    chat.execute_command("/effect clear @s jump_boost", &mut ctx);
+    assert_eq!(ctx.player.jump_boost_amplifier, None);
+    assert_eq!(ctx.player.jump_boost_timer, 0.0);
+
+    chat.execute_command("/effect jump_boost 20 1", &mut ctx);
+    assert_eq!(ctx.player.jump_boost_amplifier, Some(1));
+    chat.execute_command("/effect clear", &mut ctx);
+    assert_eq!(ctx.player.jump_boost_amplifier, None);
+}
