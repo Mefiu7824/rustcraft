@@ -99,8 +99,16 @@ pub(in crate::features::meshing) fn emit_door(
     let z = wz as f32;
 
     let thick = 0.1875f32;
+    let is_wall_nb = |dx: i32, dz: i32| {
+        let b = cache.sample_block(lx + dx, wy, lz + dz);
+        b.is_solid() || matches!(b, BlockId::Door | BlockId::DoorOpen)
+    };
+    let ns_wall = is_wall_nb(0, -1) || is_wall_nb(0, 1);
+    let ew_wall = is_wall_nb(-1, 0) || is_wall_nb(1, 0);
+    let wall_along_z = ns_wall && !ew_wall;
+    let span_z = is_open ^ wall_along_z;
 
-    let (x0, x1, z0, z1) = if !is_open {
+    let (x0, x1, z0, z1) = if !span_z {
         (x, x + 1.0, z, z + thick)
     } else {
         (x, x + thick, z, z + 1.0)
@@ -129,7 +137,7 @@ pub(in crate::features::meshing) fn emit_door(
         push_quad_uv(tris, a, b, c, d, texture, shade, sky, block_l);
     };
 
-    if !is_open {
+    if !span_z {
         quad_uv(tris, (c100, (1.0, 1.0)), (c000, (0.0, 1.0)), (c010, (0.0, 0.0)), (c110, (1.0, 0.0)), tex, 0.85);
         quad_uv(tris, (c001, (0.0, 1.0)), (c101, (1.0, 1.0)), (c111, (1.0, 0.0)), (c011, (0.0, 0.0)), tex, 0.85);
         quad_uv(tris, (c101, (0.0, 1.0)), (c100, (1.0, 1.0)), (c110, (1.0, 0.0)), (c111, (0.0, 0.0)), side_tex, 0.70);

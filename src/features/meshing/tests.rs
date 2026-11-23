@@ -431,3 +431,65 @@ fn lava_emits_block_light_and_clears_when_removed() {
         .sample_block_light(5.5, 22.5, 4.5);
     assert!(light_after_place > 0.5);
 }
+
+#[test]
+fn door_orientation_aligns_with_surrounding_wall_axis() {
+    let mut world = empty_superflat_world();
+    let mut chunk = empty_chunk(0, 0);
+    // North-South wall at x=5 with doorway at z=7 (like village cottage)
+    chunk.set_local(5, 10, 6, BlockId::Planks);
+    chunk.set_local(5, 10, 8, BlockId::Planks);
+    chunk.set_local(5, 10, 7, BlockId::Door);
+    // East-West wall at z=12 with doorway at x=8 (like village library)
+    chunk.set_local(7, 10, 12, BlockId::Planks);
+    chunk.set_local(9, 10, 12, BlockId::Planks);
+    chunk.set_local(8, 10, 12, BlockId::Door);
+    world.chunks.insert((0, 0), chunk);
+
+    let mesh = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);
+    let door_bounds = |wx: f32, wz: f32| {
+        let mut min_x = f32::MAX;
+        let mut max_x = f32::MIN;
+        let mut min_z = f32::MAX;
+        let mut max_z = f32::MIN;
+        for tri in mesh.iter().filter(|t| t.texture == TextureId::Door) {
+            let cx = (tri.v0.pos.x + tri.v1.pos.x + tri.v2.pos.x) / 3.0;
+            let cz = (tri.v0.pos.z + tri.v1.pos.z + tri.v2.pos.z) / 3.0;
+            if cx >= wx && cx <= wx + 1.0 && cz >= wz && cz <= wz + 1.0 {
+                for v in [&tri.v0, &tri.v1, &tri.v2] {
+                    min_x = min_x.min(v.pos.x);
+                    max_x = max_x.max(v.pos.x);
+                    min_z = min_z.min(v.pos.z);
+                    max_z = max_z.max(v.pos.z);
+                }
+            }
+        }
+        (max_x - min_x, max_z - min_z)
+    };
+
+    let (ns_dx, ns_dz) = door_bounds(5.0, 7.0);
+    assert!(ns_dx < 0.25 && ns_dz > 0.9, "Closed N/S door should span Z, got dx={ns_dx}, dz={ns_dz}");
+
+    let (ew_dx, ew_dz) = door_bounds(8.0, 12.0);
+    assert!(ew_dx > 0.9 && ew_dz < 0.25, "Closed E/W door should span X, got dx={ew_dx}, dz={ew_dz}");
+
+    world.set_block(IVec3::new(5, 10, 7), BlockId::DoorOpen);
+    let mesh_open = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);
+    let (mut min_x, mut max_x, mut min_z, mut max_z) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for tri in mesh_open.iter().filter(|t| t.texture == TextureId::Door) {
+        let cx = (tri.v0.pos.x + tri.v1.pos.x + tri.v2.pos.x) / 3.0;
+        let cz = (tri.v0.pos.z + tri.v1.pos.z + tri.v2.pos.z) / 3.0;
+        if cx >= 5.0 && cx <= 6.0 && cz >= 7.0 && cz <= 8.0 {
+            for v in [&tri.v0, &tri.v1, &tri.v2] {
+                min_x = min_x.min(v.pos.x);
+                max_x = max_x.max(v.pos.x);
+                min_z = min_z.min(v.pos.z);
+                max_z = max_z.max(v.pos.z);
+            }
+        }
+    }
+    assert!(
+        (max_x - min_x) > 0.9 && (max_z - min_z) < 0.25,
+        "Open N/S door should swing to span X"
+    );
+}
