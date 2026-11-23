@@ -140,8 +140,11 @@ impl RustCraftApp {
         self.chat
             .update_text_selection(input, self.width, self.height);
 
+        let f3_down = input.key_f3 || input.is_key_down(crate::core::controls::KeyCode::F3);
+
         // F3+A: Reload all chunks shortcut
-        if input.key_f3 && input.key_a && !self.prev_a_down && !self.chat.is_open {
+        if f3_down && input.key_a && !self.prev_a_down && !self.chat.is_open {
+            self.f3_chord_used = true;
             self.world.mark_all_chunks_dirty();
             self.renderer.clear_mesh_cache();
             crate::log_info!(
@@ -149,6 +152,18 @@ impl RustCraftApp {
                 "Reloaded all chunks via F3+A (chunk count: {})",
                 self.world.chunks.len()
             );
+        }
+
+        if !f3_down {
+            if !self.chat.is_open && self.prev_f3_down && !self.f3_chord_used {
+                self.settings.debug_overlay = !self.settings.debug_overlay;
+                crate::log_info!(
+                    "SETTINGS",
+                    "Debug overlay toggled to {} (F3)",
+                    self.settings.debug_overlay
+                );
+            }
+            self.f3_chord_used = false;
         }
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::Save) {

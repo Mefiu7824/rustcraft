@@ -300,6 +300,8 @@ impl RustCraftApp {
         self.prev_m_down = input.key_m;
         self.prev_g_down = input.key_g;
         self.prev_f5_down = input.key_f5;
+        self.prev_f3_down =
+            input.key_f3 || input.is_key_down(crate::core::controls::KeyCode::F3);
         self.prev_enter_down = input.key_enter;
         self.prev_up_arrow_down = input.key_up;
         self.prev_down_arrow_down = input.key_down;
