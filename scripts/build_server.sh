@@ -38,6 +38,17 @@ if [[ "$TARGET" == *windows* ]]; then
 fi
 
 HOST_TARGET="$(rustc -vV | sed -n 's/^host: //p')"
+GLIBC_FLOOR="${RUSTCRAFT_GLIBC_VERSION:-2.31}"
+NATIVE_BUILD="${RUSTCRAFT_NATIVE_BUILD:-0}"
+
+if [[ "$TARGET" == "x86_64-unknown-linux-gnu" ]]; then
+    if [[ -n "${RUSTFLAGS:-}" ]]; then
+        export RUSTFLAGS="$RUSTFLAGS -C target-cpu=x86-64"
+    else
+        export RUSTFLAGS="-C target-cpu=x86-64"
+    fi
+fi
+
 if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
     BUILD_TARGET_DIR="$CARGO_TARGET_DIR"
     if [[ "$BUILD_TARGET_DIR" != /* ]]; then
@@ -47,7 +58,22 @@ else
     BUILD_TARGET_DIR="$PROJECT_ROOT/target"
 fi
 
-if [[ "$TARGET" == "$HOST_TARGET" ]]; then
+if [[ "$NATIVE_BUILD" != "1" && "$TARGET" == *linux-gnu* ]] && cross_available; then
+    echo "==> Building distro-agnostic headless server with 'cross' for $TARGET (glibc 2.31 baseline)..."
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PROJECT_ROOT/target/cross-$TARGET}"
+    if [[ "$CARGO_TARGET_DIR" != /* ]]; then
+        export CARGO_TARGET_DIR="$PROJECT_ROOT/$CARGO_TARGET_DIR"
+    fi
+    BUILD_TARGET_DIR="$CARGO_TARGET_DIR"
+    cross build --release --bin rustcraft-server --target "$TARGET"
+elif [[ "$NATIVE_BUILD" != "1" && "$TARGET" == *linux-gnu* ]] && command -v cargo-zigbuild >/dev/null 2>&1 && command -v zig >/dev/null 2>&1; then
+    echo "==> Building distro-agnostic headless server with 'cargo-zigbuild' for ${TARGET}.${GLIBC_FLOOR}..."
+    export CARGO_TARGET_DIR="$BUILD_TARGET_DIR"
+    cargo zigbuild --release --bin rustcraft-server --target "${TARGET}.${GLIBC_FLOOR}"
+elif [[ "$TARGET" == "$HOST_TARGET" ]]; then
+    if [[ "$NATIVE_BUILD" != "1" && "$TARGET" == *linux-gnu* ]]; then
+        echo "==> Warning: 'cross' and 'cargo-zigbuild' not available; building against host glibc." >&2
+    fi
     echo "==> Building headless server for host target $TARGET..."
     export CARGO_TARGET_DIR="$BUILD_TARGET_DIR"
     cargo build --release --bin rustcraft-server --target "$TARGET"
@@ -69,6 +95,9 @@ BINARY_PATH="$BUILD_TARGET_DIR/$TARGET/release/$BINARY_NAME"
 if [[ ! -f "$BINARY_PATH" ]]; then
     echo "Error: expected server executable not found: $BINARY_PATH" >&2
     exit 1
+fi
+if [[ "$TARGET" == *linux-gnu* ]]; then
+    report_glibc_compat "$BINARY_PATH"
 fi
 
 DIST_DIR="$PROJECT_ROOT/dist"

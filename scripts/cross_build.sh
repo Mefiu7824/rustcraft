@@ -21,9 +21,29 @@ elif [ -d "$HOME/.cargo/bin" ]; then
     export PATH="$HOME/.cargo/bin:$PATH"
 fi
 
+# Prefer Podman automatically when Docker is not installed.
+if ! command -v docker &> /dev/null && command -v podman &> /dev/null; then
+    export CROSS_CONTAINER_ENGINE="${CROSS_CONTAINER_ENGINE:-podman}"
+fi
+
 # True when `cross`, `rustup`, and a container engine are available.
 cross_available() {
     command -v cross &> /dev/null && command -v rustup &> /dev/null && { command -v docker &> /dev/null || command -v podman &> /dev/null; }
+}
+
+# Prints linked shared libraries and highest required GLIBC symbol version.
+report_glibc_compat() {
+    local file="$1"
+    if [ ! -f "$file" ] || ! command -v readelf &> /dev/null; then
+        return 0
+    fi
+    local max_glibc
+    max_glibc="$(readelf -V "$file" 2>/dev/null | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1 || true)"
+    echo "==> Binary compatibility summary ($file):"
+    if [ -n "$max_glibc" ]; then
+        echo "    Max GLIBC version: $max_glibc"
+    fi
+    readelf -d "$file" 2>/dev/null | grep NEEDED | sed 's/.*Shared library:/    NEEDED:/' || true
 }
 
 # Syncs binary from $BINARY_PATH to canonical target/${target}/release/${binary_name}

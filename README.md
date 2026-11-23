@@ -142,12 +142,16 @@ Or run the individual Pioza packagers directly:
 
 ### Linux (x86_64)
 ```bash
-# Optimized release build with symbol stripping and UPX compression
+# Distro-agnostic release build (uses `cross` / `cargo-zigbuild` targeting glibc 2.31+ for older Debian/Ubuntu)
 ./scripts/compile_linux.sh
+
+# Opt into fast host-only compilation against local glibc:
+RUSTCRAFT_NATIVE_BUILD=1 ./scripts/compile_linux.sh
 
 # Or run directly via Cargo:
 cargo run --release
 ```
+Both `./scripts/compile_linux.sh` and `./scripts/build_server.sh` prefer `cross` (Podman/Docker, glibc 2.31 — Debian 11+ / Ubuntu 20.04+) or `cargo-zigbuild` when installed, falling back to host `cargo` if unavailable.
 
 To run with the WGPU hardware renderer (`--renderer vulkan` / `--vulkan`) or HTTP profiler (`--profiler`):
 ```bash
