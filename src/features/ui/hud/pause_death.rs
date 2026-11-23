@@ -218,7 +218,7 @@ pub fn draw_pause_menu(
             ("Q", "Drop Item"),
             ("1-9 / SCROLL", "Hotbar Slot"),
             ("F", "Toggle Fly Mode"),
-            ("G", "Creative / Survival"),
+            ("F4", "Creative / Survival"),
             ("F3", "Debug Diagnostics"),
             ("ESC / P", "Pause / Game Menu"),
         ];
@@ -278,7 +278,7 @@ pub fn draw_pause_menu(
     } else {
         let footers = [
             "KEYBOARD: WASD-Move | SPACE-Jump | SHIFT-Sneak | CTRL-Sprint | LMB-Mine | RMB-Place",
-            "E-Inventory | Q-Drop | 1-9-Hotbar | F-Flight | G-Creative | F3-Debug | ESC-Pause",
+            "E-Inventory | Q-Drop | 1-9-Hotbar | F-Flight | F4-Creative | F3-Debug | ESC-Pause",
             "GAMEPAD: L/R-Stick | [X]-Jump | [O]-Sneak | L3-Sprint | R2-Mine | L2-Place | [^]-Inventory",
         ];
         let mut fy = cy + 155;

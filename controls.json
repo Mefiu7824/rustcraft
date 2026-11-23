@@ -40,7 +40,7 @@
     "gamepad": ["R3"]
   },
   "toggle_gamemode": {
-    "keys": ["G"],
+    "keys": ["F4"],
     "gamepad": ["Select"]
   },
   "pause": {

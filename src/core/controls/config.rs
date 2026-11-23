@@ -28,7 +28,7 @@ impl ControlsConfig {
         bindings[Action::Inventory.index()] = ActionBinding { keys: vec![KeyCode::E], gamepad: vec![GamepadInput::North], mouse: vec![] };
         bindings[Action::DropItem.index()] = ActionBinding { keys: vec![KeyCode::Q], gamepad: vec![GamepadInput::West], mouse: vec![] };
         bindings[Action::ToggleFly.index()] = ActionBinding { keys: vec![KeyCode::F], gamepad: vec![GamepadInput::R3], mouse: vec![] };
-        bindings[Action::ToggleGamemode.index()] = ActionBinding { keys: vec![KeyCode::G], gamepad: vec![GamepadInput::Select], mouse: vec![] };
+        bindings[Action::ToggleGamemode.index()] = ActionBinding { keys: vec![KeyCode::F4], gamepad: vec![GamepadInput::Select], mouse: vec![] };
         bindings[Action::Pause.index()] = ActionBinding { keys: vec![KeyCode::Escape, KeyCode::P], gamepad: vec![GamepadInput::Start], mouse: vec![] };
         bindings[Action::Save.index()] = ActionBinding { keys: vec![KeyCode::F5], gamepad: vec![], mouse: vec![] };
         bindings[Action::AttackBreak.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::RightTrigger], mouse: vec![MouseInput::Left] };
