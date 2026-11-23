@@ -36,7 +36,7 @@
     "gamepad": ["West"]
   },
   "toggle_fly": {
-    "keys": ["F"],
+    "keys": ["G"],
     "gamepad": ["R3"]
   },
   "toggle_gamemode": {
@@ -82,6 +82,10 @@
   },
   "questbook": {
     "keys": ["J"],
+    "gamepad": []
+  },
+  "swap_offhand": {
+    "keys": ["F"],
     "gamepad": []
   }
 }

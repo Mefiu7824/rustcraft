@@ -27,7 +27,7 @@ impl ControlsConfig {
         bindings[Action::Sprint.index()] = ActionBinding { keys: vec![KeyCode::Ctrl], gamepad: vec![GamepadInput::L3], mouse: vec![] };
         bindings[Action::Inventory.index()] = ActionBinding { keys: vec![KeyCode::E], gamepad: vec![GamepadInput::North], mouse: vec![] };
         bindings[Action::DropItem.index()] = ActionBinding { keys: vec![KeyCode::Q], gamepad: vec![GamepadInput::West], mouse: vec![] };
-        bindings[Action::ToggleFly.index()] = ActionBinding { keys: vec![KeyCode::F], gamepad: vec![GamepadInput::R3], mouse: vec![] };
+        bindings[Action::ToggleFly.index()] = ActionBinding { keys: vec![KeyCode::G], gamepad: vec![GamepadInput::R3], mouse: vec![] };
         bindings[Action::ToggleGamemode.index()] = ActionBinding { keys: vec![KeyCode::F4], gamepad: vec![GamepadInput::Select], mouse: vec![] };
         bindings[Action::Pause.index()] = ActionBinding { keys: vec![KeyCode::Escape, KeyCode::P], gamepad: vec![GamepadInput::Start], mouse: vec![] };
         bindings[Action::Save.index()] = ActionBinding { keys: vec![KeyCode::F5], gamepad: vec![], mouse: vec![] };
@@ -39,6 +39,7 @@ impl ControlsConfig {
         bindings[Action::OpenCommand.index()] = ActionBinding { keys: vec![KeyCode::Slash], gamepad: vec![], mouse: vec![] };
         bindings[Action::PickBlock.index()] = ActionBinding { keys: vec![], gamepad: vec![], mouse: vec![MouseInput::Middle] };
         bindings[Action::Questbook.index()] = ActionBinding { keys: vec![KeyCode::J], gamepad: vec![], mouse: vec![] };
+        bindings[Action::SwapOffhand.index()] = ActionBinding { keys: vec![KeyCode::F], gamepad: vec![], mouse: vec![] };
 
         Self { bindings }
     }

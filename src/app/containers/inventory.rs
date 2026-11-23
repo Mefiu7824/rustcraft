@@ -153,6 +153,25 @@ impl RustCraftApp {
         }
 
         if !(in_creative_catalog && self.creative_search_focused) {
+            if input.key_f && !self.prev_f_down {
+                if let Some(target) = inv_hovered_target {
+                    match target {
+                        InventorySlotTarget::Hotbar(idx) => {
+                            std::mem::swap(
+                                &mut self.player.inventory.hotbar[idx],
+                                &mut self.player.inventory.offhand,
+                            );
+                        }
+                        InventorySlotTarget::Main(idx) => {
+                            std::mem::swap(
+                                &mut self.player.inventory.main[idx],
+                                &mut self.player.inventory.offhand,
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
             for i in 0..10 {
                 if input.key_digits[i] && !self.prev_key_digits[i] {
                 if let Some(target) = inv_hovered_target {

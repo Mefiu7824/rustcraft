@@ -46,9 +46,9 @@ pub fn draw_pause_menu(
             format!("{} [R3]", crate::core::i18n::t("pause.fly_off"))
         }
     } else if fly_mode {
-        format!("{} (F)", crate::core::i18n::t("pause.fly_on"))
+        format!("{} (G)", crate::core::i18n::t("pause.fly_on"))
     } else {
-        format!("{} (F)", crate::core::i18n::t("pause.fly_off"))
+        format!("{} (G)", crate::core::i18n::t("pause.fly_off"))
     };
 
     let b3 = if is_hosting {
@@ -136,9 +136,9 @@ pub fn draw_pause_menu(
                 Some(1) => "Adjust render distance, fog, 3D clouds, animations, and FOV",
                 Some(2) => {
                     if fly_mode {
-                        "Disable flight mode and restore standard gravity (F)"
+                        "Disable flight mode and restore standard gravity (G)"
                     } else {
-                        "Enable free flight mode without gravity (F)"
+                        "Enable free flight mode without gravity (G)"
                     }
                 }
                 Some(3) => {
@@ -216,8 +216,9 @@ pub fn draw_pause_menu(
             ("RMB", "Place / Consume"),
             ("E", "Inventory / Crafting"),
             ("Q", "Drop Item"),
+            ("F", "Swap Offhand"),
             ("1-9 / SCROLL", "Hotbar Slot"),
-            ("F", "Toggle Fly Mode"),
+            ("G", "Toggle Fly Mode"),
             ("F4", "Creative / Survival"),
             ("F3", "Debug Diagnostics"),
             ("ESC / P", "Pause / Game Menu"),
@@ -227,7 +228,7 @@ pub fn draw_pause_menu(
         for (key, desc) in &kb_bindings {
             ui.text(key, left_x + 12, row_y, 1, 1, pack_color(0.45, 0.85, 1.0));
             ui.text_right(desc, left_x + card_w - 12, row_y, 1, 1, pack_color(0.85, 0.88, 0.92));
-            row_y += 21;
+            row_y += 19;
         }
 
         let right_x = (cx + 140 + 20).min(width as i32 - card_w - 12);
@@ -278,7 +279,7 @@ pub fn draw_pause_menu(
     } else {
         let footers = [
             "KEYBOARD: WASD-Move | SPACE-Jump | SHIFT-Sneak | CTRL-Sprint | LMB-Mine | RMB-Place",
-            "E-Inventory | Q-Drop | 1-9-Hotbar | F-Flight | F4-Creative | F3-Debug | ESC-Pause",
+            "E-Inventory | Q-Drop | F-Offhand | G-Flight | F4-Creative | F3-Debug | ESC-Pause",
             "GAMEPAD: L/R-Stick | [X]-Jump | [O]-Sneak | L3-Sprint | R2-Mine | L2-Place | [^]-Inventory",
         ];
         let mut fy = cy + 155;

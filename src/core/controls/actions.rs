@@ -1,7 +1,7 @@
 //! Action identifiers and per-action binding structs for keyboard, mouse, and gamepad.
 //! Defines the 21 logical input actions and localized Polish/English labels.
 
-pub const ACTION_COUNT: usize = 21;
+pub const ACTION_COUNT: usize = 22;
 
 macro_rules! define_actions {
     ($(($idx:literal, $var:ident, $str:literal, $($pat:literal)|+, $pl:literal, $en:literal)),* $(,)?) => {
@@ -68,6 +68,7 @@ define_actions! {
     (18, OpenCommand, "open_command", "open_command" | "command" | "slash", "Otwórz wiersz poleceń", "Open Command"),
     (19, PickBlock, "pick_block", "pick_block" | "pick", "Wybierz blok (Pick Block)", "Pick Block"),
     (20, Questbook, "questbook", "questbook" | "quests" | "journal", "Księga zadań (Questbook)", "Questbook"),
+    (21, SwapOffhand, "swap_offhand", "swap_offhand" | "offhand", "Zamień przedmiot z drugą ręką", "Swap Item with Offhand"),
 }
 
 impl Action {
@@ -76,13 +77,13 @@ impl Action {
             crate::core::i18n::Language::Polish => match self {
                 Action::MoveForward | Action::MoveBackward | Action::StrafeLeft | Action::StrafeRight
                 | Action::Jump | Action::Sneak | Action::Sprint | Action::ToggleFly => "Ruch",
-                Action::AttackBreak | Action::UsePlace | Action::PickBlock | Action::Inventory | Action::DropItem | Action::ToggleGamemode => "Rozgrywka",
+                Action::AttackBreak | Action::UsePlace | Action::PickBlock | Action::Inventory | Action::DropItem | Action::ToggleGamemode | Action::SwapOffhand => "Rozgrywka",
                 Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook => "Interfejs",
             },
             crate::core::i18n::Language::English => match self {
                 Action::MoveForward | Action::MoveBackward | Action::StrafeLeft | Action::StrafeRight
                 | Action::Jump | Action::Sneak | Action::Sprint | Action::ToggleFly => "Movement",
-                Action::AttackBreak | Action::UsePlace | Action::PickBlock | Action::Inventory | Action::DropItem | Action::ToggleGamemode => "Gameplay",
+                Action::AttackBreak | Action::UsePlace | Action::PickBlock | Action::Inventory | Action::DropItem | Action::ToggleGamemode | Action::SwapOffhand => "Gameplay",
                 Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook => "Interface",
             },
         }

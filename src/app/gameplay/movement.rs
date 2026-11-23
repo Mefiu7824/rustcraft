@@ -116,6 +116,14 @@ impl RustCraftApp {
             crate::log_info!("PLAYER", "Gamemode changed to {:?}", self.player.gamemode);
         }
 
+        if !self.chat.is_open && self.controls.is_just_pressed(Action::SwapOffhand) {
+            let sel = self.player.selected_hotbar_slot as usize;
+            std::mem::swap(
+                &mut self.player.inventory.hotbar[sel],
+                &mut self.player.inventory.offhand,
+            );
+        }
+
         // F5 Camera Perspective cycling (First Person -> Third Person Back -> Third Person Front)
         if !self.chat.is_open
             && ((input.key_f5 && !self.prev_f5_down) || input.gp_select_just_pressed)
