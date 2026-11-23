@@ -119,7 +119,7 @@ pub fn draw_pause_menu(
                 }
                 Some(3) => {
                     if is_hosting {
-                        "Copy active multiplayer invite link to clipboard [A]"
+                        "Stop hosting the active multiplayer session [A]"
                     } else if can_host {
                         "Host a multiplayer session and copy invite link [A]"
                     } else {
@@ -143,7 +143,7 @@ pub fn draw_pause_menu(
                 }
                 Some(3) => {
                     if is_hosting {
-                        "Copy active multiplayer invite link to clipboard (ENTER)"
+                        "Stop hosting the active multiplayer session (ENTER)"
                     } else if can_host {
                         "Host a multiplayer session and copy invite link (ENTER)"
                     } else {

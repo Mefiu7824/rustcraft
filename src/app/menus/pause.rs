@@ -167,17 +167,22 @@ impl RustCraftApp {
                 }
                 3 => {
                     if self.is_hosting_multiplayer {
-                        if let Some(invite) = &self.multiplayer_invite {
-                            crate::platform::clipboard::set_clipboard(invite);
-                            self.multiplayer_status = Some(
-                                crate::core::i18n::t("multiplayer.invite_copied_status")
-                                    .to_string(),
-                            );
-                            self.show_multiplayer_toast(
-                                crate::core::i18n::t("multiplayer.invite_copied_toast"),
-                                false,
-                            );
+                        if let Some(client) = &mut self.net_client {
+                            client.disconnect();
                         }
+                        self.stop_host_multiplayer();
+                        self.is_multiplayer = false;
+                        self.multiplayer_is_connecting = false;
+                        self.pending_network_events.clear();
+                        self.multiplayer_status =
+                            Some("Stopped hosting multiplayer session".to_string());
+                        self.show_multiplayer_toast("Stopped hosting multiplayer session", false);
+                        self.chat
+                            .add_info("[Server] Stopped hosting multiplayer session.");
+                        crate::log_info!(
+                            "NETWORK",
+                            "Stopped hosting multiplayer session from Pause Menu"
+                        );
                     } else if !self.is_multiplayer {
                         if let Err(error) = self.start_host_multiplayer() {
                             self.multiplayer_status = Some(error.clone());
