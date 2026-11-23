@@ -238,7 +238,7 @@ impl RustCraftApp {
             lava_damage_timer: 0.45,
             drown_damage_timer: 0.0,
             biome_filter_tint: initial_biome_tint,
-            debug_lines: (0..10).map(|_| String::with_capacity(96)).collect(),
+            debug_lines: (0..11).map(|_| String::with_capacity(96)).collect(),
             debug_right_lines: (0..14).map(|_| String::with_capacity(96)).collect(),
             profiler: FrameProfiler::default(),
             profiler_enabled: cfg!(feature = "profiler"),

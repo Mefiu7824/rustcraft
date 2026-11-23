@@ -396,6 +396,20 @@ impl RustCraftApp {
                 MemoryBreakdown::to_mb(self.profiler.memory.framebuffers_bytes)
             );
 
+            while self.debug_lines.len() < 11 {
+                self.debug_lines.push(String::with_capacity(96));
+            }
+            self.debug_lines[10].clear();
+            let _ = write!(
+                &mut self.debug_lines[10],
+                "Cache: {} meshes ({} tris, {} pending) | Chunks pending: {} | Rev: {}",
+                self.renderer.mesh_cache_len(),
+                self.renderer.mesh_cache_triangles_count(),
+                self.renderer.pending_mesh_count(),
+                self.world.pending_chunks_count(),
+                self.renderer.mesh_cache_version()
+            );
+
             if self.profiler_enabled {
                 while self.debug_right_lines.len() < 14 {
                     self.debug_right_lines.push(String::with_capacity(96));

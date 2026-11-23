@@ -75,6 +75,21 @@ impl Renderer {
     }
 
     #[inline(always)]
+    pub fn mesh_cache_len(&self) -> usize {
+        self.mesh_cache.len()
+    }
+
+    #[inline(always)]
+    pub fn pending_mesh_count(&self) -> usize {
+        self.pending_mesh_keys.len()
+    }
+
+    #[inline(always)]
+    pub fn mesh_cache_version(&self) -> u64 {
+        self.mesh_cache_version
+    }
+
+    #[inline(always)]
     pub fn last_render_telemetry(&self) -> (u32, u32, u32, u32, u32) {
         (
             self.last_draw_calls,
