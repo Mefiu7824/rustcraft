@@ -68,6 +68,10 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeOnKe
         if let Some(ctx) = lock.as_mut() {
             ctx.soft_keyboard_visible = false;
             ctx.app.cancel_ime();
+            if ctx.app.chat.is_open {
+                ctx.app.chat.close();
+            }
+            ctx.app.creative_search_focused = false;
         }
     }
 }

@@ -4,12 +4,15 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.text.InputType;
-import android.widget.Toast;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -23,62 +26,78 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.Toast;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Main Android Activity hosting the RustCraft native engine.
- * Provides fullscreen immersive layout, surface lifecycle management,
- * high-performance render loop thread, dynamic aspect-ratio scaling,
- * software keyboard (IME) integration, and multi-touch/gamepad event dispatching.
+ * Provides fullscreen immersive layout, gesture-exclusion zones, surface aspect sync,
+ * 60 FPS render thread, Gboard-compatible IME bridge, haptics, and multi-touch dispatch.
  */
 public class RustCraftActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "RustCraftActivity";
+    private static final String IME_SENTINEL = "                                ";
 
     private GameSurfaceView surfaceView;
     private RenderThread renderThread;
-    private boolean isSurfaceReady = false;
+    private Vibrator vibrator;
+    private volatile boolean isSurfaceReady = false;
     private volatile boolean isKeyboardVisible = false;
+    private volatile boolean wasImeInsetVisible = false;
+    private volatile long lastRumbleMs = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Force landscape and keep screen on while playing
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        // Extend into display cutout / notch area
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             getWindow().getAttributes().layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
 
+        vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+
         surfaceView = new GameSurfaceView(this);
         surfaceView.getHolder().addCallback(this);
         surfaceView.setFocusable(true);
         surfaceView.setFocusableInTouchMode(true);
+        surfaceView.setHapticFeedbackEnabled(true);
         surfaceView.requestFocus();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            surfaceView.setOnApplyWindowInsetsListener((v, insets) -> {
+                boolean imeNow = insets.isVisible(WindowInsets.Type.ime());
+                if (wasImeInsetVisible && !imeNow && isKeyboardVisible) {
+                    isKeyboardVisible = false;
+                    RustCraftNative.nativeOnKeyboardDismissed();
+                    hideSystemUI();
+                }
+                wasImeInsetVisible = imeNow;
+                return insets;
+            });
+        }
 
         setContentView(surfaceView);
 
-        // Calculate optimal render resolution matching device aspect ratio
         DisplayMetrics dm = getResources().getDisplayMetrics();
         int screenW = Math.max(dm.widthPixels, dm.heightPixels);
         int screenH = Math.min(dm.widthPixels, dm.heightPixels);
 
-        // Standard render height is 540p (crisp retro aesthetic, locked 60 FPS)
         int renderH = 540;
         int renderW = Math.max(960, Math.round(540.0f * ((float) screenW / (float) screenH)));
-        // Align to 4-pixel multiple for optimal memory alignment
         renderW = (renderW + 3) & ~3;
 
-        // Extract bundled assets (soundtracks & mods) from APK to internal storage
         File internalFilesDir = getFilesDir();
         extractAssetsDir("soundtracks", new File(internalFilesDir, "soundtracks"));
         extractAssetsDir("mods", new File(internalFilesDir, "mods"));
 
-        Log.i(TAG, "Initializing RustCraft (" + renderW + "x" + renderH + ") with saves at: " + internalFilesDir.getAbsolutePath());
+        Log.i(TAG, "Initializing RustCraft (" + renderW + "x" + renderH + ") at: " + internalFilesDir.getAbsolutePath());
         boolean initOk = RustCraftNative.nativeInit(renderW, renderH, 1337, internalFilesDir.getAbsolutePath());
         if (!initOk) {
             Log.e(TAG, "Failed to initialize RustCraft native engine!");
@@ -88,33 +107,42 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             showFallbackWarning();
         }
 
-        // Apply sticky immersive fullscreen AFTER decor view is initialized
         hideSystemUI();
     }
 
-    private void showFallbackWarning() {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed())) {
-                    return;
-                }
-                new AlertDialog.Builder(RustCraftActivity.this)
-                        .setTitle("⚠️ Performance Warning")
-                        .setMessage("Failed to initialize hardware graphics acceleration (OpenGL / GLES).\n\n"
-                                + "The game has started in Software Rasterizer fallback mode. "
-                                + "Performance on mobile devices will be significantly lower and framerate drops may occur.")
-                        .setPositiveButton("OK", null)
-                        .setIcon(android.R.drawable.ic_dialog_alert)
-                        .setCancelable(true)
-                        .show();
+    private void updateGestureExclusion(int viewW, int viewH) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || surfaceView == null || viewW <= 0 || viewH <= 0) {
+            return;
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int maxExcludeH = Math.min(viewH, Math.round(200.0f * density));
+        int edgeW = Math.min(viewW / 3, Math.round(96.0f * density));
+        List<Rect> rects = new ArrayList<>(2);
+        rects.add(new Rect(0, viewH - maxExcludeH, edgeW, viewH));
+        rects.add(new Rect(viewW - edgeW, viewH - maxExcludeH, viewW, viewH));
+        surfaceView.setSystemGestureExclusionRects(rects);
+    }
 
-                Toast.makeText(
-                        RustCraftActivity.this,
-                        "RustCraft: Software Rasterizer active (reduced performance)",
-                        Toast.LENGTH_LONG
-                ).show();
+    private void showFallbackWarning() {
+        runOnUiThread(() -> {
+            if (isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed())) {
+                return;
             }
+            new AlertDialog.Builder(RustCraftActivity.this)
+                    .setTitle("Performance Warning")
+                    .setMessage("Failed to initialize hardware graphics acceleration (OpenGL / GLES).\n\n"
+                            + "The game has started in Software Rasterizer fallback mode. "
+                            + "Performance on mobile devices will be significantly lower.")
+                    .setPositiveButton("OK", null)
+                    .setIcon(android.R.drawable.ic_dialog_alert)
+                    .setCancelable(true)
+                    .show();
+
+            Toast.makeText(
+                    RustCraftActivity.this,
+                    "RustCraft: Software Rasterizer active (reduced performance)",
+                    Toast.LENGTH_LONG
+            ).show();
         });
     }
 
@@ -138,7 +166,6 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                 if (subList != null && subList.length > 0) {
                     extractAssetsDir(subAsset, targetFile);
                 } else {
-                    // Try to open as file
                     try (java.io.InputStream in = getAssets().open(subAsset)) {
                         if (targetFile.getParentFile() != null && !targetFile.getParentFile().exists()) {
                             targetFile.getParentFile().mkdirs();
@@ -151,10 +178,8 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                                     out.write(buf, 0, len);
                                 }
                             }
-                            Log.i(TAG, "Extracted asset: " + subAsset + " -> " + targetFile.getAbsolutePath());
                         }
                     } catch (java.io.FileNotFoundException e) {
-                        // Empty directory
                         if (!targetFile.exists()) {
                             targetFile.mkdirs();
                         }
@@ -195,12 +220,10 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) {
+        if (hasFocus && !isKeyboardVisible) {
             hideSystemUI();
         }
     }
-
-    // --- Soft Keyboard (IME) Management ---
 
     public void setKeyboardVisible(final boolean visible) {
         if (isKeyboardVisible == visible) {
@@ -212,8 +235,10 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             if (imm != null && surfaceView != null) {
                 if (visible) {
                     surfaceView.requestFocus();
-                    imm.showSoftInput(surfaceView, InputMethodManager.SHOW_FORCED);
+                    imm.restartInput(surfaceView);
+                    imm.showSoftInput(surfaceView, 0);
                 } else {
+                    wasImeInsetVisible = false;
                     imm.hideSoftInputFromWindow(surfaceView.getWindowToken(), 0);
                     hideSystemUI();
                 }
@@ -221,12 +246,38 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         });
     }
 
-    // --- SurfaceHolder.Callback ---
+    private void triggerHapticTick() {
+        if (surfaceView == null) {
+            return;
+        }
+        surfaceView.post(() -> surfaceView.performHapticFeedback(
+                HapticFeedbackConstants.KEYBOARD_TAP,
+                HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+        ));
+    }
+
+    private void triggerRumble() {
+        long now = System.currentTimeMillis();
+        if (vibrator == null || !vibrator.hasVibrator() || now - lastRumbleMs < 55L) {
+            return;
+        }
+        lastRumbleMs = now;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(32L, 145));
+            } else {
+                vibrator.vibrate(32L);
+            }
+        } catch (Throwable ignored) {}
+    }
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        Log.i(TAG, "surfaceCreated");
-        RustCraftNative.nativeSetSurface(holder.getSurface());
+        int w = surfaceView != null ? surfaceView.getWidth() : 0;
+        int h = surfaceView != null ? surfaceView.getHeight() : 0;
+        Log.i(TAG, "surfaceCreated (" + w + "x" + h + ")");
+        RustCraftNative.nativeSurfaceChanged(holder.getSurface(), w, h);
+        updateGestureExclusion(w, h);
         isSurfaceReady = true;
 
         if (renderThread == null) {
@@ -238,7 +289,8 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         Log.i(TAG, "surfaceChanged: " + width + "x" + height);
-        RustCraftNative.nativeSetSurface(holder.getSurface());
+        RustCraftNative.nativeSurfaceChanged(holder.getSurface(), width, height);
+        updateGestureExclusion(width, height);
     }
 
     @Override
@@ -256,51 +308,60 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         }
     }
 
-    // --- Input Dispatch ---
+    private void handleMotionTouch(MotionEvent event) {
+        final int action = event.getActionMasked();
+        final float viewW = surfaceView != null && surfaceView.getWidth() > 0
+                ? (float) surfaceView.getWidth()
+                : (float) getResources().getDisplayMetrics().widthPixels;
+        final float viewH = surfaceView != null && surfaceView.getHeight() > 0
+                ? (float) surfaceView.getHeight()
+                : (float) getResources().getDisplayMetrics().heightPixels;
 
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent event) {
-        onTouchEvent(event);
-        return super.dispatchTouchEvent(event);
+        if (action == MotionEvent.ACTION_MOVE) {
+            final int pointerCount = event.getPointerCount();
+            for (int i = 0; i < pointerCount; i++) {
+                RustCraftNative.nativeTouchEvent(
+                        MotionEvent.ACTION_MOVE,
+                        event.getPointerId(i),
+                        event.getX(i),
+                        event.getY(i),
+                        viewW,
+                        viewH
+                );
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            RustCraftNative.nativeTouchEvent(MotionEvent.ACTION_CANCEL, 0, 0.0f, 0.0f, viewW, viewH);
+        } else {
+            final int pointerIndex = event.getActionIndex();
+            final int pointerId = event.getPointerId(pointerIndex);
+            RustCraftNative.nativeTouchEvent(
+                    action,
+                    pointerId,
+                    event.getX(pointerIndex),
+                    event.getY(pointerIndex),
+                    viewW,
+                    viewH
+            );
+        }
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        final int action = event.getActionMasked();
-        final int pointerIndex = event.getActionIndex();
-        final int pointerId = event.getPointerId(pointerIndex);
-        final float viewW = surfaceView != null && surfaceView.getWidth() > 0 ? (float) surfaceView.getWidth() : (float) getResources().getDisplayMetrics().widthPixels;
-        final float viewH = surfaceView != null && surfaceView.getHeight() > 0 ? (float) surfaceView.getHeight() : (float) getResources().getDisplayMetrics().heightPixels;
-
-        if (action == MotionEvent.ACTION_MOVE) {
-            // Dispatch move for all active pointers
-            final int pointerCount = event.getPointerCount();
-            for (int i = 0; i < pointerCount; i++) {
-                int pid = event.getPointerId(i);
-                float x = event.getX(i);
-                float y = event.getY(i);
-                RustCraftNative.nativeTouchEvent(action, pid, x, y, viewW, viewH);
-            }
-        } else {
-            float x = event.getX(pointerIndex);
-            float y = event.getY(pointerIndex);
-            RustCraftNative.nativeTouchEvent(action, pointerId, x, y, viewW, viewH);
+        if (surfaceView == null) {
+            handleMotionTouch(event);
+            return true;
         }
-
-        return true;
+        return super.onTouchEvent(event);
     }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (isKeyboardVisible) {
-                // If keyboard is active, back button dismisses chat
                 setKeyboardVisible(false);
-                RustCraftNative.nativeKeyEvent(111, true); // Escape
-                RustCraftNative.nativeKeyEvent(111, false);
+                RustCraftNative.nativeOnKeyboardDismissed();
                 return true;
             }
-            // Back button acts as Pause / Menu / Escape
             RustCraftNative.nativeKeyEvent(111, true);
             RustCraftNative.nativeKeyEvent(111, false);
             return true;
@@ -343,8 +404,6 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         return super.onGenericMotionEvent(event);
     }
 
-    // --- Lifecycle ---
-
     @Override
     protected void onPause() {
         super.onPause();
@@ -359,7 +418,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     }
 
     /**
-     * Custom SurfaceView supporting full Android Software Keyboard (IME) input.
+     * Custom SurfaceView with single-dispatch multi-touch and Gboard-compatible IME InputConnection.
      */
     private class GameSurfaceView extends SurfaceView {
         public GameSurfaceView(Context context) {
@@ -368,7 +427,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            RustCraftActivity.this.onTouchEvent(event);
+            handleMotionTouch(event);
             return true;
         }
 
@@ -380,20 +439,64 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         @Override
         public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
             outAttrs.actionLabel = null;
-            outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
-            outAttrs.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_FULLSCREEN;
+            outAttrs.inputType = InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            outAttrs.imeOptions = EditorInfo.IME_ACTION_DONE
+                    | EditorInfo.IME_FLAG_NO_FULLSCREEN
+                    | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+
             return new BaseInputConnection(this, false) {
+                private String activeComposing = "";
+
+                @Override
+                public CharSequence getTextBeforeCursor(int length, int flags) {
+                    int n = Math.max(1, Math.min(length, IME_SENTINEL.length()));
+                    return IME_SENTINEL.substring(0, n);
+                }
+
+                @Override
+                public boolean setComposingText(CharSequence text, int newCursorPosition) {
+                    String next = text != null ? text.toString() : "";
+                    int common = 0;
+                    int maxCommon = Math.min(activeComposing.length(), next.length());
+                    while (common < maxCommon && activeComposing.charAt(common) == next.charAt(common)) {
+                        common++;
+                    }
+                    for (int i = common; i < activeComposing.length(); i++) {
+                        RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, true);
+                        RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, false);
+                    }
+                    if (next.length() > common) {
+                        RustCraftNative.nativeTextInput(next.substring(common));
+                    }
+                    activeComposing = next;
+                    return true;
+                }
+
+                @Override
+                public boolean finishComposingText() {
+                    activeComposing = "";
+                    return true;
+                }
+
                 @Override
                 public boolean commitText(CharSequence text, int newCursorPosition) {
-                    if (text != null && text.length() > 0) {
-                        RustCraftNative.nativeTextInput(text.toString());
+                    String s = text != null ? text.toString() : "";
+                    if (!activeComposing.isEmpty()) {
+                        setComposingText(s, newCursorPosition);
+                        activeComposing = "";
+                    } else if (!s.isEmpty()) {
+                        RustCraftNative.nativeTextInput(s);
                     }
                     return true;
                 }
 
                 @Override
                 public boolean deleteSurroundingText(int beforeLength, int afterLength) {
-                    for (int i = 0; i < beforeLength; i++) {
+                    activeComposing = "";
+                    int count = Math.max(0, beforeLength);
+                    for (int i = 0; i < count; i++) {
                         RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, true);
                         RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, false);
                     }
@@ -401,14 +504,26 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                 }
 
                 @Override
+                public boolean performEditorAction(int actionCode) {
+                    activeComposing = "";
+                    RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, true);
+                    RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, false);
+                    setKeyboardVisible(false);
+                    return true;
+                }
+
+                @Override
                 public boolean sendKeyEvent(KeyEvent event) {
                     if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                        if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+                        if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                                || event.getKeyCode() == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                            activeComposing = "";
                             RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, true);
                             RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, false);
                             setKeyboardVisible(false);
                             return true;
                         } else if (event.getKeyCode() == KeyEvent.KEYCODE_DEL) {
+                            activeComposing = "";
                             RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, true);
                             RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, false);
                             return true;
@@ -421,7 +536,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     }
 
     /**
-     * Dedicated render thread targeting 60 FPS frame stepping and blitting.
+     * Dedicated render thread targeting 60 FPS frame stepping and ANativeWindow blitting.
      */
     private class RenderThread extends Thread {
         private volatile boolean running = true;
@@ -433,7 +548,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         @Override
         public void run() {
             long lastTime = System.nanoTime();
-            final long targetFrameNs = 1_000_000_000L / 60L; // 60 FPS cap
+            final long targetFrameNs = 1_000_000_000L / 60L;
 
             while (running) {
                 if (isSurfaceReady) {
@@ -442,22 +557,25 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                     lastTime = now;
 
                     int flags = RustCraftNative.nativeStep(dt);
+                    if (flags < 0) {
+                        continue;
+                    }
 
-                    // Check if quit requested (Bit 3)
                     if ((flags & 8) != 0) {
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                RustCraftActivity.this.finish();
-                            }
-                        });
+                        runOnUiThread(() -> RustCraftActivity.this.finish());
                         break;
                     }
 
-                    // Check if chat prompt is open (Bit 0)
-                    boolean chatActive = (flags & 1) != 0;
-                    if (chatActive != isKeyboardVisible) {
-                        setKeyboardVisible(chatActive);
+                    if ((flags & 16) != 0) {
+                        triggerHapticTick();
+                    }
+                    if ((flags & 32) != 0) {
+                        triggerRumble();
+                    }
+
+                    boolean wantKeyboard = (flags & 1) != 0;
+                    if (wantKeyboard != isKeyboardVisible) {
+                        setKeyboardVisible(wantKeyboard);
                     }
 
                     long frameTimeNs = System.nanoTime() - now;
