@@ -1,90 +1,124 @@
-//! Screen-space hit-testing for Android HUD buttons, hotbar slots, joystick, and camera drag zones.
-//! Returns the `TouchRole` assigned to a newly pressed pointer coordinate.
+//! Screen-space hit-testing for Android HUD buttons, hotbar slots, joystick, and menu toolbars.
+//! Maps virtual 540p coordinates to `TouchRole` targets without overlapping cutouts or the minimap.
 
 #![allow(dead_code)]
 
 use std::time::Instant;
 
-use super::touch::{TouchRole, TouchTracker};
+use super::touch::TouchTracker;
+use super::touch_types::{LookAnchor, MenuTouchMode, TouchRole, TouchUiKind};
+
+pub const JOYSTICK_HOME_X: f32 = 112.0;
+pub const JOYSTICK_HOME_Y_OFFSET: f32 = 108.0;
+
+pub const TOP_PILL_W: f32 = 50.0;
+pub const TOP_PILL_H: f32 = 24.0;
+pub const TOP_PILL_GAP: f32 = 5.0;
+pub const TOP_PILL_Y: f32 = 7.0;
+pub const TOP_PILL_COUNT: usize = 7;
+
+#[inline]
+pub fn top_bar_start_x(frame_w: f32) -> f32 {
+    let total_w =
+        TOP_PILL_COUNT as f32 * TOP_PILL_W + (TOP_PILL_COUNT.saturating_sub(1)) as f32 * TOP_PILL_GAP;
+    (frame_w - total_w) * 0.5
+}
+
+#[inline]
+pub fn hotbar_metrics(frame_w: f32, frame_h: f32) -> (f32, f32, f32, f32) {
+    let slot_size = 28.0;
+    let margin = 3.0;
+    let hotbar_w = 10.0 * (slot_size + margin) - margin;
+    let hotbar_left = (frame_w - hotbar_w) * 0.5;
+    let hotbar_top = frame_h - slot_size - 12.0;
+    (slot_size, hotbar_left, hotbar_top, hotbar_w)
+}
 
 impl TouchTracker {
     pub(super) fn classify_touch_down(&self, x: f32, y: f32, w: f32, h: f32) -> TouchRole {
-        // 1. Top bar buttons:
-        // Menu / Pause button (center top)
-        if (w * 0.5 - 45.0..=w * 0.5 + 45.0).contains(&x) && y <= 45.0 {
-            return TouchRole::MenuButton;
-        }
-        // Inventory button (top right)
-        if x >= w - 85.0 && y <= 45.0 {
-            return TouchRole::InventoryButton;
-        }
-        // Chat button (top left)
-        if (15.0..=70.0).contains(&x) && y <= 45.0 {
-            return TouchRole::ChatButton;
-        }
-        // Fly button
-        if (75.0..=130.0).contains(&x) && y <= 45.0 {
-            return TouchRole::FlyButton;
-        }
-        // Camera perspective button
-        if (135.0..=190.0).contains(&x) && y <= 45.0 {
-            return TouchRole::CamButton;
-        }
-
-        // 2. Hotbar slots (bottom center)
-        let slot_size = 28.0;
-        let margin = 3.0;
-        let total_slots = 10.0;
-        let hotbar_w = total_slots * (slot_size + margin) - margin;
-        let hotbar_left = (w - hotbar_w) * 0.5;
-        let hotbar_top = h - slot_size - 18.0;
-        if (hotbar_left - 4.0..=hotbar_left + hotbar_w + 4.0).contains(&x) && y >= hotbar_top - 6.0 {
-            let slot = (((x - hotbar_left).max(0.0) / (slot_size + margin)).floor() as u8).min(9);
-            return TouchRole::HotbarSlot(slot);
+        // 1. Centered top bar pills (clear of left camera cutout & top-right minimap)
+        let bar_x0 = top_bar_start_x(w);
+        if y <= TOP_PILL_Y + TOP_PILL_H + 10.0 && x >= bar_x0 - 4.0 {
+            let step = TOP_PILL_W + TOP_PILL_GAP;
+            let rel = x - bar_x0;
+            if rel >= -4.0 && rel <= TOP_PILL_COUNT as f32 * step {
+                let idx = ((rel.max(0.0)) / step).floor() as usize;
+                if idx < TOP_PILL_COUNT {
+                    return match idx {
+                        0 => TouchRole::MenuButton,
+                        1 => TouchRole::InventoryButton,
+                        2 => TouchRole::ChatButton,
+                        3 => TouchRole::QuestButton,
+                        4 => TouchRole::MapButton,
+                        5 => TouchRole::FlyButton,
+                        _ => TouchRole::CamButton,
+                    };
+                }
+            }
         }
 
-        // Off-hand slot (to the left of hotbar)
-        let offhand_x = hotbar_left - slot_size - 10.0;
-        if (offhand_x - 6.0..=offhand_x + slot_size + 6.0).contains(&x) && y >= hotbar_top - 6.0 {
-            return TouchRole::OffhandSlot;
+        // 2. Minimap radar tap -> WorldMap; coord strip below minimap -> cycle MinimapMode
+        let mm_cx = w - 72.0;
+        let mm_cy = 72.0;
+        if (x - mm_cx).powi(2) + (y - mm_cy).powi(2) <= 56.0 * 56.0 {
+            return TouchRole::MapButton;
+        }
+        if (w - 134.0..=w - 10.0).contains(&x) && (128.0..=158.0).contains(&y) {
+            return TouchRole::MinimapModeButton;
         }
 
-        // 3. Action buttons (right side, tactile circular layout)
-        // Jump Button
-        if (x - (w - 70.0)).powi(2) + (y - (h - 135.0)).powi(2) <= 38.0 * 38.0 {
-            return TouchRole::JumpButton;
+        // 3. Hotbar slots + Offhand (left) + Drop item (right)
+        let (slot_size, hotbar_left, hotbar_top, hotbar_w) = hotbar_metrics(w, h);
+        if y >= hotbar_top - 8.0 {
+            if (hotbar_left - 4.0..=hotbar_left + hotbar_w + 4.0).contains(&x) {
+                let slot = (((x - hotbar_left).max(0.0) / (slot_size + 3.0)).floor() as u8).min(9);
+                return TouchRole::HotbarSlot(slot);
+            }
+            let offhand_x = hotbar_left - slot_size - 10.0;
+            if (offhand_x - 6.0..=offhand_x + slot_size + 6.0).contains(&x) {
+                return TouchRole::OffhandSlot;
+            }
+            let drop_x = hotbar_left + hotbar_w + 10.0;
+            if (drop_x - 6.0..=drop_x + slot_size + 6.0).contains(&x) {
+                return TouchRole::DropButton;
+            }
         }
-        // Sprint Button
-        if (x - (w - 145.0)).powi(2) + (y - (h - 135.0)).powi(2) <= 32.0 * 32.0 {
+
+        // 4. Right-thumb ergonomic action cluster (Jump/Mine/Place support look-through dragging)
+        let anchor = LookAnchor::new(x, y);
+        if (x - (w - 68.0)).powi(2) + (y - (h - 132.0)).powi(2) <= 36.0 * 36.0 {
+            return TouchRole::JumpButton(anchor);
+        }
+        if (x - (w - 142.0)).powi(2) + (y - (h - 132.0)).powi(2) <= 30.0 * 30.0 {
             return TouchRole::SprintButton;
         }
-        // Sneak Button
-        if (x - (w - 70.0)).powi(2) + (y - (h - 60.0)).powi(2) <= 32.0 * 32.0 {
+        if (x - (w - 68.0)).powi(2) + (y - (h - 58.0)).powi(2) <= 32.0 * 32.0 {
             return TouchRole::SneakButton;
         }
-        // Mine / Attack Button
-        if (x - (w - 145.0)).powi(2) + (y - (h - 60.0)).powi(2) <= 35.0 * 35.0 {
-            return TouchRole::MineButton;
+        if (x - (w - 142.0)).powi(2) + (y - (h - 58.0)).powi(2) <= 34.0 * 34.0 {
+            return TouchRole::MineButton(anchor);
         }
-        // Place / Use Button
-        if (x - (w - 220.0)).powi(2) + (y - (h - 60.0)).powi(2) <= 32.0 * 32.0 {
-            return TouchRole::PlaceButton;
+        if (x - (w - 214.0)).powi(2) + (y - (h - 58.0)).powi(2) <= 31.0 * 31.0 {
+            return TouchRole::PlaceButton(anchor);
         }
 
-        // 4. Movement Joystick (left half of screen, bottom area)
-        let dpad_cx = 110.0;
-        let dpad_cy = h - 110.0;
-        if x < w * 0.40 && y > 120.0 {
-            let dist_to_dpad = (x - dpad_cx).hypot(y - dpad_cy);
-            let (ox, oy) = if dist_to_dpad <= 85.0 {
-                (dpad_cx, dpad_cy)
+        // 5. Left-thumb floating / anchored analog joystick
+        let home_x = JOYSTICK_HOME_X;
+        let home_y = h - JOYSTICK_HOME_Y_OFFSET;
+        if x < w * 0.40 && y > 105.0 {
+            let dist_to_home = (x - home_x).hypot(y - home_y);
+            let (ox, oy) = if dist_to_home <= 54.0 {
+                (home_x, home_y)
             } else {
-                (x, y)
+                (x.clamp(72.0, w * 0.36), y.clamp(155.0, h - 70.0))
             };
-            return TouchRole::MovementJoystick { origin_x: ox, origin_y: oy };
+            return TouchRole::MovementJoystick {
+                origin_x: ox,
+                origin_y: oy,
+            };
         }
 
-        // 5. Default right half: Camera rotation & touch-interaction
+        // 6. World view: camera rotation, quick-tap attack/place, and hold-to-mine
         TouchRole::CameraLook {
             start_x: x,
             start_y: y,
@@ -92,107 +126,92 @@ impl TouchTracker {
             last_y: y,
             start_time: Instant::now(),
             is_dragging: false,
+            is_mining_hold: false,
         }
     }
 
-    pub(super) fn apply_role_press(&mut self, role: TouchRole) {
-        match role {
-            TouchRole::JumpButton => self.btn_jump = true,
-            TouchRole::SneakButton => self.btn_sneak = true,
-            TouchRole::SprintButton => self.btn_sprint = !self.btn_sprint,
-            TouchRole::MineButton => self.btn_mine = true,
-            TouchRole::PlaceButton => self.btn_place_held = true,
-            TouchRole::OffhandSlot => self.offhand_swap_just = true,
-            TouchRole::MenuButton => self.btn_menu_just = true,
-            TouchRole::InventoryButton => self.btn_inv_just = true,
-            TouchRole::ChatButton => self.btn_chat_just = true,
-            TouchRole::FlyButton => self.btn_fly_just = true,
-            TouchRole::CamButton => self.btn_cam_just = true,
-            TouchRole::HotbarSlot(slot) => self.selected_hotbar = Some(slot),
-            TouchRole::CloseMenuButton => {
-                self.btn_menu_just = true;
-                self.btn_inv_just = true;
+    pub(super) fn classify_menu_touch_down(
+        &self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        ui_kind: TouchUiKind,
+    ) -> TouchRole {
+        match ui_kind {
+            TouchUiKind::Chat => {
+                if y <= 42.0 {
+                    if (36.0..=104.0).contains(&x) {
+                        return TouchRole::ChatSendButton;
+                    }
+                    if (110.0..=172.0).contains(&x) {
+                        return TouchRole::ChatSlashButton;
+                    }
+                    if (178.0..=234.0).contains(&x) {
+                        return TouchRole::ChatTabButton;
+                    }
+                    if (240.0..=292.0).contains(&x) {
+                        return TouchRole::ChatPrevButton;
+                    }
+                    if (298.0..=350.0).contains(&x) {
+                        return TouchRole::ChatNextButton;
+                    }
+                    if x >= w - 92.0 {
+                        return TouchRole::CloseMenuButton;
+                    }
+                }
             }
-            _ => {}
-        }
-    }
-
-    pub(super) fn refresh_held_buttons(&mut self) {
-        self.btn_jump = self.key_jump
-            || self.roles.values().any(|role| *role == TouchRole::JumpButton);
-        self.btn_sneak = self.key_sneak
-            || self.roles.values().any(|role| *role == TouchRole::SneakButton);
-        self.btn_place_held = self.key_place_held
-            || self.roles.values().any(|role| *role == TouchRole::PlaceButton);
-        self.btn_mine = self.key_mine
-            || self.roles.values().any(|role| *role == TouchRole::MineButton)
-            || self.roles.values().any(|role| {
-                matches!(
-                    role,
-                    TouchRole::CameraLook {
-                        start_time,
-                        is_dragging: false,
-                        ..
-                    } if start_time.elapsed().as_secs_f32() >= 0.22
-                )
-            });
-    }
-
-    pub(super) fn refresh_joystick(&mut self) {
-        let joystick = self.roles.iter().find_map(|(&pointer_id, role)| {
-            if let TouchRole::MovementJoystick { origin_x, origin_y } = role {
-                self.touches
-                    .get(&pointer_id)
-                    .map(|&(x, y)| (x - *origin_x, y - *origin_y))
-            } else {
-                None
+            TouchUiKind::Container => {
+                if y <= 42.0 {
+                    if (36.0..=108.0).contains(&x) {
+                        return TouchRole::ContainerModeToggle(MenuTouchMode::Split);
+                    }
+                    if (114.0..=192.0).contains(&x) {
+                        return TouchRole::ContainerModeToggle(MenuTouchMode::QuickMove);
+                    }
+                    if x >= w - 92.0 {
+                        return TouchRole::CloseMenuButton;
+                    }
+                }
             }
-        });
-        if let Some((dx, dy)) = joystick {
-            self.update_joystick(dx, dy);
-        } else {
-            self.reset_movement();
+            TouchUiKind::WorldMap => {
+                if x >= w - 92.0 && y <= 34.0 {
+                    return TouchRole::CloseMenuButton;
+                }
+                if (w - 58.0..=w - 14.0).contains(&x) {
+                    if (h - 118.0..=h - 78.0).contains(&y) {
+                        return TouchRole::MapZoomInButton;
+                    }
+                    if (h - 72.0..=h - 32.0).contains(&y) {
+                        return TouchRole::MapZoomOutButton;
+                    }
+                }
+            }
+            TouchUiKind::ScrollableMenu => {
+                if x >= w - 92.0 && y <= 42.0 {
+                    return TouchRole::CloseMenuButton;
+                }
+            }
+            TouchUiKind::Menu { show_back } => {
+                if show_back && x >= w - 92.0 && y <= 42.0 {
+                    return TouchRole::CloseMenuButton;
+                }
+            }
+            TouchUiKind::Playing => {}
         }
-    }
 
-    pub(super) fn reset_movement(&mut self) {
-        self.move_forward = false;
-        self.move_backward = false;
-        self.move_left = false;
-        self.move_right = false;
-        self.stick_x = 0.0;
-        self.stick_y = 0.0;
-        self.stick_sprinting = false;
-        self.refresh_held_buttons();
-    }
-
-    pub(super) fn cancel_touches(&mut self) {
-        self.touches.clear();
-        self.roles.clear();
-        self.primary_touch_pos = None;
-        self.primary_touch_down = false;
-        self.mouse_dx = 0.0;
-        self.mouse_dy = 0.0;
-        self.btn_jump = false;
-        self.btn_sneak = false;
-        self.btn_mine = false;
-        self.btn_place_held = false;
-        self.tap_place_pulse = false;
-        self.offhand_swap_just = false;
-        self.menu_right_click_held = false;
-        self.btn_menu_just = false;
-        self.btn_inv_just = false;
-        self.btn_chat_just = false;
-        self.btn_fly_just = false;
-        self.btn_cam_just = false;
-        self.selected_hotbar = None;
-        self.move_forward = false;
-        self.move_backward = false;
-        self.move_left = false;
-        self.move_right = false;
-        self.stick_x = 0.0;
-        self.stick_y = 0.0;
-        self.stick_sprinting = false;
-        self.refresh_held_buttons();
+        let scroll_enabled = matches!(ui_kind, TouchUiKind::ScrollableMenu)
+            || (ui_kind == TouchUiKind::Container && x >= w * 0.5 + 142.0);
+        TouchRole::UiPointer {
+            start_x: x,
+            start_y: y,
+            last_x: x,
+            last_y: y,
+            start_time: Instant::now(),
+            dragged: false,
+            long_press_fired: false,
+            scroll_enabled,
+            scroll_accum_y: 0.0,
+        }
     }
 }

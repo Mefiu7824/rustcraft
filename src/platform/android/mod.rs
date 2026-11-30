@@ -7,13 +7,18 @@
 #![allow(dead_code)]
 
 mod ffi;
+mod input_bridge;
 mod jni;
 mod lifecycle;
 mod overlay;
+mod overlay_primitives;
 mod touch;
+mod touch_gestures;
 mod touch_layout;
+mod touch_types;
 
 pub use ffi::*;
 pub use jni::*;
 pub use lifecycle::*;
 pub use touch::TouchTracker;
+pub use touch_types::{MenuTouchMode, TouchUiKind};

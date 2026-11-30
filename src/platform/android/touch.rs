@@ -1,73 +1,63 @@
-//! Android multi-touch state tracker, virtual analog joystick, and button/gamepad accumulators.
-//! Maps raw pointer down/move/up events to movement vectors and virtual button states.
+//! Android multi-touch state tracker, analog joystick math, and raw pointer event dispatcher.
+//! Delegates hit-testing to `touch_layout` and UI pinch/scroll state updates to `touch_gestures`.
 
 #![allow(dead_code)]
 
 use std::collections::HashMap;
-use std::time::Instant;
 
-// ============================================================================
-// 2. Android Multi-Touch & Virtual Controls System
-// ============================================================================
+use super::touch_types::{
+    MenuTouchMode, TouchRole, TouchUiKind, AMOTION_EVENT_ACTION_CANCEL, AMOTION_EVENT_ACTION_DOWN,
+    AMOTION_EVENT_ACTION_MOVE, AMOTION_EVENT_ACTION_POINTER_DOWN, AMOTION_EVENT_ACTION_POINTER_UP,
+    AMOTION_EVENT_ACTION_UP, BUTTON_LOOK_DEADZONE, CAMERA_DRAG_DEADZONE, HOLD_MINE_DELAY_SECS,
+    WORLDMAP_LONG_PRESS_SECS,
+};
 
-pub const AMOTION_EVENT_ACTION_DOWN: i32 = 0;
-pub const AMOTION_EVENT_ACTION_UP: i32 = 1;
-pub const AMOTION_EVENT_ACTION_MOVE: i32 = 2;
-pub const AMOTION_EVENT_ACTION_CANCEL: i32 = 3;
-pub const AMOTION_EVENT_ACTION_POINTER_DOWN: i32 = 5;
-pub const AMOTION_EVENT_ACTION_POINTER_UP: i32 = 6;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum TouchRole {
-    MovementJoystick { origin_x: f32, origin_y: f32 },
-    CameraLook {
-        start_x: f32,
-        start_y: f32,
-        last_x: f32,
-        last_y: f32,
-        start_time: Instant,
-        is_dragging: bool,
-    },
-    JumpButton,
-    SneakButton,
-    SprintButton,
-    MineButton,
-    PlaceButton,
-    MenuButton,
-    InventoryButton,
-    ChatButton,
-    FlyButton,
-    CamButton,
-    HotbarSlot(u8),
-    OffhandSlot,
-    UiTouch,
-    CloseMenuButton,
-}
-
+#[derive(Default)]
 pub struct TouchTracker {
     pub(super) touches: HashMap<i32, (f32, f32)>,
     pub(super) roles: HashMap<i32, TouchRole>,
     pub mouse_dx: f32,
     pub mouse_dy: f32,
-    pub primary_touch_pos: Option<(f32, f32)>,
-    pub primary_touch_down: bool,
+    pub scroll_delta: f32,
+    pub(super) prev_pinch_dist: Option<f32>,
 
-    // Button states
+    // UI pointer & sub-frame click latching so <16ms taps are never dropped between frames
+    pub ui_touch_pos: Option<(f32, f32)>,
+    pub ui_pointer_down: bool,
+    pub ui_click_latch_frames: u8,
+    pub ui_right_click_pulse: bool,
+    pub menu_mode: MenuTouchMode,
+    pub pending_container_drop: Option<(f32, f32, bool)>,
+
+    // Gameplay button states & frame-latched pulses
     pub btn_jump: bool,
-    pub btn_sneak: bool,
+    pub btn_jump_pulse: bool,
+    pub btn_sneak_held: bool,
+    pub sneak_latched: bool,
     pub btn_sprint: bool,
     pub btn_mine: bool,
+    pub btn_mine_pulse: bool,
     pub btn_place_held: bool,
-    pub tap_place_pulse: bool,
+    pub btn_place_pulse: bool,
+    pub tap_world_pulse: bool,
     pub offhand_swap_just: bool,
-    pub menu_right_click_held: bool,
+    pub btn_drop_just: bool,
     pub btn_menu_just: bool,
     pub btn_inv_just: bool,
     pub btn_chat_just: bool,
+    pub btn_slash_just: bool,
+    pub btn_quest_just: bool,
+    pub btn_map_just: bool,
+    pub btn_minimap_mode_just: bool,
     pub btn_fly_just: bool,
     pub btn_cam_just: bool,
+    pub btn_tab_just: bool,
+    pub btn_up_just: bool,
+    pub btn_down_just: bool,
     pub selected_hotbar: Option<u8>,
+    pub pending_haptic_tick: bool,
 
+    // Physical keyboard / gamepad button states
     pub key_jump: bool,
     pub key_sneak: bool,
     pub key_mine: bool,
@@ -77,11 +67,8 @@ pub struct TouchTracker {
     pub key_move_left: bool,
     pub key_move_right: bool,
 
-    // Movement vector from virtual joystick
-    pub move_forward: bool,
-    pub move_backward: bool,
-    pub move_left: bool,
-    pub move_right: bool,
+    // Virtual analog joystick state
+    pub joystick_origin: Option<(f32, f32)>,
     pub stick_x: f32,
     pub stick_y: f32,
     pub stick_sprinting: bool,
@@ -96,63 +83,10 @@ pub struct TouchTracker {
     pub gp_axis_hat_x: f32,
     pub gp_axis_hat_y: f32,
 
-    // Text input & keys from Android IME / physical keyboard
+    // Queued text input & keys from Android IME / hardware keyboard
     pub pending_typed_chars: Vec<char>,
     pub key_backspace_just: bool,
     pub key_enter_just: bool,
-}
-
-impl Default for TouchTracker {
-    fn default() -> Self {
-        Self {
-            touches: HashMap::new(),
-            roles: HashMap::new(),
-            mouse_dx: 0.0,
-            mouse_dy: 0.0,
-            primary_touch_pos: None,
-            primary_touch_down: false,
-            btn_jump: false,
-            btn_sneak: false,
-            btn_sprint: false,
-            btn_mine: false,
-            btn_place_held: false,
-            tap_place_pulse: false,
-            offhand_swap_just: false,
-            menu_right_click_held: false,
-            btn_menu_just: false,
-            btn_inv_just: false,
-            btn_chat_just: false,
-            btn_fly_just: false,
-            btn_cam_just: false,
-            selected_hotbar: None,
-            key_jump: false,
-            key_sneak: false,
-            key_mine: false,
-            key_place_held: false,
-            key_move_forward: false,
-            key_move_backward: false,
-            key_move_left: false,
-            key_move_right: false,
-            move_forward: false,
-            move_backward: false,
-            move_left: false,
-            move_right: false,
-            stick_x: 0.0,
-            stick_y: 0.0,
-            stick_sprinting: false,
-            gp_axis_lx: 0.0,
-            gp_axis_ly: 0.0,
-            gp_axis_rx: 0.0,
-            gp_axis_ry: 0.0,
-            gp_axis_lt: 0.0,
-            gp_axis_rt: 0.0,
-            gp_axis_hat_x: 0.0,
-            gp_axis_hat_y: 0.0,
-            pending_typed_chars: Vec::new(),
-            key_backspace_just: false,
-            key_enter_just: false,
-        }
-    }
 }
 
 impl TouchTracker {
@@ -160,11 +94,56 @@ impl TouchTracker {
         Self::default()
     }
 
-    /// Evaluates continuous hold state (e.g. hold-to-mine when touching the screen without dragging)
-    pub fn update_step(&mut self) {
+    /// Evaluates continuous hold timers (hold-to-mine, WorldMap long-press) and syncs button states.
+    pub fn update_step(&mut self, ui_kind: TouchUiKind, fly_mode: bool) {
+        if ui_kind.is_playing() {
+            self.ui_touch_pos = None;
+            self.ui_pointer_down = false;
+            self.ui_click_latch_frames = 0;
+            self.pending_container_drop = None;
+            if self.menu_mode != MenuTouchMode::Normal {
+                self.menu_mode = MenuTouchMode::Normal;
+            }
+        }
+        if fly_mode {
+            self.sneak_latched = false;
+        }
+
+        let mut triggered_haptic = false;
+        for role in self.roles.values_mut() {
+            match role {
+                TouchRole::CameraLook {
+                    start_time,
+                    is_dragging: false,
+                    is_mining_hold,
+                    ..
+                } if !*is_mining_hold && start_time.elapsed().as_secs_f32() >= HOLD_MINE_DELAY_SECS => {
+                    *is_mining_hold = true;
+                    triggered_haptic = true;
+                }
+                TouchRole::UiPointer {
+                    start_time,
+                    dragged: false,
+                    long_press_fired,
+                    ..
+                } if ui_kind == TouchUiKind::WorldMap
+                    && !*long_press_fired
+                    && start_time.elapsed().as_secs_f32() >= WORLDMAP_LONG_PRESS_SECS =>
+                {
+                    *long_press_fired = true;
+                    self.ui_right_click_pulse = true;
+                    triggered_haptic = true;
+                }
+                _ => {}
+            }
+        }
+        if triggered_haptic {
+            self.pending_haptic_tick = true;
+        }
         self.refresh_held_buttons();
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn handle_touch_event(
         &mut self,
         action: i32,
@@ -175,134 +154,199 @@ impl TouchTracker {
         screen_h: f32,
         frame_w: f32,
         frame_h: f32,
-        in_menu: bool,
+        ui_kind: TouchUiKind,
+        fly_mode: bool,
     ) {
-        // Map native screen coordinates to RustCraft virtual render frame
-        let norm_x = if screen_w > 0.0 { (x / screen_w) * frame_w } else { x };
-        let norm_y = if screen_h > 0.0 { (y / screen_h) * frame_h } else { y };
+        let norm_x = if screen_w > 0.0 {
+            ((x / screen_w) * frame_w).clamp(0.0, frame_w)
+        } else {
+            x
+        };
+        let norm_y = if screen_h > 0.0 {
+            ((y / screen_h) * frame_h).clamp(0.0, frame_h)
+        } else {
+            y
+        };
 
-        let masked_action = action & 0xFF;
-
-        match masked_action {
+        match action & 0xFF {
             AMOTION_EVENT_ACTION_DOWN | AMOTION_EVENT_ACTION_POINTER_DOWN => {
                 self.touches.insert(pointer_id, (norm_x, norm_y));
-                self.primary_touch_pos = Some((norm_x, norm_y));
-                self.primary_touch_down = true;
+                self.prev_pinch_dist = self.current_ui_pinch_distance();
 
-                if in_menu {
-                    // Check top-right close / back button in menus
-                    if norm_x >= frame_w - 85.0 && norm_y <= 42.0 {
-                        self.btn_menu_just = true;
-                        self.btn_inv_just = true;
-                        self.roles.insert(pointer_id, TouchRole::CloseMenuButton);
+                if !ui_kind.is_playing() {
+                    let role = self.classify_menu_touch_down(norm_x, norm_y, frame_w, frame_h, ui_kind);
+                    if matches!(role, TouchRole::UiPointer { .. }) {
+                        self.ui_touch_pos = Some((norm_x, norm_y));
+                        self.ui_pointer_down = true;
+                        self.ui_click_latch_frames = 1;
+                        self.pending_container_drop = None;
                     } else {
-                        // Two-finger touch in inventory/menus triggers right-click (split stack, quick-equip)
-                        if self.touches.len() > 1 {
-                            self.menu_right_click_held = true;
-                        }
-                        self.roles.insert(pointer_id, TouchRole::UiTouch);
+                        self.pending_haptic_tick = true;
                     }
+                    self.apply_role_press(role, fly_mode);
+                    self.roles.insert(pointer_id, role);
                     return;
                 }
 
-                // Check UI / Virtual buttons
                 let role = self.classify_touch_down(norm_x, norm_y, frame_w, frame_h);
                 if let TouchRole::MovementJoystick { origin_x, origin_y } = role {
+                    self.joystick_origin = Some((origin_x, origin_y));
                     self.update_joystick(norm_x - origin_x, norm_y - origin_y);
+                } else if !matches!(role, TouchRole::CameraLook { .. }) {
+                    self.pending_haptic_tick = true;
                 }
-                self.apply_role_press(role);
+                self.apply_role_press(role, fly_mode);
                 self.roles.insert(pointer_id, role);
             }
             AMOTION_EVENT_ACTION_MOVE => {
                 self.touches.insert(pointer_id, (norm_x, norm_y));
-                if in_menu {
-                    self.primary_touch_pos = Some((norm_x, norm_y));
+                if !ui_kind.is_playing() {
+                    self.handle_ui_move(pointer_id, norm_x, norm_y, ui_kind);
                     return;
                 }
-
-                if let Some(role) = self.roles.get_mut(&pointer_id) {
-                    match role {
-                        TouchRole::MovementJoystick { origin_x, origin_y } => {
-                            let dx = norm_x - *origin_x;
-                            let dy = norm_y - *origin_y;
-                            self.update_joystick(dx, dy);
-                        }
-                        TouchRole::CameraLook {
-                            start_x,
-                            start_y,
-                            last_x,
-                            last_y,
-                            is_dragging,
-                            ..
-                        } => {
-                            let total_dist = (norm_x - *start_x).hypot(norm_y - *start_y);
-                            if total_dist > 6.0 {
-                                *is_dragging = true;
-                            }
-                            let dx = norm_x - *last_x;
-                            let dy = norm_y - *last_y;
-                            self.mouse_dx += dx * 1.20;
-                            self.mouse_dy += dy * 1.20;
-                            *last_x = norm_x;
-                            *last_y = norm_y;
-                        }
-                        _ => {}
-                    }
-                }
+                self.handle_playing_move(pointer_id, norm_x, norm_y);
             }
             AMOTION_EVENT_ACTION_CANCEL => {
                 self.cancel_touches();
             }
             AMOTION_EVENT_ACTION_UP | AMOTION_EVENT_ACTION_POINTER_UP => {
                 self.touches.remove(&pointer_id);
-                if in_menu && self.touches.len() <= 1 {
-                    self.menu_right_click_held = false;
-                }
+                self.prev_pinch_dist = self.current_ui_pinch_distance();
+
                 if let Some(role) = self.roles.remove(&pointer_id) {
-                    // Tap vs Hold detection for CameraLook
-                    if let TouchRole::CameraLook { start_time, is_dragging, .. } = role {
-                        if !is_dragging && start_time.elapsed().as_secs_f32() < 0.22 {
-                            // Quick tap on world view without drag = Place / Use block or interact!
-                            self.tap_place_pulse = true;
+                    match role {
+                        TouchRole::CameraLook {
+                            start_time,
+                            is_dragging,
+                            is_mining_hold,
+                            ..
+                        } => {
+                            if !is_dragging
+                                && !is_mining_hold
+                                && start_time.elapsed().as_secs_f32() < HOLD_MINE_DELAY_SECS
+                            {
+                                self.tap_world_pulse = true;
+                            }
                         }
-                        if start_time.elapsed().as_secs_f32() >= 0.22 {
-                            // Stopped holding mining
-                            self.btn_mine = false;
+                        TouchRole::UiPointer { start_x, start_y, .. } => {
+                            self.ui_touch_pos = Some((norm_x, norm_y));
+                            if ui_kind == TouchUiKind::Container
+                                && self.menu_mode == MenuTouchMode::Normal
+                                && (norm_x - start_x).hypot(norm_y - start_y) > 18.0
+                            {
+                                self.pending_container_drop = Some((norm_x, norm_y, false));
+                            }
                         }
+                        _ => {}
+                    }
+                }
+
+                self.ui_pointer_down = self
+                    .roles
+                    .values()
+                    .any(|r| matches!(r, TouchRole::UiPointer { .. }));
+                if let Some((&pid, _)) = self
+                    .roles
+                    .iter()
+                    .find(|(_, r)| matches!(r, TouchRole::UiPointer { .. }))
+                {
+                    if let Some(&pos) = self.touches.get(&pid) {
+                        self.ui_touch_pos = Some(pos);
                     }
                 }
                 self.refresh_held_buttons();
-
-                if self.touches.is_empty() {
-                    self.primary_touch_pos = None;
-                    self.primary_touch_down = false;
-                    self.reset_movement();
-                } else if let Some((_, &(fx, fy))) = self.touches.iter().next() {
-                    self.primary_touch_pos = Some((fx, fy));
-                }
                 self.refresh_joystick();
             }
             _ => {}
         }
     }
 
-    pub(super) fn update_joystick(&mut self, dx: f32, dy: f32) {
-        let deadzone = 8.0;
-        let max_dist = 52.0;
-        let dist = (dx * dx + dy * dy).sqrt();
+    fn handle_playing_move(&mut self, pointer_id: i32, norm_x: f32, norm_y: f32) {
+        let mut cam_delta: Option<(f32, f32)> = None;
+        let mut joy_delta: Option<(f32, f32)> = None;
 
+        if let Some(role) = self.roles.get_mut(&pointer_id) {
+            match role {
+                TouchRole::MovementJoystick { origin_x, origin_y } => {
+                    joy_delta = Some((norm_x - *origin_x, norm_y - *origin_y));
+                }
+                TouchRole::CameraLook {
+                    start_x,
+                    start_y,
+                    last_x,
+                    last_y,
+                    is_dragging,
+                    is_mining_hold,
+                    ..
+                } => {
+                    let dist = (norm_x - *start_x).hypot(norm_y - *start_y);
+                    // DLACZEGO: Suppress micro-wobble before drag threshold so taps and hold-to-mine keep crosshair steady;
+                    // once hold-to-mine engages (`is_mining_hold`), allow smooth camera aiming without cancelling mining.
+                    if !*is_dragging && !*is_mining_hold {
+                        if dist > CAMERA_DRAG_DEADZONE {
+                            *is_dragging = true;
+                            *last_x = norm_x;
+                            *last_y = norm_y;
+                        }
+                    } else {
+                        let (dx, dy) = (norm_x - *last_x, norm_y - *last_y);
+                        *last_x = norm_x;
+                        *last_y = norm_y;
+                        cam_delta = Some((dx, dy));
+                    }
+                }
+                TouchRole::JumpButton(anchor)
+                | TouchRole::MineButton(anchor)
+                | TouchRole::PlaceButton(anchor) => {
+                    if !anchor.engaged {
+                        if (norm_x - anchor.start_x).hypot(norm_y - anchor.start_y) > BUTTON_LOOK_DEADZONE {
+                            anchor.engaged = true;
+                            anchor.last_x = norm_x;
+                            anchor.last_y = norm_y;
+                        }
+                    } else {
+                        let (dx, dy) = (norm_x - anchor.last_x, norm_y - anchor.last_y);
+                        anchor.last_x = norm_x;
+                        anchor.last_y = norm_y;
+                        cam_delta = Some((dx, dy));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if let Some((dx, dy)) = joy_delta {
+            self.update_joystick(dx, dy);
+        }
+        if let Some((dx, dy)) = cam_delta {
+            self.apply_camera_delta(dx, dy);
+        }
+    }
+
+    pub(super) fn apply_camera_delta(&mut self, dx: f32, dy: f32) {
+        let step = dx.hypot(dy);
+        if step <= 0.0001 {
+            return;
+        }
+        // DLACZEGO: Mild velocity curve keeps slow aiming 1:1 precise while letting quick thumb flicks turn 180 deg comfortably.
+        let gain = 2.15 * (1.0 + (step / 20.0).min(0.80));
+        self.mouse_dx += dx * gain;
+        self.mouse_dy += dy * gain;
+    }
+
+    pub(super) fn update_joystick(&mut self, dx: f32, dy: f32) {
+        let deadzone = 7.0;
+        let max_dist = 48.0;
+        let dist = dx.hypot(dy);
         if dist > deadzone {
-            let norm_dx = (dx / max_dist).clamp(-1.0, 1.0);
-            let norm_dy = (dy / max_dist).clamp(-1.0, 1.0);
-            self.stick_x = norm_dx;
-            self.stick_y = norm_dy;
-            self.move_forward = norm_dy < -0.25;
-            self.move_backward = norm_dy > 0.25;
-            self.move_left = norm_dx < -0.25;
-            self.move_right = norm_dx > 0.25;
-            self.stick_sprinting = norm_dy < -0.85;
+            let mag = ((dist - deadzone) / (max_dist - deadzone)).clamp(0.0, 1.0);
+            self.stick_x = (dx / dist) * mag;
+            self.stick_y = (dy / dist) * mag;
+            self.stick_sprinting = mag > 0.88 && self.stick_y < -0.72;
         } else {
-            self.reset_movement();
+            self.stick_x = 0.0;
+            self.stick_y = 0.0;
+            self.stick_sprinting = false;
         }
     }
 }

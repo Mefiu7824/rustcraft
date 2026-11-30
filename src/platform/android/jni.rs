@@ -1,17 +1,16 @@
-//! Android JNI input, keyboard/IME, lifecycle pause/destroy, and renderer query entrypoints.
-//! Bridges Java Activity motion/key/text callbacks into `GAME_INSTANCE`.
+//! Android JNI input, keyboard/IME, surface resize, lifecycle pause/destroy, and renderer query entrypoints.
+//! Bridges Java Activity motion/key/text/surface callbacks into `GAME_INSTANCE`.
 
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 
 use std::ffi::{CStr, CString};
 
-use jni_sys::{jboolean, jclass, jfloat, jint, jstring, JNIEnv, JNI_FALSE, JNI_TRUE};
-
-use crate::app::GameState;
+use jni_sys::{jboolean, jclass, jfloat, jint, jobject, jstring, JNIEnv, JNI_FALSE, JNI_TRUE};
 
 use super::ffi::*;
-use super::lifecycle::GAME_INSTANCE;
+use super::input_bridge::classify_app_ui_kind;
+use super::lifecycle::{bind_or_resize_surface, GAME_INSTANCE};
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeTouchEvent(
@@ -26,7 +25,8 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeTouc
 ) {
     if let Ok(mut lock) = GAME_INSTANCE.lock() {
         if let Some(ctx) = lock.as_mut() {
-            let in_menu = !matches!(ctx.app.state, GameState::Playing);
+            let ui_kind = classify_app_ui_kind(&ctx.app);
+            let fly_mode = ctx.app.fly_mode;
 
             ctx.touch_tracker.handle_touch_event(
                 action,
@@ -37,8 +37,37 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeTouc
                 screen_h,
                 ctx.width as f32,
                 ctx.height as f32,
-                in_menu,
+                ui_kind,
+                fly_mode,
             );
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeSurfaceChanged(
+    env: *mut JNIEnv,
+    _class: jclass,
+    surface: jobject,
+    width: jint,
+    height: jint,
+) {
+    if let Ok(mut lock) = GAME_INSTANCE.lock() {
+        if let Some(ctx) = lock.as_mut() {
+            bind_or_resize_surface(env, ctx, surface, width, height);
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeOnKeyboardDismissed(
+    _env: *mut JNIEnv,
+    _class: jclass,
+) {
+    if let Ok(mut lock) = GAME_INSTANCE.lock() {
+        if let Some(ctx) = lock.as_mut() {
+            ctx.soft_keyboard_visible = false;
+            ctx.app.cancel_ime();
         }
     }
 }
@@ -105,7 +134,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeIsTe
 ) -> jboolean {
     if let Ok(lock) = GAME_INSTANCE.lock() {
         if let Some(ctx) = lock.as_ref() {
-            if ctx.app.is_text_input_active() {
+            if ctx.soft_keyboard_visible {
                 return JNI_TRUE;
             }
         }
@@ -120,7 +149,6 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeKeyE
     key_code: jint,
     is_down: jboolean,
 ) {
-    // Android key codes mapping
     const KEYCODE_DPAD_UP: i32 = 19;
     const KEYCODE_DPAD_DOWN: i32 = 20;
     const KEYCODE_DPAD_LEFT: i32 = 21;
@@ -137,7 +165,6 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeKeyE
     const KEYCODE_BUTTON_L1: i32 = 102;
     const KEYCODE_BUTTON_R1: i32 = 103;
     const KEYCODE_BUTTON_START: i32 = 108;
-    const KEYCODE_BUTTON_SELECT: i32 = 109;
     const KEYCODE_ESCAPE: i32 = 111;
 
     const KEYCODE_W: i32 = 51;
@@ -146,8 +173,11 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeKeyE
     const KEYCODE_D: i32 = 32;
     const KEYCODE_SPACE: i32 = 62;
     const KEYCODE_E: i32 = 33;
+    const KEYCODE_Q: i32 = 45;
     const KEYCODE_T: i32 = 48;
-    const KEYCODE_SLASH: i32 = 76;
+    const KEYCODE_M: i32 = 41;
+    const KEYCODE_J: i32 = 38;
+    const KEYCODE_G: i32 = 35;
 
     if let Ok(mut lock) = GAME_INSTANCE.lock() {
         if let Some(ctx) = lock.as_mut() {
@@ -186,6 +216,26 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeKeyE
                         ctx.touch_tracker.btn_inv_just = true;
                     }
                 }
+                KEYCODE_Q => {
+                    if down {
+                        ctx.touch_tracker.btn_drop_just = true;
+                    }
+                }
+                KEYCODE_M => {
+                    if down {
+                        ctx.touch_tracker.btn_map_just = true;
+                    }
+                }
+                KEYCODE_J => {
+                    if down {
+                        ctx.touch_tracker.btn_quest_just = true;
+                    }
+                }
+                KEYCODE_G => {
+                    if down {
+                        ctx.touch_tracker.btn_fly_just = true;
+                    }
+                }
                 KEYCODE_T => {
                     if down {
                         ctx.touch_tracker.btn_chat_just = true;
@@ -205,6 +255,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeSave
     android_log(ANDROID_LOG_INFO, "RustCraftNative", "nativeSaveAndPause called");
     if let Ok(mut lock) = GAME_INSTANCE.lock() {
         if let Some(ctx) = lock.as_mut() {
+            ctx.touch_tracker.cancel_touches();
             let _ = crate::world::storage::save_current_world(
                 &mut ctx.app.world,
                 &ctx.app.camera,
