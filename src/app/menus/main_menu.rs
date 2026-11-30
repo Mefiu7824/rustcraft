@@ -394,6 +394,7 @@ impl RustCraftApp {
             || (matches!(self.state, GameState::MultiplayerMenu) && (self.multiplayer_focus == 0 || self.multiplayer_focus == 1))
             || (matches!(self.state, GameState::CreateWorld) && (self.create_world_focus == 0 || self.create_world_focus == 1))
             || (matches!(self.state, GameState::WorldMap) && self.worldmap.creating_waypoint)
+            || (matches!(self.state, GameState::Inventory) && self.creative_search_focused)
             || matches!(self.state, GameState::ControlsRebind(_))
             || self.is_ime_active
     }

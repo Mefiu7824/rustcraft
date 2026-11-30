@@ -68,7 +68,7 @@ impl RustCraftApp {
                 wish_dir =
                     wish_dir + forward * input.gp_left_stick_y + right * input.gp_left_stick_x;
             }
-            if wish_dir.length_sq() > 0.0001 {
+            if wish_dir.length_sq() > 1.0 {
                 wish_dir = wish_dir.normalized();
             }
         }
@@ -241,7 +241,7 @@ impl RustCraftApp {
             if !self.chat.is_open && self.controls.is_active(Action::Sneak) {
                 move_dir.y -= 1.0;
             }
-            if move_dir.length_sq() > 0.0001 {
+            if move_dir.length_sq() > 1.0 {
                 move_dir = move_dir.normalized();
             }
 
@@ -387,7 +387,8 @@ impl RustCraftApp {
                 self.audio
                     .play_sound(crate::audio::SoundId::PlayerJump, 0.75, 1.0);
                 if is_sprinting && wish_dir.length_sq() > 0.01 {
-                    self.horiz_velocity = self.horiz_velocity + wish_dir * SPRINT_JUMP_BOOST;
+                    self.horiz_velocity =
+                        self.horiz_velocity + wish_dir.normalized() * SPRINT_JUMP_BOOST;
                     self.player.exhaustion += 0.2;
                 } else {
                     self.player.exhaustion += 0.05;
