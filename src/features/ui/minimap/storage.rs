@@ -62,7 +62,7 @@ pub fn parse_waypoints_str(content: &str) -> Vec<Waypoint> {
 
 pub fn load_waypoints(slot: u8, seed: u32) -> Vec<Waypoint> {
     let path = waypoints_file_path(slot, seed);
-    if let Ok(content) = std::fs::read_to_string(path) {
+    if let Ok(content) = crate::platform::storage::read_to_string(&path) {
         parse_waypoints_str(&content)
     } else {
         Vec::new()
@@ -72,7 +72,7 @@ pub fn load_waypoints(slot: u8, seed: u32) -> Vec<Waypoint> {
 pub fn save_waypoints(slot: u8, seed: u32, waypoints: &[Waypoint]) {
     let path = waypoints_file_path(slot, seed);
     let out = serialize_waypoints(waypoints);
-    let _ = std::fs::write(path, out);
+    let _ = crate::platform::storage::write_file(&path, out.as_bytes());
 }
 
 #[inline(always)]

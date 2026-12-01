@@ -24,7 +24,7 @@ impl ControlsConfig {
         bindings[Action::StrafeRight.index()] = ActionBinding { keys: vec![KeyCode::D], gamepad: vec![], mouse: vec![] };
         bindings[Action::Jump.index()] = ActionBinding { keys: vec![KeyCode::Space], gamepad: vec![GamepadInput::South], mouse: vec![] };
         bindings[Action::Sneak.index()] = ActionBinding { keys: vec![KeyCode::Shift, KeyCode::C], gamepad: vec![GamepadInput::East], mouse: vec![] };
-        bindings[Action::Sprint.index()] = ActionBinding { keys: vec![KeyCode::Ctrl], gamepad: vec![GamepadInput::L3], mouse: vec![] };
+        bindings[Action::Sprint.index()] = ActionBinding { keys: vec![KeyCode::Ctrl, KeyCode::R], gamepad: vec![GamepadInput::L3], mouse: vec![] };
         bindings[Action::Inventory.index()] = ActionBinding { keys: vec![KeyCode::E], gamepad: vec![GamepadInput::North], mouse: vec![] };
         bindings[Action::DropItem.index()] = ActionBinding { keys: vec![KeyCode::Q], gamepad: vec![GamepadInput::West], mouse: vec![] };
         bindings[Action::ToggleFly.index()] = ActionBinding { keys: vec![KeyCode::G], gamepad: vec![GamepadInput::R3], mouse: vec![] };
@@ -46,10 +46,10 @@ impl ControlsConfig {
         Self { bindings }
     }
 
-    /// Loads bindings from `controls.json` on disk, falling back to embedded defaults.
+    /// Loads bindings from `controls.json`, falling back to embedded defaults.
     pub fn load() -> Self {
         let path = crate::platform::storage::controls_file_path();
-        if let Ok(content) = std::fs::read_to_string(path) {
+        if let Ok(content) = crate::platform::storage::read_to_string(&path) {
             if let Ok(cfg) = Self::from_json(&content) {
                 return cfg;
             }
@@ -161,7 +161,10 @@ impl ControlsConfig {
     }
 
     pub fn save(&self) -> Result<(), std::io::Error> {
-        std::fs::write(crate::platform::storage::controls_file_path(), self.to_json())
+        crate::platform::storage::write_file(
+            &crate::platform::storage::controls_file_path(),
+            self.to_json().as_bytes(),
+        )
     }
 }
 

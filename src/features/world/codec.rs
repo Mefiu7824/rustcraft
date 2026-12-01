@@ -153,12 +153,14 @@ impl World {
             push_frame(&mut bytes, &link.rether);
         }
 
-        std::fs::write(path, bytes).map_err(|e| format!("failed to save world: {e}"))
+        crate::platform::storage::write_file(std::path::Path::new(path), &bytes)
+            .map_err(|e| format!("failed to save world: {e}"))
     }
 
     pub fn load(path: &str) -> Result<Self, String> {
         crate::log_info!("SAVE", "Loading world from file '{}'...", path);
-        let bytes = std::fs::read(path).map_err(|e| format!("failed to read world file: {e}"))?;
+        let bytes = crate::platform::storage::read_file(std::path::Path::new(path))
+            .map_err(|e| format!("failed to read world file: {e}"))?;
         let mut cursor = 0usize;
         let format = read_bytes(&bytes, &mut cursor, 10)?;
         let version = match format {

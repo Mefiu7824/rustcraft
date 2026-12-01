@@ -173,6 +173,48 @@ fn test_creative_flight_double_tap_space() {
 }
 
 #[test]
+fn test_sprint_double_tap_forward() {
+    use crate::core::controls::KeyCode;
+
+    let mut app = RustCraftApp::new(160, 120, "software", 12345);
+    app.state = GameState::Playing;
+    app.player.gamemode = GameMode::Creative;
+    app.fly_mode = false;
+    app.sprint_double_tap_timer = 0.0;
+    app.sprint_double_tap_active = false;
+
+    let mut input = InputState::default();
+    input.is_mouse_captured = true;
+
+    input.key_w = true;
+    input.keys_down.insert(KeyCode::W);
+    let _ = app.update_and_render(0.016, &input);
+    assert!(
+        !app.sprint_double_tap_active,
+        "First W press should arm double-tap sprint timer without activating"
+    );
+    assert!(app.sprint_double_tap_timer > 0.0);
+
+    input.key_w = false;
+    input.keys_down.remove(&KeyCode::W);
+    let _ = app.update_and_render(0.05, &input);
+    assert!(!app.sprint_double_tap_active);
+    assert!(app.sprint_double_tap_timer > 0.0);
+
+    input.key_w = true;
+    input.keys_down.insert(KeyCode::W);
+    let _ = app.update_and_render(0.016, &input);
+    assert!(app.sprint_double_tap_active, "Double-tap W should activate sprint");
+    assert!(app.sprint_toggled, "Sprint should be active on second W tap");
+
+    input.key_w = false;
+    input.keys_down.remove(&KeyCode::W);
+    let _ = app.update_and_render(0.016, &input);
+    assert!(!app.sprint_double_tap_active);
+    assert!(!app.sprint_toggled);
+}
+
+#[test]
 fn test_creative_break_cooldown_holding_mouse() {
     use crate::world::BlockId;
 

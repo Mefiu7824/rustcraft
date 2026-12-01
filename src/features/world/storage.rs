@@ -37,7 +37,7 @@ pub fn achievement_progress_path(slot: u8) -> PathBuf {
 /// Loads achievement progress for a save slot, treating a missing file as a new record.
 pub fn load_achievement_progress(slot: u8) -> Result<AchievementProgress, String> {
     let path = achievement_progress_path(slot);
-    match std::fs::read(path) {
+    match crate::platform::storage::read_file(&path) {
         Ok(bytes) => AchievementProgress::decode(&bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok(AchievementProgress::default())
@@ -51,7 +51,7 @@ pub fn save_achievement_progress(
     slot: u8,
     progress: &AchievementProgress,
 ) -> Result<(), String> {
-    std::fs::write(achievement_progress_path(slot), progress.encode())
+    crate::platform::storage::write_file(&achievement_progress_path(slot), &progress.encode())
         .map_err(|error| format!("Could not save achievement progress: {error}"))
 }
 
@@ -63,7 +63,7 @@ pub fn quest_progress_path(slot: u8) -> PathBuf {
 /// Loads questbook progress for a save slot, treating a missing file as a new record.
 pub fn load_quest_progress(slot: u8) -> Result<QuestProgress, String> {
     let path = quest_progress_path(slot);
-    match std::fs::read(path) {
+    match crate::platform::storage::read_file(&path) {
         Ok(bytes) => QuestProgress::decode(&bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok(QuestProgress::default())
@@ -74,7 +74,7 @@ pub fn load_quest_progress(slot: u8) -> Result<QuestProgress, String> {
 
 /// Writes questbook progress for a save slot.
 pub fn save_quest_progress(slot: u8, progress: &QuestProgress) -> Result<(), String> {
-    std::fs::write(quest_progress_path(slot), progress.encode())
+    crate::platform::storage::write_file(&quest_progress_path(slot), &progress.encode())
         .map_err(|error| format!("Could not save quest progress: {error}"))
 }
 
@@ -102,13 +102,13 @@ pub fn capture_thumbnail(color_buffer: &[u32], width: usize, height: usize) -> V
 pub fn save_thumbnail(slot: u8, thumb: &[u32]) {
     let path = thumbnail_path(slot);
     let bytes: &[u8] = bytemuck::cast_slice(thumb);
-    let _ = std::fs::write(path, bytes);
+    let _ = crate::platform::storage::write_file(std::path::Path::new(&path), bytes);
 }
 
 /// Reads the thumbnail pixel array from disk for the given save `slot` if present.
 pub fn load_thumbnail(slot: u8) -> Option<Vec<u32>> {
     let path = thumbnail_path(slot);
-    if let Ok(bytes) = std::fs::read(&path) {
+    if let Ok(bytes) = crate::platform::storage::read_file(std::path::Path::new(&path)) {
         if bytes.len() == THUMB_SIZE * THUMB_SIZE * 4 {
             let mut thumb = vec![0u32; THUMB_SIZE * THUMB_SIZE];
             let slice: &mut [u8] = bytemuck::cast_slice_mut(&mut thumb);
@@ -124,23 +124,32 @@ pub fn settings_file_path() -> PathBuf {
     saves_dir().join("settings.bin")
 }
 
-/// Deletes a save file and its associated thumbnail and achievement progress from disk.
+/// Deletes a save file and its associated thumbnail, achievement, and quest progress from storage.
 pub fn delete_save(slot: u8) -> Result<(), String> {
     let path = save_path(slot);
     let p = std::path::Path::new(&path);
-    if p.exists() {
-        std::fs::remove_file(p).map_err(|e| e.to_string())?;
+    if crate::platform::storage::file_exists(p) {
+        crate::platform::storage::remove_file(p).map_err(|e| e.to_string())?;
         crate::log_info!("SAVE", "Deleted save file in slot {} ({})", slot, path);
     } else {
         crate::log_info!("SAVE", "No existing save file in slot {} ({}) to delete", slot, path);
     }
-    let _ = std::fs::remove_file(thumbnail_path(slot));
-    match std::fs::remove_file(achievement_progress_path(slot)) {
+    let thumb = thumbnail_path(slot);
+    let _ = crate::platform::storage::remove_file(std::path::Path::new(&thumb));
+    match crate::platform::storage::remove_file(&achievement_progress_path(slot)) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
             crate::log_error!("SAVE", "Could not delete achievement progress: {}", error);
             return Err(format!("Could not delete achievement progress: {error}"));
+        }
+    }
+    match crate::platform::storage::remove_file(&quest_progress_path(slot)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            crate::log_error!("SAVE", "Could not delete quest progress: {}", error);
+            return Err(format!("Could not delete quest progress: {error}"));
         }
     }
     Ok(())

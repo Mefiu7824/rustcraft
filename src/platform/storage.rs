@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 static CUSTOM_SAVES_DIR: OnceLock<PathBuf> = OnceLock::new();
+#[cfg(not(target_arch = "wasm32"))]
 static RESOLVED_SAVES_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Overrides the world saves directory at runtime (used by Android JNI sandbox initialization).
@@ -16,12 +17,19 @@ pub fn set_custom_save_dir(dir: PathBuf) {
 
 /// Returns the active root directory for world save files.
 pub fn saves_dir() -> PathBuf {
-    if let Some(dir) = CUSTOM_SAVES_DIR.get() {
-        return dir.clone();
+    #[cfg(target_arch = "wasm32")]
+    {
+        return PathBuf::from("saves");
     }
-    RESOLVED_SAVES_DIR
-        .get_or_init(|| exe_saves_dir_if_writable().unwrap_or_else(fallback_saves_dir))
-        .clone()
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(dir) = CUSTOM_SAVES_DIR.get() {
+            return dir.clone();
+        }
+        RESOLVED_SAVES_DIR
+            .get_or_init(|| exe_saves_dir_if_writable().unwrap_or_else(fallback_saves_dir))
+            .clone()
+    }
 }
 
 /// Returns the root application data directory (parent of `saves/`).
@@ -32,6 +40,7 @@ pub fn app_files_dir() -> PathBuf {
         .unwrap_or_else(saves_dir)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn exe_saves_dir_if_writable() -> Option<PathBuf> {
     let exe_path = std::env::current_exe().ok()?;
     let exe_dir = exe_path.parent()?;
@@ -60,6 +69,10 @@ pub fn is_dir_writable(dir: &Path) -> bool {
 
 /// Platform-specific fallback directory for save files when executable-adjacent storage is read-only.
 pub fn fallback_saves_dir() -> PathBuf {
+    #[cfg(target_arch = "wasm32")]
+    {
+        return PathBuf::from("saves");
+    }
     #[cfg(target_os = "android")]
     {
         let dir = PathBuf::from("/data/data/com.rustcraft.game/files/saves");
@@ -91,6 +104,7 @@ pub fn fallback_saves_dir() -> PathBuf {
         return PathBuf::from("game:/saves");
     }
     #[cfg(not(any(
+        target_arch = "wasm32",
         target_os = "vita",
         target_os = "android",
         target_os = "xbox360",
@@ -271,6 +285,97 @@ pub fn controls_file_path() -> PathBuf {
     #[cfg(not(target_os = "android"))]
     {
         PathBuf::from("controls.json")
+    }
+}
+
+/// Cross-platform file size and Unix modification timestamp metadata.
+#[derive(Clone, Copy, Debug)]
+pub struct FileMeta {
+    pub size_bytes: u64,
+    pub modified_unix_secs: Option<u64>,
+}
+
+/// Reads an entire file from disk (native) or the in-memory IndexedDB-backed VFS (`wasm32`).
+pub fn read_file(path: &Path) -> std::io::Result<Vec<u8>> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::web::storage::vfs_read(path)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::fs::read(path)
+    }
+}
+
+/// Reads a UTF-8 text file via [`read_file`].
+pub fn read_to_string(path: &Path) -> std::io::Result<String> {
+    let bytes = read_file(path)?;
+    String::from_utf8(bytes)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+/// Writes an entire byte slice to disk (creating parent directories if needed) or `WebVfs`.
+pub fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::web::storage::vfs_write(path, data)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+        }
+        std::fs::write(path, data)
+    }
+}
+
+/// Deletes a file from disk or `WebVfs`.
+pub fn remove_file(path: &Path) -> std::io::Result<()> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::web::storage::vfs_remove(path)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::fs::remove_file(path)
+    }
+}
+
+/// Checks whether a file currently exists on disk or in `WebVfs`.
+pub fn file_exists(path: &Path) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::web::storage::vfs_exists(path)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        path.exists()
+    }
+}
+
+/// Returns size and Unix epoch modification time for a file if available.
+pub fn file_metadata(path: &Path) -> Option<FileMeta> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::web::storage::vfs_metadata(path).map(|(size_bytes, modified_unix_secs)| FileMeta {
+            size_bytes,
+            modified_unix_secs: Some(modified_unix_secs),
+        })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let meta = std::fs::metadata(path).ok()?;
+        let modified_unix_secs = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs());
+        Some(FileMeta {
+            size_bytes: meta.len(),
+            modified_unix_secs,
+        })
     }
 }
 

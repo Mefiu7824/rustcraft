@@ -20,7 +20,7 @@ impl GameSettings {
 
     pub fn load() -> Self {
         let path = Self::settings_path();
-        if let Ok(bytes) = std::fs::read(&path) {
+        if let Ok(bytes) = crate::platform::storage::read_file(&path) {
             if bytes.len() >= 10 && &bytes[0..4] == b"RCST" {
                 let caps = crate::platform::capabilities();
                 let default_msaa = caps.default_msaa as u32;
@@ -204,9 +204,6 @@ impl GameSettings {
     pub fn save(&self) -> Result<(), String> {
         crate::core::i18n::set_language(self.language);
         let path = Self::settings_path();
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
         let mut bytes = Vec::with_capacity(64);
         bytes.extend_from_slice(b"RCST");
         bytes.extend_from_slice(&self.render_distance.to_le_bytes());
@@ -269,7 +266,7 @@ impl GameSettings {
         bytes.push(u8::from(self.fullscreen));
 
         crate::graphics::font::set_force_unicode(self.force_unicode_font);
-        std::fs::write(&path, bytes).map_err(|e| e.to_string())
+        crate::platform::storage::write_file(&path, &bytes).map_err(|e| e.to_string())
     }
 
     fn settings_path() -> PathBuf {

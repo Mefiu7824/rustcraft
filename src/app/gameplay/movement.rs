@@ -178,8 +178,29 @@ impl RustCraftApp {
             self.camera.position.y += self.current_eye_offset - old_eye;
         }
 
+        if self.sprint_double_tap_timer > 0.0 {
+            self.sprint_double_tap_timer = (self.sprint_double_tap_timer - dt).max(0.0);
+        }
+
         let can_sprint =
             self.player.gamemode == GameMode::Creative || self.player.hunger > 6.0;
+
+        if !self.chat.is_open && self.controls.is_just_pressed(Action::MoveForward) {
+            if self.sprint_double_tap_timer > 0.0 && can_sprint && !is_crouching {
+                self.sprint_double_tap_active = true;
+                self.sprint_double_tap_timer = 0.0;
+            } else {
+                self.sprint_double_tap_timer = 0.32;
+            }
+        }
+        if self.chat.is_open
+            || !self.controls.is_active(Action::MoveForward)
+            || !can_sprint
+            || is_crouching
+        {
+            self.sprint_double_tap_active = false;
+        }
+
         let sprint_btn_down = !self.chat.is_open
             && (self.controls.is_active(Action::Sprint) || input.gp_left_stick_y > 0.85);
         let sprint_just_pressed = !self.chat.is_open
@@ -191,11 +212,14 @@ impl RustCraftApp {
             if sprint_just_pressed && can_sprint && !is_crouching {
                 self.sprint_toggled = !self.sprint_toggled;
             }
+            if self.sprint_double_tap_active && can_sprint && !is_crouching {
+                self.sprint_toggled = true;
+            }
             if !can_sprint || is_crouching || wish_dir.length_sq() <= 0.01 {
                 self.sprint_toggled = false;
             }
         } else {
-            self.sprint_toggled = sprint_btn_down;
+            self.sprint_toggled = sprint_btn_down || self.sprint_double_tap_active;
         }
 
         let is_sprinting =
@@ -246,7 +270,8 @@ impl RustCraftApp {
                 move_dir = move_dir.normalized();
             }
 
-            let fly_fast = !self.chat.is_open && self.controls.is_active(Action::Sprint);
+            let fly_fast = !self.chat.is_open
+                && (self.controls.is_active(Action::Sprint) || self.sprint_double_tap_active);
             let fly_mult = if fly_fast { 2.0 } else { 1.0 };
             let target_fly = move_dir * (FLY_SPEED * fly_mult);
             let t_fly = 1.0 - (-14.0 * dt).exp();

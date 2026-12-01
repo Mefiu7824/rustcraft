@@ -2,6 +2,7 @@
 
 pub mod gamepad;
 pub mod input;
+pub mod storage;
 pub mod webgl;
 
 #[cfg(target_arch = "wasm32")]

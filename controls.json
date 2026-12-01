@@ -24,7 +24,7 @@
     "gamepad": ["East"]
   },
   "sprint": {
-    "keys": ["Control"],
+    "keys": ["Control", "R"],
     "gamepad": ["L3"]
   },
   "inventory": {

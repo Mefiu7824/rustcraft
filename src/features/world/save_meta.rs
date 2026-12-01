@@ -9,7 +9,7 @@ use super::codec::read_bytes;
 use super::storage::{load_thumbnail, save_path};
 use super::world_state::World;
 
-const SUPPORTED_FORMATS: [&[u8]; 8] = [
+const SUPPORTED_FORMATS: [&[u8]; 9] = [
     b"RUSTCRAFT1",
     b"RUSTCRAFT2",
     b"RUSTCRAFT3",
@@ -18,6 +18,7 @@ const SUPPORTED_FORMATS: [&[u8]; 8] = [
     b"RUSTCRAFT6",
     b"RUSTCRAFT7",
     b"RUSTCRAFT8",
+    b"RUSTCRAFT9",
 ];
 
 /// Metadata header describing an individual world save slot.
@@ -48,15 +49,14 @@ pub struct SaveMetadata {
 }
 
 fn format_last_modified(path: &str) -> (u64, String) {
-    let meta = std::fs::metadata(path).ok();
-    let file_size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let Some(meta) = crate::platform::storage::file_metadata(std::path::Path::new(path)) else {
+        return (0, "saved".to_string());
+    };
+    let now_secs = crate::platform::system::unix_timestamp_millis() / 1000;
     let label = meta
-        .and_then(|m| m.modified().ok())
-        .map(|time| {
-            let secs = std::time::SystemTime::now()
-                .duration_since(time)
-                .unwrap_or_default()
-                .as_secs();
+        .modified_unix_secs
+        .map(|mod_secs| {
+            let secs = now_secs.saturating_sub(mod_secs);
             if secs < 60 {
                 "just now".to_string()
             } else if secs < 3600 {
@@ -68,7 +68,7 @@ fn format_last_modified(path: &str) -> (u64, String) {
             }
         })
         .unwrap_or_else(|| "saved".to_string());
-    (file_size, label)
+    (meta.size_bytes, label)
 }
 
 fn read_header_name(bytes: &[u8], cursor: &mut usize, seed: u32) -> String {
@@ -98,7 +98,7 @@ fn parse_save_header(
     }
     let seed = u32::from_le_bytes(read_bytes(bytes, &mut cursor, 4).ok()?.try_into().unwrap_or_default());
 
-    let (gamemode, generator_type, name) = if fmt == b"RUSTCRAFT8" {
+    let (gamemode, generator_type, name) = if matches!(fmt, b"RUSTCRAFT8" | b"RUSTCRAFT9") {
         let gm = if read_bytes(bytes, &mut cursor, 1).map(|b| b[0]).unwrap_or(0) == 1 {
             GameMode::Creative
         } else {
@@ -154,10 +154,11 @@ fn parse_save_header(
     })
 }
 
-/// Parses the save file header on disk for `slot` and returns its `SaveMetadata`.
+/// Parses the save file header in storage for `slot` and returns its `SaveMetadata`.
 pub fn get_save_metadata(slot: u8) -> SaveMetadata {
     let path = save_path(slot);
-    if !std::path::Path::new(&path).exists() {
+    let path_ref = std::path::Path::new(&path);
+    if !crate::platform::storage::file_exists(path_ref) {
         return SaveMetadata {
             slot,
             exists: false,
@@ -176,7 +177,7 @@ pub fn get_save_metadata(slot: u8) -> SaveMetadata {
     let (file_size_bytes, last_modified_str) = format_last_modified(&path);
     let thumbnail = load_thumbnail(slot);
 
-    if let Ok(bytes) = std::fs::read(&path) {
+    if let Ok(bytes) = crate::platform::storage::read_file(path_ref) {
         if let Some(parsed) =
             parse_save_header(slot, &bytes, file_size_bytes, &last_modified_str, &thumbnail)
         {
@@ -196,5 +197,34 @@ pub fn get_save_metadata(slot: u8) -> SaveMetadata {
         file_size_bytes,
         last_modified_str,
         thumbnail,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_rustcraft9_header_metadata() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RUSTCRAFT9");
+        bytes.extend_from_slice(&133742u32.to_le_bytes());
+        bytes.push(1); // Creative
+        bytes.push(1); // Superflat
+        let name = b"Web World";
+        bytes.push(name.len() as u8);
+        bytes.extend_from_slice(name);
+        for coord in [12.5f32, 68.0f32, -4.0f32] {
+            bytes.extend_from_slice(&coord.to_le_bytes());
+        }
+        bytes.extend_from_slice(&42u32.to_le_bytes());
+
+        let meta = parse_save_header(1, &bytes, bytes.len() as u64, "just now", &None)
+            .expect("RUSTCRAFT9 header should parse");
+        assert_eq!(meta.name, "Web World");
+        assert_eq!(meta.gamemode, GameMode::Creative);
+        assert_eq!(meta.generator_type, WorldGeneratorType::Superflat);
+        assert_eq!(meta.seed, 133742);
+        assert_eq!(meta.chunk_count, 42);
     }
 }

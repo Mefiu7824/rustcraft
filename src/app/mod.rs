@@ -78,6 +78,8 @@ pub struct RustCraftApp {
     pub on_ground: bool,
     pub fly_mode: bool,
     pub jump_double_tap_timer: f32,
+    pub sprint_double_tap_timer: f32,
+    pub sprint_double_tap_active: bool,
     pub current_eye_offset: f32,
     pub current_player_height: f32,
     pub break_progress: f32,

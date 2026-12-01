@@ -1,7 +1,15 @@
-// RustCraft WASM Frontend Glue: Chrome/Firefox Pointer Lock, Auto-Fullscreen, Audio, and Gamepad.
-import init, { WebGame } from './pkg/rustcraft.js';
+// RustCraft WASM Frontend Glue: Chrome/Firefox Pointer Lock, Auto-Fullscreen, Audio, Gamepad, and IndexedDB Storage.
+import init, {
+  WebGame,
+  get_storage_file_bytes,
+  get_storage_file_modified_secs,
+  has_pending_storage_ops,
+  preload_storage_file,
+  take_next_storage_op,
+} from './pkg/rustcraft.js';
 import { initGamepadListeners, pollGamepads, triggerRumble } from './gamepad.js';
 import { WebAudioPlayer } from './audio.js';
+import { WebStorageBridge } from './storage.js';
 
 // Status bitflags matching `src/platform/web/mod.rs`
 const FLAG_PLAYING = 1 << 0;
@@ -18,14 +26,28 @@ const FLAG_HAS_RUMBLE = 1 << 9;
 const AUTO_FULLSCREEN_STORAGE_KEY = 'rustcraft_auto_fullscreen';
 const LOCK_KEYBOARD_KEYS = [
   'Escape',
+  'ControlLeft',
+  'ControlRight',
   'KeyW',
   'KeyA',
   'KeyS',
   'KeyD',
+  'KeyQ',
+  'KeyR',
+  'KeyT',
+  'KeyN',
+  'KeyE',
+  'KeyF',
+  'KeyG',
+  'KeyP',
+  'KeyM',
+  'KeyJ',
+  'KeyC',
   'Tab',
   'F1',
   'F2',
   'F3',
+  'F4',
   'F5',
   'F11',
 ];
@@ -56,6 +78,18 @@ const gamepadName = document.getElementById('gamepad-name');
 const gamepadBadge = document.getElementById('gamepad-badge');
 
 const audioPlayer = new WebAudioPlayer();
+const webStorage = new WebStorageBridge({
+  onError: (msg) => showToast(msg, 3400),
+});
+
+function flushWebStorage() {
+  webStorage.flushFromWasm({
+    hasPending: has_pending_storage_ops,
+    takeNextOp: take_next_storage_op,
+    getBytes: get_storage_file_bytes,
+    getModifiedSecs: get_storage_file_modified_secs,
+  });
+}
 
 function parseBoolParam(params, key) {
   const raw = params.get(key);
@@ -101,6 +135,7 @@ let gameHeight = 540;
 
 let isPointerLocked = false;
 let isGameCurrentlyPlaying = false;
+let hasActiveGameSession = false;
 let isTextInputActive = false;
 let isGamepadActive = false;
 let expectedPointerRelease = false;
@@ -410,6 +445,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if ((e.ctrlKey || e.metaKey) && !isTextInputActive && (isGameCurrentlyPlaying || isPointerLocked)) {
+    e.preventDefault();
+  }
+
   if (PREVENT_DEFAULT_CODES.has(code) && (isGameCurrentlyPlaying || isTextInputActive || isPointerLocked)) {
     e.preventDefault();
   }
@@ -575,6 +614,13 @@ document.addEventListener('fullscreenchange', handleFullscreenChange);
 document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 document.addEventListener('mozfullscreenchange', handleFullscreenChange);
 
+window.addEventListener('beforeunload', (e) => {
+  if (hasActiveGameSession) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
 window.addEventListener('blur', () => {
   if (game) {
     game.clear_inputs();
@@ -590,6 +636,7 @@ window.addEventListener('blur', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    flushWebStorage();
     audioPlayer.suspend();
     if (game) {
       game.clear_inputs();
@@ -600,6 +647,10 @@ document.addEventListener('visibilitychange', () => {
   } else {
     audioPlayer.resume();
   }
+});
+
+window.addEventListener('pagehide', () => {
+  flushWebStorage();
 });
 
 // --- Header Controls ---
@@ -811,6 +862,12 @@ function frameLoop(now) {
       const hasRumble = (flags & FLAG_HAS_RUMBLE) !== 0;
 
       isGameCurrentlyPlaying = playingNow;
+      if (playingNow) {
+        hasActiveGameSession = true;
+      }
+      if (quitRequested) {
+        hasActiveGameSession = false;
+      }
 
       // Zero-copy blit for CPU Software fallback (WebGL2 presents directly to <canvas>)
       if (!usingWebGL && wasmMemory && sharedImageData && canvasCtx) {
@@ -865,6 +922,7 @@ function frameLoop(now) {
       }
 
       updatePointerLockPrompt();
+      flushWebStorage();
     } catch (err) {
       console.error('Error in RustCraft WASM game loop:', err);
     }
@@ -897,6 +955,11 @@ async function start() {
   try {
     const wasmExports = await init();
     wasmMemory = wasmExports.memory;
+
+    const savedFiles = await webStorage.init();
+    for (const file of savedFiles) {
+      preload_storage_file(file.path, file.data, file.modifiedSecs);
+    }
 
     // DLACZEGO: WebGame::new tworzy WebGL2 na <canvas>; getContext('2d') wolno wywołać tylko jako fallback CPU.
     game = new WebGame('game-canvas', initialSeed);

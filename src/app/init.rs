@@ -223,6 +223,8 @@ impl RustCraftApp {
             on_ground: false,
             fly_mode: false,
             jump_double_tap_timer: 0.0,
+            sprint_double_tap_timer: 0.0,
+            sprint_double_tap_active: false,
             current_eye_offset: STANDING_EYE_OFFSET,
             current_player_height: STANDING_HEIGHT,
             break_progress: 0.0,
