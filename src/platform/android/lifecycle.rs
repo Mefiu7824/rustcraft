@@ -14,6 +14,7 @@ use crate::app::{CameraPerspective, RustCraftApp, HEIGHT, WIDTH};
 use crate::core::settings::JumpMode;
 
 use super::ffi::*;
+use super::gamepad::AndroidGamepadState;
 use super::input_bridge::{build_frame_input, classify_app_ui_kind, sync_soft_keyboard_state};
 use super::overlay::OverlayStatus;
 use super::touch::TouchTracker;
@@ -22,6 +23,8 @@ pub struct AndroidGameContext {
     pub app: RustCraftApp,
     pub native_window: *mut ANativeWindow,
     pub touch_tracker: TouchTracker,
+    pub gamepad: AndroidGamepadState,
+    pub touch_used_this_frame: bool,
     pub last_frame_time: Instant,
     pub width: usize,
     pub height: usize,
@@ -130,6 +133,8 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeInit
         app,
         native_window: std::ptr::null_mut(),
         touch_tracker: TouchTracker::new(),
+        gamepad: AndroidGamepadState::default(),
+        touch_used_this_frame: false,
         last_frame_time: Instant::now(),
         width: render_w,
         height: render_h,
@@ -187,8 +192,8 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
     let ui_kind = classify_app_ui_kind(&ctx.app);
     ctx.touch_tracker.update_step(ui_kind, ctx.app.fly_mode);
 
-    let (input, tapped_mp_server_box) = build_frame_input(ctx, ui_kind);
-    let dismiss_key = input.key_enter || input.key_escape;
+    let (input, tapped_mp_server_box) = build_frame_input(ctx, ui_kind, delta_time);
+    let dismiss_key = input.key_enter || input.key_escape || input.gp_east_just_pressed;
     let output = ctx.app.update_and_render(delta_time, &input);
 
     sync_soft_keyboard_state(ctx, tapped_mp_server_box, dismiss_key);
@@ -201,6 +206,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
         is_sprinting: ctx.app.sprint_toggled,
         third_person: ctx.app.camera_perspective != CameraPerspective::FirstPerson,
         quests_enabled: ctx.app.quests.enabled,
+        gamepad_active: ctx.app.is_gamepad_active,
     };
 
     if !ctx.native_window.is_null() {

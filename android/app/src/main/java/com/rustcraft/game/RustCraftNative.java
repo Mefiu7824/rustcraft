@@ -82,6 +82,24 @@ public class RustCraftNative {
 
     public static native void nativeAxisEvent(float axisX, float axisY, float axisZ, float axisRz, float axisLt, float axisRt, float axisHatX, float axisHatY);
 
+    public static native void nativeGamepadConnected(boolean connected);
+
+    public static native void nativeGamepadKeyEvent(int keyCode, boolean isDown);
+
+    public static void safeGamepadConnected(boolean connected) {
+        try {
+            nativeGamepadConnected(connected);
+        } catch (UnsatisfiedLinkError ignored) {}
+    }
+
+    public static void safeGamepadKeyEvent(int keyCode, boolean isDown) {
+        try {
+            nativeGamepadKeyEvent(keyCode, isDown);
+        } catch (UnsatisfiedLinkError e) {
+            nativeKeyEvent(keyCode, isDown);
+        }
+    }
+
     public static native void nativeTextInput(String text);
 
     public static native boolean nativeIsTextInputActive();

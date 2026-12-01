@@ -262,3 +262,15 @@ pub fn relay_properties_path() -> PathBuf {
     }
 }
 
+/// Resolves the platform-specific writable path to `controls.json`.
+pub fn controls_file_path() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        app_files_dir().join("controls.json")
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        PathBuf::from("controls.json")
+    }
+}
+

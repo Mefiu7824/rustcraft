@@ -24,11 +24,15 @@ pub struct OverlayStatus {
     pub is_sprinting: bool,
     pub third_person: bool,
     pub quests_enabled: bool,
+    pub gamepad_active: bool,
 }
 
 impl TouchTracker {
     /// Renders context-aware touch controls onto the framebuffer.
     pub fn draw_overlay(&self, buffer: &mut [u32], width: usize, height: usize, status: OverlayStatus) {
+        if status.gamepad_active && self.touches.is_empty() && status.ui_kind != TouchUiKind::Chat {
+            return;
+        }
         let w = width as i32;
         let h = height as i32;
 

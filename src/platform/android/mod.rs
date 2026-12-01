@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 mod ffi;
+mod gamepad;
 mod input_bridge;
 mod jni;
 mod lifecycle;

@@ -57,7 +57,7 @@ pub struct TouchTracker {
     pub selected_hotbar: Option<u8>,
     pub pending_haptic_tick: bool,
 
-    // Physical keyboard / gamepad button states
+    // Physical keyboard states
     pub key_jump: bool,
     pub key_sneak: bool,
     pub key_mine: bool,
@@ -66,22 +66,17 @@ pub struct TouchTracker {
     pub key_move_backward: bool,
     pub key_move_left: bool,
     pub key_move_right: bool,
+    pub key_arrow_up: bool,
+    pub key_arrow_down: bool,
+    pub key_arrow_left: bool,
+    pub key_arrow_right: bool,
+    pub hardware_keys_down: std::collections::HashSet<crate::core::controls::KeyCode>,
 
     // Virtual analog joystick state
     pub joystick_origin: Option<(f32, f32)>,
     pub stick_x: f32,
     pub stick_y: f32,
     pub stick_sprinting: bool,
-
-    // Physical gamepad analog axes
-    pub gp_axis_lx: f32,
-    pub gp_axis_ly: f32,
-    pub gp_axis_rx: f32,
-    pub gp_axis_ry: f32,
-    pub gp_axis_lt: f32,
-    pub gp_axis_rt: f32,
-    pub gp_axis_hat_x: f32,
-    pub gp_axis_hat_y: f32,
 
     // Queued text input & keys from Android IME / hardware keyboard
     pub pending_typed_chars: Vec<char>,

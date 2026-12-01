@@ -1,4 +1,4 @@
-//! Translates Android `TouchTracker` state, world-tap raycasts, and container drag-drops into `InputState`.
+//! Translates Android `TouchTracker`, `AndroidGamepadState`, world-tap raycasts, and container drag-drops into `InputState`.
 //! Isolates per-frame input synthesis and soft-keyboard visibility rules from `lifecycle.rs`.
 
 #![allow(dead_code)]
@@ -68,7 +68,15 @@ fn resolve_world_tap(app: &RustCraftApp) -> (bool, bool) {
 pub(super) fn build_frame_input(
     ctx: &mut AndroidGameContext,
     ui_kind: TouchUiKind,
+    dt: f32,
 ) -> (InputState, bool) {
+    if ctx.touch_used_this_frame || !ctx.touch_tracker.touches.is_empty() {
+        ctx.touch_used_this_frame = false;
+        ctx.app.is_gamepad_active = false;
+    }
+
+    let gp = ctx.gamepad.step(dt);
+
     if matches!(ctx.app.state, GameState::SaveSelect)
         && ctx
             .touch_tracker
@@ -79,12 +87,14 @@ pub(super) fn build_frame_input(
         ctx.app.save_card_double_click_timer = 0.0;
     }
 
-    let mut stick_x = ctx.touch_tracker.stick_x;
-    let mut stick_y = ctx.touch_tracker.stick_y;
-    if ctx.touch_tracker.gp_axis_lx.abs() > 0.15 || ctx.touch_tracker.gp_axis_ly.abs() > 0.15 {
-        stick_x = ctx.touch_tracker.gp_axis_lx;
-        stick_y = ctx.touch_tracker.gp_axis_ly;
-    }
+    let touch_lx = ctx.touch_tracker.stick_x;
+    let touch_ly = -ctx.touch_tracker.stick_y;
+    let (left_stick_x, left_stick_y) =
+        if gp.left_stick_x.hypot(gp.left_stick_y) >= touch_lx.hypot(touch_ly) {
+            (gp.left_stick_x, gp.left_stick_y)
+        } else {
+            (touch_lx, touch_ly)
+        };
 
     if ctx.touch_tracker.offhand_swap_just {
         ctx.touch_tracker.offhand_swap_just = false;
@@ -114,14 +124,10 @@ pub(super) fn build_frame_input(
     };
     ctx.touch_tracker.tap_world_pulse = false;
 
-    let is_mine = ctx.touch_tracker.btn_mine
-        || ctx.touch_tracker.btn_mine_pulse
-        || tap_attack
-        || ctx.touch_tracker.gp_axis_rt > 0.4;
-    let is_place = ctx.touch_tracker.btn_place_held
-        || ctx.touch_tracker.btn_place_pulse
-        || tap_place
-        || ctx.touch_tracker.gp_axis_lt > 0.4;
+    let touch_mine =
+        ctx.touch_tracker.btn_mine || ctx.touch_tracker.btn_mine_pulse || tap_attack;
+    let touch_place =
+        ctx.touch_tracker.btn_place_held || ctx.touch_tracker.btn_place_pulse || tap_place;
 
     let mut ui_pos = ctx.touch_tracker.ui_touch_pos;
     let ui_press_active =
@@ -159,7 +165,7 @@ pub(super) fn build_frame_input(
     };
 
     let typed_chars = std::mem::take(&mut ctx.touch_tracker.pending_typed_chars);
-    let mut keys_down = std::collections::HashSet::new();
+    let mut keys_down = ctx.touch_tracker.hardware_keys_down.clone();
     if ctx.touch_tracker.btn_quest_just {
         keys_down.insert(KeyCode::J);
     }
@@ -168,8 +174,8 @@ pub(super) fn build_frame_input(
         mouse_dx: ctx.touch_tracker.mouse_dx,
         mouse_dy: ctx.touch_tracker.mouse_dy,
         mouse_pos: if ui_kind.is_playing() { None } else { ui_pos },
-        mouse_left: if ui_kind.is_playing() { is_mine } else { ui_left },
-        mouse_right: if ui_kind.is_playing() { is_place } else { ui_right },
+        mouse_left: if ui_kind.is_playing() { touch_mine } else { ui_left },
+        mouse_right: if ui_kind.is_playing() { touch_place } else { ui_right },
         scroll_delta: ctx.touch_tracker.scroll_delta,
         keys_down,
 
@@ -193,29 +199,69 @@ pub(super) fn build_frame_input(
         key_enter: ctx.touch_tracker.key_enter_just,
         key_backspace: ctx.touch_tracker.key_backspace_just,
         key_tab: ctx.touch_tracker.btn_tab_just,
-        key_up: ctx.touch_tracker.btn_up_just,
-        key_down: ctx.touch_tracker.btn_down_just,
+        key_up: ctx.touch_tracker.key_arrow_up || ctx.touch_tracker.btn_up_just,
+        key_down: ctx.touch_tracker.key_arrow_down || ctx.touch_tracker.btn_down_just,
+        key_left: ctx.touch_tracker.key_arrow_left,
+        key_right: ctx.touch_tracker.key_arrow_right,
         key_t: ctx.touch_tracker.btn_chat_just,
         key_slash: ctx.touch_tracker.btn_slash_just,
         key_digits: [false; 10],
         typed_chars,
 
-        gp_left_stick_x: stick_x,
-        gp_left_stick_y: -stick_y,
-        gp_right_stick_x: ctx.touch_tracker.gp_axis_rx,
-        gp_right_stick_y: ctx.touch_tracker.gp_axis_ry,
-        gp_left_trigger: if ui_kind.is_playing() && is_place { 1.0 } else { 0.0 },
-        gp_right_trigger: if ui_kind.is_playing() && is_mine { 1.0 } else { 0.0 },
-        gp_btn_south: ui_kind.is_playing()
-            && (ctx.touch_tracker.btn_jump || ctx.touch_tracker.btn_jump_pulse),
-        gp_btn_east: ui_kind.is_playing() && sneak_active,
-        gp_dpad_up: ctx.touch_tracker.gp_axis_hat_y < -0.5,
-        gp_dpad_down: ctx.touch_tracker.gp_axis_hat_y > 0.5,
-        gp_dpad_left: ctx.touch_tracker.gp_axis_hat_x < -0.5,
-        gp_dpad_right: ctx.touch_tracker.gp_axis_hat_x > 0.5,
+        gp_left_stick_x: left_stick_x,
+        gp_left_stick_y: left_stick_y,
+        gp_right_stick_x: gp.right_stick_x,
+        gp_right_stick_y: gp.right_stick_y,
+        gp_left_trigger: gp.left_trigger.max(if ui_kind.is_playing() && touch_place {
+            1.0
+        } else {
+            0.0
+        }),
+        gp_right_trigger: gp.right_trigger.max(if ui_kind.is_playing() && touch_mine {
+            1.0
+        } else {
+            0.0
+        }),
+        gp_btn_south: gp.btn_south
+            || (ui_kind.is_playing()
+                && (ctx.touch_tracker.btn_jump || ctx.touch_tracker.btn_jump_pulse)),
+        gp_btn_east: gp.btn_east || (ui_kind.is_playing() && sneak_active),
+        gp_btn_west: gp.btn_west,
+        gp_btn_north: gp.btn_north,
+        gp_btn_lb: gp.btn_lb,
+        gp_btn_rb: gp.btn_rb,
+        gp_btn_l3: gp.btn_l3,
+        gp_btn_r3: gp.btn_r3,
+        gp_btn_start: gp.btn_start,
+        gp_btn_select: gp.btn_select,
+        gp_dpad_up: gp.dpad_up,
+        gp_dpad_down: gp.dpad_down,
+        gp_dpad_left: gp.dpad_left,
+        gp_dpad_right: gp.dpad_right,
+
+        gp_south_just_pressed: gp.south_just_pressed,
+        gp_east_just_pressed: gp.east_just_pressed,
+        gp_west_just_pressed: gp.west_just_pressed,
+        gp_north_just_pressed: gp.north_just_pressed,
+        gp_lb_just_pressed: gp.lb_just_pressed,
+        gp_rb_just_pressed: gp.rb_just_pressed,
+        gp_l3_just_pressed: gp.l3_just_pressed,
+        gp_r3_just_pressed: gp.r3_just_pressed,
+        gp_start_just_pressed: gp.start_just_pressed,
+        gp_select_just_pressed: gp.select_just_pressed,
+        gp_dpad_up_just_pressed: gp.dpad_up_just_pressed,
+        gp_dpad_down_just_pressed: gp.dpad_down_just_pressed,
+        gp_dpad_left_just_pressed: gp.dpad_left_just_pressed,
+        gp_dpad_right_just_pressed: gp.dpad_right_just_pressed,
+        gp_menu_up: gp.menu_up,
+        gp_menu_down: gp.menu_down,
+        gp_menu_left: gp.menu_left,
+        gp_menu_right: gp.menu_right,
+        gp_right_trigger_just_pressed: gp.right_trigger_just_pressed,
+        gp_left_trigger_just_pressed: gp.left_trigger_just_pressed,
 
         is_mouse_captured: ui_kind.is_playing(),
-        gp_connected: false,
+        gp_connected: gp.connected,
         ..Default::default()
     };
 

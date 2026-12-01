@@ -12,6 +12,7 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
@@ -63,6 +64,8 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
     private RenderThread renderThread;
     private Vibrator vibrator;
+    private InputManager inputManager;
+    private InputManager.InputDeviceListener inputDeviceListener;
 
     private final Object surfaceLock = new Object();
     private Surface pendingSurface = null;
@@ -76,6 +79,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     private volatile boolean otaSkipRequested = false;
     private volatile boolean activityDestroyed = false;
     private volatile long lastRumbleMs = 0L;
+    private volatile int lastGamepadDeviceId = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -90,6 +94,26 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         }
 
         vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+        inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
+        if (inputManager != null) {
+            inputDeviceListener = new InputManager.InputDeviceListener() {
+                @Override
+                public void onInputDeviceAdded(int deviceId) {
+                    syncConnectedGamepads();
+                }
+
+                @Override
+                public void onInputDeviceRemoved(int deviceId) {
+                    syncConnectedGamepads();
+                }
+
+                @Override
+                public void onInputDeviceChanged(int deviceId) {
+                    syncConnectedGamepads();
+                }
+            };
+            inputManager.registerInputDeviceListener(inputDeviceListener, null);
+        }
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(18, 22, 31));
@@ -293,6 +317,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         }
 
         isEngineInitialized = true;
+        syncConnectedGamepads();
         final boolean hwAccel = RustCraftNative.nativeIsHardwareAccelerated();
         final String backend = hwAccel ? "" : RustCraftNative.nativeGetRendererBackend();
         final boolean patchedNow = otaResult.updatedEngineNow;
@@ -482,17 +507,73 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
     private void triggerRumble() {
         long now = System.currentTimeMillis();
-        if (vibrator == null || !vibrator.hasVibrator() || now - lastRumbleMs < 55L) {
+        if (now - lastRumbleMs < 55L) {
+            return;
+        }
+        Vibrator targetVib = null;
+        int devId = lastGamepadDeviceId;
+        if (devId >= 0) {
+            InputDevice gpDev = InputDevice.getDevice(devId);
+            if (gpDev != null) {
+                Vibrator gpVib = gpDev.getVibrator();
+                if (gpVib != null && gpVib.hasVibrator()) {
+                    targetVib = gpVib;
+                }
+            }
+        }
+        if (targetVib == null && vibrator != null && vibrator.hasVibrator()) {
+            targetVib = vibrator;
+        }
+        if (targetVib == null) {
             return;
         }
         lastRumbleMs = now;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createOneShot(32L, 145));
+                targetVib.vibrate(VibrationEffect.createOneShot(32L, 145));
             } else {
-                vibrator.vibrate(32L);
+                targetVib.vibrate(32L);
             }
         } catch (Throwable ignored) {}
+    }
+
+    private static boolean isPhysicalGamepadDevice(InputDevice dev) {
+        if (dev == null || dev.isVirtual()) {
+            return false;
+        }
+        int sources = dev.getSources();
+        return (sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (sources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+    }
+
+    private static boolean isDpadKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_UP
+                || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER;
+    }
+
+    private void syncConnectedGamepads() {
+        if (!isEngineInitialized) {
+            return;
+        }
+        boolean found = false;
+        int[] ids = InputDevice.getDeviceIds();
+        if (ids != null) {
+            for (int id : ids) {
+                if (isPhysicalGamepadDevice(InputDevice.getDevice(id))) {
+                    found = true;
+                    if (lastGamepadDeviceId < 0) {
+                        lastGamepadDeviceId = id;
+                    }
+                }
+            }
+        }
+        if (!found) {
+            lastGamepadDeviceId = -1;
+        }
+        RustCraftNative.safeGamepadConnected(found);
     }
 
     @Override
@@ -604,8 +685,63 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         return super.onTouchEvent(event);
     }
 
+    private boolean handleGamepadKeyEvent(int keyCode, KeyEvent event) {
+        InputDevice dev = event.getDevice();
+        boolean physGamepad = isPhysicalGamepadDevice(dev);
+        int src = event.getSource();
+        boolean fromGamepad = ((src & (InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK)) != 0)
+                || KeyEvent.isGamepadButton(keyCode)
+                || (isDpadKey(keyCode) && physGamepad)
+                || (keyCode == KeyEvent.KEYCODE_BACK && physGamepad);
+        if (!fromGamepad) {
+            return false;
+        }
+
+        int mappedKey = (keyCode == KeyEvent.KEYCODE_BACK) ? KeyEvent.KEYCODE_BUTTON_SELECT : keyCode;
+        int action = event.getAction();
+        if (!isEngineInitialized) {
+            if (action == KeyEvent.ACTION_DOWN
+                    && (mappedKey == KeyEvent.KEYCODE_BUTTON_A
+                        || mappedKey == KeyEvent.KEYCODE_BUTTON_B
+                        || mappedKey == KeyEvent.KEYCODE_BUTTON_START)) {
+                otaSkipRequested = true;
+            }
+            return true;
+        }
+
+        lastGamepadDeviceId = event.getDeviceId();
+        if (action == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() == 0) {
+                if (isKeyboardVisible
+                        && (mappedKey == KeyEvent.KEYCODE_BUTTON_B
+                            || mappedKey == KeyEvent.KEYCODE_BUTTON_START)) {
+                    setKeyboardVisible(false);
+                    RustCraftNative.nativeOnKeyboardDismissed();
+                    return true;
+                }
+                RustCraftNative.safeGamepadKeyEvent(mappedKey, true);
+            }
+            return true;
+        } else if (action == KeyEvent.ACTION_UP) {
+            RustCraftNative.safeGamepadKeyEvent(mappedKey, false);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (handleGamepadKeyEvent(event.getKeyCode(), event)) {
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (handleGamepadKeyEvent(keyCode, event)) {
+            return true;
+        }
         if (!isEngineInitialized) {
             if (keyCode == KeyEvent.KEYCODE_BACK) {
                 otaSkipRequested = true;
@@ -624,12 +760,17 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             return true;
         }
 
-        RustCraftNative.nativeKeyEvent(keyCode, true);
+        if (event.getRepeatCount() == 0) {
+            RustCraftNative.nativeKeyEvent(keyCode, true);
+        }
         return super.onKeyDown(keyCode, event);
     }
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (handleGamepadKeyEvent(keyCode, event)) {
+            return true;
+        }
         if (!isEngineInitialized) {
             return super.onKeyUp(keyCode, event);
         }
@@ -643,20 +784,28 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             return super.onGenericMotionEvent(event);
         }
         if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-                || (event.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) {
+                || (event.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (event.getSource() & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD) {
+            lastGamepadDeviceId = event.getDeviceId();
             float lx = event.getAxisValue(MotionEvent.AXIS_X);
             float ly = event.getAxisValue(MotionEvent.AXIS_Y);
-            float rx = event.getAxisValue(MotionEvent.AXIS_Z);
-            float ry = event.getAxisValue(MotionEvent.AXIS_RZ);
 
-            float lt = event.getAxisValue(MotionEvent.AXIS_LTRIGGER);
-            if (lt == 0.0f) {
-                lt = event.getAxisValue(MotionEvent.AXIS_BRAKE);
-            }
-            float rt = event.getAxisValue(MotionEvent.AXIS_RTRIGGER);
-            if (rt == 0.0f) {
-                rt = event.getAxisValue(MotionEvent.AXIS_GAS);
-            }
+            float axisZ = event.getAxisValue(MotionEvent.AXIS_Z);
+            float axisRx = event.getAxisValue(MotionEvent.AXIS_RX);
+            float rx = Math.abs(axisZ) >= Math.abs(axisRx) ? axisZ : axisRx;
+
+            float axisRz = event.getAxisValue(MotionEvent.AXIS_RZ);
+            float axisRy = event.getAxisValue(MotionEvent.AXIS_RY);
+            float ry = Math.abs(axisRz) >= Math.abs(axisRy) ? axisRz : axisRy;
+
+            float lt = Math.max(
+                    event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+                    event.getAxisValue(MotionEvent.AXIS_BRAKE)
+            );
+            float rt = Math.max(
+                    event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+                    event.getAxisValue(MotionEvent.AXIS_GAS)
+            );
 
             float hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X);
             float hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
@@ -665,6 +814,12 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             return true;
         }
         return super.onGenericMotionEvent(event);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        syncConnectedGamepads();
     }
 
     @Override
@@ -679,6 +834,10 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     @Override
     protected void onDestroy() {
         activityDestroyed = true;
+        if (inputManager != null && inputDeviceListener != null) {
+            inputManager.unregisterInputDeviceListener(inputDeviceListener);
+            inputDeviceListener = null;
+        }
         super.onDestroy();
         if (isEngineInitialized) {
             RustCraftNative.nativeDestroy();

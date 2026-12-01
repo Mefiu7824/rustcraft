@@ -48,7 +48,8 @@ impl ControlsConfig {
 
     /// Loads bindings from `controls.json` on disk, falling back to embedded defaults.
     pub fn load() -> Self {
-        if let Ok(content) = std::fs::read_to_string("controls.json") {
+        let path = crate::platform::storage::controls_file_path();
+        if let Ok(content) = std::fs::read_to_string(path) {
             if let Ok(cfg) = Self::from_json(&content) {
                 return cfg;
             }
@@ -160,7 +161,7 @@ impl ControlsConfig {
     }
 
     pub fn save(&self) -> Result<(), std::io::Error> {
-        std::fs::write("controls.json", self.to_json())
+        std::fs::write(crate::platform::storage::controls_file_path(), self.to_json())
     }
 }
 

@@ -361,3 +361,91 @@ fn find_best_snap_target(
 
     best_cone.or(best_half).map(|(_, pt)| pt)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::CameraPerspective;
+    use crate::features::blocks::BlockId;
+    use crate::features::player::ItemStack;
+
+    #[test]
+    fn dpad_snaps_between_slots_and_rt_quick_moves_stack() {
+        let mut app = RustCraftApp::new(960, 540, "software", 42);
+        app.state = GameState::Playing;
+        app.player.inventory.hotbar[0] = Some(ItemStack::new(BlockId::Dirt, 16));
+        app.player.selected_hotbar_slot = 0;
+
+        // Press Y (North) on gamepad to open inventory -> cursor snaps to Hotbar(0)
+        let open_inv = InputState {
+            gp_connected: true,
+            gp_btn_north: true,
+            gp_north_just_pressed: true,
+            is_mouse_captured: true,
+            ..Default::default()
+        };
+        app.update_and_render(0.016, &open_inv);
+        assert!(matches!(app.state, GameState::Inventory));
+        assert!(app.is_gamepad_active);
+
+        let start_pos = app.gp_cursor_pos;
+        // D-Pad Right snaps to Hotbar(1)
+        let snap_right = InputState {
+            gp_connected: true,
+            gp_dpad_right: true,
+            gp_dpad_right_just_pressed: true,
+            ..Default::default()
+        };
+        app.update_and_render(0.016, &snap_right);
+        assert!(app.gp_cursor_pos.0 > start_pos.0 + 20.0);
+
+        // Snap back Left to Hotbar(0) and press RT to quick-move stack into Main inventory
+        let snap_left_and_rt = InputState {
+            gp_connected: true,
+            gp_dpad_left: true,
+            gp_dpad_left_just_pressed: true,
+            gp_right_trigger: 1.0,
+            gp_right_trigger_just_pressed: true,
+            ..Default::default()
+        };
+        app.update_and_render(0.016, &snap_left_and_rt);
+        assert!(app.player.inventory.hotbar[0].is_none());
+        assert_eq!(app.player.inventory.main[0].map(|s| s.count), Some(16));
+    }
+
+    #[test]
+    fn gamepad_dpad_up_cycles_camera_and_select_toggles_worldmap() {
+        let mut app = RustCraftApp::new(960, 540, "software", 99);
+        app.state = GameState::Playing;
+        assert_eq!(app.camera_perspective, CameraPerspective::FirstPerson);
+
+        let dpad_up = InputState {
+            gp_connected: true,
+            gp_dpad_up: true,
+            gp_dpad_up_just_pressed: true,
+            is_mouse_captured: true,
+            ..Default::default()
+        };
+        app.update_and_render(0.016, &dpad_up);
+        assert_eq!(app.camera_perspective, CameraPerspective::ThirdPersonBack);
+
+        let open_map = InputState {
+            gp_connected: true,
+            gp_btn_select: true,
+            gp_select_just_pressed: true,
+            is_mouse_captured: true,
+            ..Default::default()
+        };
+        app.update_and_render(0.016, &open_map);
+        assert!(matches!(app.state, GameState::WorldMap));
+
+        let close_map = InputState {
+            gp_connected: true,
+            gp_btn_east: true,
+            gp_east_just_pressed: true,
+            ..Default::default()
+        };
+        app.update_and_render(0.016, &close_map);
+        assert!(matches!(app.state, GameState::Playing));
+    }
+}

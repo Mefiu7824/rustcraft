@@ -128,7 +128,7 @@ pub const fn capabilities() -> PlatformCapabilities {
             supports_async_world_load: true,
             supports_wgpu: true,
             supports_lan_host: true,
-            supports_rebind_controls: false,
+            supports_rebind_controls: true,
             supports_dev_logo_file: true,
             supports_profiler_server: true,
             uses_hardware_gxm: false,
