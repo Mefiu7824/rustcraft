@@ -3,11 +3,17 @@
 [![Rust](https://img.shields.io/badge/rust-1.75%2B-orange.svg)](https://www.rust-lang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20FreeBSD%20%7C%20Android%20%7C%20Xbox%20360%20%7C%20PS%20Vita%20%7C%20WASM-brightgreen.svg)]()
+[![Play in Browser](https://img.shields.io/badge/Play%20in%20Browser-WebGL2%20%2F%20WASM-6366f1?logo=webassembly&logoColor=white)](https://shieldowskyy.github.io/rustcraft/)
+[![Deploy to GitHub Pages](https://github.com/Shieldowskyy/rustcraft/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/Shieldowskyy/rustcraft/actions/workflows/deploy-pages.yml)
+
+> **Try it in your browser (Chrome & Firefox):** [https://shieldowskyy.github.io/rustcraft/](https://shieldowskyy.github.io/rustcraft/)
+> Powered by WebAssembly + **WebGL2 (OpenGL ES 3.0)** GPU rendering (with automatic CPU Canvas 2D fallback), Pointer Lock, fullscreen, Web Audio, and Gamepad support.
+> Embed just the game on any website via [`embed.html`](https://shieldowskyy.github.io/rustcraft/embed.html) (`<iframe>`).
 
 A voxel sandbox game and engine written in Rust, with build scripts and ports for:
-Desktop (Linux x86_64 / x86 32-bit / ARM64 / RISC-V 64, Windows x86_64 / 32-bit / ARM64, macOS, FreeBSD), Mobile (Android ARM64 / ARMv7 / x86_64 APK with multi-touch virtual controls), Consoles (Sony PlayStation Vita GXM GPU, legacy Microsoft Xbox 360 Homebrew XEX2), Embedded Linux (Raspberry Pi Zero W / ARMv6, Raspberry Pi 2/3 / ARMv7), and Web browsers (WebAssembly / HTML5 canvas).
+Desktop (Linux x86_64 / x86 32-bit / ARM64 / RISC-V 64, Windows x86_64 / 32-bit / ARM64, macOS, FreeBSD), Mobile (Android ARM64 / ARMv7 / x86_64 APK with multi-touch virtual controls), Consoles (Sony PlayStation Vita GXM GPU, legacy Microsoft Xbox 360 Homebrew XEX2), Embedded Linux (Raspberry Pi Zero W / ARMv6, Raspberry Pi 2/3 / ARMv7), and Web browsers (WebAssembly / WebGL2 GPU + HTML5 Canvas fallback).
 
-Runtime support and testing vary by platform; a build script or CI compile does not imply validation on every device. RustCraft includes a multithreaded CPU software rasterizer, a WGPU hardware renderer (Vulkan / OpenGL / DX12 / Metal with render distances up to 128 chunks), and a bare-metal PlayStation Vita GXM renderer.
+Runtime support and testing vary by platform; a build script or CI compile does not imply validation on every device. RustCraft includes a multithreaded CPU software rasterizer, a WGPU hardware renderer (Vulkan / OpenGL / DX12 / Metal with render distances up to 128 chunks), a native WebGL2 (OpenGL ES 3.0) browser renderer, and a bare-metal PlayStation Vita GXM renderer.
 
 See the [modding guide](MODDING_GUIDE.md), [porting guide](PORTING_GUIDE.md), [architecture overview](ARCHITECTURE.md), and [agent architecture rules](AGENTS.md) for details.
 
@@ -46,7 +52,7 @@ See the [modding guide](MODDING_GUIDE.md), [porting guide](PORTING_GUIDE.md), [a
 | **Android (ARM64 / ARMv7 / x86_64)** | `aarch64-linux-android` | ANativeWindow (Software / Rayon / WGPU) | `./scripts/build_android.sh` / `./scripts/ota_android.sh` |
 | **PlayStation Vita** | `armv7-sony-vita-newlibeabihf` | Bare-Metal GXM GPU (SGX543MP4) | `./scripts/build_vita.sh` / `./scripts/ota_vita.sh` |
 | **macOS (Apple Silicon & Intel)** | `aarch64` / `x86_64-apple-darwin` | Software CPU / Metal (WGPU) | `./scripts/build_macos.sh` |
-| **WebAssembly** | `wasm32-unknown-unknown` | Single-threaded Software CPU (Canvas) | `./scripts/build_web.sh` |
+| **WebAssembly** | `wasm32-unknown-unknown` | WebGL2 GPU (OpenGL ES 3.0) / Software CPU fallback | `./scripts/build_web.sh [--serve]` |
 | **Xbox 360 (Legacy Homebrew XEX2)** | `powerpc-unknown-linux-gnu` | Direct VRAM Framebuffer (720p HD) | `./scripts/build_xbox360.sh` *(unmaintained legacy)* |
 
 ---
@@ -192,9 +198,28 @@ tar -xzf rustcraft-server-x86_64-unknown-linux-gnu.tar.gz
 ./scripts/build_vita.sh              # RustCraft.vpk (or ./scripts/build_vita_debug.sh)
 ./scripts/build_android.sh           # RustCraft.apk
 ./scripts/build_macos.sh [universal] # dist/RustCraft.app & tarball
-./scripts/build_web.sh               # web/ WASM output (serve via HTTP)
+./scripts/build_web.sh --serve       # Build & serve web/ locally at http://127.0.0.1:8080
 ./scripts/build_xbox360.sh           # Legacy Xbox 360 XEX2 / ZIP
 ```
+
+### Play in Browser & Embed via iframe
+* **Play online (GitHub Pages):** [https://shieldowskyy.github.io/rustcraft/](https://shieldowskyy.github.io/rustcraft/)
+* **Standalone game-only embed URL:** [https://shieldowskyy.github.io/rustcraft/embed.html](https://shieldowskyy.github.io/rustcraft/embed.html)
+
+Embed just the game on any website:
+```html
+<iframe
+  src="https://shieldowskyy.github.io/rustcraft/embed.html"
+  width="960"
+  height="540"
+  style="border:0;border-radius:12px;background:#000;max-width:100%;"
+  allow="fullscreen; pointer-lock; gamepad; autoplay; clipboard-read; clipboard-write"
+  allowfullscreen
+  loading="lazy"
+  title="RustCraft"
+></iframe>
+```
+Optional query parameters: `?autofullscreen=1`, `?controls=0`, `?muted=1`, `?seed=<number>`.
 
 ### Wi-Fi / HTTP Over-The-Air (OTA) Auto-Updater (PS Vita & Android)
 Once a base `RustCraft.vpk` or `RustCraft.apk` is installed on a device, RustCraft can automatically patch its own executable and `mods/` over Wi-Fi on startup — eliminating manual USB transfers, VitaShell installs, and Android Package Installer prompts:
