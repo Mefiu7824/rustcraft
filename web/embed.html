@@ -39,6 +39,54 @@
     <div id="toast-banner" class="toast-banner hidden"></div>
   </div>
 
+  <div id="warning-modal" class="embed-modal warning-modal hidden" role="dialog" aria-modal="true" aria-labelledby="warning-modal-title">
+    <div class="embed-modal-card warning-modal-card">
+      <div class="embed-modal-header">
+        <div class="warning-header-title">
+          <span class="warning-badge" aria-hidden="true">&#9888;</span>
+          <h2 id="warning-modal-title">Wersja przeglądarkowa — znane ograniczenia</h2>
+        </div>
+        <button id="warning-close-btn" class="embed-close-btn" type="button" aria-label="Zamknij">&times;</button>
+      </div>
+      <p class="embed-modal-desc">
+        Grasz w port WebAssembly silnika RustCraft. Ze względu na ograniczenia bezpieczeństwa przeglądarek część funkcji działa inaczej niż w wersji desktopowej:
+      </p>
+      <ul class="warning-list">
+        <li class="warning-item">
+          <strong>1. Skrót <code>Ctrl + W</code> (sprint) może zamknąć kartę przeglądarki</strong>
+          <span>W trybie okienkowym i w Firefoxie przeglądarka przechwytuje <code>Ctrl + W</code> przed grą (Chrome/Edge blokuje go tylko w pełnym ekranie, a w trakcie gry pojawia się pytanie o zamknięcie karty). Do biegania używaj bezpiecznych klawiszy <strong><code>R</code></strong> lub <strong><code>2×W</code></strong>.</span>
+        </li>
+        <li class="warning-item">
+          <strong>2. Brak trybu Multiplayer / LAN / Relay</strong>
+          <span>Przeglądarki blokują surowe gniazda TCP/UDP — w wersji webowej działa wyłącznie tryb <strong>Singleplayer</strong>.</span>
+        </li>
+        <li class="warning-item">
+          <strong>3. Zapisy światów w pamięci przeglądarki (<code>IndexedDB</code>)</strong>
+          <span>Światy i ustawienia zapisują się lokalnie w przeglądarce, lecz wyczyszczenie danych witryny je usunie. W trybie incognito lub zablokowanym <code>iframe</code> działają tylko do zamknięcia karty.</span>
+        </li>
+        <li class="warning-item">
+          <strong>4. Brak soundtracku, modów z dysku i screenshotów (<code>F2</code>)</strong>
+          <span>Efekty dźwiękowe Web Audio działają, ale lokalne foldery <code>soundtracks/</code>, <code>mods/</code> oraz zapis zrzutów ekranu <code>F2</code> na dysk są niedostępne.</span>
+        </li>
+        <li class="warning-item">
+          <strong>5. Jednowątkowe generowanie terenu (limit 16 chunków)</strong>
+          <span>Przy szybkim odkrywaniu nowych terenów mogą wystąpić krótkie przycięcia; brak WebGL2 przełącza grafikę na wolniejszy tryb CPU Canvas.</span>
+        </li>
+        <li class="warning-item">
+          <strong>6. Krótka blokada ponownego przejęcia myszy po <code>Esc</code></strong>
+          <span>Chrome i Firefox wymuszają ~1,3 s przerwy po wciśnięciu <code>Esc</code> przed ponownym zablokowaniem kursora — zalecany jest pełny ekran (<code>F11</code>).</span>
+        </li>
+      </ul>
+      <div class="warning-footer">
+        <label class="embed-option-item">
+          <input type="checkbox" id="warning-dont-show" checked>
+          <span>Nie pokazuj ponownie</span>
+        </label>
+        <button id="warning-accept-btn" class="action-btn" type="button">Rozumiem, graj</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="app.js"></script>
 </body>
 </html>

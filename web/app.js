@@ -24,6 +24,7 @@ const FLAG_CURSOR_HIDDEN = 1 << 8;
 const FLAG_HAS_RUMBLE = 1 << 9;
 
 const AUTO_FULLSCREEN_STORAGE_KEY = 'rustcraft_auto_fullscreen';
+const WEB_WARNING_DISMISSED_KEY = 'rustcraft_web_warning_v1';
 const LOCK_KEYBOARD_KEYS = [
   'Escape',
   'ControlLeft',
@@ -73,6 +74,11 @@ const embedOptMuted = document.getElementById('embed-opt-muted');
 const embedCodeTextarea = document.getElementById('embed-code');
 const embedCopyBtn = document.getElementById('embed-copy-btn');
 const embedPreviewLink = document.getElementById('embed-preview-link');
+const warningBtn = document.getElementById('warning-btn');
+const warningModal = document.getElementById('warning-modal');
+const warningCloseBtn = document.getElementById('warning-close-btn');
+const warningDontShow = document.getElementById('warning-dont-show');
+const warningAcceptBtn = document.getElementById('warning-accept-btn');
 const gamepadDot = document.getElementById('gamepad-dot');
 const gamepadName = document.getElementById('gamepad-name');
 const gamepadBadge = document.getElementById('gamepad-badge');
@@ -124,6 +130,23 @@ if (hideEmbedControls && embedControls) {
 const initialSeed = parseSeedParam(urlParams);
 const initialMuted = parseBoolParam(urlParams, 'muted') === true;
 const autoFullscreenParam = parseBoolParam(urlParams, 'autofullscreen');
+const suppressFirstLaunchWarning = parseBoolParam(urlParams, 'nowarning') === true;
+
+function loadWarningDismissed() {
+  try {
+    return localStorage.getItem(WEB_WARNING_DISMISSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveWarningDismissed(dismissed) {
+  try {
+    localStorage.setItem(WEB_WARNING_DISMISSED_KEY, dismissed ? 'true' : 'false');
+  } catch {
+    // Ignore private browsing / cross-origin iframe storage restrictions
+  }
+}
 
 let game = null;
 let wasmMemory = null;
@@ -398,11 +421,24 @@ function isEmbedModalOpen() {
   return Boolean(embedModal && !embedModal.classList.contains('hidden'));
 }
 
+function isWarningModalOpen() {
+  return Boolean(warningModal && !warningModal.classList.contains('hidden'));
+}
+
+function isAnyModalOpen() {
+  return isEmbedModalOpen() || isWarningModalOpen();
+}
+
 window.addEventListener('keydown', (e) => {
-  if (isEmbedModalOpen()) {
-    if ((e.code || '') === 'Escape') {
+  if (isAnyModalOpen()) {
+    const modalCode = e.code || '';
+    if (modalCode === 'Escape') {
       e.preventDefault();
-      closeEmbedModal();
+      if (isWarningModalOpen()) closeWarningModal(true);
+      if (isEmbedModalOpen()) closeEmbedModal();
+    } else if ((modalCode === 'Enter' || modalCode === 'NumpadEnter') && isWarningModalOpen()) {
+      e.preventDefault();
+      closeWarningModal(true);
     }
     return;
   }
@@ -460,7 +496,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
-  if (!game || isEmbedModalOpen()) return;
+  if (!game || isAnyModalOpen()) return;
   const code = e.code || '';
   game.on_key_event(code, e.key || '', false, e.ctrlKey, e.altKey, e.metaKey);
 });
@@ -766,6 +802,53 @@ if (embedModal) {
   });
 }
 
+// --- First-Launch Browser Limitations Warning Modal ---
+
+function openWarningModal() {
+  if (!warningModal) return;
+  if (isPointerLocked) {
+    releasePlayLock();
+  }
+  if (game) {
+    game.clear_inputs();
+    if (isGameCurrentlyPlaying) {
+      game.request_pause();
+    }
+  }
+  if (warningDontShow) {
+    warningDontShow.checked = true;
+  }
+  warningModal.classList.remove('hidden');
+}
+
+function closeWarningModal(persistCheckbox = true) {
+  if (!warningModal) return;
+  warningModal.classList.add('hidden');
+  if (persistCheckbox && warningDontShow && warningDontShow.checked) {
+    saveWarningDismissed(true);
+  }
+}
+
+if (warningBtn && warningModal) {
+  warningBtn.addEventListener('click', openWarningModal);
+}
+
+if (warningAcceptBtn) {
+  warningAcceptBtn.addEventListener('click', () => closeWarningModal(true));
+}
+
+if (warningCloseBtn) {
+  warningCloseBtn.addEventListener('click', () => closeWarningModal(true));
+}
+
+if (warningModal) {
+  warningModal.addEventListener('click', (e) => {
+    if (e.target === warningModal) {
+      closeWarningModal(true);
+    }
+  });
+}
+
 [embedOptAutofullscreen, embedOptControls, embedOptMuted].forEach((checkbox) => {
   if (checkbox) {
     checkbox.addEventListener('change', updateEmbedSnippet);
@@ -981,6 +1064,10 @@ async function start() {
 
     updateFullscreenButtonUI();
     loadingOverlay.classList.remove('active');
+
+    if (!suppressFirstLaunchWarning && !loadWarningDismissed()) {
+      openWarningModal();
+    }
 
     if (window.self !== window.top) {
       try {
