@@ -13,6 +13,7 @@ mod ime;
 mod input;
 mod lifecycle;
 mod panic_log;
+mod updater;
 
 pub use display::VitaDisplay;
 pub use ffi::*;

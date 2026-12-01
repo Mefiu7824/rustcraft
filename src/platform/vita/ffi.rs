@@ -55,7 +55,21 @@ extern "C" {
     pub fn sceIoOpen(file: *const u8, flags: i32, mode: i32) -> SceUID;
     pub fn sceIoWrite(fd: SceUID, data: *const core::ffi::c_void, size: SceSize) -> i32;
     pub fn sceIoClose(fd: SceUID) -> i32;
+    pub fn sceIoRemove(file: *const u8) -> i32;
+    pub fn sceIoRename(oldname: *const u8, newname: *const u8) -> i32;
     pub fn sceIoSync(device: *const u8, flag: u32) -> i32;
+}
+
+#[link(name = "SceAppMgr_stub")]
+extern "C" {
+    pub fn sceAppMgrLoadExec(
+        appPath: *const u8,
+        argv: *const *const u8,
+        optParam: *const core::ffi::c_void,
+    ) -> i32;
+    pub fn sceAppMgrUmount(mount_point: *const u8) -> i32;
+    pub fn sceAppMgrLaunchAppByUri(flags: i32, uri: *const u8) -> i32;
+    pub fn sceAppMgrLaunchAppByName(flags: i32, name: *const u8, param: *const u8) -> i32;
 }
 
 // Power & Clocks

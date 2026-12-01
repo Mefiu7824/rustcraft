@@ -3,8 +3,12 @@ package com.rustcraft.game;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
@@ -12,10 +16,13 @@ import android.os.Vibrator;
 import android.text.InputType;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -26,6 +33,10 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
@@ -34,19 +45,32 @@ import java.util.List;
 
 /**
  * Main Android Activity hosting the RustCraft native engine.
- * Provides fullscreen immersive layout, gesture-exclusion zones, surface aspect sync,
- * 60 FPS render thread, Gboard-compatible IME bridge, haptics, and multi-touch dispatch.
+ * Runs asynchronous startup OTA hot-patching (`RustCraftUpdater`) prior to `System.load()`,
+ * then drives fullscreen immersive surface sync, 60 FPS render loop, IME bridge, and haptics.
  */
 public class RustCraftActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "RustCraftActivity";
     private static final String IME_SENTINEL = "                                ";
 
     private GameSurfaceView surfaceView;
+    private LinearLayout otaOverlayCard;
+    private TextView otaStatusView;
+    private ProgressBar otaProgressBar;
+
     private RenderThread renderThread;
     private Vibrator vibrator;
+
+    private final Object surfaceLock = new Object();
+    private Surface pendingSurface = null;
+    private int pendingSurfaceW = 0;
+    private int pendingSurfaceH = 0;
+
+    private volatile boolean isEngineInitialized = false;
     private volatile boolean isSurfaceReady = false;
     private volatile boolean isKeyboardVisible = false;
     private volatile boolean wasImeInsetVisible = false;
+    private volatile boolean otaSkipRequested = false;
+    private volatile boolean activityDestroyed = false;
     private volatile long lastRumbleMs = 0L;
 
     @Override
@@ -63,17 +87,25 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
         vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
 
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(18, 22, 31));
+
         surfaceView = new GameSurfaceView(this);
         surfaceView.getHolder().addCallback(this);
         surfaceView.setFocusable(true);
         surfaceView.setFocusableInTouchMode(true);
         surfaceView.setHapticFeedbackEnabled(true);
-        surfaceView.requestFocus();
+        root.addView(surfaceView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        buildOtaOverlay(root);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             surfaceView.setOnApplyWindowInsetsListener((v, insets) -> {
                 boolean imeNow = insets.isVisible(WindowInsets.Type.ime());
-                if (wasImeInsetVisible && !imeNow && isKeyboardVisible) {
+                if (wasImeInsetVisible && !imeNow && isKeyboardVisible && isEngineInitialized) {
                     isKeyboardVisible = false;
                     RustCraftNative.nativeOnKeyboardDismissed();
                     hideSystemUI();
@@ -83,31 +115,174 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             });
         }
 
-        setContentView(surfaceView);
+        setContentView(root);
+        surfaceView.requestFocus();
+        hideSystemUI();
 
         DisplayMetrics dm = getResources().getDisplayMetrics();
         int screenW = Math.max(dm.widthPixels, dm.heightPixels);
         int screenH = Math.min(dm.widthPixels, dm.heightPixels);
+        final int renderH = 540;
+        final int renderW = (Math.max(960, Math.round(540.0f * ((float) screenW / (float) screenH))) + 3) & ~3;
+        final File internalFilesDir = getFilesDir();
 
-        int renderH = 540;
-        int renderW = Math.max(960, Math.round(540.0f * ((float) screenW / (float) screenH)));
-        renderW = (renderW + 3) & ~3;
+        Thread bootstrapThread = new Thread(() -> bootstrapAndStartEngine(renderW, renderH, internalFilesDir), "RustCraft-Bootstrap");
+        bootstrapThread.start();
+    }
 
-        File internalFilesDir = getFilesDir();
-        extractAssetsDir("soundtracks", new File(internalFilesDir, "soundtracks"));
-        extractAssetsDir("mods", new File(internalFilesDir, "mods"));
+    private void buildOtaOverlay(FrameLayout root) {
+        float dp = getResources().getDisplayMetrics().density;
+        otaOverlayCard = new LinearLayout(this);
+        otaOverlayCard.setOrientation(LinearLayout.VERTICAL);
+        otaOverlayCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        int padH = Math.round(24 * dp);
+        int padV = Math.round(18 * dp);
+        otaOverlayCard.setPadding(padH, padV, padH, padV);
 
-        Log.i(TAG, "Initializing RustCraft (" + renderW + "x" + renderH + ") at: " + internalFilesDir.getAbsolutePath());
-        boolean initOk = RustCraftNative.nativeInit(renderW, renderH, 1337, internalFilesDir.getAbsolutePath());
-        if (!initOk) {
-            Log.e(TAG, "Failed to initialize RustCraft native engine!");
-        } else if (!RustCraftNative.nativeIsHardwareAccelerated()) {
-            String backend = RustCraftNative.nativeGetRendererBackend();
-            Log.w(TAG, "RustCraft is running on Software Rasterizer fallback (" + backend + ")!");
-            showFallbackWarning();
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.argb(235, 29, 36, 50));
+        cardBg.setCornerRadius(10 * dp);
+        cardBg.setStroke(Math.max(1, Math.round(1.5f * dp)), Color.rgb(74, 217, 116));
+        otaOverlayCard.setBackground(cardBg);
+        otaOverlayCard.setVisibility(View.GONE);
+        otaOverlayCard.setOnClickListener(v -> otaSkipRequested = true);
+
+        TextView titleView = new TextView(this);
+        titleView.setText("RUSTCRAFT AUTO-UPDATER");
+        titleView.setTextColor(Color.WHITE);
+        titleView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        otaOverlayCard.addView(titleView);
+
+        otaStatusView = new TextView(this);
+        otaStatusView.setText("Checking LAN for updates...");
+        otaStatusView.setTextColor(Color.rgb(210, 220, 232));
+        otaStatusView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        otaStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        statusLp.topMargin = Math.round(8 * dp);
+        otaOverlayCard.addView(otaStatusView, statusLp);
+
+        otaProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        otaProgressBar.setMax(100);
+        otaProgressBar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                Math.round(320 * dp),
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        barLp.topMargin = Math.round(10 * dp);
+        otaOverlayCard.addView(otaProgressBar, barLp);
+
+        TextView hintView = new TextView(this);
+        hintView.setText("Tap box to skip");
+        hintView.setTextColor(Color.rgb(144, 164, 174));
+        hintView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        hintView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        hintLp.topMargin = Math.round(6 * dp);
+        otaOverlayCard.addView(hintView, hintLp);
+
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+        );
+        root.addView(otaOverlayCard, cardLp);
+    }
+
+    private void bootstrapAndStartEngine(int renderW, int renderH, File internalFilesDir) {
+        boolean baseApkUpdated = RustCraftUpdater.syncBaseApkInstallState(this);
+        extractAssetsDir("soundtracks", new File(internalFilesDir, "soundtracks"), baseApkUpdated);
+        extractAssetsDir("mods", new File(internalFilesDir, "mods"), baseApkUpdated);
+
+        RustCraftUpdater.Result otaResult = RustCraftUpdater.checkAndPatch(this, new RustCraftUpdater.Listener() {
+            @Override
+            public void onStatus(final String statusText, final int progressPercent) {
+                runOnUiThread(() -> {
+                    if (otaOverlayCard != null && !isEngineInitialized) {
+                        otaOverlayCard.setVisibility(View.VISIBLE);
+                        otaStatusView.setText(statusText);
+                        if (progressPercent < 0) {
+                            otaProgressBar.setIndeterminate(true);
+                        } else {
+                            otaProgressBar.setIndeterminate(false);
+                            otaProgressBar.setProgress(progressPercent);
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public boolean isCancelled() {
+                return otaSkipRequested || activityDestroyed || isFinishing();
+            }
+        });
+
+        if (activityDestroyed || isFinishing()) {
+            return;
         }
 
-        hideSystemUI();
+        String desiredSource = RustCraftNative.describeSource(otaResult.patchedSoFile);
+        if (RustCraftNative.isLoaded() && !desiredSource.equals(RustCraftNative.getLoadedSource())) {
+            Log.i(TAG, "Cached process already has an older .so mapped; restarting process for clean hot-patch...");
+            runOnUiThread(this::restartProcessForPatchedLibrary);
+            return;
+        }
+
+        RustCraftNative.loadEngine(otaResult.patchedSoFile);
+
+        Log.i(TAG, "Initializing RustCraft (" + renderW + "x" + renderH + ") at: " + internalFilesDir.getAbsolutePath());
+        final boolean initOk = RustCraftNative.nativeInit(renderW, renderH, 1337, internalFilesDir.getAbsolutePath());
+        if (!initOk) {
+            Log.e(TAG, "Failed to initialize RustCraft native engine!");
+            return;
+        }
+
+        isEngineInitialized = true;
+        final boolean hwAccel = RustCraftNative.nativeIsHardwareAccelerated();
+        final String backend = hwAccel ? "" : RustCraftNative.nativeGetRendererBackend();
+        final boolean patchedNow = otaResult.updatedEngineNow;
+
+        synchronized (surfaceLock) {
+            if (pendingSurface != null && pendingSurface.isValid()) {
+                RustCraftNative.nativeSurfaceChanged(pendingSurface, pendingSurfaceW, pendingSurfaceH);
+                isSurfaceReady = true;
+                if (renderThread == null) {
+                    renderThread = new RenderThread();
+                    renderThread.start();
+                }
+            }
+        }
+
+        runOnUiThread(() -> {
+            if (otaOverlayCard != null) {
+                otaOverlayCard.setVisibility(View.GONE);
+            }
+            if (patchedNow) {
+                Toast.makeText(RustCraftActivity.this, "RustCraft updated over Wi-Fi!", Toast.LENGTH_SHORT).show();
+            }
+            if (!hwAccel) {
+                Log.w(TAG, "RustCraft is running on Software Rasterizer fallback (" + backend + ")!");
+                showFallbackWarning();
+            }
+            hideSystemUI();
+        });
+    }
+
+    private void restartProcessForPatchedLibrary() {
+        Intent restart = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (restart != null) {
+            restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(restart);
+        }
+        finish();
+        Runtime.getRuntime().exit(0);
     }
 
     private void updateGestureExclusion(int viewW, int viewH) {
@@ -124,29 +299,27 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     }
 
     private void showFallbackWarning() {
-        runOnUiThread(() -> {
-            if (isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed())) {
-                return;
-            }
-            new AlertDialog.Builder(RustCraftActivity.this)
-                    .setTitle("Performance Warning")
-                    .setMessage("Failed to initialize hardware graphics acceleration (OpenGL / GLES).\n\n"
-                            + "The game has started in Software Rasterizer fallback mode. "
-                            + "Performance on mobile devices will be significantly lower.")
-                    .setPositiveButton("OK", null)
-                    .setIcon(android.R.drawable.ic_dialog_alert)
-                    .setCancelable(true)
-                    .show();
+        if (isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed())) {
+            return;
+        }
+        new AlertDialog.Builder(RustCraftActivity.this)
+                .setTitle("Performance Warning")
+                .setMessage("Failed to initialize hardware graphics acceleration (OpenGL / GLES).\n\n"
+                        + "The game has started in Software Rasterizer fallback mode. "
+                        + "Performance on mobile devices will be significantly lower.")
+                .setPositiveButton("OK", null)
+                .setIcon(android.R.drawable.ic_dialog_alert)
+                .setCancelable(true)
+                .show();
 
-            Toast.makeText(
-                    RustCraftActivity.this,
-                    "RustCraft: Software Rasterizer active (reduced performance)",
-                    Toast.LENGTH_LONG
-            ).show();
-        });
+        Toast.makeText(
+                RustCraftActivity.this,
+                "RustCraft: Software Rasterizer active (reduced performance)",
+                Toast.LENGTH_LONG
+        ).show();
     }
 
-    private void extractAssetsDir(String assetDir, File targetDir) {
+    private void extractAssetsDir(String assetDir, File targetDir, boolean overwriteJson) {
         try {
             String[] list = getAssets().list(assetDir);
             if (list == null || list.length == 0) {
@@ -164,13 +337,13 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                 } catch (java.io.IOException ignored) {}
 
                 if (subList != null && subList.length > 0) {
-                    extractAssetsDir(subAsset, targetFile);
+                    extractAssetsDir(subAsset, targetFile, overwriteJson);
                 } else {
                     try (java.io.InputStream in = getAssets().open(subAsset)) {
                         if (targetFile.getParentFile() != null && !targetFile.getParentFile().exists()) {
                             targetFile.getParentFile().mkdirs();
                         }
-                        if (!targetFile.exists() || targetFile.length() == 0 || file.endsWith(".json")) {
+                        if (!targetFile.exists() || targetFile.length() == 0 || (overwriteJson && file.endsWith(".json"))) {
                             try (java.io.OutputStream out = new java.io.FileOutputStream(targetFile)) {
                                 byte[] buf = new byte[16384];
                                 int len;
@@ -276,39 +449,65 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         int w = surfaceView != null ? surfaceView.getWidth() : 0;
         int h = surfaceView != null ? surfaceView.getHeight() : 0;
         Log.i(TAG, "surfaceCreated (" + w + "x" + h + ")");
-        RustCraftNative.nativeSurfaceChanged(holder.getSurface(), w, h);
         updateGestureExclusion(w, h);
-        isSurfaceReady = true;
 
-        if (renderThread == null) {
-            renderThread = new RenderThread();
-            renderThread.start();
+        synchronized (surfaceLock) {
+            pendingSurface = holder.getSurface();
+            pendingSurfaceW = w;
+            pendingSurfaceH = h;
+            if (!isEngineInitialized) {
+                return;
+            }
+            RustCraftNative.nativeSurfaceChanged(pendingSurface, w, h);
+            isSurfaceReady = true;
+            if (renderThread == null) {
+                renderThread = new RenderThread();
+                renderThread.start();
+            }
         }
     }
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         Log.i(TAG, "surfaceChanged: " + width + "x" + height);
-        RustCraftNative.nativeSurfaceChanged(holder.getSurface(), width, height);
         updateGestureExclusion(width, height);
+        synchronized (surfaceLock) {
+            pendingSurface = holder.getSurface();
+            pendingSurfaceW = width;
+            pendingSurfaceH = height;
+            if (isEngineInitialized) {
+                RustCraftNative.nativeSurfaceChanged(pendingSurface, width, height);
+            }
+        }
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         Log.i(TAG, "surfaceDestroyed");
-        isSurfaceReady = false;
-        RustCraftNative.nativeSetSurface(null);
-
-        if (renderThread != null) {
-            renderThread.stopRunning();
+        RenderThread toJoin = null;
+        synchronized (surfaceLock) {
+            pendingSurface = null;
+            isSurfaceReady = false;
+            if (isEngineInitialized) {
+                RustCraftNative.nativeSetSurface(null);
+            }
+            if (renderThread != null) {
+                renderThread.stopRunning();
+                toJoin = renderThread;
+                renderThread = null;
+            }
+        }
+        if (toJoin != null) {
             try {
-                renderThread.join(500);
+                toJoin.join(500);
             } catch (InterruptedException ignored) {}
-            renderThread = null;
         }
     }
 
     private void handleMotionTouch(MotionEvent event) {
+        if (!isEngineInitialized) {
+            return;
+        }
         final int action = event.getActionMasked();
         final float viewW = surfaceView != null && surfaceView.getWidth() > 0
                 ? (float) surfaceView.getWidth()
@@ -356,6 +555,13 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (!isEngineInitialized) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                otaSkipRequested = true;
+                return true;
+            }
+            return super.onKeyDown(keyCode, event);
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (isKeyboardVisible) {
                 setKeyboardVisible(false);
@@ -373,12 +579,18 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (!isEngineInitialized) {
+            return super.onKeyUp(keyCode, event);
+        }
         RustCraftNative.nativeKeyEvent(keyCode, false);
         return super.onKeyUp(keyCode, event);
     }
 
     @Override
     public boolean onGenericMotionEvent(MotionEvent event) {
+        if (!isEngineInitialized) {
+            return super.onGenericMotionEvent(event);
+        }
         if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
                 || (event.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) {
             float lx = event.getAxisValue(MotionEvent.AXIS_X);
@@ -408,18 +620,20 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     protected void onPause() {
         super.onPause();
         setKeyboardVisible(false);
-        RustCraftNative.nativeSaveAndPause();
+        if (isEngineInitialized) {
+            RustCraftNative.nativeSaveAndPause();
+        }
     }
 
     @Override
     protected void onDestroy() {
+        activityDestroyed = true;
         super.onDestroy();
-        RustCraftNative.nativeDestroy();
+        if (isEngineInitialized) {
+            RustCraftNative.nativeDestroy();
+        }
     }
 
-    /**
-     * Custom SurfaceView with single-dispatch multi-touch and Gboard-compatible IME InputConnection.
-     */
     private class GameSurfaceView extends SurfaceView {
         public GameSurfaceView(Context context) {
             super(context);
@@ -457,6 +671,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
                 @Override
                 public boolean setComposingText(CharSequence text, int newCursorPosition) {
+                    if (!isEngineInitialized) {
+                        return true;
+                    }
                     String next = text != null ? text.toString() : "";
                     int common = 0;
                     int maxCommon = Math.min(activeComposing.length(), next.length());
@@ -482,6 +699,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
                 @Override
                 public boolean commitText(CharSequence text, int newCursorPosition) {
+                    if (!isEngineInitialized) {
+                        return true;
+                    }
                     String s = text != null ? text.toString() : "";
                     if (!activeComposing.isEmpty()) {
                         setComposingText(s, newCursorPosition);
@@ -494,6 +714,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
                 @Override
                 public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+                    if (!isEngineInitialized) {
+                        return true;
+                    }
                     activeComposing = "";
                     int count = Math.max(0, beforeLength);
                     for (int i = 0; i < count; i++) {
@@ -505,6 +728,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
                 @Override
                 public boolean performEditorAction(int actionCode) {
+                    if (!isEngineInitialized) {
+                        return true;
+                    }
                     activeComposing = "";
                     RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, true);
                     RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, false);
@@ -514,7 +740,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
                 @Override
                 public boolean sendKeyEvent(KeyEvent event) {
-                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (isEngineInitialized && event.getAction() == KeyEvent.ACTION_DOWN) {
                         if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER
                                 || event.getKeyCode() == KeyEvent.KEYCODE_NUMPAD_ENTER) {
                             activeComposing = "";
@@ -535,9 +761,6 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         }
     }
 
-    /**
-     * Dedicated render thread targeting 60 FPS frame stepping and ANativeWindow blitting.
-     */
     private class RenderThread extends Thread {
         private volatile boolean running = true;
 
@@ -551,7 +774,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             final long targetFrameNs = 1_000_000_000L / 60L;
 
             while (running) {
-                if (isSurfaceReady) {
+                if (isSurfaceReady && isEngineInitialized) {
                     long now = System.nanoTime();
                     float dt = (now - lastTime) / 1_000_000_000.0f;
                     lastTime = now;

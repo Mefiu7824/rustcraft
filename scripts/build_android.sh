@@ -12,6 +12,28 @@ cd "$PROJECT_ROOT"
 
 export PATH="$HOME/.cargo/bin:$PATH"
 
+FAST_OTA_ONLY=0
+SERVE_OTA=0
+for arg in "$@"; do
+    case "$arg" in
+        --fast|--ota)
+            FAST_OTA_ONLY=1
+            echo "⚡ Fast OTA mode: building librustcraft.so only (skipping APK repackaging)."
+            ;;
+        --serve)
+            SERVE_OTA=1
+            ;;
+        --help|-h)
+            echo "Usage: ./scripts/build_android.sh [--fast] [--serve]"
+            echo "  --fast     Compile & strip librustcraft.so only (for instant Wi-Fi OTA hot-patching)"
+            echo "  --serve    Start the LAN/HTTP OTA auto-update server after building"
+            exit 0
+            ;;
+        *)
+            ;;
+    esac
+done
+
 echo "=== Building RustCraft for Android (ARM64) ==="
 
 # ----------------------------------------------------------------------------
@@ -166,6 +188,14 @@ JNILIBS_DIR="android/app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$JNILIBS_DIR"
 cp -f "$SO_PATH" "$JNILIBS_DIR/librustcraft.so"
 
+if [ "$FAST_OTA_ONLY" -eq 1 ]; then
+    echo "✓ Fast Android OTA library ready: $JNILIBS_DIR/librustcraft.so"
+    if [ "$SERVE_OTA" -eq 1 ]; then
+        exec python3 "$PROJECT_ROOT/scripts/dev_update_server.py"
+    fi
+    exit 0
+fi
+
 # ----------------------------------------------------------------------------
 # 7. Package and Sign APK
 # ----------------------------------------------------------------------------
@@ -262,4 +292,8 @@ if command -v adb &> /dev/null; then
         echo "To install on your phone/tablet via ADB:"
         echo "  adb install -r RustCraft.apk"
     fi
+fi
+
+if [ "$SERVE_OTA" -eq 1 ]; then
+    exec python3 "$PROJECT_ROOT/scripts/dev_update_server.py"
 fi

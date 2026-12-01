@@ -49,6 +49,9 @@ pub fn run_vita_app() {
         scePowerSetGpuXbarClockFrequency(166);
     }
 
+    crate::vita_log!("Checking OTA auto-updater...");
+    super::updater::check_and_apply_vita_update();
+
     crate::vita_log!("Initializing RustCraftApp on heap...");
     let seed = unsafe { sceKernelGetProcessTimeWide() } as u32;
     let mut app = Box::new(RustCraftApp::new(960, 544, "gxm", seed));
