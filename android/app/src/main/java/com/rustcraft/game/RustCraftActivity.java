@@ -296,6 +296,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         final boolean hwAccel = RustCraftNative.nativeIsHardwareAccelerated();
         final String backend = hwAccel ? "" : RustCraftNative.nativeGetRendererBackend();
         final boolean patchedNow = otaResult.updatedEngineNow;
+        final String otaFailureWarning = otaResult.failureWarning;
 
         synchronized (surfaceLock) {
             if (pendingSurface != null && pendingSurface.isValid()) {
@@ -313,7 +314,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                 otaOverlayCard.setVisibility(View.GONE);
             }
             if (patchedNow) {
-                Toast.makeText(RustCraftActivity.this, "RustCraft updated over Wi-Fi!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(RustCraftActivity.this, "RustCraft zaktualizowany przez Wi-Fi!", Toast.LENGTH_SHORT).show();
+            } else if (otaFailureWarning != null) {
+                Toast.makeText(RustCraftActivity.this, otaFailureWarning, Toast.LENGTH_LONG).show();
             }
             if (!hwAccel) {
                 Log.w(TAG, "RustCraft is running on Software Rasterizer fallback (" + backend + ")!");

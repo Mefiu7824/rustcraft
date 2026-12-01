@@ -13,6 +13,7 @@
 
 #define STAGED_EBOOT "ux0:data/rustcraft/update/eboot.bin.new"
 #define TMP_EBOOT    "ux0:app/RUSTCRAFT/eboot.bin.tmp"
+#define BACKUP_EBOOT "ux0:app/RUSTCRAFT/eboot.bin.bak"
 #define FINAL_EBOOT  "ux0:app/RUSTCRAFT/eboot.bin"
 #define UPDATER_LOG  "ux0:data/rustcraft/update/updater_last.log"
 
@@ -88,15 +89,24 @@ int main(int argc, char *argv[]) {
     sceAppMgrUmount("app0:");
 
     if (copy_staged_file(STAGED_EBOOT, TMP_EBOOT) == 0) {
-        sceIoRemove(FINAL_EBOOT);
+        sceIoRemove(BACKUP_EBOOT);
+        int backed_up = (sceIoRename(FINAL_EBOOT, BACKUP_EBOOT) == 0);
+        if (!backed_up) {
+            sceIoRemove(FINAL_EBOOT);
+        }
         if (sceIoRename(TMP_EBOOT, FINAL_EBOOT) == 0) {
+            sceIoRemove(BACKUP_EBOOT);
             sceIoRemove(STAGED_EBOOT);
             write_log("OK: eboot.bin updated successfully\n");
         } else {
-            write_log("ERR: sceIoRename failed\n");
+            if (backed_up) {
+                sceIoRename(BACKUP_EBOOT, FINAL_EBOOT);
+            }
+            sceIoRemove(TMP_EBOOT);
+            write_log("ERR: sceIoRename failed — restored backup eboot.bin\n");
         }
     } else {
-        write_log("ERR: copy_staged_file failed\n");
+        write_log("ERR: copy_staged_file failed — existing eboot.bin untouched\n");
     }
 
     sceIoSync("ux0:", 0);

@@ -149,6 +149,42 @@ impl VitaUpdaterUi {
 
         self.display.present(&self.pixels, UI_W, UI_H);
     }
+
+    pub(super) fn render_error(&mut self, error_msg: &str) {
+        self.pixels.copy_from_slice(&self.backdrop);
+        let card_x = 140;
+        let card_y = 152;
+        let card_w = 680;
+        let card_h = 220;
+
+        fill_rect(&mut self.pixels, card_x + 6, card_y + 8, card_w, card_h, 0x0007_090E);
+        fill_rect(&mut self.pixels, card_x - 3, card_y - 3, card_w + 6, card_h + 6, 0x000A_0D14);
+        fill_rect(&mut self.pixels, card_x, card_y, card_w, card_h, 0x0024_1920);
+        fill_rect(&mut self.pixels, card_x, card_y, card_w, 5, 0x00F0_645A);
+
+        draw_centered_shadowed(
+            &mut self.pixels,
+            "AKTUALIZACJA OTA PRZERWANA",
+            (card_y + 34) as i32,
+            3,
+            0x00FF_8A80,
+        );
+        draw_centered_shadowed(
+            &mut self.pixels,
+            error_msg,
+            (card_y + 92) as i32,
+            2,
+            0x00EC_F2F8,
+        );
+        draw_centered_shadowed(
+            &mut self.pixels,
+            "Obecna wersja gry jest nienaruszona — uruchamianie...",
+            (card_y + 150) as i32,
+            2,
+            0x00B8_C7D9,
+        );
+        self.display.present(&self.pixels, UI_W, UI_H);
+    }
 }
 
 fn build_voxel_stone_backdrop(buf: &mut [u32]) {

@@ -119,14 +119,13 @@ fn extract_zip_reader<R: Read + Seek>(mut reader: R, dest_root: &Path) -> Result
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Cannot create dir {}: {e}", parent.display()))?;
         }
-        let mut out_file = File::create(&out_path)
-            .map_err(|e| format!("Failed creating {}: {e}", out_path.display()))?;
+        let tmp_path = out_path.with_extension("ota_tmp");
+        let mut out_file = File::create(&tmp_path)
+            .map_err(|e| format!("Failed creating {}: {e}", tmp_path.display()))?;
 
         let limited = (&mut reader).take(comp_size);
-        match method {
-            0 => {
-                copy_bounded(limited, &mut out_file, comp_size.saturating_add(16))?;
-            }
+        let write_res = match method {
+            0 => copy_bounded(limited, &mut out_file, comp_size.saturating_add(16)),
             8 => {
                 let decoder = DeflateDecoder::new(limited);
                 let limit = if uncomp_size > 0 {
@@ -134,13 +133,23 @@ fn extract_zip_reader<R: Read + Seek>(mut reader: R, dest_root: &Path) -> Result
                 } else {
                     128 * 1024 * 1024
                 };
-                copy_bounded(decoder, &mut out_file, limit)?;
+                copy_bounded(decoder, &mut out_file, limit)
             }
-            other => {
-                return Err(format!(
-                    "Unsupported ZIP compression method {other} for {raw_name}"
-                ));
-            }
+            other => Err(format!(
+                "Unsupported ZIP compression method {other} for {raw_name}"
+            )),
+        };
+        drop(out_file);
+        if let Err(err) = write_res {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+        if std::fs::rename(&tmp_path, &out_path).is_err() {
+            let _ = std::fs::remove_file(&out_path);
+            std::fs::rename(&tmp_path, &out_path).map_err(|e| {
+                let _ = std::fs::remove_file(&tmp_path);
+                format!("Failed replacing {}: {e}", out_path.display())
+            })?;
         }
         extracted += 1;
     }

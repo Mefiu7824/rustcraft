@@ -53,10 +53,12 @@ public final class RustCraftUpdater {
     public static final class Result {
         public final File patchedSoFile;
         public final boolean updatedEngineNow;
+        public final String failureWarning;
 
-        public Result(File patchedSoFile, boolean updatedEngineNow) {
+        public Result(File patchedSoFile, boolean updatedEngineNow, String failureWarning) {
             this.patchedSoFile = patchedSoFile;
             this.updatedEngineNow = updatedEngineNow;
+            this.failureWarning = failureWarning;
         }
     }
 
@@ -107,7 +109,7 @@ public final class RustCraftUpdater {
         File existingPatchedSo = resolveInstalledPatchSo(metaDir, codeOtaDir);
         Config cfg = loadConfig(context);
         if (!cfg.enabled || listener.isCancelled()) {
-            return new Result(existingPatchedSo, false);
+            return new Result(existingPatchedSo, false, null);
         }
 
         List<String> candidates = new ArrayList<>();
@@ -127,14 +129,14 @@ public final class RustCraftUpdater {
         }
 
         if (candidates.isEmpty() || listener.isCancelled()) {
-            return new Result(existingPatchedSo, false);
+            return new Result(existingPatchedSo, false, null);
         }
 
         String activeBaseUrl = null;
         Map<String, String> manifest = null;
         for (String base : candidates) {
             if (listener.isCancelled()) {
-                return new Result(existingPatchedSo, false);
+                return new Result(existingPatchedSo, false, null);
             }
             int timeoutMs = base.equals(cfg.customUrl) ? 2400 : 900;
             String text = fetchText(joinUrl(base, "manifest.txt"), timeoutMs);
@@ -149,7 +151,7 @@ public final class RustCraftUpdater {
         }
 
         if (manifest == null || activeBaseUrl == null) {
-            return new Result(existingPatchedSo, false);
+            return new Result(existingPatchedSo, false, null);
         }
 
         writeSmallFile(new File(metaDir, "last_server.txt"), activeBaseUrl);
@@ -188,13 +190,13 @@ public final class RustCraftUpdater {
         long remoteSoSize = parseLong(manifest.get("android_size"));
         String remoteSoUrl = manifest.get("android_url");
         if (remoteSoSha.length() != 64 || remoteSoSize <= 0 || remoteSoUrl == null || remoteSoUrl.isEmpty()) {
-            return new Result(existingPatchedSo, false);
+            return new Result(existingPatchedSo, false, null);
         }
 
         String currentSoSha = resolveCurrentEngineSha256(context, metaDir, existingPatchedSo);
         if (remoteSoSha.equals(currentSoSha)) {
             Log.i(TAG, "Native engine already matches OTA SHA-256 (" + remoteSoSha.substring(0, 12) + ")");
-            return new Result(existingPatchedSo, false);
+            return new Result(existingPatchedSo, false, null);
         }
 
         String verLabel = manifest.get("android_version");
@@ -219,13 +221,14 @@ public final class RustCraftUpdater {
                 listener
         )) {
             tmpSo.delete();
-            return new Result(existingPatchedSo, false);
+            String warn = listener.isCancelled() ? null : "Aktualizacja OTA nie powiodla sie — uruchomiono dotychczasowa wersje";
+            return new Result(existingPatchedSo, false, warn);
         }
 
         if (!verifyElfMagic(tmpSo)) {
             Log.e(TAG, "Rejected downloaded .so: invalid ELF header magic");
             tmpSo.delete();
-            return new Result(existingPatchedSo, false);
+            return new Result(existingPatchedSo, false, "Odrzucono uszkodzony plik .so (brak naglowka ELF)");
         }
 
         File finalSo = new File(codeOtaDir, "librustcraft_" + remoteSoSha.substring(0, 16) + ".so");
@@ -235,7 +238,7 @@ public final class RustCraftUpdater {
         }
         if (!tmpSo.renameTo(finalSo)) {
             tmpSo.delete();
-            return new Result(existingPatchedSo, false);
+            return new Result(existingPatchedSo, false, "Blad zapisu latki OTA — uruchomiono dotychczasowa wersje");
         }
 
         finalSo.setReadable(true, true);
@@ -246,7 +249,7 @@ public final class RustCraftUpdater {
         writeSmallFile(new File(metaDir, "active_so_sha256.txt"), remoteSoSha + "|" + finalSo.getName());
         cleanCodeOtaDir(codeOtaDir, finalSo.getName());
         Log.i(TAG, "Staged new OTA native engine: " + finalSo.getAbsolutePath());
-        return new Result(finalSo, true);
+        return new Result(finalSo, true, null);
     }
 
     private static File resolveInstalledPatchSo(File metaDir, File codeOtaDir) {
@@ -505,10 +508,18 @@ public final class RustCraftUpdater {
                     if (parent != null && !parent.exists()) {
                         parent.mkdirs();
                     }
-                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    File tmpOut = new File(outFile.getAbsolutePath() + ".ota_tmp");
+                    try (FileOutputStream fos = new FileOutputStream(tmpOut)) {
                         int n;
                         while ((n = zis.read(buf)) > 0) {
                             fos.write(buf, 0, n);
+                        }
+                    }
+                    if (!tmpOut.renameTo(outFile)) {
+                        outFile.delete();
+                        if (!tmpOut.renameTo(outFile)) {
+                            tmpOut.delete();
+                            return false;
                         }
                     }
                 }

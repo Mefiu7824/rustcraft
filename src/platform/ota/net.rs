@@ -348,4 +348,37 @@ mod tests {
         let _ = std::fs::remove_file(&tmp_path);
         handle.join().unwrap();
     }
+
+    #[test]
+    fn test_interrupted_or_corrupt_download_cleans_temp_file() {
+        let payload = b"corrupted partial stream";
+        let wrong_sha = "0".repeat(64);
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req = [0u8; 512];
+            let _ = stream.read(&mut req);
+            // Claim 1024 bytes in header, drop connection after 24 bytes!
+            let header = "HTTP/1.0 200 OK\r\nContent-Length: 1024\r\n\r\n";
+            stream.write_all(header.as_bytes()).unwrap();
+            stream.write_all(payload).unwrap();
+        });
+
+        let tmp_path = std::env::temp_dir().join(format!("rustcraft_ota_fail_{port}.bin"));
+        let url = format!("http://127.0.0.1:{port}/vita/eboot.bin");
+        let res = http_download_verified(
+            &url,
+            &tmp_path,
+            1024,
+            &wrong_sha,
+            Duration::from_secs(2),
+            |_, _| true,
+        );
+        assert!(res.is_err(), "truncated download must fail");
+        assert!(!tmp_path.exists(), "partial temp file must be deleted on error");
+        handle.join().unwrap();
+    }
 }

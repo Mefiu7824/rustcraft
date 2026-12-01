@@ -191,6 +191,12 @@ pub fn check_and_apply_vita_update() {
     if !verify_fself_header(staged_eboot) {
         crate::vita_log!("OTA rejected staged file: invalid SCE FSELF magic header.");
         let _ = std::fs::remove_file(staged_eboot);
+        if let Some(ref mut screen) = ui {
+            screen.render_error("Nieprawidlowy naglowek pliku eboot.bin (brak SCE)");
+            unsafe {
+                sceKernelDelayThread(1_200_000);
+            }
+        }
         return;
     }
 
@@ -279,6 +285,7 @@ fn download_with_ui(
 
     let start_time = Instant::now();
     let mut last_draw = Instant::now() - Duration::from_millis(100);
+    let mut cancelled_by_user = false;
     let res = http_download_verified(
         url,
         dest,
@@ -287,6 +294,7 @@ fn download_with_ui(
         Duration::from_secs(3),
         |done, total| {
             if is_skip_button_held() {
+                cancelled_by_user = true;
                 return false;
             }
             if last_draw.elapsed() >= Duration::from_millis(33) || (total > 0 && done == total) {
@@ -320,6 +328,15 @@ fn download_with_ui(
 
     if let Err(err) = res {
         crate::vita_log!("OTA download failed: {}", err);
+        if !cancelled_by_user {
+            if let Some(ref mut screen) = ui {
+                let short_err: String = err.chars().take(54).collect();
+                screen.render_error(&short_err);
+                unsafe {
+                    sceKernelDelayThread(1_200_000);
+                }
+            }
+        }
         false
     } else {
         true
