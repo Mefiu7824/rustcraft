@@ -48,13 +48,8 @@ pub fn take_preloaded_manager() -> Option<SoundtrackManager> {
 impl SoundtrackManager {
     pub fn new<P: AsRef<Path>>(folder: P) -> Self {
         let base_dir = resolve_soundtrack_base_dir(folder.as_ref());
-        let initial_seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| {
-                let nanos = d.as_nanos();
-                ((nanos ^ (nanos >> 32)) as u32) ^ 0x517CC1B7
-            })
-            .unwrap_or(0x517CC1B7);
+        let ms = crate::platform::system::unix_timestamp_millis();
+        let initial_seed = ((ms ^ (ms >> 32)) as u32) ^ 0x517CC1B7;
         let rng_seed = if initial_seed == 0 {
             0x517CC1B7
         } else {

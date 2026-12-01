@@ -1,7 +1,4 @@
-//! GXM 3D box, tool/item, player/armor, remote player, and first-person main/offhand emitters.
-//! Mirrors `software/held_items.rs`, `software/items_3d.rs`, and `player_parts.rs` with 1:1 proportions.
-
-#![allow(dead_code)]
+//! 3D box, tool/item, player/armor, remote player, and first-person main/offhand GPU emitters.
 
 use crate::core::math::Vec3;
 use crate::core::BlockFace;
@@ -16,12 +13,13 @@ use crate::graphics::atlas::TextureId;
 use crate::graphics::camera::Camera;
 use crate::world::BlockId;
 
-use super::entities::{entity_lit_color, hurt_tint_bytes, EntityBatch};
+use super::entities::{entity_lit_color, hurt_tint_bytes};
+use super::EntityQuadSink;
 
-/// Emits a 6-face textured box specified directly by its `half` extents (matching `software/items_3d.rs`).
+/// Emits a 6-face textured box specified directly by its `half` extents.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn append_cube_half(
-    batch: &mut EntityBatch,
+pub fn append_cube_half(
+    batch: &mut impl EntityQuadSink,
     center: Vec3,
     right: Vec3,
     up: Vec3,
@@ -52,8 +50,8 @@ pub(super) fn append_cube_half(
 }
 
 /// Emits visible faces of a full-extent `PlayerBoxPart` (`part.size` is full width/height/depth).
-pub(super) fn append_oriented_box(
-    batch: &mut EntityBatch,
+pub fn append_oriented_box(
+    batch: &mut impl EntityQuadSink,
     part: &PlayerBoxPart,
     hurt_tint: f32,
     camera_pos: Vec3,
@@ -88,8 +86,8 @@ pub(super) fn append_oriented_box(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn append_item_3d_oriented(
-    batch: &mut EntityBatch,
+pub fn append_item_3d_oriented(
+    batch: &mut impl EntityQuadSink,
     block: BlockId,
     pos: Vec3,
     right: Vec3,
@@ -154,8 +152,8 @@ pub(super) fn append_item_3d_oriented(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn append_player_model(
-    batch: &mut EntityBatch,
+pub fn append_player_model(
+    batch: &mut impl EntityQuadSink,
     feet_pos: Vec3,
     yaw: f32,
     pitch: f32,
@@ -178,8 +176,8 @@ pub(super) fn append_player_model(
     }
 }
 
-pub(super) fn append_remote_player(
-    batch: &mut EntityBatch,
+pub fn append_remote_player(
+    batch: &mut impl EntityQuadSink,
     player: &crate::net::RemotePlayer,
     camera_pos: Vec3,
     daylight: f32,
@@ -194,8 +192,8 @@ pub(super) fn append_remote_player(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn append_hand_3d(
-    batch: &mut EntityBatch,
+pub fn append_hand_3d(
+    batch: &mut impl EntityQuadSink,
     camera: &Camera,
     block_id: Option<u8>,
     walk_phase: f32,
@@ -291,8 +289,8 @@ pub(super) fn append_hand_3d(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn append_offhand_3d(
-    batch: &mut EntityBatch,
+pub fn append_offhand_3d(
+    batch: &mut impl EntityQuadSink,
     camera: &Camera,
     block_id: Option<u8>,
     walk_phase: f32,

@@ -374,6 +374,20 @@ impl AudioEngine {
         self.play_sound_3d_occluded(sound_id, position, volume, pitch, occlusion);
     }
 
+    pub fn mix_sync_chunk(&mut self, output: &mut [f32]) -> bool {
+        if self.is_muted {
+            return false;
+        }
+        let Some(mixer) = &mut self.sync_mixer else {
+            return false;
+        };
+        if !mixer.has_pending_audio() {
+            return false;
+        }
+        mixer.mix_interleaved_stereo(output);
+        true
+    }
+
     pub(super) fn dispatch_cmd(&mut self, cmd: AudioCommand) {
         if let Some(queue) = &self.queue {
             if let Ok(mut q) = queue.lock() {

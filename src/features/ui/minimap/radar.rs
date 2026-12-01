@@ -258,7 +258,7 @@ pub fn draw_minimap(
             if is_circle {
                 if dist_sq > rad_sq {
                     let cur = buffer[idx];
-                    if cur == 0 && capabilities().uses_hardware_gxm {
+                    if cur == 0 && capabilities().skip_transparent_hud_tint {
                         // DLACZEGO: Premultiplied-alpha HUD background uses alpha=(255-140) with RGB=0
                         // to darken the underlying 3D GXM framebuffer identically to PC.
                         buffer[idx] = 115 << 24;

@@ -208,7 +208,7 @@ impl Default for GameSettings {
         let caps = crate::platform::capabilities();
         Self {
             language: Language::English,
-            render_distance: 6.min(caps.max_render_distance),
+            render_distance: caps.default_render_distance.min(caps.max_render_distance),
             fancy_leaves: true,
             leaf_quality: LeafQuality::Fancy,
             fog: true,

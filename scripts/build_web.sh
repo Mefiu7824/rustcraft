@@ -46,6 +46,14 @@ else
 fi
 
 echo -e "${GREEN}✓ WebAssembly package built successfully in web/pkg!${NC}"
-echo -e "${BLUE}To run the game in your browser, launch a local HTTP server in the web/ directory:${NC}"
-echo -e "  cd web && python3 -m http.server 8080"
-echo -e "And then open in your browser: http://localhost:8080"
+
+if [[ "${1:-}" == "--serve" ]]; then
+    PORT="${2:-8080}"
+    echo -e "${BLUE}Serving RustCraft Web at http://127.0.0.1:${PORT} ...${NC}"
+    exec python3 -m http.server "$PORT" --directory web
+else
+    echo -e "${BLUE}To run the game in your browser, launch a local HTTP server in the web/ directory:${NC}"
+    echo -e "  cd web && python3 -m http.server 8080"
+    echo -e "  or run: ./scripts/build_web.sh --serve"
+    echo -e "And then open in your browser: http://localhost:8080"
+fi

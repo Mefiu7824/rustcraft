@@ -5,6 +5,7 @@ pub mod atlas;
 pub mod chest_model;
 pub mod clouds;
 pub mod font;
+pub mod gpu_batch;
 pub mod lighting;
 pub mod player_parts;
 pub mod software;

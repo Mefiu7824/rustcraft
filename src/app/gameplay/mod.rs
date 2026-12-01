@@ -44,9 +44,10 @@ impl RustCraftApp {
         self.profiler_frame_count = self.profiler_frame_count.wrapping_add(1);
         let sample_interval = capabilities().profiler_sample_interval.max(1) as u64;
         let should_sample_detail = self.profiler_frame_count % sample_interval == 0;
-        let collect_profiling =
-            ((self.profiler_enabled && self.settings.debug_overlay) || self.profiler_server.is_some())
-                && should_sample_detail;
+        let collect_profiling = !capabilities().is_wasm
+            && ((self.profiler_enabled && self.settings.debug_overlay)
+                || self.profiler_server.is_some())
+            && should_sample_detail;
         let frame_start_time = collect_profiling.then(std::time::Instant::now);
         let mut cur_profiler = FrameProfiler::default();
 

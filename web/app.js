@@ -1,404 +1,879 @@
-// RustCraft WASM Frontend Glue & Input Handler
+// RustCraft WASM Frontend Glue: Chrome/Firefox Pointer Lock, Auto-Fullscreen, Audio, and Gamepad.
 import init, { WebGame } from './pkg/rustcraft.js';
+import { initGamepadListeners, pollGamepads, triggerRumble } from './gamepad.js';
+import { WebAudioPlayer } from './audio.js';
 
-let game = null;
-let wasmMemory = null;
-let canvasCtx = null;
-let sharedImageData = null;
+// Status bitflags matching `src/platform/web/mod.rs`
+const FLAG_PLAYING = 1 << 0;
+const FLAG_CAPTURE_MOUSE = 1 << 1;
+const FLAG_RELEASE_MOUSE = 1 << 2;
+const FLAG_TOGGLE_FULLSCREEN = 1 << 3;
+const FLAG_QUIT_REQUESTED = 1 << 4;
+const FLAG_CHAT_OPEN = 1 << 5;
+const FLAG_TEXT_INPUT_ACTIVE = 1 << 6;
+const FLAG_GAMEPAD_ACTIVE = 1 << 7;
+const FLAG_CURSOR_HIDDEN = 1 << 8;
+const FLAG_HAS_RUMBLE = 1 << 9;
+
+const AUTO_FULLSCREEN_STORAGE_KEY = 'rustcraft_auto_fullscreen';
+const LOCK_KEYBOARD_KEYS = [
+  'Escape',
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'Tab',
+  'F1',
+  'F2',
+  'F3',
+  'F5',
+  'F11',
+];
 
 const canvas = document.getElementById('game-canvas');
 const canvasContainer = document.getElementById('canvas-container');
 const loadingOverlay = document.getElementById('loading-overlay');
 const pointerlockPrompt = document.getElementById('pointerlock-prompt');
+const pointerlockSubtext = document.getElementById('pointerlock-subtext');
+const toastBanner = document.getElementById('toast-banner');
+const rendererSubtitle = document.getElementById('renderer-subtitle');
 const fpsText = document.getElementById('fps-text');
 const fullscreenBtn = document.getElementById('fullscreen-btn');
+const autoFullscreenToggle = document.getElementById('auto-fullscreen-toggle');
+const muteBtn = document.getElementById('mute-btn');
+const embedControls = document.getElementById('embed-controls');
+const embedBtn = document.getElementById('embed-btn');
+const embedModal = document.getElementById('embed-modal');
+const embedCloseBtn = document.getElementById('embed-close-btn');
+const embedOptAutofullscreen = document.getElementById('embed-opt-autofullscreen');
+const embedOptControls = document.getElementById('embed-opt-controls');
+const embedOptMuted = document.getElementById('embed-opt-muted');
+const embedCodeTextarea = document.getElementById('embed-code');
+const embedCopyBtn = document.getElementById('embed-copy-btn');
+const embedPreviewLink = document.getElementById('embed-preview-link');
 const gamepadDot = document.getElementById('gamepad-dot');
 const gamepadName = document.getElementById('gamepad-name');
+const gamepadBadge = document.getElementById('gamepad-badge');
 
-// Keyboard input state
-const keys = {
-  w: false, s: false, a: false, d: false,
-  space: false, shift: false, ctrl: false, c: false,
-  escape: false, p: false, f: false, e: false, q: false, g: false, m: false, f5: false,
-  enter: false, up: false, down: false, left: false, right: false,
-  n: false, del: false,
-  digit1: false, digit2: false, digit3: false, digit4: false, digit5: false,
-  digit6: false, digit7: false, digit8: false, digit9: false, digit0: false,
-};
+const audioPlayer = new WebAudioPlayer();
 
-// Mouse & cursor state
-let mousePos = { x: 0, y: 0, valid: false };
-let mouseDelta = { x: 0, y: 0 };
-let mouseButtons = { left: false, right: false };
-let scrollDelta = 0;
+function parseBoolParam(params, key) {
+  const raw = params.get(key);
+  if (raw === null) return null;
+  const val = raw.trim().toLowerCase();
+  if (val === '1' || val === 'true' || val === 'yes') return true;
+  if (val === '0' || val === 'false' || val === 'no') return false;
+  return null;
+}
+
+function parseSeedParam(params) {
+  const raw = params.get('seed');
+  if (raw === null) return undefined;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 0xffffffff) return undefined;
+  return parsed;
+}
+
+const urlParams = new URLSearchParams(window.location.search);
+const isEmbedMode = document.body.classList.contains('embed-mode') || parseBoolParam(urlParams, 'embed') === true;
+if (isEmbedMode) {
+  document.body.classList.add('embed-mode');
+}
+
+const hideEmbedControls = parseBoolParam(urlParams, 'controls') === false;
+if (hideEmbedControls && embedControls) {
+  embedControls.classList.add('hidden');
+}
+
+const initialSeed = parseSeedParam(urlParams);
+const initialMuted = parseBoolParam(urlParams, 'muted') === true;
+const autoFullscreenParam = parseBoolParam(urlParams, 'autofullscreen');
+
+let game = null;
+let wasmMemory = null;
+let canvasCtx = null;
+let sharedImageData = null;
+let usingWebGL = false;
+let gameWidth = 960;
+let gameHeight = 540;
+
 let isPointerLocked = false;
-let justLocked = false;
 let isGameCurrentlyPlaying = false;
+let isTextInputActive = false;
+let isGamepadActive = false;
+let expectedPointerRelease = false;
+let lockGraceEvents = 0;
+let lockAcquiredAt = 0;
+let lastUnlockTime = 0;
 let lastWasmClipboardText = null;
+let lastTitle = '';
+let toastTimeout = null;
+let audioMuted = initialMuted;
 
-// Gamepad button edge detection (just pressed)
-let prevGpButtons = new Array(20).fill(false);
+let autoFullscreenEnabled =
+  autoFullscreenParam !== null
+    ? autoFullscreenParam
+    : isEmbedMode
+      ? false
+      : loadAutoFullscreenPref();
+if (autoFullscreenToggle) {
+  autoFullscreenToggle.checked = autoFullscreenEnabled;
+}
 
-function updateCanvasMousePos(evt) {
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width > 0 && rect.height > 0) {
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    mousePos.x = (evt.clientX - rect.left) * scaleX;
-    mousePos.y = (evt.clientY - rect.top) * scaleY;
-    mousePos.valid = true;
+if (audioMuted) {
+  audioPlayer.setMuted(true);
+  if (muteBtn) {
+    muteBtn.classList.add('muted');
+    const label = muteBtn.querySelector('span');
+    if (label) label.textContent = 'Dźwięk: WYŁ';
   }
 }
 
-// Keyboard event listeners
+function loadAutoFullscreenPref() {
+  try {
+    const val = localStorage.getItem(AUTO_FULLSCREEN_STORAGE_KEY);
+    return val === null ? true : val === 'true';
+  } catch {
+    return true;
+  }
+}
+
+function saveAutoFullscreenPref(enabled) {
+  try {
+    localStorage.setItem(AUTO_FULLSCREEN_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore private-browsing storage restrictions
+  }
+}
+
+function showToast(message, durationMs = 2600) {
+  if (!toastBanner) return;
+  toastBanner.textContent = message;
+  toastBanner.classList.remove('hidden');
+  if (toastTimeout) clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => {
+    toastBanner.classList.add('hidden');
+  }, durationMs);
+}
+
+// --- Cross-Browser Pointer Lock & Fullscreen Helpers (Chrome + Firefox) ---
+
+function getPointerLockElement() {
+  return document.pointerLockElement || document.mozPointerLockElement || document.webkitPointerLockElement || null;
+}
+
+function getFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || null;
+}
+
+function isFullscreen() {
+  return Boolean(getFullscreenElement());
+}
+
+function isFullscreenSupported() {
+  return Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled || document.mozFullScreenEnabled);
+}
+
+if (isEmbedMode && !isFullscreenSupported() && fullscreenBtn) {
+  fullscreenBtn.style.display = 'none';
+}
+
+function focusGameCanvas() {
+  try {
+    window.focus();
+    if (canvas && typeof canvas.focus === 'function') {
+      canvas.focus({ preventScroll: true });
+    }
+  } catch {
+    // Ignore cross-origin focus restrictions
+  }
+}
+
+function requestPointerLockCompat(el) {
+  const fn = el.requestPointerLock || el.mozRequestPointerLock || el.webkitRequestPointerLock;
+  if (!fn) return false;
+
+  try {
+    // Chrome supports `unadjustedMovement` (raw mouse input); Firefox may throw or reject with NotSupportedError.
+    const res = fn.call(el, { unadjustedMovement: true });
+    if (res && typeof res.catch === 'function') {
+      res.catch(() => {
+        try {
+          const fallback = fn.call(el);
+          if (fallback && typeof fallback.catch === 'function') {
+            fallback.catch(() => {});
+          }
+        } catch {
+          // Ignore rejected user-gesture cooldown
+        }
+      });
+    }
+    return true;
+  } catch {
+    try {
+      const fallback = fn.call(el);
+      if (fallback && typeof fallback.catch === 'function') {
+        fallback.catch(() => {});
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function exitPointerLockCompat() {
+  const fn = document.exitPointerLock || document.mozExitPointerLock || document.webkitExitPointerLock;
+  if (!fn) return;
+  try {
+    const res = fn.call(document);
+    if (res && typeof res.catch === 'function') res.catch(() => {});
+  } catch {
+    // Ignore
+  }
+}
+
+function requestFullscreenCompat(el) {
+  const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen;
+  if (!fn) return false;
+  try {
+    const res = fn.call(el, { navigationUI: 'hide' });
+    if (res && typeof res.catch === 'function') {
+      res.catch(() => {
+        try {
+          const fallback = fn.call(el);
+          if (fallback && typeof fallback.catch === 'function') fallback.catch(() => {});
+        } catch {
+          // Ignore
+        }
+      });
+    }
+    return true;
+  } catch {
+    try {
+      const fallback = fn.call(el);
+      if (fallback && typeof fallback.catch === 'function') fallback.catch(() => {});
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function exitFullscreenCompat() {
+  const fn = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen;
+  if (!fn) return;
+  try {
+    const res = fn.call(document);
+    if (res && typeof res.catch === 'function') res.catch(() => {});
+  } catch {
+    // Ignore
+  }
+}
+
+function syncKeyboardLock() {
+  if (!navigator.keyboard || typeof navigator.keyboard.lock !== 'function') return;
+  if (isFullscreen()) {
+    const res = navigator.keyboard.lock(LOCK_KEYBOARD_KEYS);
+    if (res && typeof res.catch === 'function') res.catch(() => {});
+  } else if (typeof navigator.keyboard.unlock === 'function') {
+    try {
+      navigator.keyboard.unlock();
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+function acquirePlayLock() {
+  audioPlayer.unlock();
+  if (autoFullscreenEnabled && isFullscreenSupported() && !isFullscreen()) {
+    requestFullscreenCompat(canvasContainer);
+  }
+  if (!isPointerLocked && getPointerLockElement() !== canvas) {
+    requestPointerLockCompat(canvas);
+  }
+}
+
+function releasePlayLock() {
+  expectedPointerRelease = true;
+  if (isPointerLocked || getPointerLockElement() === canvas) {
+    exitPointerLockCompat();
+  }
+}
+
+function updateCanvasMousePos(evt) {
+  if (!game) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    const x = ((evt.clientX - rect.left) * gameWidth) / rect.width;
+    const y = ((evt.clientY - rect.top) * gameHeight) / rect.height;
+    game.set_mouse_pos(x, y);
+  }
+}
+
+function updatePointerLockPrompt() {
+  if (!pointerlockPrompt) return;
+  const shouldShow = isGameCurrentlyPlaying && !isPointerLocked && !isGamepadActive;
+  if (shouldShow) {
+    const msSinceUnlock = performance.now() - lastUnlockTime;
+    if (pointerlockSubtext) {
+      pointerlockSubtext.textContent =
+        msSinceUnlock < 1300
+          ? 'Odczekaj chwilę po Esc i kliknij, aby wrócić do gry'
+          : autoFullscreenEnabled && isFullscreenSupported()
+            ? 'Kliknij, aby wejść w pełny ekran i zablokować mysz'
+            : 'Kliknij, aby zablokować mysz i obracać kamerą';
+    }
+    pointerlockPrompt.classList.remove('hidden');
+  } else {
+    pointerlockPrompt.classList.add('hidden');
+  }
+}
+
+function updateFullscreenButtonUI() {
+  if (!fullscreenBtn) return;
+  const label = fullscreenBtn.querySelector('span');
+  if (label) {
+    label.textContent = isFullscreen() ? 'Wyjdź (F11)' : 'Pełny ekran';
+  }
+}
+
+// --- Keyboard Listeners ---
+
+const PREVENT_DEFAULT_CODES = new Set([
+  'Space',
+  'Tab',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'F1',
+  'F2',
+  'F3',
+  'F5',
+  'F11',
+  'Slash',
+  'NumpadDivide',
+]);
+
+function isEmbedModalOpen() {
+  return Boolean(embedModal && !embedModal.classList.contains('hidden'));
+}
+
 window.addEventListener('keydown', (e) => {
-  const code = e.code;
-  if (e.ctrlKey && code === 'KeyC' && game && game.chat_is_open()) {
+  if (isEmbedModalOpen()) {
+    if ((e.code || '') === 'Escape') {
+      e.preventDefault();
+      closeEmbedModal();
+    }
+    return;
+  }
+
+  audioPlayer.unlock();
+  if (!game) return;
+
+  const code = e.code || '';
+
+  // Web clipboard shortcuts when chat or text input is active
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && code === 'KeyC' && game.chat_is_open()) {
     e.preventDefault();
     const text = game.chat_copy_text();
     if (text && navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch((error) => {
-        console.warn('Could not write chat selection to the clipboard:', error);
-      });
+      navigator.clipboard.writeText(text).catch(() => {});
     }
-  } else if (e.ctrlKey && code === 'KeyV' && game && game.chat_is_open()) {
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && code === 'KeyV' && game.chat_is_open()) {
     e.preventDefault();
     if (navigator.clipboard) {
-      navigator.clipboard.readText().then((text) => {
-        if (game) game.paste_chat_text(text);
-      }).catch((error) => {
-        console.warn('Could not read text from the clipboard:', error);
-        if (game) game.paste_chat_text(game.get_clipboard_text());
-      });
+      navigator.clipboard
+        .readText()
+        .then((text) => {
+          if (game) game.paste_chat_text(text);
+        })
+        .catch(() => {
+          if (game) game.paste_chat_text(game.get_clipboard_text());
+        });
     } else {
       game.paste_chat_text(game.get_clipboard_text());
     }
+    return;
   }
-  if (code === 'KeyW') keys.w = true;
-  else if (code === 'KeyS') keys.s = true;
-  else if (code === 'KeyA') keys.a = true;
-  else if (code === 'KeyD') keys.d = true;
-  else if (code === 'Space') { keys.space = true; e.preventDefault(); }
-  else if (code === 'ShiftLeft' || code === 'ShiftRight') keys.shift = true;
-  else if (code === 'ControlLeft' || code === 'ControlRight') keys.ctrl = true;
-  else if (code === 'KeyC') keys.c = true;
-  else if (code === 'Escape') keys.escape = true;
-  else if (code === 'KeyP') keys.p = true;
-  else if (code === 'KeyF') keys.f = true;
-  else if (code === 'KeyE') keys.e = true;
-  else if (code === 'KeyQ') keys.q = true;
-  else if (code === 'KeyG') keys.g = true;
-  else if (code === 'KeyM') keys.m = true;
-  else if (code === 'F5') { keys.f5 = true; e.preventDefault(); }
-  else if (code === 'Enter') keys.enter = true;
-  else if (code === 'ArrowUp') { keys.up = true; e.preventDefault(); }
-  else if (code === 'ArrowDown') { keys.down = true; e.preventDefault(); }
-  else if (code === 'ArrowLeft') { keys.left = true; e.preventDefault(); }
-  else if (code === 'ArrowRight') { keys.right = true; e.preventDefault(); }
-  else if (code === 'KeyN') keys.n = true;
-  else if (code === 'Delete' || code === 'Backspace') keys.del = true;
-  else if (code === 'Digit1') keys.digit1 = true;
-  else if (code === 'Digit2') keys.digit2 = true;
-  else if (code === 'Digit3') keys.digit3 = true;
-  else if (code === 'Digit4') keys.digit4 = true;
-  else if (code === 'Digit5') keys.digit5 = true;
-  else if (code === 'Digit6') keys.digit6 = true;
-  else if (code === 'Digit7') keys.digit7 = true;
-  else if (code === 'Digit8') keys.digit8 = true;
-  else if (code === 'Digit9') keys.digit9 = true;
-  else if (code === 'Digit0') keys.digit0 = true;
+
+  if (code === 'F11') {
+    e.preventDefault();
+    if (isFullscreen()) exitFullscreenCompat();
+    else requestFullscreenCompat(canvasContainer);
+    return;
+  }
+
+  if (PREVENT_DEFAULT_CODES.has(code) && (isGameCurrentlyPlaying || isTextInputActive || isPointerLocked)) {
+    e.preventDefault();
+  }
+  if (code === 'Backspace' && isTextInputActive) {
+    e.preventDefault();
+  }
+
+  game.on_key_event(code, e.key || '', true, e.ctrlKey, e.altKey, e.metaKey);
 });
 
 window.addEventListener('keyup', (e) => {
-  const code = e.code;
-  if (code === 'KeyW') keys.w = false;
-  else if (code === 'KeyS') keys.s = false;
-  else if (code === 'KeyA') keys.a = false;
-  else if (code === 'KeyD') keys.d = false;
-  else if (code === 'Space') keys.space = false;
-  else if (code === 'ShiftLeft' || code === 'ShiftRight') keys.shift = false;
-  else if (code === 'ControlLeft' || code === 'ControlRight') keys.ctrl = false;
-  else if (code === 'KeyC') keys.c = false;
-  else if (code === 'Escape') keys.escape = false;
-  else if (code === 'KeyP') keys.p = false;
-  else if (code === 'KeyF') keys.f = false;
-  else if (code === 'KeyE') keys.e = false;
-  else if (code === 'KeyQ') keys.q = false;
-  else if (code === 'KeyG') keys.g = false;
-  else if (code === 'KeyM') keys.m = false;
-  else if (code === 'F5') keys.f5 = false;
-  else if (code === 'Enter') keys.enter = false;
-  else if (code === 'ArrowUp') keys.up = false;
-  else if (code === 'ArrowDown') keys.down = false;
-  else if (code === 'ArrowLeft') keys.left = false;
-  else if (code === 'ArrowRight') keys.right = false;
-  else if (code === 'KeyN') keys.n = false;
-  else if (code === 'Delete' || code === 'Backspace') keys.del = false;
-  else if (code === 'Digit1') keys.digit1 = false;
-  else if (code === 'Digit2') keys.digit2 = false;
-  else if (code === 'Digit3') keys.digit3 = false;
-  else if (code === 'Digit4') keys.digit4 = false;
-  else if (code === 'Digit5') keys.digit5 = false;
-  else if (code === 'Digit6') keys.digit6 = false;
-  else if (code === 'Digit7') keys.digit7 = false;
-  else if (code === 'Digit8') keys.digit8 = false;
-  else if (code === 'Digit9') keys.digit9 = false;
-  else if (code === 'Digit0') keys.digit0 = false;
+  if (!game || isEmbedModalOpen()) return;
+  const code = e.code || '';
+  game.on_key_event(code, e.key || '', false, e.ctrlKey, e.altKey, e.metaKey);
 });
 
-// Mouse event listeners
+// --- Mouse & Pointer Lock Listeners ---
+
 window.addEventListener('mousemove', (e) => {
+  if (!game) return;
   updateCanvasMousePos(e);
+
   if (isPointerLocked) {
-    if (justLocked) {
-      justLocked = false;
+    if (lockGraceEvents > 0) {
+      lockGraceEvents--;
       return;
     }
-    // Clamp anomalous delta spikes on focus transition
-    const dx = Math.max(-80, Math.min(80, e.movementX || 0));
-    const dy = Math.max(-80, Math.min(80, e.movementY || 0));
-    mouseDelta.x += dx;
-    mouseDelta.y += dy;
+    const dxRaw = e.movementX || 0;
+    const dyRaw = e.movementY || 0;
+    // Discard Chrome/Firefox center-warp jumps right after pointer lock acquisition
+    if (performance.now() - lockAcquiredAt < 120 && (Math.abs(dxRaw) > 240 || Math.abs(dyRaw) > 240)) {
+      return;
+    }
+    const dx = Math.max(-180, Math.min(180, dxRaw));
+    const dy = Math.max(-180, Math.min(180, dyRaw));
+    game.add_mouse_delta(dx, dy);
   }
 });
 
-canvas.addEventListener('mousedown', (e) => {
+function handlePlayOverlayOrCanvasClick(e) {
+  focusGameCanvas();
+  audioPlayer.unlock();
+  if (!game) return;
   updateCanvasMousePos(e);
-  if (e.button === 0) mouseButtons.left = true;
-  if (e.button === 2) mouseButtons.right = true;
 
-  // Capture cursor ONLY when in active gameplay (Playing), not in Menu or Inventory
-  if (isGameCurrentlyPlaying && !isPointerLocked && document.pointerLockElement !== canvas) {
-    canvas.requestPointerLock().catch(() => {});
+  if (isGameCurrentlyPlaying && !isPointerLocked && !isGamepadActive) {
+    // Consume the re-lock click so it does NOT swing/break blocks in-game!
+    e.preventDefault();
+    acquirePlayLock();
+    return;
   }
-});
+
+  if (e.button === 1) {
+    e.preventDefault(); // Prevent browser autoscroll wheel icon on middle-click
+  }
+  game.set_mouse_button(e.button, true);
+}
+
+canvas.addEventListener('mousedown', handlePlayOverlayOrCanvasClick);
+
+if (pointerlockPrompt) {
+  pointerlockPrompt.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    focusGameCanvas();
+    audioPlayer.unlock();
+    if (isGameCurrentlyPlaying && !isPointerLocked) {
+      acquirePlayLock();
+    }
+  });
+}
 
 window.addEventListener('mouseup', (e) => {
-  if (e.button === 0) mouseButtons.left = false;
-  if (e.button === 2) mouseButtons.right = false;
+  if (!game) return;
+  game.set_mouse_button(e.button, false);
+});
+
+canvas.addEventListener('mouseleave', () => {
+  if (game && !isPointerLocked) {
+    game.set_mouse_valid(false);
+  }
 });
 
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   if (!game || !game.chat_is_open() || !navigator.clipboard) return;
   lastWasmClipboardText = null;
-  navigator.clipboard.readText().then((text) => {
-    if (game) game.set_clipboard_text(text);
-  }).catch((error) => {
-    console.warn('Could not read text from the clipboard:', error);
-  });
+  navigator.clipboard
+    .readText()
+    .then((text) => {
+      if (game) game.set_clipboard_text(text);
+    })
+    .catch(() => {});
 });
 
-canvas.addEventListener('wheel', (e) => {
-  scrollDelta += e.deltaY < 0 ? 1 : -1;
-  e.preventDefault();
-}, { passive: false });
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    if (!game) return;
+    if (Math.abs(e.deltaY) > 0) {
+      game.add_scroll_delta(e.deltaY < 0 ? 1 : -1);
+    }
+    e.preventDefault();
+  },
+  { passive: false }
+);
 
-// Pointer Lock Listener
-document.addEventListener('pointerlockchange', () => {
-  const lockedNow = (document.pointerLockElement === canvas);
-  if (lockedNow && !isPointerLocked) {
-    justLocked = true;
-  }
+function handlePointerLockChange() {
+  const lockedNow = getPointerLockElement() === canvas;
+  const wasLocked = isPointerLocked;
   isPointerLocked = lockedNow;
-  if (isPointerLocked) {
-    pointerlockPrompt.classList.add('hidden');
-  }
-});
+  document.body.classList.toggle('pointer-locked', lockedNow);
 
-// Fullscreen
-fullscreenBtn.addEventListener('click', () => {
-  if (!document.fullscreenElement) {
-    canvasContainer.requestFullscreen().catch(() => {});
-  } else {
-    document.exitFullscreen().catch(() => {});
+  if (game) {
+    game.set_pointer_locked(lockedNow);
   }
-});
 
-// Poll Gamepad via HTML5 Gamepad API
-function pollGamepad() {
-  const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
-  let gp = null;
-  for (let i = 0; i < gamepads.length; i++) {
-    if (gamepads[i]) {
-      gp = gamepads[i];
-      break;
+  if (lockedNow && !wasLocked) {
+    lockGraceEvents = 2;
+    lockAcquiredAt = performance.now();
+    expectedPointerRelease = false;
+  } else if (!lockedNow && wasLocked) {
+    lastUnlockTime = performance.now();
+    if (expectedPointerRelease) {
+      expectedPointerRelease = false;
+    } else if (isGameCurrentlyPlaying && !isGamepadActive && game) {
+      // Pressing Esc in Chrome or Firefox unlocks pointer: immediately enter Pause Menu.
+      game.clear_inputs();
+      game.request_pause();
     }
   }
+  updatePointerLockPrompt();
+}
 
-  if (gp) {
-    gamepadDot.classList.add('connected');
-    gamepadName.textContent = gp.id.substring(0, 32);
-
-    const getBtn = (idx) => gp.buttons[idx] ? gp.buttons[idx].pressed : false;
-    const getAxis = (idx) => {
-      const val = gp.axes[idx] || 0.0;
-      return Math.abs(val) > 0.15 ? val : 0.0;
-    };
-
-    const bSouth = getBtn(0);
-    const bEast = getBtn(1);
-    const bWest = getBtn(2);
-    const bNorth = getBtn(3);
-    const bLb = getBtn(4);
-    const bRb = getBtn(5);
-    const bLt = gp.buttons[6] ? (gp.buttons[6].value || (gp.buttons[6].pressed ? 1.0 : 0.0)) : 0.0;
-    const bRt = gp.buttons[7] ? (gp.buttons[7].value || (gp.buttons[7].pressed ? 1.0 : 0.0)) : 0.0;
-    const bSelect = getBtn(8);
-    const bStart = getBtn(9);
-    const bL3 = getBtn(10);
-    const bR3 = getBtn(11);
-    const dUp = getBtn(12);
-    const dDown = getBtn(13);
-    const dLeft = getBtn(14);
-    const dRight = getBtn(15);
-
-    const currentBtns = [bSouth, bEast, bWest, bNorth, bLb, bRb, bLt > 0.3, bRt > 0.3, bSelect, bStart, bL3, bR3, dUp, dDown, dLeft, dRight];
-    const justPressed = currentBtns.map((val, idx) => val && !prevGpButtons[idx]);
-    prevGpButtons = currentBtns;
-
-    return {
-      lx: getAxis(0),
-      ly: -getAxis(1),
-      rx: getAxis(2),
-      ry: getAxis(3),
-      lt: bLt,
-      rt: bRt,
-      btnSouth: bSouth,
-      btnEast: bEast,
-      btnWest: bWest,
-      btnNorth: bNorth,
-      btnLb: bLb,
-      btnRb: bRb,
-      btnL3: bL3,
-      btnR3: bR3,
-      btnStart: bStart,
-      btnSelect: bSelect,
-      dpadUp: dUp,
-      dpadDown: dDown,
-      dpadLeft: dLeft,
-      dpadRight: dRight,
-      southJust: justPressed[0],
-      eastJust: justPressed[1],
-      westJust: justPressed[2],
-      northJust: justPressed[3],
-      lbJust: justPressed[4],
-      rbJust: justPressed[5],
-      ltJust: justPressed[6],
-      rtJust: justPressed[7],
-      selectJust: justPressed[8],
-      startJust: justPressed[9],
-      r3Just: justPressed[11],
-      dpadUpJust: justPressed[12],
-      dpadDownJust: justPressed[13],
-      dpadLeftJust: justPressed[14],
-      dpadRightJust: justPressed[15],
-    };
-  } else {
-    gamepadDot.classList.remove('connected');
-    gamepadName.textContent = 'No controller connected';
-    return {
-      lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0,
-      btnSouth: false, btnEast: false, btnWest: false, btnNorth: false,
-      btnLb: false, btnRb: false, btnL3: false, btnR3: false,
-      btnStart: false, btnSelect: false,
-      dpadUp: false, dpadDown: false, dpadLeft: false, dpadRight: false,
-      southJust: false, eastJust: false, westJust: false, northJust: false,
-      lbJust: false, rbJust: false, ltJust: false, rtJust: false,
-      selectJust: false, startJust: false, r3Just: false,
-      dpadUpJust: false, dpadDownJust: false, dpadLeftJust: false, dpadRightJust: false,
-    };
+function handlePointerLockError() {
+  isPointerLocked = false;
+  if (game) {
+    game.set_pointer_locked(false);
+  }
+  updatePointerLockPrompt();
+  if (isGameCurrentlyPlaying && !isGamepadActive) {
+    showToast('Kliknij ponownie w okno gry, aby zablokować mysz (limit przeglądarki po Esc).', 2400);
   }
 }
 
-// Main rendering & animation loop
+document.addEventListener('pointerlockchange', handlePointerLockChange);
+document.addEventListener('mozpointerlockchange', handlePointerLockChange);
+document.addEventListener('webkitpointerlockchange', handlePointerLockChange);
+document.addEventListener('pointerlockerror', handlePointerLockError);
+document.addEventListener('mozpointerlockerror', handlePointerLockError);
+document.addEventListener('webkitpointerlockerror', handlePointerLockError);
+
+function handleFullscreenChange() {
+  updateFullscreenButtonUI();
+  syncKeyboardLock();
+  // Firefox often completes fullscreen asynchronously after click; retry pointer lock now.
+  if (isFullscreen() && isGameCurrentlyPlaying && !isPointerLocked && !isGamepadActive) {
+    requestPointerLockCompat(canvas);
+  }
+}
+
+document.addEventListener('fullscreenchange', handleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+document.addEventListener('mozfullscreenchange', handleFullscreenChange);
+
+window.addEventListener('blur', () => {
+  if (game) {
+    game.clear_inputs();
+    if (isGameCurrentlyPlaying) {
+      game.request_pause();
+    }
+  }
+  if (isPointerLocked) {
+    expectedPointerRelease = true;
+    exitPointerLockCompat();
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    audioPlayer.suspend();
+    if (game) {
+      game.clear_inputs();
+      if (isGameCurrentlyPlaying) {
+        game.request_pause();
+      }
+    }
+  } else {
+    audioPlayer.resume();
+  }
+});
+
+// --- Header Controls ---
+
+if (fullscreenBtn) {
+  fullscreenBtn.addEventListener('click', () => {
+    audioPlayer.unlock();
+    if (!isFullscreen()) {
+      requestFullscreenCompat(canvasContainer);
+      if (isGameCurrentlyPlaying && !isPointerLocked && !isGamepadActive) {
+        requestPointerLockCompat(canvas);
+      }
+    } else {
+      exitFullscreenCompat();
+    }
+  });
+}
+
+if (autoFullscreenToggle) {
+  autoFullscreenToggle.addEventListener('change', (e) => {
+    autoFullscreenEnabled = Boolean(e.target.checked);
+    saveAutoFullscreenPref(autoFullscreenEnabled);
+    showToast(
+      autoFullscreenEnabled
+        ? 'Auto pełny ekran włączony (zalecane)'
+        : 'Auto pełny ekran wyłączony',
+      1800
+    );
+  });
+}
+
+if (muteBtn) {
+  muteBtn.addEventListener('click', () => {
+    audioPlayer.unlock();
+    audioMuted = !audioMuted;
+    audioPlayer.setMuted(audioMuted);
+    muteBtn.classList.toggle('muted', audioMuted);
+    const label = muteBtn.querySelector('span');
+    if (label) {
+      label.textContent = audioMuted ? 'Dźwięk: WYŁ' : 'Dźwięk: WŁ';
+    }
+  });
+}
+
+// --- Embed / Iframe Modal ---
+
+function updateEmbedSnippet() {
+  if (!embedCodeTextarea) return;
+  const targetUrl = new URL('embed.html', window.location.href);
+  targetUrl.search = '';
+  if (embedOptAutofullscreen && embedOptAutofullscreen.checked) {
+    targetUrl.searchParams.set('autofullscreen', '1');
+  }
+  if (embedOptControls && !embedOptControls.checked) {
+    targetUrl.searchParams.set('controls', '0');
+  }
+  if (embedOptMuted && embedOptMuted.checked) {
+    targetUrl.searchParams.set('muted', '1');
+  }
+
+  const finalSrc = targetUrl.toString();
+  if (embedPreviewLink) {
+    embedPreviewLink.href = finalSrc;
+  }
+
+  embedCodeTextarea.value = [
+    '<iframe',
+    `  src="${finalSrc}"`,
+    '  width="960"',
+    '  height="540"',
+    '  style="border:0;border-radius:12px;background:#000;max-width:100%;"',
+    '  allow="fullscreen; pointer-lock; gamepad; autoplay; clipboard-read; clipboard-write"',
+    '  allowfullscreen',
+    '  loading="lazy"',
+    '  title="RustCraft"',
+    '></iframe>',
+  ].join('\n');
+}
+
+function openEmbedModal() {
+  if (!embedModal) return;
+  if (isPointerLocked) {
+    releasePlayLock();
+  }
+  if (game) {
+    game.clear_inputs();
+    if (isGameCurrentlyPlaying) {
+      game.request_pause();
+    }
+  }
+  updateEmbedSnippet();
+  embedModal.classList.remove('hidden');
+}
+
+function closeEmbedModal() {
+  if (!embedModal) return;
+  embedModal.classList.add('hidden');
+}
+
+if (embedBtn && embedModal) {
+  embedBtn.addEventListener('click', openEmbedModal);
+}
+
+if (embedCloseBtn) {
+  embedCloseBtn.addEventListener('click', closeEmbedModal);
+}
+
+if (embedModal) {
+  embedModal.addEventListener('click', (e) => {
+    if (e.target === embedModal) {
+      closeEmbedModal();
+    }
+  });
+}
+
+[embedOptAutofullscreen, embedOptControls, embedOptMuted].forEach((checkbox) => {
+  if (checkbox) {
+    checkbox.addEventListener('change', updateEmbedSnippet);
+  }
+});
+
+if (embedCopyBtn && embedCodeTextarea) {
+  embedCopyBtn.addEventListener('click', async () => {
+    const code = embedCodeTextarea.value;
+    let copied = false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(code);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) {
+      embedCodeTextarea.select();
+      embedCodeTextarea.setSelectionRange(0, code.length);
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      }
+    }
+    showToast(
+      copied ? 'Skopiowano kod iframe do schowka!' : 'Zaznaczono kod — naciśnij Ctrl+C',
+      2200
+    );
+  });
+}
+
+// --- Gamepad Status UI ---
+
+initGamepadListeners((connected, gp) => {
+  if (connected) {
+    showToast(`Podłączono pad: ${(gp.id || 'Gamepad').slice(0, 36)}`, 2400);
+  } else {
+    showToast('Odłączono kontroler', 1800);
+  }
+});
+
+function updateGamepadUI(gp) {
+  if (!gamepadDot || !gamepadName) return;
+  if (gp.connected) {
+    gamepadDot.classList.add('connected');
+    const shortName = gp.primaryName.length > 34 ? `${gp.primaryName.slice(0, 31)}...` : gp.primaryName;
+    gamepadName.textContent = gp.count > 1 ? `${shortName} (+${gp.count - 1})` : shortName;
+    if (gamepadBadge) {
+      gamepadBadge.textContent = gp.hasRumble ? `${gp.mappingLabel} • Wibracje` : gp.mappingLabel;
+      gamepadBadge.classList.add('active');
+    }
+  } else {
+    gamepadDot.classList.remove('connected');
+    gamepadName.textContent = 'Brak podłączonego kontrolera';
+    if (gamepadBadge) {
+      gamepadBadge.textContent = 'Gotowy';
+      gamepadBadge.classList.remove('active');
+    }
+  }
+}
+
+// --- Main Loop ---
+
 let lastTime = performance.now();
 let fpsFrames = 0;
 let fpsTimer = performance.now();
 
 function frameLoop(now) {
-  const dt = Math.min((now - lastTime) / 1000.0, 0.1);
+  const dt = Math.min(Math.max((now - lastTime) / 1000.0, 0.0001), 0.1);
   lastTime = now;
 
-  const gp = pollGamepad();
+  const gp = pollGamepads();
+  updateGamepadUI(gp);
 
   if (game) {
     try {
-      const statusStr = game.update_and_render(
-        dt,
-        mouseDelta.x,
-        mouseDelta.y,
-        mousePos.x,
-        mousePos.y,
-        mousePos.valid,
-        mouseButtons.left,
-        mouseButtons.right,
-        scrollDelta,
-        isPointerLocked,
-        keys.w, keys.s, keys.a, keys.d,
-        keys.space, keys.shift, keys.ctrl, keys.c,
-        keys.escape, keys.p, keys.f, keys.e, keys.q, keys.g, keys.m, keys.f5,
-        keys.enter, keys.up, keys.down, keys.left, keys.right,
-        keys.n, keys.del,
-        keys.digit1, keys.digit2, keys.digit3, keys.digit4, keys.digit5,
-        keys.digit6, keys.digit7, keys.digit8, keys.digit9, keys.digit0,
-        gp.lx, gp.ly, gp.rx, gp.ry, gp.lt, gp.rt,
-        gp.btnSouth, gp.btnEast, gp.btnWest, gp.btnNorth,
-        gp.btnLb, gp.btnRb, gp.btnL3, gp.btnR3,
-        gp.btnStart, gp.btnSelect,
-        gp.dpadUp, gp.dpadDown, gp.dpadLeft, gp.dpadRight,
-        gp.southJust, gp.eastJust, gp.westJust, gp.northJust,
-        gp.lbJust, gp.rbJust, gp.r3Just,
-        gp.startJust, gp.selectJust,
-        gp.dpadUpJust, gp.dpadDownJust, gp.dpadLeftJust, gp.dpadRightJust,
-        gp.rtJust, gp.ltJust,
-      );
+      game.set_gamepad(gp.connected, gp.lx, gp.ly, gp.rx, gp.ry, gp.lt, gp.rt, gp.mask);
 
-      const clipboardText = game.get_clipboard_text();
-      if (clipboardText && clipboardText !== lastWasmClipboardText) {
-        lastWasmClipboardText = clipboardText;
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(clipboardText).catch((error) => {
-            console.warn('Could not write chat text to the clipboard:', error);
-          });
-        }
-      }
+      const wasPlaying = isGameCurrentlyPlaying;
+      const flags = game.step(dt);
 
-      isGameCurrentlyPlaying = statusStr.includes('playing');
+      const playingNow = (flags & FLAG_PLAYING) !== 0;
+      const captureRequested = (flags & FLAG_CAPTURE_MOUSE) !== 0;
+      const releaseRequested = (flags & FLAG_RELEASE_MOUSE) !== 0;
+      const toggleFsRequested = (flags & FLAG_TOGGLE_FULLSCREEN) !== 0;
+      const quitRequested = (flags & FLAG_QUIT_REQUESTED) !== 0;
+      const chatOpen = (flags & FLAG_CHAT_OPEN) !== 0;
+      isTextInputActive = (flags & FLAG_TEXT_INPUT_ACTIVE) !== 0;
+      isGamepadActive = (flags & FLAG_GAMEPAD_ACTIVE) !== 0;
+      const cursorHidden = (flags & FLAG_CURSOR_HIDDEN) !== 0;
+      const hasRumble = (flags & FLAG_HAS_RUMBLE) !== 0;
 
-      // Direct zero-copy pixel buffer blitting from WASM memory
-      if (wasmMemory && sharedImageData && canvasCtx) {
+      isGameCurrentlyPlaying = playingNow;
+
+      // Zero-copy blit for CPU Software fallback (WebGL2 presents directly to <canvas>)
+      if (!usingWebGL && wasmMemory && sharedImageData && canvasCtx) {
         const ptr = game.get_rgba_ptr();
-        const wasmView = new Uint8Array(wasmMemory.buffer, ptr, 960 * 540 * 4);
+        const len = game.get_rgba_len();
+        const wasmView = new Uint8Array(wasmMemory.buffer, ptr, len);
         sharedImageData.data.set(wasmView);
         canvasCtx.putImageData(sharedImageData, 0, 0);
       }
 
-      // Update pointer lock prompt visibility
-      if (isGameCurrentlyPlaying && !isPointerLocked) {
-        pointerlockPrompt.classList.remove('hidden');
-      } else {
-        pointerlockPrompt.classList.add('hidden');
+      audioPlayer.pump(game, wasmMemory);
+
+      if (hasRumble) {
+        triggerRumble(game.rumble_strong(), game.rumble_weak(), game.rumble_duration_ms());
       }
 
-      if (statusStr.includes('release_mouse') && isPointerLocked) {
-        document.exitPointerLock();
+      if (chatOpen) {
+        const clipboardText = game.get_clipboard_text();
+        if (clipboardText && clipboardText !== lastWasmClipboardText) {
+          lastWasmClipboardText = clipboardText;
+          if (navigator.clipboard) {
+            navigator.clipboard.writeText(clipboardText).catch(() => {});
+          }
+        }
       }
+
+      if (toggleFsRequested) {
+        if (isFullscreen()) exitFullscreenCompat();
+        else requestFullscreenCompat(canvasContainer);
+      }
+
+      if (releaseRequested && isPointerLocked) {
+        releasePlayLock();
+      } else if (
+        (captureRequested || (!wasPlaying && playingNow)) &&
+        !isPointerLocked &&
+        !isGamepadActive
+      ) {
+        acquirePlayLock();
+      }
+
+      if (quitRequested && isFullscreen()) {
+        exitFullscreenCompat();
+      }
+
+      canvas.style.cursor = cursorHidden && !isPointerLocked ? 'none' : playingNow ? 'crosshair' : 'default';
+
+      const title = game.frame_title();
+      if (title && title !== lastTitle) {
+        lastTitle = title;
+        document.title = title;
+      }
+
+      updatePointerLockPrompt();
     } catch (err) {
-      console.error("Error in RustCraft WASM game loop:", err);
+      console.error('Error in RustCraft WASM game loop:', err);
     }
   }
 
-  // Reset per-frame deltas
-  mouseDelta.x = 0;
-  mouseDelta.y = 0;
-  scrollDelta = 0;
-
-  // FPS Counter
   fpsFrames++;
   if (now - fpsTimer >= 500) {
     const currentFps = Math.round((fpsFrames * 1000) / (now - fpsTimer));
-    fpsText.textContent = `${currentFps} FPS`;
+    if (fpsText) fpsText.textContent = `${currentFps} FPS`;
     fpsFrames = 0;
     fpsTimer = now;
   }
@@ -406,24 +881,67 @@ function frameLoop(now) {
   requestAnimationFrame(frameLoop);
 }
 
-// Initialize WebAssembly module
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  if (game && isGameCurrentlyPlaying) {
+    game.request_pause();
+  }
+  showToast('Utracono kontekst GPU WebGL2 — czekam na przywrócenie...', 3200);
+});
+
+canvas.addEventListener('webglcontextrestored', () => {
+  showToast('Kontekst WebGL2 przywrócony — odśwież stronę jeśli tekstury zniknęły.', 3200);
+});
+
 async function start() {
   try {
     const wasmExports = await init();
     wasmMemory = wasmExports.memory;
 
-    canvasCtx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-    sharedImageData = canvasCtx.createImageData(960, 540);
+    // DLACZEGO: WebGame::new tworzy WebGL2 na <canvas>; getContext('2d') wolno wywołać tylko jako fallback CPU.
+    game = new WebGame('game-canvas', initialSeed);
+    usingWebGL = game.is_webgl_active();
+    gameWidth = game.get_width();
+    gameHeight = game.get_height();
+    canvas.width = gameWidth;
+    canvas.height = gameHeight;
 
-    game = new WebGame('game-canvas', 1337);
+    if (!usingWebGL) {
+      canvasCtx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+      sharedImageData = canvasCtx.createImageData(gameWidth, gameHeight);
+    }
+
+    if (rendererSubtitle) {
+      const modeText = usingWebGL ? 'WebGL2 GPU (OpenGL ES 3.0)' : 'CPU Software Fallback';
+      rendererSubtitle.textContent = `WASM Web Edition • ${modeText} • Web Audio + Gamepad`;
+    }
+
+    updateFullscreenButtonUI();
     loadingOverlay.classList.remove('active');
+
+    if (window.self !== window.top) {
+      try {
+        window.parent.postMessage(
+          {
+            type: 'rustcraft:ready',
+            renderer: usingWebGL ? 'webgl2' : 'software',
+            width: gameWidth,
+            height: gameHeight,
+          },
+          '*'
+        );
+      } catch {
+        // Ignore restricted parent origin messaging
+      }
+    }
+
     requestAnimationFrame(frameLoop);
   } catch (err) {
     loadingOverlay.innerHTML = `
-      <h2 style="color: #ef4444;">WebAssembly Initialization Error</h2>
-      <p style="color: #fca5a5; max-width: 500px; text-align: center;">${err}</p>
+      <h2 style="color: #ef4444;">Błąd inicjalizacji WebAssembly</h2>
+      <p style="color: #fca5a5; max-width: 520px; text-align: center;">${err}</p>
     `;
-    console.error("WASM initialization failed:", err);
+    console.error('WASM initialization failed:', err);
   }
 }
 

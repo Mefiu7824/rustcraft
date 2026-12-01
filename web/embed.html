@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RustCraft</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="embed-mode">
+  <div class="canvas-container" id="canvas-container">
+    <canvas id="game-canvas" width="960" height="540" tabindex="0"></canvas>
+
+    <div id="embed-controls" class="embed-controls">
+      <button id="mute-btn" class="embed-btn-mini" data-compact="true" type="button" title="Włącz / wyłącz dźwięk">
+        <span>Dźwięk: WŁ</span>
+      </button>
+      <button id="fullscreen-btn" class="embed-btn-mini" data-compact="true" type="button" title="Pełny ekran (F11)">
+        <span>Pełny ekran</span>
+      </button>
+    </div>
+
+    <div id="loading-overlay" class="overlay-screen active">
+      <div class="loader-spinner"></div>
+      <h2>Ładowanie RustCraft...</h2>
+      <p>Inicjalizacja silnika WebAssembly...</p>
+    </div>
+
+    <div id="pointerlock-prompt" class="pointerlock-prompt hidden" role="button" tabindex="0">
+      <div class="prompt-content">
+        <span class="prompt-icon">&#128432;</span>
+        <div class="prompt-text-group">
+          <strong>Kliknij, aby grać</strong>
+          <span id="pointerlock-subtext">Kliknij, aby zablokować mysz i obracać kamerą</span>
+        </div>
+        <span class="prompt-key">Esc &bull; Pauza</span>
+      </div>
+    </div>
+
+    <div id="toast-banner" class="toast-banner hidden"></div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

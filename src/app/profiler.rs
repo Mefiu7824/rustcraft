@@ -143,10 +143,7 @@ impl RustCraftApp {
         }.to_string();
 
         crate::core::profiler_server::ProfilerSnapshot {
-            timestamp_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as u64,
+            timestamp_ms: crate::platform::system::unix_timestamp_millis(),
             fps: cur_profiler.fps,
             frame_time_ms: cur_profiler.total_frame_ms,
             tick_ms: cur_profiler.tick_ms,

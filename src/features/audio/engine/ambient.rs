@@ -160,6 +160,9 @@ impl AudioEngine {
     }
 
     fn tick_sync_audio(&mut self) {
+        if crate::platform::capabilities().is_wasm {
+            return;
+        }
         let (Some(mixer), Some(backend)) = (&mut self.sync_mixer, &mut self.sync_backend) else {
             return;
         };

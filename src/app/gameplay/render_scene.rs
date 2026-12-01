@@ -6,7 +6,6 @@ use crate::core::math::{IVec3, Vec3};
 use crate::core::profiler::FrameProfiler;
 use crate::gameplay::player::GameMode;
 use crate::graphics::camera::Camera;
-use crate::platform::capabilities;
 use crate::world::block::BlockId;
 
 use super::super::{CameraPerspective, RustCraftApp};
@@ -84,8 +83,8 @@ impl RustCraftApp {
         effective_camera.roll += roll;
         self.last_effective_camera = effective_camera.clone();
 
-        // DLACZEGO: Na PS Vita 3D renderuje bezposrednio backend libgxm; color_buffer sluzy wylacznie jako warstwa HUD (alpha=0).
-        if capabilities().uses_hardware_gxm {
+        // DLACZEGO: W trybie direct_gpu_3d (PS Vita GXM / WebGL2) 3D renderuje bezposrednio backend GPU; color_buffer sluzy wylacznie jako warstwa HUD (alpha=0).
+        if self.direct_gpu_3d {
             self.renderer.color_buffer.fill(0);
             if let Some(client) = &self.net_client {
                 let view_proj = self.proj_matrix.mul(&effective_camera.view_matrix());

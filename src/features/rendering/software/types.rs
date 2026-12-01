@@ -62,6 +62,7 @@ pub struct Renderer {
     pub(super) selected_block: u8,
     pub textures: TextureAtlas,
     pub(super) gpu: GpuBridge,
+    pub external_gpu_info: Option<(&'static str, String, String, String)>,
     pub(super) loaded_keys: Vec<(i32, i32)>,
     pub(super) dirty_keys: HashSet<(i32, i32)>,
     pub(super) visible_keys: Vec<(i32, i32)>,

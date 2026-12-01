@@ -1,16 +1,13 @@
 //! 3D GPU precipitation (rain streaks, ground splashes, swaying snowflakes) and lightning bolts.
-//! Matches `features::rendering::software::weather` volume, timing, biome checks, and palette.
-
-#![allow(dead_code)]
 
 use crate::core::math::Vec3;
 use crate::features::world::{LightningStrike, PrecipitationKind, World};
 use crate::graphics::camera::Camera;
 
-use super::entities::EntityBatch;
+use super::EntityQuadSink;
 
-pub(super) fn append_precipitation(
-    batch: &mut EntityBatch,
+pub fn append_precipitation(
+    batch: &mut impl EntityQuadSink,
     world: &World,
     camera: &Camera,
     time: f32,
@@ -106,8 +103,8 @@ pub(super) fn append_precipitation(
     }
 }
 
-pub(super) fn append_lightning_bolts(
-    batch: &mut EntityBatch,
+pub fn append_lightning_bolts(
+    batch: &mut impl EntityQuadSink,
     active_bolts: &[LightningStrike],
     camera: &Camera,
 ) {

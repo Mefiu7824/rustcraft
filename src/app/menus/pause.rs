@@ -9,6 +9,24 @@ use crate::features::player::Camera;
 use crate::features::world::get_save_metadata;
 
 impl RustCraftApp {
+    /// Transitions from active gameplay into the pause menu when the host platform loses focus or pointer lock.
+    pub fn pause_from_platform(&mut self) {
+        if !matches!(self.state, GameState::Playing) || self.chat.is_open {
+            return;
+        }
+        if !self.direct_gpu_3d {
+            self.last_clean_thumbnail = Some(crate::world::storage::capture_thumbnail(
+                self.renderer.pixel_buffer(),
+                self.width,
+                self.height,
+            ));
+        }
+        self.state = GameState::Paused;
+        self.horiz_velocity = crate::core::math::Vec3::zero();
+        self.fly_velocity = crate::core::math::Vec3::zero();
+        crate::log_info!("STATE", "Game paused by platform unlock/blur");
+    }
+
     pub(crate) fn update_and_render_loading(
         &mut self,
         result: Option<WorldLoadResult>,

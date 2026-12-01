@@ -104,15 +104,61 @@ pub fn detect_local_ip() -> String {
     "127.0.0.1".to_string()
 }
 
+/// Returns current Unix epoch timestamp in milliseconds (`js_sys::Date::now()` on WASM).
+pub fn unix_timestamp_millis() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Date::now() as u64
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
+}
+
+/// Returns monotonic elapsed seconds since an arbitrary origin (`performance.now()` on WASM).
+pub fn monotonic_seconds() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .and_then(|w| w.performance())
+            .map(|p| p.now() / 1000.0)
+            .unwrap_or(0.0)
+    }
+    #[cfg(any(
+        target_os = "xbox360",
+        target_os = "xenon",
+        target_arch = "powerpc",
+        feature = "xbox360"
+    ))]
+    {
+        crate::platform::xbox360::get_xbox_elapsed_ms() as f64 / 1000.0
+    }
+    #[cfg(not(any(
+        target_arch = "wasm32",
+        target_os = "xbox360",
+        target_os = "xenon",
+        target_arch = "powerpc",
+        feature = "xbox360"
+    )))]
+    {
+        static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        START.get_or_init(Instant::now).elapsed().as_secs_f64()
+    }
+}
+
 /// Returns elapsed log timestamp in seconds, using Xbox 360 timebase on Xenon/PowerPC targets.
 #[inline]
 pub fn elapsed_log_seconds(start: Option<Instant>) -> f64 {
-    #[cfg(any(target_os = "xbox360", target_os = "xenon", target_arch = "powerpc", feature = "xbox360"))]
+    #[cfg(any(target_arch = "wasm32", target_os = "xbox360", target_os = "xenon", target_arch = "powerpc", feature = "xbox360"))]
     {
         let _ = start;
-        crate::platform::xbox360::get_xbox_elapsed_ms() as f64 / 1000.0
+        monotonic_seconds()
     }
-    #[cfg(not(any(target_os = "xbox360", target_os = "xenon", target_arch = "powerpc", feature = "xbox360")))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "xbox360", target_os = "xenon", target_arch = "powerpc", feature = "xbox360")))]
     {
         start.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0)
     }

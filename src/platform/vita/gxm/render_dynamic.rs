@@ -16,16 +16,16 @@ use crate::graphics::camera::Camera;
 use crate::net::RemotePlayer;
 use crate::world::World;
 
-use super::entities::{
+use crate::features::rendering::gpu_batch::{
     append_arrows, append_block_break_cracks, append_chest_lid, append_clouds,
-    append_dropped_item_3d, append_fishing_bobber, append_item_shadow, append_mob,
-    append_particles, append_tnt, EntityBatch,
+    append_dropped_item_3d, append_fishing_bobber, append_hand_3d, append_item_shadow,
+    append_lightning_bolts, append_mob, append_offhand_3d, append_particles,
+    append_player_model, append_precipitation, append_remote_player, append_tnt,
 };
+use super::entities::EntityBatch;
 use super::ffi::*;
-use super::models::{append_hand_3d, append_offhand_3d, append_player_model, append_remote_player};
 use super::renderer::GxmRenderer;
 use super::types::{now_us, FrameRenderStats, FrameTimingsUs, GxmEntityVertex};
-use super::weather::{append_lightning_bolts, append_precipitation};
 
 pub(super) struct WorldEntitiesInput<'a> {
     pub(super) camera: &'a Camera,

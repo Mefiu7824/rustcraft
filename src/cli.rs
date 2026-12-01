@@ -146,11 +146,8 @@ pub fn parse_connect_addr() -> Option<String> {
 pub fn generate_random_seed() -> u32 {
     let mut buf = [0u8; 4];
     getrandom::getrandom(&mut buf).unwrap_or_else(|_| {
-        let ns = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or(0x1337_1337);
-        buf = ns.to_le_bytes();
+        let fallback = (crate::platform::system::unix_timestamp_millis() as u32) ^ 0x1337_1337;
+        buf = fallback.to_le_bytes();
     });
     u32::from_le_bytes(buf)
 }

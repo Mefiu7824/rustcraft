@@ -14,7 +14,7 @@ use super::raster::shade_and_write_pixel;
 use super::types::Renderer;
 
 impl Renderer {
-    pub(super) fn collect_portal_views(
+    pub fn collect_portal_views(
         &self,
         world: &World,
         camera: &Camera,

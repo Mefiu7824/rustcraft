@@ -384,6 +384,7 @@ impl RustCraftApp {
             dev_logo,
             dev_logo_timer: 0.0,
             menu_fade_timer: 0.0,
+            direct_gpu_3d: caps.uses_hardware_gxm,
             pending_gxm_profiler: None,
         };
         vita_debug_log("[App::new DONE] RustCraftApp constructed successfully.");
@@ -396,5 +397,22 @@ impl RustCraftApp {
             seed
         );
         app
+    }
+
+    /// Enables or disables external direct-to-GPU 3D rendering (used by WebGL2 on WASM).
+    pub fn set_direct_gpu_3d(
+        &mut self,
+        active: bool,
+        backend_id: &'static str,
+        api_name: String,
+        gpu_name: String,
+        driver_name: String,
+    ) {
+        self.direct_gpu_3d = active;
+        self.renderer.external_gpu_info = active.then_some((backend_id, api_name, gpu_name, driver_name));
+        if active && self.settings.render_distance < 8 && crate::platform::capabilities().is_wasm {
+            self.settings.render_distance = 8;
+            self.renderer.render_distance = 8;
+        }
     }
 }

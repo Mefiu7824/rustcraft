@@ -204,7 +204,7 @@ impl RustCraftApp {
         }
 
         if !self.chat.is_open && !chat_was_open && self.controls.is_just_pressed(Action::Pause) {
-            if !crate::platform::capabilities().uses_hardware_gxm {
+            if !self.direct_gpu_3d {
                 self.last_clean_thumbnail = Some(crate::world::storage::capture_thumbnail(
                     self.renderer.pixel_buffer(),
                     self.width,

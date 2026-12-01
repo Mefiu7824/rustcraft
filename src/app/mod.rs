@@ -243,5 +243,6 @@ pub struct RustCraftApp {
     pub dev_logo: Option<DevLogo>,
     pub dev_logo_timer: f32,
     pub menu_fade_timer: f32,
+    pub direct_gpu_3d: bool,
     pub(crate) pending_gxm_profiler: Option<FrameProfiler>,
 }

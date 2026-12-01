@@ -60,7 +60,7 @@ pub use vita::gxm as vita_gxm;
 #[cfg(target_os = "android")]
 pub mod android;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub mod web;
 
 #[cfg(any(

@@ -405,10 +405,7 @@ impl RustCraftApp {
             GameState::MultiplayerMenu => "Multiplayer Menu",
             GameState::MultiplayerConnecting { .. } => "Multiplayer Connecting",
         };
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
+        let now_ms = crate::platform::system::unix_timestamp_millis();
 
         server.set_screenshot(crate::core::profiler_server::ScreenshotData {
             bmp_bytes,
@@ -431,7 +428,7 @@ impl RustCraftApp {
     }
 
     fn handle_profiler_screenshot(&self) {
-        if crate::platform::capabilities().uses_hardware_gxm && self.uses_live_3d_scene() {
+        if self.direct_gpu_3d && self.uses_live_3d_scene() {
             return;
         }
         self.submit_profiler_screenshot(self.renderer.pixel_buffer());

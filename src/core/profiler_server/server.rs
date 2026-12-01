@@ -28,6 +28,9 @@ impl ProfilerServer {
     }
 
     pub fn start(port: u16) -> Result<Self, String> {
+        if !crate::platform::capabilities().supports_profiler_server {
+            return Err("Profiler server is not supported on this platform".to_string());
+        }
         let running = Arc::new(AtomicBool::new(true));
         let screenshot_requested = Arc::new(AtomicBool::new(false));
         let screenshot_counter = Arc::new(AtomicU32::new(0));

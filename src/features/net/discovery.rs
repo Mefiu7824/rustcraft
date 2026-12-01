@@ -1,9 +1,9 @@
 //! Odkrywalność serwerów w sieci lokalnej (LAN) przez rozgłaszanie UDP na porcie `26655`.
 
 use std::net::{SocketAddr, UdpSocket};
-use std::time::{Duration, Instant};
 
 use crate::features::net::protocol::DEFAULT_SERVER_PORT;
+use crate::platform::system::monotonic_seconds;
 
 pub const LAN_DISCOVERY_PORT: u16 = 26655;
 pub const LAN_SERVER_PREFIX: &str = "RUSTCRAFT_LAN_SERVER";
@@ -16,7 +16,7 @@ pub struct DiscoveredServer {
     pub motd: String,
     pub player_count: u32,
     pub max_players: u32,
-    pub last_seen: Instant,
+    pub last_seen: f64,
 }
 
 impl DiscoveredServer {
@@ -30,7 +30,7 @@ pub struct LanDiscoveryHost {
     server_port: u16,
     motd: String,
     max_players: u32,
-    last_broadcast: Instant,
+    last_broadcast: f64,
 }
 
 impl LanDiscoveryHost {
@@ -49,7 +49,7 @@ impl LanDiscoveryHost {
             server_port,
             motd: motd.to_string(),
             max_players,
-            last_broadcast: Instant::now() - Duration::from_secs(5),
+            last_broadcast: monotonic_seconds() - 5.0,
         }
     }
 
@@ -58,8 +58,9 @@ impl LanDiscoveryHost {
             return;
         };
 
-        if self.last_broadcast.elapsed() >= Duration::from_millis(1500) {
-            self.last_broadcast = Instant::now();
+        let now = monotonic_seconds();
+        if now - self.last_broadcast >= 1.5 {
+            self.last_broadcast = now;
             let payload = format!(
                 "{}:{}:{}:{}:{}",
                 LAN_SERVER_PREFIX, self.server_port, self.motd, player_count, self.max_players
@@ -93,7 +94,7 @@ pub struct LanDiscoveryClient {
     socket: Option<UdpSocket>,
     pub servers: Vec<DiscoveredServer>,
     pub is_refreshing: bool,
-    pub last_refresh: Instant,
+    pub last_refresh: f64,
 }
 
 impl Default for LanDiscoveryClient {
@@ -117,7 +118,7 @@ impl LanDiscoveryClient {
             socket,
             servers: Vec::new(),
             is_refreshing: false,
-            last_refresh: Instant::now() - Duration::from_secs(10),
+            last_refresh: monotonic_seconds() - 10.0,
         };
         client.refresh();
         client
@@ -125,7 +126,7 @@ impl LanDiscoveryClient {
 
     pub fn refresh(&mut self) {
         self.is_refreshing = true;
-        self.last_refresh = Instant::now();
+        self.last_refresh = monotonic_seconds();
 
         if let Some(ref s) = self.socket {
             let ping_bytes = LAN_PING_PREFIX.as_bytes();
@@ -135,7 +136,8 @@ impl LanDiscoveryClient {
     }
 
     pub fn update(&mut self) -> &[DiscoveredServer] {
-        if self.is_refreshing && self.last_refresh.elapsed() >= Duration::from_millis(1200) {
+        let now = monotonic_seconds();
+        if self.is_refreshing && now - self.last_refresh >= 1.2 {
             self.is_refreshing = false;
         }
 
@@ -157,7 +159,7 @@ impl LanDiscoveryClient {
                             existing.motd = server.motd;
                             existing.player_count = server.player_count;
                             existing.max_players = server.max_players;
-                            existing.last_seen = Instant::now();
+                            existing.last_seen = monotonic_seconds();
                         } else {
                             self.servers.push(server);
                         }
@@ -168,8 +170,8 @@ impl LanDiscoveryClient {
             }
         }
 
-        self.servers
-            .retain(|s| s.last_seen.elapsed() < Duration::from_secs(6));
+        let prune_now = monotonic_seconds();
+        self.servers.retain(|s| prune_now - s.last_seen < 6.0);
         &self.servers
     }
 }
@@ -207,7 +209,7 @@ pub fn parse_announcement(text: &str, src_addr: SocketAddr) -> Option<Discovered
         motd,
         player_count,
         max_players,
-        last_seen: Instant::now(),
+        last_seen: monotonic_seconds(),
     })
 }
 

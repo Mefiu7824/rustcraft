@@ -359,7 +359,7 @@ impl Renderer {
         self.portal_dirty_keys.clear();
     }
 
-    pub(super) fn chunk_visible(key: (i32, i32), view_proj: &Mat4) -> bool {
+    pub fn chunk_visible(key: (i32, i32), view_proj: &Mat4) -> bool {
         let min_x = key.0 as f32 * CHUNK_SIZE_X as f32;
         let min_y = -16.0;
         let min_z = key.1 as f32 * CHUNK_SIZE_Z as f32;

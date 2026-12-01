@@ -35,7 +35,7 @@ impl RustCraftApp {
             }
             self.renderer.draw_break_progress(self.break_progress);
 
-            if !caps.uses_hardware_gxm && self.camera_perspective == CameraPerspective::FirstPerson {
+            if !self.direct_gpu_3d && self.camera_perspective == CameraPerspective::FirstPerson {
                 let hand_start = collect_profiling.then(std::time::Instant::now);
                 let hand_block: Option<u8> =
                     self.player.inventory.hotbar[self.player.selected_hotbar_slot as usize]
@@ -136,7 +136,7 @@ impl RustCraftApp {
             self.renderer.draw_capture_prompt(true);
         }
 
-        if !caps.uses_hardware_gxm {
+        if !self.direct_gpu_3d {
             self.thumbnail_timer += dt;
             if self.thumbnail_timer >= 0.5 {
                 self.thumbnail_timer = 0.0;
@@ -161,10 +161,8 @@ impl RustCraftApp {
                 .add_error(format!("Failed to create screenshots directory: {}", err));
             return;
         }
-        let elapsed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        let filename = format!("screenshot_{}_{:03}.bmp", elapsed.as_secs(), elapsed.subsec_millis());
+        let ms = crate::platform::system::unix_timestamp_millis();
+        let filename = format!("screenshot_{}_{:03}.bmp", ms / 1000, ms % 1000);
         let file_path = dir.join(&filename);
         let (target_w, target_h) = window_size.unwrap_or((self.width, self.height));
         let bmp = crate::core::profiler_server::encode_bmp_scaled(

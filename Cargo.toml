@@ -66,7 +66,14 @@ web-sys = { version = "0.3", features = [
     "WheelEvent",
     "Performance",
     "console",
-    "AudioContext"
+    "AudioContext",
+    "WebGl2RenderingContext",
+    "WebGlBuffer",
+    "WebGlProgram",
+    "WebGlShader",
+    "WebGlTexture",
+    "WebGlUniformLocation",
+    "WebGlVertexArrayObject"
 ] }
 
 [target.'cfg(windows)'.dependencies]

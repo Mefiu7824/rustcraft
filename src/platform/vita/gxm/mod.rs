@@ -10,7 +10,6 @@ mod ffi_defs;
 mod frustum;
 mod init;
 mod mem;
-mod models;
 mod postfx;
 mod programs;
 mod programs_fx;
@@ -20,7 +19,6 @@ mod render_world;
 mod renderer;
 mod textures;
 mod types;
-mod weather;
 
 pub use render::GxmFrameParams;
 pub use renderer::GxmRenderer;

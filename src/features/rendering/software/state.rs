@@ -35,6 +35,7 @@ impl Renderer {
                 tex
             },
             gpu: GpuBridge::none(),
+            external_gpu_info: None,
             loaded_keys: Vec::with_capacity(128),
             dirty_keys: HashSet::with_capacity(64),
             visible_keys: Vec::with_capacity(128),
@@ -112,8 +113,26 @@ impl Renderer {
         Ok(renderer)
     }
 
+    pub fn set_frame_telemetry(
+        &mut self,
+        draw_calls: u32,
+        tris_rendered: u32,
+        tris_culled: u32,
+        subchunks_rendered: u32,
+        subchunks_culled: u32,
+    ) {
+        self.last_draw_calls = draw_calls;
+        self.last_triangles_rendered = tris_rendered;
+        self.last_triangles_culled = tris_culled;
+        self.last_subchunks_rendered = subchunks_rendered;
+        self.last_subchunks_culled = subchunks_culled;
+    }
+
     pub fn backend_name(&self) -> &'static str {
         if let Some(name) = self.gpu.backend_name() {
+            return name;
+        }
+        if let Some((name, _, _, _)) = &self.external_gpu_info {
             return name;
         }
         let caps = capabilities();
@@ -131,6 +150,9 @@ impl Renderer {
     pub fn renderer_info(&self) -> (String, String, String) {
         if let Some((name, driver, ver)) = self.gpu.gpu_info() {
             return (ver.to_string(), name.to_string(), driver.to_string());
+        }
+        if let Some((_, api_name, gpu_name, driver_name)) = &self.external_gpu_info {
+            return (api_name.clone(), gpu_name.clone(), driver_name.clone());
         }
         let caps = capabilities();
         if caps.is_vita {
