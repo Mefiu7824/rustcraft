@@ -138,7 +138,7 @@ impl GamepadInput {
             GamepadInput::North => input.gp_north_just_pressed,
             GamepadInput::LB => input.gp_lb_just_pressed,
             GamepadInput::RB => input.gp_rb_just_pressed,
-            GamepadInput::L3 => false,
+            GamepadInput::L3 => input.gp_l3_just_pressed,
             GamepadInput::R3 => input.gp_r3_just_pressed,
             GamepadInput::Start => input.gp_start_just_pressed,
             GamepadInput::Select => input.gp_select_just_pressed,

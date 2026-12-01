@@ -171,6 +171,7 @@ pub struct InputState {
     pub gp_north_just_pressed: bool,
     pub gp_lb_just_pressed: bool,
     pub gp_rb_just_pressed: bool,
+    pub gp_l3_just_pressed: bool,
     pub gp_r3_just_pressed: bool,
     pub gp_start_just_pressed: bool,
     pub gp_select_just_pressed: bool,

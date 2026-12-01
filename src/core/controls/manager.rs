@@ -53,7 +53,13 @@ impl ControlsManager {
 
             if !active {
                 let key_allowed = match action {
-                    Action::Pause | Action::Inventory | Action::Save | Action::ToggleFly | Action::ToggleGamemode => true,
+                    Action::Pause
+                    | Action::Inventory
+                    | Action::Save
+                    | Action::ToggleFly
+                    | Action::ToggleGamemode
+                    | Action::Questbook
+                    | Action::WorldMap => true,
                     _ => input.is_mouse_captured,
                 };
                 if key_allowed {

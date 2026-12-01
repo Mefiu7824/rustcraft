@@ -720,6 +720,7 @@ impl Xbox360InputTracker {
             gp_north_just_pressed: y_just,
             gp_lb_just_pressed: lb_just,
             gp_rb_just_pressed: rb_just,
+            gp_l3_just_pressed: false,
             gp_r3_just_pressed: r3_just,
             gp_start_just_pressed: start_just,
             gp_select_just_pressed: back_just,

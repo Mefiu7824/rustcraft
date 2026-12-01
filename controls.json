@@ -41,7 +41,7 @@
   },
   "toggle_gamemode": {
     "keys": ["F4"],
-    "gamepad": ["Select"]
+    "gamepad": []
   },
   "pause": {
     "keys": ["Escape", "P"],
@@ -69,7 +69,7 @@
   },
   "open_chat": {
     "keys": ["T"],
-    "gamepad": []
+    "gamepad": ["DpadRight"]
   },
   "open_command": {
     "keys": ["Slash"],
@@ -82,11 +82,18 @@
   },
   "questbook": {
     "keys": ["J"],
-    "gamepad": []
+    "gamepad": ["DpadLeft"]
   },
   "swap_offhand": {
     "keys": ["F"],
-    "gamepad": []
+    "gamepad": ["DpadDown"]
+  },
+  "world_map": {
+    "keys": ["M"],
+    "gamepad": ["Select"]
+  },
+  "camera_perspective": {
+    "keys": [],
+    "gamepad": ["DpadUp"]
   }
 }
-

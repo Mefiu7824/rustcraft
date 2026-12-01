@@ -230,6 +230,7 @@ pub(super) fn build_input_state(
         gp_north_just_pressed: gp_events.north_just_pressed,
         gp_lb_just_pressed: gp_events.lb_just_pressed,
         gp_rb_just_pressed: gp_events.rb_just_pressed,
+        gp_l3_just_pressed: gp_events.l3_just_pressed,
         gp_r3_just_pressed: gp_events.r3_just_pressed,
         gp_start_just_pressed: gp_events.start_just_pressed,
         gp_select_just_pressed: gp_events.select_just_pressed,

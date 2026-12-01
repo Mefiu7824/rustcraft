@@ -175,6 +175,8 @@ pub fn filter_actions(query: &str, config: &ControlsConfig, _lang: Language) -> 
                 Action::PickBlock => q.contains("wybierz") || q.contains("pick") || q.contains("kolko") || q.contains("srodkowy") || q == "mmb",
                 Action::Questbook => q.contains("quest") || q.contains("zad") || q.contains("ksieg") || q.contains("journal") || q == "j",
                 Action::SwapOffhand => q.contains("druga") || q.contains("reka") || q.contains("offhand") || q.contains("swap") || q == "f",
+                Action::WorldMap => q.contains("mapa") || q.contains("map") || q.contains("swiat") || q == "m",
+                Action::CameraPerspective => q.contains("kamera") || q.contains("widok") || q.contains("camera") || q.contains("perspective") || q.contains("f5"),
             }
         })
         .collect()
