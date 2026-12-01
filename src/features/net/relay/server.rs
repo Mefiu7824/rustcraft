@@ -8,11 +8,13 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use super::crypto::{copy_bidirectional, EncryptedStream};
+use super::crypto::{copy_bidirectional, CloneableStream, EncryptedStream};
 use super::helpers::{
-    parse_invite_code, read_control_line, resolve_addr, validate_room_id, write_control,
-    MAX_CONTROL_LINE, MAX_GUESTS_PER_ROOM, MAX_RELAY_CONNECTIONS, PAIR_TIMEOUT,
+    parse_invite_code, read_control_line, read_control_line_stream, resolve_addr, validate_room_id,
+    write_control, write_control_stream, MAX_CONTROL_LINE, MAX_GUESTS_PER_ROOM,
+    MAX_RELAY_CONNECTIONS, PAIR_TIMEOUT,
 };
+use crate::features::net::websocket::accept_websocket;
 
 type RelayState = Arc<Mutex<HashMap<String, Room>>>;
 
@@ -226,6 +228,33 @@ fn handle_connection(stream: TcpStream, rooms: RelayState) {
     let Ok(command) = read_control_line(&stream) else {
         return;
     };
+    if command.starts_with("GET ") {
+        let Ok(mut ws) = accept_websocket(&command, stream) else {
+            return;
+        };
+        let Ok(ws_cmd) = read_control_line_stream(&mut ws) else {
+            return;
+        };
+        let mut ws_parts = ws_cmd.split_whitespace();
+        match (
+            ws_parts.next(),
+            ws_parts.next(),
+            ws_parts.next(),
+            ws_parts.next(),
+        ) {
+            (Some("JOIN"), Some(room_id), None, None) => {
+                if validate_room_id(room_id).is_err() {
+                    let _ = write_control_stream(&mut ws, "ERR invalid room code\n");
+                    return;
+                }
+                handle_guest_stream(ws, rooms, room_id.to_string());
+            }
+            _ => {
+                let _ = write_control_stream(&mut ws, "ERR invalid websocket request\n");
+            }
+        }
+        return;
+    }
     let mut parts = command.split_whitespace();
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some("HOST"), Some(room_id), None, None) => {
@@ -240,7 +269,7 @@ fn handle_connection(stream: TcpStream, rooms: RelayState) {
                 let _ = write_control(&stream, "ERR invalid room code\n");
                 return;
             }
-            handle_guest(stream, rooms, room_id.to_string());
+            handle_guest_stream(stream, rooms, room_id.to_string());
         }
         (Some("DATA"), Some(room_id), Some(session), None) => {
             let Ok(session_id) = session.parse::<u64>() else {
@@ -333,18 +362,18 @@ fn handle_host(mut stream: TcpStream, rooms: RelayState, room_code: String) {
     }
 }
 
-fn handle_guest(mut guest: TcpStream, rooms: RelayState, room_code: String) {
+fn handle_guest_stream<S: CloneableStream>(mut guest: S, rooms: RelayState, room_code: String) {
     let (session_id, receiver) = {
         let Ok(mut rooms) = rooms.lock() else {
-            let _ = write_control(&guest, "ERR relay unavailable\n");
+            let _ = write_control_stream(&mut guest, "ERR relay unavailable\n");
             return;
         };
         let Some(room) = rooms.get_mut(&room_code) else {
-            let _ = write_control(&guest, "ERR host is not online\n");
+            let _ = write_control_stream(&mut guest, "ERR host is not online\n");
             return;
         };
         if room.guest_count >= MAX_GUESTS_PER_ROOM {
-            let _ = write_control(&guest, "ERR room is full\n");
+            let _ = write_control_stream(&mut guest, "ERR room is full\n");
             return;
         }
         let session_id = room.next_session;
@@ -355,7 +384,7 @@ fn handle_guest(mut guest: TcpStream, rooms: RelayState, room_code: String) {
         if room.control.send(session_id).is_err() {
             room.pending.remove(&session_id);
             room.guest_count -= 1;
-            let _ = write_control(&guest, "ERR host disconnected\n");
+            let _ = write_control_stream(&mut guest, "ERR host disconnected\n");
             return;
         }
         (session_id, receiver)
@@ -363,14 +392,15 @@ fn handle_guest(mut guest: TcpStream, rooms: RelayState, room_code: String) {
 
     let Ok(mut host) = receiver.recv_timeout(PAIR_TIMEOUT) else {
         remove_pending_guest(&rooms, &room_code, session_id);
-        let _ = write_control(&guest, "ERR host did not accept the connection\n");
+        let _ = write_control_stream(&mut guest, "ERR host did not accept the connection\n");
         return;
     };
 
-    if write_control(&guest, &format!("READY {session_id}\n")).is_err() {
+    if write_control_stream(&mut guest, &format!("READY {session_id}\n")).is_err() {
         remove_guest(&rooms, &room_code);
         return;
     }
+    let _ = guest.set_read_timeout(None);
     let _ = guest.set_nodelay(true);
     let _ = host.set_nodelay(true);
     let _ = copy_bidirectional(&mut guest, &mut host);

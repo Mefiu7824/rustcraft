@@ -7,6 +7,7 @@ pub mod protocol;
 pub mod relay;
 pub mod server;
 pub mod server_log;
+pub mod websocket;
 
 pub use client::{NetworkClient, NetworkEvent, RemotePlayer};
 pub use discovery::{DiscoveredServer, LanDiscoveryClient, LanDiscoveryHost, LAN_DISCOVERY_PORT};

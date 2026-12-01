@@ -170,14 +170,14 @@ impl RustCraftApp {
         _input: &InputState,
         out: &mut AppOutput,
     ) {
-        let (server_addr, start_time) = match &self.state {
+        let (server_addr, start_time_secs) = match &self.state {
             GameState::MultiplayerConnecting {
                 server_addr,
-                start_time,
-            } => (server_addr.clone(), *start_time),
+                start_time_secs,
+            } => (server_addr.clone(), *start_time_secs),
             _ => unreachable!(),
         };
-        if start_time.elapsed() > std::time::Duration::from_secs(6) {
+        if (crate::platform::system::monotonic_seconds() - start_time_secs) > 10.0 {
             let was_hosting = self.is_hosting_multiplayer;
             let error = "Connection timed out (no response from server)";
             self.multiplayer_status = Some(error.to_string());

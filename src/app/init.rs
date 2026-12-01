@@ -412,9 +412,5 @@ impl RustCraftApp {
     ) {
         self.direct_gpu_3d = active;
         self.renderer.external_gpu_info = active.then_some((backend_id, api_name, gpu_name, driver_name));
-        if active && self.settings.render_distance < 8 && crate::platform::capabilities().is_wasm {
-            self.settings.render_distance = 8;
-            self.renderer.render_distance = 8;
-        }
     }
 }

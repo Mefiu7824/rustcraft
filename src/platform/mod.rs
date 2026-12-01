@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod clipboard;
 pub mod gpu_bridge;
+pub mod net;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ota;
 pub mod storage;

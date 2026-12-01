@@ -473,6 +473,10 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && code === 'KeyV' && isTextInputActive) {
+    // Let browser fire the native `paste` event for Multiplayer/CreateWorld text inputs
+    return;
+  }
 
   if (code === 'F11') {
     e.preventDefault();
@@ -499,6 +503,15 @@ window.addEventListener('keyup', (e) => {
   if (!game || isAnyModalOpen()) return;
   const code = e.code || '';
   game.on_key_event(code, e.key || '', false, e.ctrlKey, e.altKey, e.metaKey);
+});
+
+window.addEventListener('paste', (e) => {
+  if (!game || !isTextInputActive || isAnyModalOpen()) return;
+  const text = e.clipboardData ? e.clipboardData.getData('text') : '';
+  if (text) {
+    e.preventDefault();
+    game.paste_text(text);
+  }
 });
 
 // --- Mouse & Pointer Lock Listeners ---

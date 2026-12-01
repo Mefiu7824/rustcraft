@@ -110,6 +110,8 @@ Once hosted, the invite is copied to clipboard where supported and posted in cha
 
 **Security:** Relay traffic is end-to-end encrypted with ChaCha20-Poly1305 using a secret contained only in the invite link; direct TCP connections without `relay://` remain unencrypted.
 
+**Browser (WebAssembly) Guests via WebSocket:** `rustcraft-server --relay-server` automatically accepts RFC 6455 WebSocket connections on the same port (`26657`) alongside raw TCP, enabling browser players to join native PC/Android/PS Vita hosts using `relay://...` or `wss://...` invites with identical ChaCha20-Poly1305 E2E encryption. On HTTPS pages (such as GitHub Pages), place a TLS reverse proxy (e.g. Caddy or Nginx) in front of the relay port so `wss://relay.rustcraft.dsh.yt` forwards WebSocket upgrades to `127.0.0.1:26657`.
+
 ---
 
 ## 3. Requirements

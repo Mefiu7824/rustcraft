@@ -95,7 +95,7 @@ impl RustCraftApp {
                 self.net_client = Some(client);
                 self.state = GameState::MultiplayerConnecting {
                     server_addr: display_addr.clone(),
-                    start_time: std::time::Instant::now(),
+                    start_time_secs: crate::platform::system::monotonic_seconds(),
                 };
                 crate::log_info!(
                     "NETWORK",
@@ -134,6 +134,12 @@ impl RustCraftApp {
     }
 
     pub fn start_host_multiplayer(&mut self) -> Result<(), String> {
+        if !crate::platform::capabilities().supports_lan_host {
+            return Err(
+                "Hosting is unavailable in browser builds; join via relay:// or wss:// invite"
+                    .to_string(),
+            );
+        }
         if self.is_multiplayer || self.embedded_server.is_some() {
             return Err("This world is already in a multiplayer session".to_string());
         }
@@ -176,7 +182,7 @@ impl RustCraftApp {
         self.multiplayer_is_connecting = true;
         self.state = GameState::MultiplayerConnecting {
             server_addr,
-            start_time: std::time::Instant::now(),
+            start_time_secs: crate::platform::system::monotonic_seconds(),
         };
         Ok(())
     }
@@ -192,20 +198,20 @@ impl RustCraftApp {
     pub fn sync_server_mods(&mut self, mods: Vec<ModSyncEntry>) -> usize {
         let mut installed_count = 0;
         let mods_dir = std::path::Path::new("mods");
-        let _ = std::fs::create_dir_all(mods_dir);
 
         for m in &mods {
             let mod_dir = mods_dir.join(&m.mod_id);
-            let _ = std::fs::create_dir_all(&mod_dir);
             let manifest_path = mod_dir.join("mod.json");
 
-            let needs_write = match std::fs::read_to_string(&manifest_path) {
+            let needs_write = match crate::platform::storage::read_to_string(&manifest_path) {
                 Ok(existing) => existing != m.content,
                 Err(_) => true,
             };
 
             if needs_write {
-                if let Err(err) = std::fs::write(&manifest_path, &m.content) {
+                if let Err(err) =
+                    crate::platform::storage::write_file(&manifest_path, m.content.as_bytes())
+                {
                     crate::log_error!(
                         "MODS",
                         "Failed to save downloaded mod '{}': {}",

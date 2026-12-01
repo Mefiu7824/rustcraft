@@ -74,7 +74,7 @@ pub enum GameState {
     /// Actively connecting to a multiplayer server.
     MultiplayerConnecting {
         server_addr: String,
-        start_time: std::time::Instant,
+        start_time_secs: f64,
     },
     /// Interactive fullscreen WorldMap viewer.
     WorldMap,

@@ -1,0 +1,69 @@
+//! Cross-platform non-blocking network byte stream (`NetStream`).
+//! Uses TCP (`TcpStream` / `connect_guest`) on native targets and WebSocket (`WebNetStream`) on `wasm32`.
+
+use std::io::{self, Read, Write};
+
+#[cfg(not(target_arch = "wasm32"))]
+use std::net::{TcpStream, ToSocketAddrs};
+
+/// Unified non-blocking client stream hiding native TCP vs. browser WebSocket transport.
+pub struct NetStream {
+    #[cfg(not(target_arch = "wasm32"))]
+    inner: TcpStream,
+    #[cfg(target_arch = "wasm32")]
+    inner: super::web::net::WebNetStream,
+}
+
+impl NetStream {
+    pub fn connect(addr_str: &str) -> Result<Self, String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            Ok(Self {
+                inner: super::web::net::WebNetStream::connect(addr_str)?,
+            })
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let stream = if let Some(invite) = addr_str.strip_prefix("relay://") {
+                let (relay_addr, room_code) = invite.rsplit_once('/').ok_or_else(|| {
+                    "Relay address must be relay://host:port/invitation-code".to_string()
+                })?;
+                crate::features::net::relay::connect_guest(relay_addr, room_code)?
+            } else {
+                let addr = addr_str
+                    .to_socket_addrs()
+                    .map_err(|e| format!("Invalid server address '{}': {}", addr_str, e))?
+                    .next()
+                    .ok_or_else(|| format!("Could not resolve address '{}'", addr_str))?;
+
+                TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(4))
+                    .map_err(|e| format!("Failed to connect to {}: {}", addr, e))?
+            };
+
+            stream
+                .set_nonblocking(true)
+                .map_err(|error| format!("Could not configure non-blocking socket: {error}"))?;
+            stream
+                .set_nodelay(true)
+                .map_err(|error| format!("Could not enable TCP_NODELAY: {error}"))?;
+
+            Ok(Self { inner: stream })
+        }
+    }
+}
+
+impl Read for NetStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.inner.read(buf)
+    }
+}
+
+impl Write for NetStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}

@@ -174,6 +174,14 @@ impl WebInputState {
         }
     }
 
+    pub fn push_pasted_text(&mut self, text: &str) {
+        for ch in text.chars() {
+            if !ch.is_control() {
+                self.typed_chars.push(ch);
+            }
+        }
+    }
+
     fn sync_modifier_aggregates(&mut self) {
         let shift = self.keys_down.contains(&KeyCode::LeftShift)
             || self.keys_down.contains(&KeyCode::RightShift);

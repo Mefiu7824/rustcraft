@@ -73,7 +73,13 @@ web-sys = { version = "0.3", features = [
     "WebGlShader",
     "WebGlTexture",
     "WebGlUniformLocation",
-    "WebGlVertexArrayObject"
+    "WebGlVertexArrayObject",
+    "WebSocket",
+    "BinaryType",
+    "MessageEvent",
+    "CloseEvent",
+    "ErrorEvent",
+    "Location"
 ] }
 
 [target.'cfg(windows)'.dependencies]

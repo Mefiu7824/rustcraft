@@ -2,6 +2,7 @@
 
 pub mod gamepad;
 pub mod input;
+pub mod net;
 pub mod storage;
 pub mod webgl;
 
@@ -309,6 +310,15 @@ impl WebGame {
 
     pub fn paste_chat_text(&mut self, text: String) {
         self.app.chat.paste_clipboard_text(&text);
+    }
+
+    pub fn paste_text(&mut self, text: String) {
+        crate::platform::clipboard::set_clipboard(&text);
+        if self.app.chat.is_open {
+            self.app.chat.paste_clipboard_text(&text);
+        } else {
+            self.input.push_pasted_text(&text);
+        }
     }
 
     pub fn set_clipboard_text(&mut self, text: String) {

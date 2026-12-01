@@ -244,7 +244,8 @@ impl RustCraftApp {
             .map(|_| self.network_world_snapshot());
 
         if let Some(client) = &mut self.net_client {
-            if client.last_move_sent.elapsed() >= std::time::Duration::from_millis(50) {
+            let now = crate::platform::system::monotonic_seconds();
+            if (now - client.last_move_sent) >= 0.05 {
                 client.send_position(
                     self.camera.position,
                     self.camera.yaw,
@@ -252,7 +253,7 @@ impl RustCraftApp {
                     self.crouch_toggled,
                     self.sprint_toggled,
                 );
-                client.last_move_sent = std::time::Instant::now();
+                client.last_move_sent = now;
             }
             let mut events = std::mem::take(&mut self.pending_network_events);
             events.extend(client.update(dt));

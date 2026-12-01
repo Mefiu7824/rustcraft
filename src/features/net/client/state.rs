@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Instant;
 
 use crate::core::math::Vec3;
 use crate::features::entities::{MobKind, MobManager};
 use crate::features::net::protocol::*;
+use crate::platform::net::NetStream;
+use crate::platform::system::monotonic_seconds;
 
 #[derive(Clone, Debug)]
 pub struct RemotePlayer {
@@ -88,7 +88,7 @@ pub enum NetworkEvent {
 }
 
 pub struct NetworkClient {
-    pub(super) stream: TcpStream,
+    pub(super) stream: NetStream,
     pub(super) rx_buffer: Vec<u8>,
     pub(super) tx_buffer: Vec<u8>,
     pub(super) tx_offset: usize,
@@ -99,37 +99,17 @@ pub struct NetworkClient {
     pub player_list: Vec<PlayerInfo>,
     pub is_connected: bool,
     pub disconnect_reason: Option<String>,
-    pub last_move_sent: Instant,
+    pub last_move_sent: f64,
     pub ping_ms: u32,
-    pub(super) last_mob_snapshot_sent: Instant,
-    pub(super) last_world_snapshot_sent: Instant,
-    pub(super) last_player_data_sent: Instant,
+    pub(super) last_mob_snapshot_sent: f64,
+    pub(super) last_world_snapshot_sent: f64,
+    pub(super) last_player_data_sent: f64,
 }
 
 impl NetworkClient {
     pub fn connect(server_addr_str: &str, nickname: &str) -> Result<Self, String> {
-        let stream = if let Some(invite) = server_addr_str.strip_prefix("relay://") {
-            let (relay_addr, room_code) = invite.rsplit_once('/').ok_or_else(|| {
-                "Relay address must be relay://host:port/invitation-code".to_string()
-            })?;
-            crate::features::net::relay::connect_guest(relay_addr, room_code)?
-        } else {
-            let addr = server_addr_str
-                .to_socket_addrs()
-                .map_err(|e| format!("Invalid server address '{}': {}", server_addr_str, e))?
-                .next()
-                .ok_or_else(|| format!("Could not resolve address '{}'", server_addr_str))?;
-
-            TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(4))
-                .map_err(|e| format!("Failed to connect to {}: {}", addr, e))?
-        };
-
-        stream
-            .set_nonblocking(true)
-            .map_err(|error| format!("Could not configure non-blocking socket: {error}"))?;
-        stream
-            .set_nodelay(true)
-            .map_err(|error| format!("Could not enable TCP_NODELAY: {error}"))?;
+        let stream = NetStream::connect(server_addr_str)?;
+        let now = monotonic_seconds();
 
         let mut client = Self {
             stream,
@@ -143,11 +123,11 @@ impl NetworkClient {
             player_list: Vec::new(),
             is_connected: false,
             disconnect_reason: None,
-            last_move_sent: Instant::now(),
+            last_move_sent: now,
             ping_ms: 0,
-            last_mob_snapshot_sent: Instant::now(),
-            last_world_snapshot_sent: Instant::now(),
-            last_player_data_sent: Instant::now(),
+            last_mob_snapshot_sent: now,
+            last_world_snapshot_sent: now,
+            last_player_data_sent: now,
         };
 
         let handshake = ClientPacket::Handshake {
@@ -239,13 +219,12 @@ impl NetworkClient {
     }
 
     pub fn send_player_data(&mut self, data: PlayerData, force: bool) {
-        if !self.is_connected
-            || (!force && self.last_player_data_sent.elapsed() < std::time::Duration::from_secs(1))
-        {
+        let now = monotonic_seconds();
+        if !self.is_connected || (!force && (now - self.last_player_data_sent) < 1.0) {
             return;
         }
         match self.send_packet(&ClientPacket::PlayerData { data }) {
-            Ok(()) => self.last_player_data_sent = Instant::now(),
+            Ok(()) => self.last_player_data_sent = now,
             Err(error) => {
                 crate::log_warn!("NETWORK", "Failed to send player data: {}", error);
             }
@@ -292,10 +271,10 @@ impl NetworkClient {
     }
 
     fn send_mob_snapshot_with_force(&mut self, mob_manager: &MobManager, force: bool) {
+        let now = monotonic_seconds();
         if !self.is_connected
             || self.local_id != self.mob_authority_id
-            || (!force
-                && self.last_mob_snapshot_sent.elapsed() < std::time::Duration::from_millis(100))
+            || (!force && (now - self.last_mob_snapshot_sent) < 0.1)
         {
             return;
         }
@@ -303,7 +282,7 @@ impl NetworkClient {
             mobs: mob_manager.network_snapshot(),
         };
         match self.send_packet(&packet) {
-            Ok(()) => self.last_mob_snapshot_sent = Instant::now(),
+            Ok(()) => self.last_mob_snapshot_sent = now,
             Err(error) => {
                 crate::log_warn!("NETWORK", "Failed to send mob snapshot: {}", error);
             }
@@ -314,8 +293,9 @@ impl NetworkClient {
         if !self.can_send_world_snapshot() {
             return;
         }
+        let now = monotonic_seconds();
         match self.send_packet(&ClientPacket::WorldSnapshot { snapshot }) {
-            Ok(()) => self.last_world_snapshot_sent = Instant::now(),
+            Ok(()) => self.last_world_snapshot_sent = now,
             Err(error) => {
                 crate::log_warn!("NETWORK", "Failed to send world snapshot: {}", error);
             }
@@ -325,7 +305,7 @@ impl NetworkClient {
     pub fn can_send_world_snapshot(&self) -> bool {
         self.is_connected
             && self.local_id == self.mob_authority_id
-            && self.last_world_snapshot_sent.elapsed() >= std::time::Duration::from_millis(100)
+            && (monotonic_seconds() - self.last_world_snapshot_sent) >= 0.1
     }
 
     pub fn disconnect(&mut self) {

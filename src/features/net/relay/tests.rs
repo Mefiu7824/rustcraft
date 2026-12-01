@@ -59,3 +59,86 @@ fn relay_pairs_guest_stream_with_host_tunnel() {
     drop(tunnel);
     drop(relay);
 }
+
+#[test]
+fn relay_pairs_websocket_guest_with_host_tunnel() {
+    use super::super::relay::crypto::RelayCipher;
+
+    let relay = RelayServer::bind("127.0.0.1:0").unwrap();
+    let relay_addr = relay.local_addr();
+    let room_code = generate_room_code().unwrap();
+    let (room_id, secret) = parse_invite_code(&room_code).unwrap();
+
+    let host_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host_addr = host_listener.local_addr().unwrap();
+    let host_worker = thread::spawn(move || {
+        let (mut local, _) = host_listener.accept().unwrap();
+        let mut request = [0u8; 7];
+        local.read_exact(&mut request).unwrap();
+        assert_eq!(&request, b"ws-ping");
+        local.write_all(b"ws-pong").unwrap();
+    });
+
+    let tunnel =
+        ReverseTunnelHost::connect(&relay_addr.to_string(), room_code, host_addr).unwrap();
+
+    let mut ws = TcpStream::connect(relay_addr).unwrap();
+    ws.write_all(
+        b"GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+    )
+    .unwrap();
+    let mut http_resp = Vec::new();
+    let mut b = [0u8; 1];
+    while !http_resp.ends_with(b"\r\n\r\n") {
+        ws.read_exact(&mut b).unwrap();
+        http_resp.push(b[0]);
+    }
+    assert!(String::from_utf8(http_resp)
+        .unwrap()
+        .contains("101 Switching Protocols"));
+
+    let send_ws_masked = |stream: &mut TcpStream, payload: &[u8]| {
+        let mask = [0x12, 0x34, 0x56, 0x78];
+        let mut frame = vec![0x82, 0x80 | payload.len() as u8];
+        frame.extend_from_slice(&mask);
+        for (i, &byte) in payload.iter().enumerate() {
+            frame.push(byte ^ mask[i & 3]);
+        }
+        stream.write_all(&frame).unwrap();
+    };
+    let read_ws_server = |stream: &mut TcpStream| -> Vec<u8> {
+        let mut hdr = [0u8; 2];
+        stream.read_exact(&mut hdr).unwrap();
+        let len = (hdr[1] & 0x7F) as usize;
+        let mut data = vec![0u8; len];
+        stream.read_exact(&mut data).unwrap();
+        data
+    };
+
+    send_ws_masked(&mut ws, format!("JOIN {room_id}\n").as_bytes());
+    let ready_bytes = read_ws_server(&mut ws);
+    let ready_str = String::from_utf8(ready_bytes).unwrap();
+    let session_id: u64 = ready_str
+        .trim()
+        .strip_prefix("READY ")
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    let mut cipher = RelayCipher::new(secret, session_id, false);
+    let encrypted_ping = cipher.encrypt_chunk(b"ws-ping").unwrap();
+    send_ws_masked(&mut ws, &encrypted_ping);
+
+    let mut raw_in = Vec::new();
+    let mut plain_out = Vec::new();
+    while plain_out.len() < 7 {
+        raw_in.extend_from_slice(&read_ws_server(&mut ws));
+        cipher.decrypt_available(&mut raw_in, &mut plain_out).unwrap();
+    }
+    assert_eq!(&plain_out[..7], b"ws-pong");
+
+    host_worker.join().unwrap();
+    drop(ws);
+    drop(tunnel);
+    drop(relay);
+}
