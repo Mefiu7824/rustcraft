@@ -184,7 +184,9 @@ pub fn run_desktop_app() {
         let out = app.update_and_render(dt, &input);
 
         if let Some(r) = out.rumble_request {
-            gamepad_mgr.rumble(r.strong, r.weak, r.duration_ms);
+            if app.settings.vibration {
+                gamepad_mgr.rumble(r.strong, r.weak, r.duration_ms);
+            }
         }
         if let Some(visible) = out.cursor_visible {
             if !mouse_capture.is_captured() {
@@ -266,6 +268,7 @@ fn print_controls_banner() {
     println!("  L3 (Left Stick) - Sprint");
     println!("  R3 (Right Stick)- Flight mode");
     println!("  Start           - Pause");
-    println!("  Select / Back   - Toggle GameMode (Survival/Creative)");
-    println!("  D-Pad           - Menu & inventory navigation");
+    println!("  Select / Back   - World Map");
+    println!("  D-Pad Up / Down - Camera perspective / Swap offhand");
+    println!("  D-Pad Left/Right- Questbook / Open chat");
 }
