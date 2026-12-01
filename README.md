@@ -43,8 +43,8 @@ See the [modding guide](MODDING_GUIDE.md), [porting guide](PORTING_GUIDE.md), [a
 | **Windows (x86_64)** | `x86_64-pc-windows-gnu` | Software CPU / WGPU (DX12 / Vulkan) | `./scripts/compile-windows.sh` / `./scripts/compile_windows_pioza.sh` |
 | **Windows (32-bit x86 / i686)** | `i686-pc-windows-gnu` | Software CPU / WGPU | `./scripts/build_windows_32.sh` |
 | **Windows (ARM64 / AArch64)** | `aarch64-pc-windows-msvc` | Software CPU / WGPU | `./scripts/build_windows_arm64.sh` |
-| **Android (ARM64 / ARMv7 / x86_64)** | `aarch64-linux-android` | ANativeWindow (Software / Rayon / WGPU) | `./scripts/build_android.sh` |
-| **PlayStation Vita** | `armv7-sony-vita-newlibeabihf` | Bare-Metal GXM GPU (SGX543MP4) | `./scripts/build_vita.sh` (`./scripts/build_vita_debug.sh`) |
+| **Android (ARM64 / ARMv7 / x86_64)** | `aarch64-linux-android` | ANativeWindow (Software / Rayon / WGPU) | `./scripts/build_android.sh` / `./scripts/ota_android.sh` |
+| **PlayStation Vita** | `armv7-sony-vita-newlibeabihf` | Bare-Metal GXM GPU (SGX543MP4) | `./scripts/build_vita.sh` / `./scripts/ota_vita.sh` |
 | **macOS (Apple Silicon & Intel)** | `aarch64` / `x86_64-apple-darwin` | Software CPU / Metal (WGPU) | `./scripts/build_macos.sh` |
 | **WebAssembly** | `wasm32-unknown-unknown` | Single-threaded Software CPU (Canvas) | `./scripts/build_web.sh` |
 | **Xbox 360 (Legacy Homebrew XEX2)** | `powerpc-unknown-linux-gnu` | Direct VRAM Framebuffer (720p HD) | `./scripts/build_xbox360.sh` *(unmaintained legacy)* |
@@ -79,6 +79,8 @@ RustCraft strictly isolates all platform/OS/GPU `#[cfg]` code inside `src/platfo
   Panic handler capturing thread state, stack backtraces, telemetry, logger breadcrumbs, and optional Sentry upload (`--sentry-dsn <DSN>` or `SENTRY_DSN`).
 * **Multiplayer Networking (`src/features/net/`, `src/bin/rustcraft-server.rs`)**:
   TCP client-server synchronization, entity interpolation, UDP LAN discovery, and encrypted CG-NAT relay hosting.
+* **Wi-Fi / HTTP OTA Auto-Updater (`src/platform/ota/`, `src/platform/vita/updater.rs`, `RustCraftUpdater.java`)**:
+  Zero-config startup self-patcher for **PlayStation Vita** and **Android** with UDP LAN auto-discovery (`port 26657`), HTTP streaming (`port 26658`), `SHA-256` + binary header verification (`SCE\0` / `\x7FELF`), `.bak` rollback protection, and voxel-styled 3D progress UI.
 * **CLI Argument Parser (`src/cli.rs`)**:
   Parses `--renderer software|vulkan`, `--seed <NUMBER>`, `--profiler`, `--autotest`, `-log`, `--server`, `--relay-server`, `--relay-port <PORT>`, `--port <PORT>`, `--connect <ADDR>`, `--sentry-dsn <DSN>`, `--no-sentry`, `--crash-test`, and `--help`.
 
@@ -193,6 +195,36 @@ tar -xzf rustcraft-server-x86_64-unknown-linux-gnu.tar.gz
 ./scripts/build_web.sh               # web/ WASM output (serve via HTTP)
 ./scripts/build_xbox360.sh           # Legacy Xbox 360 XEX2 / ZIP
 ```
+
+### Wi-Fi / HTTP Over-The-Air (OTA) Auto-Updater (PS Vita & Android)
+Once a base `RustCraft.vpk` or `RustCraft.apk` is installed on a device, RustCraft can automatically patch its own executable and `mods/` over Wi-Fi on startup — eliminating manual USB transfers, VitaShell installs, and Android Package Installer prompts:
+
+* **How it works**:
+  1. On launch, the client sends a fast UDP broadcast ping (`port 26657`, ~450 ms timeout when offline) to discover `scripts/dev_update_server.py` on your PC, with fallback to a custom HTTP URL in `updater.txt` or the last known server IP.
+  2. Fetches `/manifest.txt` (`port 26658`) and compares the remote `SHA-256` against the installed binary (`app0:eboot.bin` on PS Vita; `codeCacheDir/ota/librustcraft_<sha>.so` or base APK `librustcraft.so` on Android).
+  3. **PS Vita**: Renders a voxel progress screen via `VitaDisplay`, streams the new `eboot.bin` to `ux0:data/rustcraft/update/eboot.bin.new`, verifies size + `SHA-256` + `SCE\0` FSELF magic, and hands execution to `app0:updater.bin` (`vita/updater/main.c`), which unmounts `app0:`, performs a `.bak` rollback-safe swap of `ux0:app/RUSTCRAFT/eboot.bin`, and relaunches the game. Hold **`[L]`** or **`[O]`** at boot to skip.
+  4. **Android**: Runs asynchronously before `System.load()`, downloads and verifies `\x7FELF` + `SHA-256` into `codeCacheDir/ota/`, marks the `.so` read-only (Android 14+ / API 34 W^X compliant), and loads the new native engine directly in the same launch (automatically clearing stale OTA patches whenever a newer base `.apk` is installed via `adb install -r`).
+
+* **Daily iteration workflow**:
+  ```bash
+  # 1. One-command build + OTA server (builds full .vpk/.apk on first run, then fast binary-only patches):
+  ./scripts/ota_vita.sh          # flags: --vpk, --debug, --profiler
+  ./scripts/ota_android.sh       # flags: --apk
+
+  # Or keep the OTA server running in one terminal while running fast binary-only builds in another:
+  ./scripts/serve_updates.sh     # add --with-soundtracks to also sync 43 MB soundtracks/
+  ./scripts/build_vita.sh --fast
+  ./scripts/build_android.sh --fast
+  ```
+
+* **Custom remote HTTP URL / static hosting (outside LAN)**:
+  ```bash
+  # Export a static OTA directory (manifest.txt, vita/eboot.bin, android/librustcraft.so, assets.zip):
+  python3 scripts/dev_update_server.py --export-dir dist/ota
+  ```
+  To point a device to a fixed HTTP server (or disable OTA with `enabled=false`), create `updater.txt`:
+  * **PS Vita**: `ux0:data/rustcraft/updater.txt` (e.g. `url=http://192.168.1.50:26658`)
+  * **Android**: `/sdcard/Android/data/com.rustcraft.game/files/updater.txt` (an `updater.txt.example` template is created automatically on first launch)
 
 ---
 
@@ -309,19 +341,19 @@ rustcraft/
 ├── build.rs                           # Cross-target link setup & PS Vita Cg→GXP shader compilation
 ├── ARCHITECTURE.md / MODDING_GUIDE.md / PORTING_GUIDE.md / LLM_GUIDE.md / AGENTS.md
 ├── locales/                           # Embedded i18n JSON dictionaries (en.json, pl.json)
-├── scripts/                           # Cross-builds, compile_*_pioza.sh, build_server.sh, sync_locales.py
-├── vita/                              # PS Vita Cg shaders (12 files) & LiveArea/param.sfo assets
+├── scripts/                           # Cross-builds, ota_vita.sh, ota_android.sh, dev_update_server.py
+├── vita/                              # PS Vita Cg shaders (12 files), updater/main.c & LiveArea assets
 └── src/
     ├── lib.rs, main.rs, cli.rs        # Crate root, native entrypoint, CLI parser
     ├── bin/rustcraft-server.rs        # Headless dedicated server & CG-NAT relay binary
     ├── core/                          # Zero-platform-#[cfg] core modules (27 files, 4,709 LOC)
     │   ├── math.rs, noise.rs, coords.rs, events.rs, i18n.rs, logger.rs, build_info.rs
     │   ├── controls/, settings/, crash_reporter/, profiler.rs, profiler_server/
-    ├── platform/                      # All OS/console/GPU #[cfg] implementations (69 files, 15,042 LOC)
-    │   ├── traits.rs, threading.rs, storage.rs, clipboard.rs, system.rs, gpu_bridge.rs
+    ├── platform/                      # All OS/console/GPU #[cfg] implementations
+    │   ├── traits.rs, threading.rs, storage.rs, clipboard.rs, system.rs, gpu_bridge.rs, ota/
     │   ├── desktop/, macos.rs, web.rs, android/, audio/, xbox360.rs
     │   ├── wgpu/                      # WGPU Vulkan/GL/DX12/Metal backend & WGSL shaders
-    │   └── vita/                      # PS Vita SceDisplay/SceCtrl/IME & libgxm (`gxm/`) renderer
+    │   └── vita/                      # PS Vita SceDisplay/SceCtrl/IME, OTA updater & libgxm (`gxm/`)
     ├── features/                      # Platform-agnostic game domains (261 files, 56,534 LOC)
     │   ├── blocks/                    # BlockId (0..=192), specs, colors, tools, texture tables
     │   ├── meshing/                   # CPU chunk/subchunk mesher, AO flip, non-cube shapes

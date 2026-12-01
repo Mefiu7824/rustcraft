@@ -60,8 +60,10 @@ cargo check --target aarch64-apple-darwin --bins --lib
 
 # GPU texture array invariant test
 cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation
+cargo test --lib platform::ota
 ```
 *(Crash dumps live in `crash-reports/crash-*.txt`; read the newest before guessing.)*
+- **OTA Fast-Iteration (`PS Vita` & `Android`):** Use `./scripts/build_vita.sh --fast` (`eboot.bin` only) and `./scripts/build_android.sh --fast` (`librustcraft.so` only) to push Rust/shader/`mods/` changes to a running `./scripts/serve_updates.sh` (`UDP 26657` / `HTTP 26658`). Rebuild full `.apk`/`.vpk` only when `*.java`, `AndroidManifest.xml`, `vita/updater/main.c`, or `vita/sce_sys/` change. Note: `serve_updates.sh` / `--serve` blocks in the foreground (run as daemon if started by an agent).
 
 ---
 

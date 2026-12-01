@@ -24,7 +24,8 @@ This guide is designed for LLMs (and developers) to understand the codebase stru
 | **Crash Reporter & Sentry** | `src/core/crash_reporter.rs`, `src/cli.rs` | Global panic hook, dumps system state/breadcrumbs, optional Sentry upload. |
 | **Multiplayer / Networking** | `src/net/` (`protocol.rs`, `server.rs`, `client.rs`, `relay.rs`) | TCP packet serialization, entity sync, mod exchange, LAN discovery, and reverse relay hosting. |
 | **New Graphics Backend** | `src/graphics/traits.rs`, `src/graphics/gpu/` | Implement `RenderBackend` trait. |
-| **Platform / OS Input Hook** | `src/platform/` (`android.rs`, `xbox360.rs`, `mouse_capture.rs`) | Keep OS-specific code guarded by `#[cfg(target_os = ...)]`. |
+| **Platform / OS Input Hook** | `src/platform/` (`android/`, `vita/`, `desktop/`, `xbox360.rs`) | Keep OS-specific code guarded by `#[cfg(target_os = ...)]` inside `src/platform/` only. |
+| **OTA Auto-Updater (Vita & Android)** | `src/platform/ota/`, `src/platform/vita/updater.rs`, `vita/updater/main.c`, `android/.../RustCraftUpdater.java`, `scripts/dev_update_server.py` | Wi-Fi UDP discovery (`26657`) + HTTP (`26658`) startup binary & `mods/` hot-patcher. |
 
 ---
 
@@ -98,6 +99,36 @@ Whenever you add a new texture (for a block, item, mob, armor, or UI element):
    }
    ```
 3. Expose a helper on `Renderer` in `src/graphics/software/mod.rs` if needed for call-site convenience.
+
+### How to Deploy & Iterate on PS Vita and Android via OTA Auto-Updater
+RustCraft includes a startup Over-The-Air (OTA) self-patcher for **PS Vita** and **Android** so code and `mods/` changes can be deployed over Wi-Fi without repacking `.vpk`/`.apk` archives on every edit:
+
+1. **Architecture & Files**:
+   - **Shared Rust OTA protocol (`src/platform/ota/`)**: `manifest.rs` (`updater.txt` & `manifest.txt` parsers), `net.rs` (UDP discovery on `26657`, blocking-safe HTTP/1.0 streaming on `26658` with `SHA-256` verification), `zip_extract.rs` (low-RAM streaming `STORED`/`DEFLATE` extractor with `.ota_tmp` atomic writes).
+   - **PS Vita (`src/platform/vita/updater.rs`, `updater_ui.rs`, `vita/updater/main.c`)**: Runs in `run_vita_app()` right after the `444 MHz` clock boost and **before** `GxmRenderer::new` (freeing temporary `VitaDisplay` CDRAM blocks on drop). Stages verified `SCE\0` FSELF to `ux0:data/rustcraft/update/eboot.bin.new`, then calls `sceAppMgrLoadExec("app0:updater.bin")` so `updater.bin` can unmount `app0:`, back up `eboot.bin` to `eboot.bin.bak`, atomically rename the new `eboot.bin`, and relaunch `psgm:play?titleid=RUSTCRAFT`.
+   - **Android (`RustCraftUpdater.java`, `RustCraftNative.java`, `RustCraftActivity.java`)**: Runs on `RustCraft-Bootstrap` thread **before** `System.load()`. Downloads verified `\x7FELF` library into `getCodeCacheDir()/ota/librustcraft_<sha>.so` and marks it `setWritable(false, false)` + `setReadOnly()` (mandatory for Android 14+ / API 34 W^X Safer Dynamic Code Loading). Automatically wipes stale OTA `.so` files when `PackageInfo.lastUpdateTime` changes (`adb install -r`) and restarts the Android process if a cached JVM instance already had an older `.so` mapped.
+   - **PC Update Server (`scripts/dev_update_server.py`, `scripts/serve_updates.sh`)**: Live-watches `target/vita_build*/eboot.bin`, `android/app/src/main/jniLibs/arm64-v8a/librustcraft.so`, and `mods/` on disk by `(size, mtime_ns)` — no server restart needed after recompiling.
+
+2. **Fast Build Commands for AI Agents**:
+   ```bash
+   # Compile ONLY eboot.bin (skips slow 45 MB .vpk packaging):
+   ./scripts/build_vita.sh --fast
+   # Or debug build with DWARF symbols saved to RustCraft_debug_symbols.elf:
+   ./scripts/build_vita_debug.sh --fast
+
+   # Compile & strip ONLY librustcraft.so (skips aapt2/javac/d8/apksigner):
+   ./scripts/build_android.sh --fast
+
+   # Verify OTA protocol, SHA-256 mismatch cleanup, and ZIP extractor unit tests:
+   cargo test --lib platform::ota
+   ```
+   > **Headless Agent Warning (`--serve` / `serve_updates.sh`):** `./scripts/serve_updates.sh`, `./scripts/ota_vita.sh`, `./scripts/ota_android.sh`, and `--serve` start a long-running HTTP/UDP server on port `26658` (unless an instance is already listening on `26658`, in which case it exits `0` immediately). In automated agent tool calls, either run `./scripts/serve_updates.sh` as a background daemon (`IsDaemon=true`) and use `--fast` synchronously for builds, or let the user keep `./scripts/serve_updates.sh` open in their terminal.
+
+3. **When `--fast` OTA Is Sufficient vs When Full `.vpk` / `.apk` Is Required**:
+   - **Use `--fast` OTA** for all changes in `src/` (Rust gameplay, engine, shaders in `vita/shaders/*.cg`, JNI implementation bodies) and `mods/*.json`.
+   - **Pass `--with-soundtracks`** to `scripts/serve_updates.sh` only when files inside `soundtracks/` were modified (excluded by default to avoid transferring ~43 MB of audio).
+   - **Rebuild full `.apk` (`./scripts/build_android.sh`)** whenever `android/**/*.java`, `AndroidManifest.xml`, Android `res/`, or JNI method signatures in `RustCraftNative.java` change.
+   - **Rebuild full `.vpk` (`./scripts/build_vita.sh`)** whenever `vita/updater/main.c` or `vita/sce_sys/` LiveArea assets change.
 
 ---
 
