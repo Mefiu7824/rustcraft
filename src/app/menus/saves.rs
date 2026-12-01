@@ -46,7 +46,10 @@ impl RustCraftApp {
             self.save_select_slot = (self.save_select_scroll + 1) as u8;
         }
 
-        if input.gp_dpad_up_just_pressed || (up_arrow_down && !self.prev_up_arrow_down) {
+        if input.gp_dpad_up_just_pressed
+            || input.gp_menu_up
+            || (up_arrow_down && !self.prev_up_arrow_down)
+        {
             self.save_select_slot = if self.save_select_slot <= 1 {
                 MAX_SAVE_SLOTS
             } else {
@@ -59,7 +62,10 @@ impl RustCraftApp {
                 self.save_select_scroll = slot_idx - VISIBLE_SAVE_ROWS + 1;
             }
         }
-        if input.gp_dpad_down_just_pressed || (down_arrow_down && !self.prev_down_arrow_down) {
+        if input.gp_dpad_down_just_pressed
+            || input.gp_menu_down
+            || (down_arrow_down && !self.prev_down_arrow_down)
+        {
             self.save_select_slot = if self.save_select_slot >= MAX_SAVE_SLOTS {
                 1
             } else {

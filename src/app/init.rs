@@ -305,6 +305,8 @@ impl RustCraftApp {
             rebind_search_focused: true,
             rebind_search_selected: false,
             is_gamepad_active: false,
+            gp_cursor_pos: (width as f32 * 0.5, height as f32 * 0.5),
+            gp_scroll_accum: 0.0,
             last_mouse_pos: None,
             pending_rumble: None,
             profiler_server,

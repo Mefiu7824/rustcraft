@@ -248,7 +248,10 @@ impl RustCraftApp {
             crate::log_info!("MENU", "Opened questbook");
         }
 
-        if !self.chat.is_open && input.key_m && !self.prev_m_down {
+        if !self.chat.is_open
+            && ((input.key_m && !self.prev_m_down)
+                || self.controls.is_just_pressed(Action::WorldMap))
+        {
             self.worldmap.center_x = self.camera.position.x;
             self.worldmap.center_z = self.camera.position.z;
             self.state = GameState::WorldMap;

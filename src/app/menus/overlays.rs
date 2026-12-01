@@ -24,10 +24,16 @@ impl RustCraftApp {
         }
 
         let previous_tab = self.field_guide_tab;
-        if input.key_left && !self.prev_left_arrow_down || input.gp_dpad_left_just_pressed {
+        if input.key_left && !self.prev_left_arrow_down
+            || input.gp_dpad_left_just_pressed
+            || input.gp_menu_left
+            || input.gp_lb_just_pressed
+        {
             self.field_guide_tab = (self.field_guide_tab + 2) % 3;
         } else if input.key_right && !self.prev_right_arrow_down
             || input.gp_dpad_right_just_pressed
+            || input.gp_menu_right
+            || input.gp_rb_just_pressed
         {
             self.field_guide_tab = (self.field_guide_tab + 1) % 3;
         }
@@ -43,13 +49,16 @@ impl RustCraftApp {
                 || input.key_up && !self.prev_up_arrow_down
                 || input.key_down && !self.prev_down_arrow_down
                 || input.gp_dpad_up_just_pressed
-                || input.gp_dpad_down_just_pressed)
+                || input.gp_dpad_down_just_pressed
+                || input.gp_menu_up
+                || input.gp_menu_down)
         {
             let page_size = crate::ui::block_catalog_page_size(self.width, self.height);
             let max_scroll = crate::ui::block_catalog_entry_count().saturating_sub(page_size);
             let scroll_up = input.scroll_delta > 0.0
                 || input.key_up && !self.prev_up_arrow_down
-                || input.gp_dpad_up_just_pressed;
+                || input.gp_dpad_up_just_pressed
+                || input.gp_menu_up;
             self.field_guide_scroll = if scroll_up {
                 self.field_guide_scroll.saturating_sub(page_size)
             } else {
@@ -92,10 +101,16 @@ impl RustCraftApp {
 
         let cat_count = QuestCategory::ALL.len();
         let prev_tab = self.questbook_tab;
-        if (input.key_left && !self.prev_left_arrow_down) || input.gp_dpad_left_just_pressed {
+        if (input.key_left && !self.prev_left_arrow_down)
+            || input.gp_dpad_left_just_pressed
+            || input.gp_menu_left
+            || input.gp_lb_just_pressed
+        {
             self.questbook_tab = (self.questbook_tab + cat_count - 1) % cat_count;
         } else if (input.key_right && !self.prev_right_arrow_down)
             || input.gp_dpad_right_just_pressed
+            || input.gp_menu_right
+            || input.gp_rb_just_pressed
         {
             self.questbook_tab = (self.questbook_tab + 1) % cat_count;
         }
@@ -132,11 +147,15 @@ impl RustCraftApp {
         if let Some(pos_in_cat) = cat_quests.iter().position(|&q| q == self.questbook_selected) {
             let mut moved = false;
             let mut new_pos = pos_in_cat;
-            if (input.key_up && !self.prev_up_arrow_down) || input.gp_dpad_up_just_pressed {
+            if (input.key_up && !self.prev_up_arrow_down)
+                || input.gp_dpad_up_just_pressed
+                || input.gp_menu_up
+            {
                 new_pos = (pos_in_cat + cat_quests.len() - 1) % cat_quests.len();
                 moved = true;
             } else if (input.key_down && !self.prev_down_arrow_down)
                 || input.gp_dpad_down_just_pressed
+                || input.gp_menu_down
             {
                 new_pos = (pos_in_cat + 1) % cat_quests.len();
                 moved = true;
@@ -234,7 +253,10 @@ impl RustCraftApp {
             hovered_idx = None;
         }
 
-        if input.gp_dpad_up_just_pressed || (up_arrow_down && !self.prev_up_arrow_down) {
+        if input.gp_dpad_up_just_pressed
+            || input.gp_menu_up
+            || (up_arrow_down && !self.prev_up_arrow_down)
+        {
             let next = match self.death_hovered_btn {
                 Some(0) | None => 1,
                 Some(i) => i - 1,
@@ -242,7 +264,10 @@ impl RustCraftApp {
             self.death_hovered_btn = Some(next);
             hovered_idx = Some(next);
         }
-        if input.gp_dpad_down_just_pressed || (down_arrow_down && !self.prev_down_arrow_down) {
+        if input.gp_dpad_down_just_pressed
+            || input.gp_menu_down
+            || (down_arrow_down && !self.prev_down_arrow_down)
+        {
             let next = match self.death_hovered_btn {
                 Some(1) | None => 0,
                 Some(i) => i + 1,

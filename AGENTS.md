@@ -84,5 +84,5 @@ cargo test --lib platform::ota
   - `net/` — multiplayer `protocol/`, `client/`, `server/`, `relay/`, `discovery`, `server_log`.
   - `modding/` — custom blocks/items/recipes/commands, JSON parser, procedural mod texture synthesis.
   - `autotest/` — automated gameplay smoke-test runner & HUD overlay.
-- `src/app/` — top-level game loop & state machine (`init`, `frame`, `progress`, `types`, `helpers`, `profiler`, `gameplay/`, `containers/`, `multiplayer/`, `menus/`).
+- `src/app/` — top-level game loop & state machine (`init`, `frame`, `gamepad_ui`, `progress`, `types`, `helpers`, `profiler`, `gameplay/`, `containers/`, `multiplayer/`, `menus/`).
 - `src/{world,gameplay,graphics,ui,audio,net,engine}/` — thin `pub use` compatibility facades delegating to `src/features/` & `src/platform/`.

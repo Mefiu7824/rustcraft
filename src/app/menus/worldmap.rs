@@ -10,18 +10,32 @@ impl RustCraftApp {
         out: &mut AppOutput,
     ) {
         let mouse_pos = input.mouse_pos;
-        let left_down = input.mouse_left;
-        let left_click = left_down && !self.prev_left_down;
-        let right_click = input.mouse_right && !self.prev_right_down;
-        let escape_down = input.key_escape && !self.prev_escape_down;
-        let m_down = input.key_m && !self.prev_m_down;
-        let b_down = input.key_b && !self.prev_b_down;
-        let u_down = input.key_u && !self.prev_u_down;
+        let left_down = input.mouse_left || input.gp_btn_south;
+        let left_click = (input.mouse_left && !self.prev_left_down) || input.gp_south_just_pressed;
+        let right_click =
+            (input.mouse_right && !self.prev_right_down) || input.gp_right_trigger_just_pressed;
+        let escape_down = (input.key_escape && !self.prev_escape_down)
+            || input.gp_east_just_pressed
+            || self.controls.is_just_pressed(crate::core::controls::Action::Pause);
+        let m_down = (input.key_m && !self.prev_m_down)
+            || self.controls.is_just_pressed(crate::core::controls::Action::WorldMap);
+        let b_down = (input.key_b && !self.prev_b_down) || input.gp_north_just_pressed;
+        let u_down = (input.key_u && !self.prev_u_down) || input.gp_west_just_pressed;
         let c_down = input.key_c && !self.prev_c_down;
-        let space_down = input.key_space && !self.prev_space_down;
-        let enter_down = input.key_enter && !self.prev_enter_down;
+        let space_down = (input.key_space && !self.prev_space_down) || input.gp_l3_just_pressed;
+        let enter_down = (input.key_enter && !self.prev_enter_down) || input.gp_start_just_pressed;
 
         if self.worldmap.creating_waypoint {
+            let color_count = crate::ui::minimap::WAYPOINT_COLORS.len();
+            if input.gp_lb_just_pressed || input.gp_dpad_left_just_pressed {
+                self.worldmap.waypoint_color_idx =
+                    (self.worldmap.waypoint_color_idx + color_count - 1) % color_count;
+                self.audio.play_sound(crate::audio::SoundId::UiClick, 0.6, 1.2);
+            } else if input.gp_rb_just_pressed || input.gp_dpad_right_just_pressed {
+                self.worldmap.waypoint_color_idx =
+                    (self.worldmap.waypoint_color_idx + 1) % color_count;
+                self.audio.play_sound(crate::audio::SoundId::UiClick, 0.6, 1.2);
+            }
             if escape_down {
                 self.worldmap.creating_waypoint = false;
                 self.worldmap.waypoint_name_selected = false;
@@ -250,9 +264,20 @@ impl RustCraftApp {
             if input.key_s { self.worldmap.center_z += pan_speed; }
             if input.key_a { self.worldmap.center_x -= pan_speed; }
             if input.key_d { self.worldmap.center_x += pan_speed; }
+            if input.gp_left_stick_x.abs() > 0.05 || input.gp_left_stick_y.abs() > 0.05 {
+                self.worldmap.center_x += input.gp_left_stick_x * pan_speed * 1.4;
+                self.worldmap.center_z -= input.gp_left_stick_y * pan_speed * 1.4;
+            }
 
             if input.scroll_delta.abs() > 0.01 {
                 let factor = if input.scroll_delta > 0.0 { 1.2 } else { 0.833 };
+                self.worldmap.zoom = (self.worldmap.zoom * factor).clamp(0.5, 8.0);
+            } else if input.gp_rb_just_pressed {
+                self.worldmap.zoom = (self.worldmap.zoom * 1.25).clamp(0.5, 8.0);
+            } else if input.gp_lb_just_pressed {
+                self.worldmap.zoom = (self.worldmap.zoom * 0.8).clamp(0.5, 8.0);
+            } else if input.gp_left_trigger > 0.2 {
+                let factor = (1.0 - input.gp_left_trigger * 1.3 * dt).max(0.5);
                 self.worldmap.zoom = (self.worldmap.zoom * factor).clamp(0.5, 8.0);
             }
 

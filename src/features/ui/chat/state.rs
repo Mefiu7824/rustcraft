@@ -243,10 +243,10 @@ impl ChatState {
             return None;
         }
 
-        let tab_pressed = input.key_tab && !self.was_tab;
+        let tab_pressed = (input.key_tab && !self.was_tab) || input.gp_west_just_pressed;
         self.was_tab = input.key_tab;
 
-        let enter_pressed = input.key_enter && !self.was_enter;
+        let enter_pressed = (input.key_enter && !self.was_enter) || input.gp_south_just_pressed;
         self.was_enter = input.key_enter;
         if enter_pressed {
             let submitted = self.input_text.trim().to_string();
@@ -263,11 +263,19 @@ impl ChatState {
             }
         }
 
-        let esc_pressed = input.key_escape && !self.was_escape;
+        let esc_pressed = (input.key_escape && !self.was_escape)
+            || input.gp_east_just_pressed
+            || input.gp_start_just_pressed;
         self.was_escape = input.key_escape;
         if esc_pressed {
             self.close();
             return Some(ChatAction::Close);
+        }
+
+        if input.gp_north_just_pressed && self.input_text.is_empty() {
+            self.input_text.push('/');
+            self.cursor_pos = 1;
+            self.cursor_blink = 0.0;
         }
 
         if tab_pressed {
@@ -301,9 +309,9 @@ impl ChatState {
             self.paste_into_input(&get_clipboard());
         }
 
-        let up_pressed = input.key_up && !self.was_up;
+        let up_pressed = (input.key_up && !self.was_up) || input.gp_dpad_up_just_pressed;
         self.was_up = input.key_up;
-        let down_pressed = input.key_down && !self.was_down;
+        let down_pressed = (input.key_down && !self.was_down) || input.gp_dpad_down_just_pressed;
         self.was_down = input.key_down;
 
         if up_pressed && !self.history.is_empty() {

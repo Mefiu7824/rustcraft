@@ -31,6 +31,13 @@ impl RustCraftApp {
             self.lan_discovery.refresh();
             crate::log_info!("LAN", "LAN server discovery refreshed via hotkey");
         }
+        if input.gp_west_just_pressed {
+            self.settings.nickname = crate::core::settings::generate_default_nickname();
+            self.multiplayer_text_selected = false;
+            let _ = self.settings.save();
+            self.audio
+                .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
+        }
 
         let rects = self.multiplayer_menu_rects;
         let mut hovered_idx = None;
@@ -119,7 +126,7 @@ impl RustCraftApp {
             self.state = GameState::MainMenu;
             crate::log_info!("MENU", "Returned to Main Menu from Multiplayer menu");
         }
-        if enter_down && !self.prev_enter_down {
+        if (enter_down && !self.prev_enter_down) || input.gp_start_just_pressed {
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
             self.start_multiplayer_connect();

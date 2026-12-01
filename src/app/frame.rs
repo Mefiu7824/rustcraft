@@ -26,7 +26,6 @@ impl RustCraftApp {
             runner.update(self, dt, &mut bot_input);
             self.autotest = Some(runner);
         }
-        let input = &bot_input;
 
         self.total_time += dt;
         if let Some((_, remaining, _)) = &mut self.multiplayer_toast {
@@ -54,7 +53,7 @@ impl RustCraftApp {
         self.renderer.chunk_anim = self.settings.chunk_anim;
         self.hand_animation = (self.hand_animation - dt * 3.5).max(0.0);
         self.profiler_copied_timer = (self.profiler_copied_timer - dt).max(0.0);
-        self.controls.update(input);
+        self.controls.update(&bot_input);
 
         let mut out = AppOutput {
             request_capture_mouse: false,
@@ -67,84 +66,92 @@ impl RustCraftApp {
             cursor_visible: None,
         };
 
-        let mouse_moved = match (input.mouse_pos, self.last_mouse_pos) {
+        let mouse_moved = match (bot_input.mouse_pos, self.last_mouse_pos) {
             (Some((mx, my)), Some((lx, ly))) => (mx - lx).abs() > 1.5 || (my - ly).abs() > 1.5,
             (Some(_), None) => true,
             _ => false,
         };
-        self.last_mouse_pos = input.mouse_pos;
+        self.last_mouse_pos = bot_input.mouse_pos;
 
         let kb_mouse_activity = mouse_moved
-            || input.mouse_left
-            || input.mouse_right
-            || input.mouse_dx.abs() > 1.0
-            || input.mouse_dy.abs() > 1.0
-            || input.scroll_delta.abs() > 0.1
-            || input.key_w
-            || input.key_s
-            || input.key_a
-            || input.key_d
-            || input.key_space
-            || input.key_shift
-            || input.key_ctrl
-            || input.key_escape
-            || input.key_e
-            || input.key_q
-            || input.key_enter
-            || input.key_up
-            || input.key_down
-            || input.key_left
-            || input.key_right
-            || !input.typed_chars.is_empty();
+            || bot_input.mouse_left
+            || bot_input.mouse_right
+            || bot_input.mouse_dx.abs() > 1.0
+            || bot_input.mouse_dy.abs() > 1.0
+            || bot_input.scroll_delta.abs() > 0.1
+            || bot_input.key_w
+            || bot_input.key_s
+            || bot_input.key_a
+            || bot_input.key_d
+            || bot_input.key_space
+            || bot_input.key_shift
+            || bot_input.key_ctrl
+            || bot_input.key_escape
+            || bot_input.key_e
+            || bot_input.key_q
+            || bot_input.key_enter
+            || bot_input.key_up
+            || bot_input.key_down
+            || bot_input.key_left
+            || bot_input.key_right
+            || !bot_input.typed_chars.is_empty();
 
-        let gp_stick_moved = input.gp_left_stick_x.abs() > 0.25
-            || input.gp_left_stick_y.abs() > 0.25
-            || input.gp_right_stick_x.abs() > 0.25
-            || input.gp_right_stick_y.abs() > 0.25
-            || input.gp_left_trigger > 0.25
-            || input.gp_right_trigger > 0.25;
+        let gp_stick_moved = bot_input.gp_left_stick_x.abs() > 0.25
+            || bot_input.gp_left_stick_y.abs() > 0.25
+            || bot_input.gp_right_stick_x.abs() > 0.25
+            || bot_input.gp_right_stick_y.abs() > 0.25
+            || bot_input.gp_left_trigger > 0.25
+            || bot_input.gp_right_trigger > 0.25;
 
-        let gp_activity = input.gp_connected
+        let gp_activity = bot_input.gp_connected
             && (gp_stick_moved
-                || input.gp_btn_south
-                || input.gp_btn_east
-                || input.gp_btn_west
-                || input.gp_btn_north
-                || input.gp_btn_lb
-                || input.gp_btn_rb
-                || input.gp_btn_l3
-                || input.gp_btn_r3
-                || input.gp_btn_start
-                || input.gp_btn_select
-                || input.gp_dpad_up
-                || input.gp_dpad_down
-                || input.gp_dpad_left
-                || input.gp_dpad_right
-                || input.gp_south_just_pressed
-                || input.gp_east_just_pressed
-                || input.gp_west_just_pressed
-                || input.gp_north_just_pressed
-                || input.gp_lb_just_pressed
-                || input.gp_rb_just_pressed
-                || input.gp_r3_just_pressed
-                || input.gp_start_just_pressed
-                || input.gp_select_just_pressed
-                || input.gp_dpad_up_just_pressed
-                || input.gp_dpad_down_just_pressed
-                || input.gp_dpad_left_just_pressed
-                || input.gp_dpad_right_just_pressed
-                || input.gp_menu_up
-                || input.gp_menu_down
-                || input.gp_menu_left
-                || input.gp_menu_right
-                || input.gp_right_trigger_just_pressed
-                || input.gp_left_trigger_just_pressed);
+                || bot_input.gp_btn_south
+                || bot_input.gp_btn_east
+                || bot_input.gp_btn_west
+                || bot_input.gp_btn_north
+                || bot_input.gp_btn_lb
+                || bot_input.gp_btn_rb
+                || bot_input.gp_btn_l3
+                || bot_input.gp_btn_r3
+                || bot_input.gp_btn_start
+                || bot_input.gp_btn_select
+                || bot_input.gp_dpad_up
+                || bot_input.gp_dpad_down
+                || bot_input.gp_dpad_left
+                || bot_input.gp_dpad_right
+                || bot_input.gp_south_just_pressed
+                || bot_input.gp_east_just_pressed
+                || bot_input.gp_west_just_pressed
+                || bot_input.gp_north_just_pressed
+                || bot_input.gp_lb_just_pressed
+                || bot_input.gp_rb_just_pressed
+                || bot_input.gp_l3_just_pressed
+                || bot_input.gp_r3_just_pressed
+                || bot_input.gp_start_just_pressed
+                || bot_input.gp_select_just_pressed
+                || bot_input.gp_dpad_up_just_pressed
+                || bot_input.gp_dpad_down_just_pressed
+                || bot_input.gp_dpad_left_just_pressed
+                || bot_input.gp_dpad_right_just_pressed
+                || bot_input.gp_menu_up
+                || bot_input.gp_menu_down
+                || bot_input.gp_menu_left
+                || bot_input.gp_menu_right
+                || bot_input.gp_right_trigger_just_pressed
+                || bot_input.gp_left_trigger_just_pressed);
 
         if gp_activity {
             self.is_gamepad_active = true;
-        } else if kb_mouse_activity || !input.gp_connected {
+        } else if kb_mouse_activity || !bot_input.gp_connected {
             self.is_gamepad_active = false;
         }
+
+        self.prepare_gamepad_ui_input(dt, &mut bot_input, mouse_moved);
+        let input = &bot_input;
+        let was_container = matches!(
+            self.state,
+            GameState::Inventory | GameState::Chest { .. } | GameState::Furnace { .. }
+        );
 
         let f11_down = input.is_key_down(crate::core::controls::KeyCode::F11);
         if f11_down && !self.prev_f11_down {
@@ -219,6 +226,15 @@ impl RustCraftApp {
             }
         }
 
+        if !was_container
+            && matches!(
+                self.state,
+                GameState::Inventory | GameState::Chest { .. } | GameState::Furnace { .. }
+            )
+        {
+            self.center_gamepad_cursor_for_container();
+        }
+
         if !matches!(
             self.state,
             GameState::Playing | GameState::MultiplayerConnecting { .. }
@@ -284,6 +300,7 @@ impl RustCraftApp {
             }
         );
 
+        self.render_gamepad_software_cursor();
         self.render_post_frame_overlays(dt);
         self.handle_profiler_screenshot();
 

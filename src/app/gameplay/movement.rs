@@ -124,9 +124,10 @@ impl RustCraftApp {
             );
         }
 
-        // F5 Camera Perspective cycling (First Person -> Third Person Back -> Third Person Front)
+        // F5 / D-Pad Up Camera Perspective cycling (First Person -> Third Person Back -> Third Person Front)
         if !self.chat.is_open
-            && ((input.key_f5 && !self.prev_f5_down) || input.gp_select_just_pressed)
+            && ((input.key_f5 && !self.prev_f5_down)
+                || self.controls.is_just_pressed(Action::CameraPerspective))
         {
             self.camera_perspective = match self.camera_perspective {
                 CameraPerspective::FirstPerson => CameraPerspective::ThirdPersonBack,

@@ -13,7 +13,8 @@ impl RustCraftApp {
         let layout = crate::ui::controls_ui::ControlsRebindLayout::new(self.width, self.height);
         let lang = self.settings.language;
         let mouse_pos = input.mouse_pos;
-        let left_just = input.mouse_left && !self.prev_left_down;
+        let left_just = (input.mouse_left && !self.prev_left_down)
+            || (self.rebinding_target.is_none() && input.gp_south_just_pressed);
         let escape_just = input.key_escape && !self.prev_escape_down;
         let cx = self.width as i32 / 2;
 
@@ -25,6 +26,10 @@ impl RustCraftApp {
             } else {
                 match target_slot {
                     crate::ui::controls_ui::RebindSlot::KeyOrMouse => {
+                        if input.gp_east_just_pressed || input.gp_start_just_pressed {
+                            self.rebinding_target = None;
+                            self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
+                        } else {
                         // Check for any keyboard key
                         let mut captured_key = None;
                         for &k in &input.keys_down {
@@ -70,6 +75,7 @@ impl RustCraftApp {
                             self.audio.play_sound(crate::audio::SoundId::UiClick, 0.8, 1.2);
                             self.rebinding_target = None;
                         }
+                        }
                     }
                     crate::ui::controls_ui::RebindSlot::Gamepad => {
                         let mut captured_pad = None;
@@ -81,10 +87,22 @@ impl RustCraftApp {
                             captured_pad = Some(crate::core::controls::GamepadInput::West);
                         } else if input.gp_north_just_pressed {
                             captured_pad = Some(crate::core::controls::GamepadInput::North);
-                        } else if input.gp_btn_lb {
+                        } else if input.gp_lb_just_pressed {
                             captured_pad = Some(crate::core::controls::GamepadInput::LB);
-                        } else if input.gp_btn_rb {
+                        } else if input.gp_rb_just_pressed {
                             captured_pad = Some(crate::core::controls::GamepadInput::RB);
+                        } else if input.gp_left_trigger_just_pressed {
+                            captured_pad = Some(crate::core::controls::GamepadInput::LeftTrigger);
+                        } else if input.gp_right_trigger_just_pressed {
+                            captured_pad = Some(crate::core::controls::GamepadInput::RightTrigger);
+                        } else if input.gp_l3_just_pressed {
+                            captured_pad = Some(crate::core::controls::GamepadInput::L3);
+                        } else if input.gp_r3_just_pressed {
+                            captured_pad = Some(crate::core::controls::GamepadInput::R3);
+                        } else if input.gp_start_just_pressed {
+                            captured_pad = Some(crate::core::controls::GamepadInput::Start);
+                        } else if input.gp_select_just_pressed {
+                            captured_pad = Some(crate::core::controls::GamepadInput::Select);
                         } else if input.gp_dpad_up_just_pressed {
                             captured_pad = Some(crate::core::controls::GamepadInput::DpadUp);
                         } else if input.gp_dpad_down_just_pressed {
@@ -100,7 +118,7 @@ impl RustCraftApp {
                             let _ = self.controls.config.save();
                             self.audio.play_sound(crate::audio::SoundId::UiClick, 0.8, 1.2);
                             self.rebinding_target = None;
-                        } else if left_just {
+                        } else if input.mouse_left && !self.prev_left_down {
                             // Clicking with mouse cancels gamepad rebind
                             self.rebinding_target = None;
                         }
@@ -109,7 +127,8 @@ impl RustCraftApp {
             }
         } else {
             // Normal navigation & typing
-            if escape_just {
+            if escape_just || input.gp_east_just_pressed {
+                let _ = self.controls.config.save();
                 self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                 self.state = GameState::Settings(prev);
                 return;

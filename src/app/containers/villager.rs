@@ -51,11 +51,19 @@ impl RustCraftApp {
             selected_trade = 0;
         }
 
-        if input.scroll_delta < 0.0 || self.controls.is_just_pressed(Action::HotbarNext) {
+        if input.scroll_delta < 0.0
+            || self.controls.is_just_pressed(Action::HotbarNext)
+            || input.gp_dpad_down_just_pressed
+            || input.gp_menu_down
+        {
             selected_trade = (selected_trade + 1) % trade_count;
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.5, 1.2);
-        } else if input.scroll_delta > 0.0 || self.controls.is_just_pressed(Action::HotbarPrev) {
+        } else if input.scroll_delta > 0.0
+            || self.controls.is_just_pressed(Action::HotbarPrev)
+            || input.gp_dpad_up_just_pressed
+            || input.gp_menu_up
+        {
             selected_trade = if selected_trade == 0 {
                 trade_count - 1
             } else {
@@ -66,10 +74,12 @@ impl RustCraftApp {
         }
 
         let layout = VillagerTradeLayout::new(self.renderer.width, self.renderer.height);
-        let click_left = (left_down && !self.prev_left_down) || input.gp_south_just_pressed;
+        let mouse_click = left_down && !self.prev_left_down;
+        let gp_confirm = input.gp_south_just_pressed
+            || (input.key_enter && !self.prev_enter_down);
         let mut executed_trade = false;
 
-        if click_left {
+        if mouse_click {
             if let Some((mx, my)) = mouse_pos {
                 if let Some(target) = layout.find_target_at(mx as i32, my as i32, trade_count) {
                     match target {
@@ -83,6 +93,19 @@ impl RustCraftApp {
                         }
                         _ => {}
                     }
+                }
+            }
+        } else if gp_confirm {
+            let hovered_opt = mouse_pos
+                .and_then(|(mx, my)| layout.find_target_at(mx as i32, my as i32, trade_count));
+            match hovered_opt {
+                Some(VillagerTradeSlotTarget::TradeOption(idx)) if idx != selected_trade => {
+                    selected_trade = idx;
+                    self.audio
+                        .play_sound(crate::audio::SoundId::UiClick, 0.6, 1.1);
+                }
+                _ => {
+                    executed_trade = true;
                 }
             }
         }

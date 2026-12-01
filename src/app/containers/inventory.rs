@@ -36,7 +36,7 @@ impl RustCraftApp {
         &mut self,
         dt: f32,
         input: &InputState,
-        mouse_moved: bool,
+        _mouse_moved: bool,
         out: &mut AppOutput,
     ) {
         let mouse_pos = input.mouse_pos;
@@ -58,6 +58,23 @@ impl RustCraftApp {
                 &text_edit,
             ) {
                 self.player.creative_scroll = 0;
+            }
+        }
+
+        if self.player.gamemode == GameMode::Creative
+            && !(in_creative_catalog && self.creative_search_focused)
+        {
+            let tab_len = crate::ui::CREATIVE_TABS.len();
+            if input.gp_lb_just_pressed {
+                self.player.creative_tab = (self.player.creative_tab + tab_len - 1) % tab_len;
+                self.player.creative_scroll = 0;
+                self.audio
+                    .play_sound(crate::audio::SoundId::UiClick, 0.6, 1.15);
+            } else if input.gp_rb_just_pressed {
+                self.player.creative_tab = (self.player.creative_tab + 1) % tab_len;
+                self.player.creative_scroll = 0;
+                self.audio
+                    .play_sound(crate::audio::SoundId::UiClick, 0.6, 1.15);
             }
         }
 
@@ -115,22 +132,10 @@ impl RustCraftApp {
             self.renderer.height,
             self.crafting_table_open,
         );
-        let mut inv_hovered_target = if self.is_gamepad_active && !mouse_moved {
-            None
-        } else {
-            mouse_pos.and_then(|(mx, my)| {
-                layout.find_slot_at_with_search(
-                    mx as i32,
-                    my as i32,
-                    &self.player,
-                    &self.creative_search,
-                )
-            })
-        };
-        if self.crafting_table_open
-            && self.player.gamemode != GameMode::Creative
-            && (!self.is_gamepad_active || mouse_moved)
-        {
+        let mut inv_hovered_target = mouse_pos.and_then(|(mx, my)| {
+            layout.find_slot_at_with_search(mx as i32, my as i32, &self.player, &self.creative_search)
+        });
+        if self.crafting_table_open && self.player.gamemode != GameMode::Creative {
             if let Some((mx, my)) = mouse_pos {
                 if let Some(target) = layout.find_recipe_book_target_at(
                     mx as i32,
@@ -145,7 +150,7 @@ impl RustCraftApp {
         }
 
         if !(in_creative_catalog && self.creative_search_focused) {
-            if input.key_f && !self.prev_f_down {
+            if (input.key_f && !self.prev_f_down) || input.gp_l3_just_pressed {
                 if let Some(target) = inv_hovered_target {
                     match target {
                         InventorySlotTarget::Hotbar(idx) => {
@@ -200,7 +205,10 @@ impl RustCraftApp {
             }
         }
 
-        let click_left = (left_down && !self.prev_left_down) || input.gp_south_just_pressed;
+        let quick_move_just = input.gp_right_trigger_just_pressed;
+        let shift_held = input.key_shift || input.gp_left_trigger > 0.35 || quick_move_just;
+        let click_left =
+            (left_down && !self.prev_left_down) || input.gp_south_just_pressed || quick_move_just;
         let is_right_active = right_down || input.gp_btn_west;
         let click_right = (!self.prev_right_down && right_down) || input.gp_west_just_pressed;
 
@@ -347,7 +355,7 @@ impl RustCraftApp {
             if let Some(target) = inv_hovered_target {
                 self.audio
                     .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
-                self.handle_inventory_primary_click(target, click_left, input.key_shift);
+                self.handle_inventory_primary_click(target, click_left, shift_held);
             } else if click_left {
                 self.creative_search_focused = false;
                 self.creative_search_selected = false;
@@ -439,46 +447,104 @@ impl RustCraftApp {
                 }
             }
             InventorySlotTarget::Trash => {
-                if shift_held {
+                if shift_held || !click_left {
                     self.player.inventory.hotbar.fill(None);
                 }
                 self.player.inventory.held_item = None;
             }
             InventorySlotTarget::Hotbar(idx) => {
                 if click_left {
-                    Inventory::handle_slot_left_click(
-                        &mut self.player.inventory.hotbar[idx],
-                        &mut self.player.inventory.held_item,
-                    );
+                    if shift_held {
+                        if self.player.inventory.try_auto_equip_hotbar(idx) {
+                            self.audio
+                                .play_sound(crate::audio::SoundId::ArmorEquip, 0.85, 1.0);
+                        } else if let Some(st) = self.player.inventory.hotbar[idx].take() {
+                            let rem = Self::transfer_to_slots(&mut self.player.inventory.main, st);
+                            if rem > 0 {
+                                self.player.inventory.hotbar[idx] =
+                                    Some(ItemStack::with_durability(st.block, rem, st.durability));
+                            }
+                        }
+                    } else {
+                        Inventory::handle_slot_left_click(
+                            &mut self.player.inventory.hotbar[idx],
+                            &mut self.player.inventory.held_item,
+                        );
+                    }
                 }
             }
             InventorySlotTarget::Main(idx) => {
                 if click_left {
-                    Inventory::handle_slot_left_click(
-                        &mut self.player.inventory.main[idx],
-                        &mut self.player.inventory.held_item,
-                    );
+                    if shift_held {
+                        if self.player.inventory.try_auto_equip_main(idx) {
+                            self.audio
+                                .play_sound(crate::audio::SoundId::ArmorEquip, 0.85, 1.0);
+                        } else if let Some(st) = self.player.inventory.main[idx].take() {
+                            let rem =
+                                Self::transfer_to_slots(&mut self.player.inventory.hotbar, st);
+                            if rem > 0 {
+                                self.player.inventory.main[idx] =
+                                    Some(ItemStack::with_durability(st.block, rem, st.durability));
+                            }
+                        }
+                    } else {
+                        Inventory::handle_slot_left_click(
+                            &mut self.player.inventory.main[idx],
+                            &mut self.player.inventory.held_item,
+                        );
+                    }
                 }
             }
             InventorySlotTarget::Crafting2x2(idx) => {
                 if click_left {
-                    Inventory::handle_slot_left_click(
-                        &mut self.player.inventory.crafting_2x2[idx],
-                        &mut self.player.inventory.held_item,
-                    );
+                    if shift_held {
+                        if let Some(st) = self.player.inventory.crafting_2x2[idx].take() {
+                            let rem = self.player.inventory.add_item(st.block, st.count);
+                            if rem > 0 {
+                                self.player.inventory.crafting_2x2[idx] =
+                                    Some(ItemStack::with_durability(st.block, rem, st.durability));
+                            }
+                        }
+                    } else {
+                        Inventory::handle_slot_left_click(
+                            &mut self.player.inventory.crafting_2x2[idx],
+                            &mut self.player.inventory.held_item,
+                        );
+                    }
                 }
             }
             InventorySlotTarget::Crafting3x3(idx) => {
                 if click_left {
-                    Inventory::handle_slot_left_click(
-                        &mut self.player.inventory.crafting_3x3[idx],
-                        &mut self.player.inventory.held_item,
-                    );
+                    if shift_held {
+                        if let Some(st) = self.player.inventory.crafting_3x3[idx].take() {
+                            let rem = self.player.inventory.add_item(st.block, st.count);
+                            if rem > 0 {
+                                self.player.inventory.crafting_3x3[idx] =
+                                    Some(ItemStack::with_durability(st.block, rem, st.durability));
+                            }
+                        }
+                    } else {
+                        Inventory::handle_slot_left_click(
+                            &mut self.player.inventory.crafting_3x3[idx],
+                            &mut self.player.inventory.held_item,
+                        );
+                    }
                 }
             }
             InventorySlotTarget::Armor(armor_idx) => {
                 let slot = &mut self.player.inventory.armor[armor_idx];
-                if let Some(held) = self.player.inventory.held_item {
+                if shift_held {
+                    if let Some(st) = slot.take() {
+                        let rem = self.player.inventory.add_item(st.block, st.count);
+                        if rem > 0 {
+                            self.player.inventory.armor[armor_idx] =
+                                Some(ItemStack::with_durability(st.block, rem, st.durability));
+                        } else {
+                            self.audio
+                                .play_sound(crate::audio::SoundId::ArmorEquip, 0.85, 1.0);
+                        }
+                    }
+                } else if let Some(held) = self.player.inventory.held_item {
                     let expected_slot = ArmorSlot::from_index(armor_idx);
                     if held.block.armor_slot() == Some(expected_slot) {
                         std::mem::swap(slot, &mut self.player.inventory.held_item);
@@ -500,9 +566,46 @@ impl RustCraftApp {
                 }
             }
             InventorySlotTarget::CraftingOutput => {
-                self.take_crafting_output();
+                self.take_crafting_output(shift_held);
             }
         }
+    }
+
+    fn transfer_to_slots(dest: &mut [Option<ItemStack>], stack: ItemStack) -> u8 {
+        let mut rem = stack.count;
+        let max_stack: u8 = if stack.block.is_damageable() { 1 } else { 64 };
+        if max_stack > 1 {
+            for slot in dest.iter_mut() {
+                if let Some(existing) = slot {
+                    if existing.block == stack.block
+                        && existing.durability == stack.durability
+                        && existing.count < max_stack
+                    {
+                        let add = rem.min(max_stack - existing.count);
+                        existing.count += add;
+                        rem -= add;
+                        if rem == 0 {
+                            return 0;
+                        }
+                    }
+                }
+            }
+        }
+        for slot in dest.iter_mut() {
+            if slot.is_none() {
+                let add = rem.min(max_stack);
+                *slot = Some(ItemStack::with_durability(
+                    stack.block,
+                    add,
+                    stack.durability,
+                ));
+                rem -= add;
+                if rem == 0 {
+                    return 0;
+                }
+            }
+        }
+        rem
     }
 
     fn load_recipe_into_3x3(&mut self, recipe_index: usize) {
@@ -568,7 +671,7 @@ impl RustCraftApp {
         self.recipe_book_open = false;
     }
 
-    fn take_crafting_output(&mut self) {
+    fn take_crafting_output(&mut self, shift_held: bool) {
         let result = if self.crafting_table_open {
             self.recipe_book
                 .match_grid(&self.player.inventory.crafting_3x3, 3, 3)
@@ -577,6 +680,32 @@ impl RustCraftApp {
                 .match_grid(&self.player.inventory.crafting_2x2, 2, 2)
         };
         let Some(res) = result else { return };
+        if shift_held {
+            let rem = self.player.inventory.add_item(res.block, res.count);
+            let added = res.count.saturating_sub(rem);
+            if added == 0 {
+                return;
+            }
+            if rem > 0 {
+                // Undo partial insertion when inventory had fewer free slots than output count
+                for _ in 0..added {
+                    let _ = self.player.inventory.consume_item(res.block);
+                }
+                return;
+            }
+            crate::log_info!("CRAFTING", "Quick-crafted {}x {:?}", res.count, res.block);
+            let unlocked = self.achievements.record_crafted(res.count);
+            self.process_achievement_unlocks(unlocked);
+            let q_craft = self.quests.record_crafted(res.block, res.count);
+            self.process_quest_completions(q_craft);
+            self.record_collected_item(res.block);
+            if self.crafting_table_open {
+                RecipeBook::consume_grid(&mut self.player.inventory.crafting_3x3);
+            } else {
+                RecipeBook::consume_grid(&mut self.player.inventory.crafting_2x2);
+            }
+            return;
+        }
         let can_take = match self.player.inventory.held_item {
             None => true,
             Some(h) => h.block == res.block && h.count + res.count <= 64,

@@ -111,7 +111,10 @@ impl RustCraftApp {
         let layout = ChestLayout::new(self.renderer.width, self.renderer.height);
         let hovered_target = mouse_pos.and_then(|(mx, my)| layout.find_slot_at(mx as i32, my as i32));
 
-        let click_left = (left_down && !self.prev_left_down) || input.gp_south_just_pressed;
+        let quick_move = input.gp_right_trigger_just_pressed;
+        let shift_held = input.key_shift || input.gp_left_trigger > 0.35 || quick_move;
+        let click_left =
+            (left_down && !self.prev_left_down) || input.gp_south_just_pressed || quick_move;
         let click_right = (!self.prev_right_down && right_down) || input.gp_west_just_pressed;
 
         for i in 0..10 {
@@ -144,7 +147,7 @@ impl RustCraftApp {
                 match target {
                     ChestSlotTarget::Chest(idx) => {
                         if click_left {
-                            if input.key_shift {
+                            if shift_held {
                                 if let Some(st) = chest.items[idx].take() {
                                     let rem = self.player.inventory.add_item(st.block, st.count);
                                     if rem > 0 {
@@ -171,7 +174,7 @@ impl RustCraftApp {
                             chest,
                             click_left,
                             click_right,
-                            input.key_shift,
+                            shift_held,
                         );
                     }
                     ChestSlotTarget::Hotbar(idx) => {
@@ -181,7 +184,7 @@ impl RustCraftApp {
                             chest,
                             click_left,
                             click_right,
-                            input.key_shift,
+                            shift_held,
                         );
                     }
                 }
@@ -227,7 +230,10 @@ impl RustCraftApp {
         let layout = FurnaceLayout::new(self.renderer.width, self.renderer.height);
         let hovered_target = mouse_pos.and_then(|(mx, my)| layout.find_slot_at(mx as i32, my as i32));
 
-        let click_left = (left_down && !self.prev_left_down) || input.gp_south_just_pressed;
+        let quick_move = input.gp_right_trigger_just_pressed;
+        let shift_held = input.key_shift || input.gp_left_trigger > 0.35 || quick_move;
+        let click_left =
+            (left_down && !self.prev_left_down) || input.gp_south_just_pressed || quick_move;
         let click_right = (!self.prev_right_down && right_down) || input.gp_west_just_pressed;
 
         for i in 0..10 {
@@ -275,7 +281,7 @@ impl RustCraftApp {
                 match target {
                     FurnaceSlotTarget::Input => {
                         if click_left {
-                            if input.key_shift {
+                            if shift_held {
                                 if let Some(st) = furnace.input.take() {
                                     let rem = self.player.inventory.add_item(st.block, st.count);
                                     if rem > 0 {
@@ -297,7 +303,7 @@ impl RustCraftApp {
                     }
                     FurnaceSlotTarget::Fuel => {
                         if click_left {
-                            if input.key_shift {
+                            if shift_held {
                                 if let Some(st) = furnace.fuel.take() {
                                     let rem = self.player.inventory.add_item(st.block, st.count);
                                     if rem > 0 {
@@ -319,7 +325,7 @@ impl RustCraftApp {
                     }
                     FurnaceSlotTarget::Output => {
                         if click_left {
-                            if input.key_shift {
+                            if shift_held {
                                 if let Some(out_stack) = furnace.output.take() {
                                     let rem = self
                                         .player
@@ -362,7 +368,7 @@ impl RustCraftApp {
                             furnace,
                             click_left,
                             click_right,
-                            input.key_shift,
+                            shift_held,
                         );
                     }
                     FurnaceSlotTarget::Hotbar(idx) => {
@@ -372,7 +378,7 @@ impl RustCraftApp {
                             furnace,
                             click_left,
                             click_right,
-                            input.key_shift,
+                            shift_held,
                         );
                     }
                 }

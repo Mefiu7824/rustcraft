@@ -4,6 +4,7 @@ pub mod audio;
 pub mod containers;
 mod frame;
 pub mod gameplay;
+mod gamepad_ui;
 mod init;
 pub mod menus;
 pub mod multiplayer;
@@ -160,6 +161,8 @@ pub struct RustCraftApp {
     pub rebind_search_focused: bool,
     pub rebind_search_selected: bool,
     pub is_gamepad_active: bool,
+    pub gp_cursor_pos: (f32, f32),
+    pub gp_scroll_accum: f32,
     pub last_mouse_pos: Option<(f32, f32)>,
     pub pending_rumble: Option<RumbleRequest>,
     pub profiler_server: Option<ProfilerServer>,
