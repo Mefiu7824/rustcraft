@@ -369,6 +369,19 @@ def make_http_handler(state: ArtifactState):
     return OtaRequestHandler
 
 
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def is_port_already_serving(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.35):
+            return True
+    except OSError:
+        return False
+
+
 def export_static_directory(state: ArtifactState, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     snap = state.snapshot()
@@ -413,6 +426,13 @@ def main() -> None:
 
     if args.export_dir is not None:
         export_static_directory(state, args.export_dir)
+        return
+
+    if is_port_already_serving(args.port):
+        print(
+            f"✓ OTA server is already running on port {args.port} — "
+            "it automatically picked up your new build from disk!"
+        )
         return
 
     snap = state.snapshot()
@@ -461,7 +481,7 @@ def main() -> None:
     watcher = threading.Thread(target=watch_loop, daemon=True)
     watcher.start()
 
-    server = ThreadingHTTPServer(("0.0.0.0", args.port), make_http_handler(state))
+    server = ReusableThreadingHTTPServer(("0.0.0.0", args.port), make_http_handler(state))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
