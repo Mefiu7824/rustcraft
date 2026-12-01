@@ -14,6 +14,7 @@ mod input;
 mod lifecycle;
 mod panic_log;
 mod updater;
+mod updater_ui;
 
 pub use display::VitaDisplay;
 pub use ffi::*;

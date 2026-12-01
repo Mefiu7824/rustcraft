@@ -5,7 +5,10 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -35,7 +38,6 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -54,8 +56,10 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
     private GameSurfaceView surfaceView;
     private LinearLayout otaOverlayCard;
+    private TextView otaMetaView;
     private TextView otaStatusView;
-    private ProgressBar otaProgressBar;
+    private TextView otaStatsView;
+    private VoxelProgressBarView otaProgressBar;
 
     private RenderThread renderThread;
     private Vibrator vibrator;
@@ -135,58 +139,105 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         otaOverlayCard = new LinearLayout(this);
         otaOverlayCard.setOrientation(LinearLayout.VERTICAL);
         otaOverlayCard.setGravity(Gravity.CENTER_HORIZONTAL);
-        int padH = Math.round(24 * dp);
-        int padV = Math.round(18 * dp);
+        int padH = Math.round(28 * dp);
+        int padV = Math.round(20 * dp);
         otaOverlayCard.setPadding(padH, padV, padH, padV);
 
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.argb(235, 29, 36, 50));
-        cardBg.setCornerRadius(10 * dp);
-        cardBg.setStroke(Math.max(1, Math.round(1.5f * dp)), Color.rgb(74, 217, 116));
+        cardBg.setColor(Color.argb(246, 24, 31, 44));
+        cardBg.setCornerRadius(6 * dp);
+        cardBg.setStroke(Math.max(2, Math.round(2 * dp)), Color.rgb(74, 217, 116));
         otaOverlayCard.setBackground(cardBg);
         otaOverlayCard.setVisibility(View.GONE);
-        otaOverlayCard.setOnClickListener(v -> otaSkipRequested = true);
+
+        // Header row with voxel grass-block icon + title
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        View blockIcon = new GrassBlockIconView(this);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
+                Math.round(22 * dp),
+                Math.round(22 * dp)
+        );
+        iconLp.rightMargin = Math.round(10 * dp);
+        headerRow.addView(blockIcon, iconLp);
 
         TextView titleView = new TextView(this);
-        titleView.setText("RUSTCRAFT AUTO-UPDATER");
+        titleView.setText("RUSTCRAFT OTA UPDATER");
         titleView.setTextColor(Color.WHITE);
         titleView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        otaOverlayCard.addView(titleView);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        titleView.setShadowLayer(3f, 2f, 2f, Color.rgb(8, 11, 16));
+        headerRow.addView(titleView);
+        otaOverlayCard.addView(headerRow);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(Color.rgb(42, 54, 74));
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                Math.round(380 * dp),
+                Math.max(1, Math.round(1.5f * dp))
+        );
+        divLp.topMargin = Math.round(10 * dp);
+        otaOverlayCard.addView(divider, divLp);
+
+        otaMetaView = new TextView(this);
+        otaMetaView.setText("");
+        otaMetaView.setTextColor(Color.rgb(126, 232, 158));
+        otaMetaView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        otaMetaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        metaLp.topMargin = Math.round(9 * dp);
+        otaOverlayCard.addView(otaMetaView, metaLp);
 
         otaStatusView = new TextView(this);
-        otaStatusView.setText("Checking LAN for updates...");
-        otaStatusView.setTextColor(Color.rgb(210, 220, 232));
+        otaStatusView.setText("Szukanie serwera aktualizacji w Wi-Fi...");
+        otaStatusView.setTextColor(Color.rgb(236, 242, 248));
         otaStatusView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
         otaStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        statusLp.topMargin = Math.round(8 * dp);
+        statusLp.topMargin = Math.round(6 * dp);
         otaOverlayCard.addView(otaStatusView, statusLp);
 
-        otaProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        otaProgressBar.setMax(100);
-        otaProgressBar.setIndeterminate(true);
+        otaProgressBar = new VoxelProgressBarView(this);
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
-                Math.round(320 * dp),
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                Math.round(380 * dp),
+                Math.round(30 * dp)
         );
-        barLp.topMargin = Math.round(10 * dp);
+        barLp.topMargin = Math.round(12 * dp);
         otaOverlayCard.addView(otaProgressBar, barLp);
 
-        TextView hintView = new TextView(this);
-        hintView.setText("Tap box to skip");
-        hintView.setTextColor(Color.rgb(144, 164, 174));
-        hintView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
-        hintView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        otaStatsView = new TextView(this);
+        otaStatsView.setText("");
+        otaStatsView.setTextColor(Color.rgb(184, 199, 217));
+        otaStatsView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        otaStatsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        statsLp.topMargin = Math.round(9 * dp);
+        otaOverlayCard.addView(otaStatsView, statsLp);
+
+        TextView skipBtn = new TextView(this);
+        skipBtn.setText("[ Pomin aktualizacje ]");
+        skipBtn.setTextColor(Color.rgb(144, 164, 184));
+        skipBtn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        skipBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        skipBtn.setPadding(Math.round(12 * dp), Math.round(6 * dp), Math.round(12 * dp), Math.round(4 * dp));
+        skipBtn.setOnClickListener(v -> otaSkipRequested = true);
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
         hintLp.topMargin = Math.round(6 * dp);
-        otaOverlayCard.addView(hintView, hintLp);
+        otaOverlayCard.addView(skipBtn, hintLp);
 
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -203,17 +254,14 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
         RustCraftUpdater.Result otaResult = RustCraftUpdater.checkAndPatch(this, new RustCraftUpdater.Listener() {
             @Override
-            public void onStatus(final String statusText, final int progressPercent) {
+            public void onStatus(final String stageTitle, final String metaLine, final String statsLine, final int progressPercent) {
                 runOnUiThread(() -> {
                     if (otaOverlayCard != null && !isEngineInitialized) {
                         otaOverlayCard.setVisibility(View.VISIBLE);
-                        otaStatusView.setText(statusText);
-                        if (progressPercent < 0) {
-                            otaProgressBar.setIndeterminate(true);
-                        } else {
-                            otaProgressBar.setIndeterminate(false);
-                            otaProgressBar.setProgress(progressPercent);
-                        }
+                        otaMetaView.setText(metaLine != null ? metaLine : "");
+                        otaStatusView.setText(stageTitle != null ? stageTitle : "");
+                        otaStatsView.setText(statsLine != null ? statsLine : "");
+                        otaProgressBar.setProgress(progressPercent);
                     }
                 });
             }
@@ -813,6 +861,150 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                         Thread.sleep(16);
                     } catch (InterruptedException ignored) {}
                 }
+            }
+        }
+    }
+
+    /**
+     * Pixel-art voxel grass block icon rendered natively on Canvas for the OTA header.
+     */
+    private static final class GrassBlockIconView extends View {
+        private final Paint paint = new Paint();
+
+        GrassBlockIconView(Context context) {
+            super(context);
+            paint.setAntiAlias(false);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            paint.setColor(Color.rgb(10, 13, 20));
+            canvas.drawRect(0, 0, w, h, paint);
+            int p = Math.max(1, w / 12);
+            int ix = p;
+            int iy = p;
+            int iw = w - 2 * p;
+            int ih = h - 2 * p;
+            int grassH = Math.max(2, ih / 3);
+
+            paint.setColor(Color.rgb(122, 82, 54));
+            canvas.drawRect(ix, iy + grassH, ix + iw, iy + ih, paint);
+            paint.setColor(Color.rgb(89, 59, 38));
+            canvas.drawRect(ix, iy + ih - 2 * p, ix + iw, iy + ih, paint);
+
+            paint.setColor(Color.rgb(74, 217, 116));
+            canvas.drawRect(ix, iy, ix + iw, iy + grassH, paint);
+            paint.setColor(Color.rgb(126, 242, 157));
+            canvas.drawRect(ix, iy, ix + iw, iy + Math.max(1, p), paint);
+            paint.setColor(Color.rgb(62, 184, 98));
+            canvas.drawRect(ix + 2 * p, iy + grassH, ix + 4 * p, iy + grassH + 2 * p, paint);
+            canvas.drawRect(ix + 6 * p, iy + grassH, ix + 9 * p, iy + grassH + 2 * p, paint);
+        }
+    }
+
+    /**
+     * Custom 3D voxel-beveled emerald progress bar with animated shimmer stripes and centered percentage.
+     */
+    private static final class VoxelProgressBarView extends View {
+        private final Paint paint = new Paint();
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path stripePath = new Path();
+        private int progress = -1;
+
+        VoxelProgressBarView(Context context) {
+            super(context);
+            float density = context.getResources().getDisplayMetrics().density;
+            textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+            textPaint.setTextSize(12.5f * density);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+        }
+
+        void setProgress(int value) {
+            this.progress = value;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 4 || h <= 4) {
+                return;
+            }
+            int b = Math.max(2, h / 12);
+
+            // Outer dark border + recessed trough
+            paint.setColor(Color.rgb(11, 14, 21));
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setColor(Color.rgb(16, 22, 32));
+            canvas.drawRect(b, b, w - b, h - b, paint);
+            paint.setColor(Color.rgb(36, 47, 66));
+            canvas.drawRect(b, h - 2 * b, w - b, h - b, paint);
+
+            int innerW = w - 2 * b;
+            int innerH = h - 2 * b;
+            int fillX = b;
+            int fillW;
+
+            if (progress < 0) {
+                fillW = Math.max(innerW / 4, 24);
+                int travel = Math.max(1, innerW - fillW);
+                long phase = (System.currentTimeMillis() / 8L) % (travel * 2L);
+                int offset = (int) (phase <= travel ? phase : (travel * 2L - phase));
+                fillX = b + offset;
+            } else {
+                int clamped = Math.max(0, Math.min(100, progress));
+                fillW = Math.round(innerW * (clamped / 100.0f));
+            }
+
+            if (fillW > 0) {
+                canvas.save();
+                canvas.clipRect(fillX, b, fillX + fillW, b + innerH);
+
+                paint.setColor(Color.rgb(66, 201, 107));
+                canvas.drawRect(fillX, b, fillX + fillW, b + innerH, paint);
+
+                // Animated diagonal shimmer stripes
+                paint.setColor(Color.rgb(86, 222, 126));
+                int step = Math.max(16, innerH);
+                int shift = (int) ((System.currentTimeMillis() / 28L) % step);
+                for (int sx = fillX - innerH + shift; sx < fillX + fillW + innerH; sx += step) {
+                    stripePath.reset();
+                    stripePath.moveTo(sx, b + innerH);
+                    stripePath.lineTo(sx + step / 3f, b + innerH);
+                    stripePath.lineTo(sx + step / 3f + innerH * 0.6f, b);
+                    stripePath.lineTo(sx + innerH * 0.6f, b);
+                    stripePath.close();
+                    canvas.drawPath(stripePath, paint);
+                }
+
+                // Top highlight & bottom shadow bevel
+                int bevel = Math.max(2, innerH / 7);
+                paint.setColor(Color.rgb(126, 244, 158));
+                canvas.drawRect(fillX, b, fillX + fillW, b + bevel, paint);
+                paint.setColor(Color.rgb(41, 138, 72));
+                canvas.drawRect(fillX, b + innerH - bevel, fillX + fillW, b + innerH, paint);
+
+                canvas.restore();
+            }
+
+            if (progress >= 0) {
+                String label = Math.max(0, Math.min(100, progress)) + "%";
+                float cx = w * 0.5f;
+                float cy = h * 0.5f - ((textPaint.descent() + textPaint.ascent()) * 0.5f);
+                textPaint.setColor(Color.rgb(8, 12, 18));
+                canvas.drawText(label, cx + 2f, cy + 2f, textPaint);
+                textPaint.setColor(Color.WHITE);
+                canvas.drawText(label, cx, cy, textPaint);
+            }
+
+            if (getVisibility() == View.VISIBLE) {
+                postInvalidateDelayed(33L);
             }
         }
     }

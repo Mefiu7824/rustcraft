@@ -8,14 +8,13 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::core::build_info::BUILD_INFO;
-use crate::features::rendering::font::{draw_text, measure_text};
 use crate::platform::ota::{
     discover_lan_server, extract_assets_zip, http_download_verified, http_get_text, join_ota_url,
     sha256_file, OtaConfig, OtaManifest,
 };
 
-use super::display::VitaDisplay;
 use super::ffi::*;
+use super::updater_ui::VitaUpdaterUi;
 
 const CONFIG_PATH: &str = "ux0:data/rustcraft/updater.txt";
 const DATA_ROOT: &str = "ux0:data/rustcraft";
@@ -27,13 +26,10 @@ const LAST_ATTEMPT_PATH: &str = "ux0:data/rustcraft/update/last_attempt.txt";
 const STAGED_EBOOT_PATH: &str = "ux0:data/rustcraft/update/eboot.bin.new";
 const STAGED_ASSETS_PATH: &str = "ux0:data/rustcraft/update/assets.zip";
 
-const UI_W: usize = 960;
-const UI_H: usize = 540;
-
 /// Checks LAN / configured HTTP server for a newer Vita build and applies it before GXM init.
 pub fn check_and_apply_vita_update() {
     if is_skip_button_held() {
-        crate::vita_log!("OTA skipped: L-Trigger held during boot.");
+        crate::vita_log!("OTA skipped: L-Trigger / Circle held during boot.");
         return;
     }
 
@@ -106,17 +102,28 @@ pub fn check_and_apply_vita_update() {
             crate::vita_log!("OTA updating Vita assets bundle...");
             let assets_url = join_ota_url(&base_url, &manifest.vita.assets_url);
             let staged_assets = Path::new(STAGED_ASSETS_PATH);
+            let meta = format!(
+                "Build {}  |  SHA {}",
+                manifest.vita.version,
+                &manifest.vita.assets_sha256[..8]
+            );
             if download_with_ui(
                 &mut ui,
-                "Updating Assets (mods & soundtracks)",
-                &manifest.vita.version,
+                "Pobieranie zasobow (mods / soundtracks)...",
+                &meta,
                 &assets_url,
                 staged_assets,
                 manifest.vita.assets_size,
                 &manifest.vita.assets_sha256,
             ) {
                 if let Some(ref mut screen) = ui {
-                    screen.render("Extracting mods & soundtracks...", &manifest.vita.version, 1.0, "");
+                    screen.render(
+                        "Rozpakowywanie zasobow na ux0:data/rustcraft...",
+                        &meta,
+                        Some(1.0),
+                        "Weryfikacja SHA-256 zakonczona pomyslnie",
+                        "Prosze czekac...",
+                    );
                 }
                 match extract_assets_zip(staged_assets, Path::new(DATA_ROOT)) {
                     Ok(count) => {
@@ -141,7 +148,10 @@ pub fn check_and_apply_vita_update() {
 
     if current_sha.eq_ignore_ascii_case(&manifest.vita.sha256) {
         let _ = std::fs::remove_file(LAST_ATTEMPT_PATH);
-        crate::vita_log!("OTA eboot.bin already matches server ({})", &current_sha[..12]);
+        crate::vita_log!(
+            "OTA eboot.bin already matches server ({})",
+            &current_sha[..12]
+        );
         return;
     }
 
@@ -159,12 +169,17 @@ pub fn check_and_apply_vita_update() {
 
     let eboot_url = join_ota_url(&base_url, &manifest.vita.url);
     let staged_eboot = Path::new(STAGED_EBOOT_PATH);
+    let meta = format!(
+        "Build {}  |  SHA {}",
+        manifest.vita.version,
+        &manifest.vita.sha256[..8]
+    );
     crate::vita_log!("OTA downloading new eboot.bin from {}", eboot_url);
 
     if !download_with_ui(
         &mut ui,
-        "Downloading PS Vita Patch (eboot.bin)",
-        &manifest.vita.version,
+        "Pobieranie nowego silnika PS Vita (eboot.bin)...",
+        &meta,
         &eboot_url,
         staged_eboot,
         manifest.vita.size,
@@ -186,10 +201,11 @@ pub fn check_and_apply_vita_update() {
 
     if let Some(ref mut screen) = ui {
         screen.render(
-            "Applying update & restarting...",
-            &manifest.vita.version,
-            1.0,
-            "Please wait",
+            "Instalowanie latki i ponowne uruchamianie gry...",
+            &meta,
+            Some(1.0),
+            "Suma kontrolna SHA-256 zweryfikowana",
+            "Nie wylaczaj konsoli PS Vita",
         );
     }
     // DLACZEGO: Free temporary CDRAM framebuffers before handing control to `sceAppMgrLoadExec`.
@@ -242,7 +258,7 @@ fn is_skip_button_held() -> bool {
 fn download_with_ui(
     ui: &mut Option<VitaUpdaterUi>,
     stage_title: &str,
-    version: &str,
+    version_meta: &str,
     url: &str,
     dest: &Path,
     expected_size: u64,
@@ -251,6 +267,17 @@ fn download_with_ui(
     if ui.is_none() {
         *ui = VitaUpdaterUi::new();
     }
+    if let Some(ref mut screen) = ui {
+        screen.render(
+            stage_title,
+            version_meta,
+            None,
+            "Laczenie z serwerem OTA...",
+            "[O] lub [L] Pomin aktualizacje",
+        );
+    }
+
+    let start_time = Instant::now();
     let mut last_draw = Instant::now() - Duration::from_millis(100);
     let res = http_download_verified(
         url,
@@ -264,19 +291,27 @@ fn download_with_ui(
             }
             if last_draw.elapsed() >= Duration::from_millis(33) || (total > 0 && done == total) {
                 last_draw = Instant::now();
-                let frac = if total > 0 {
-                    (done as f32 / total as f32).clamp(0.0, 1.0)
+                let elapsed = start_time.elapsed().as_secs_f32().max(0.05);
+                let mb_done = done as f32 / (1024.0 * 1024.0);
+                let mb_speed = mb_done / elapsed;
+                let (frac, stats) = if total > 0 {
+                    let f = (done as f32 / total as f32).clamp(0.0, 1.0);
+                    let mb_total = total as f32 / (1024.0 * 1024.0);
+                    (
+                        Some(f),
+                        format!("{mb_done:.2} / {mb_total:.2} MB   |   {mb_speed:.1} MB/s"),
+                    )
                 } else {
-                    0.5
+                    (None, format!("{mb_done:.2} MB   |   {mb_speed:.1} MB/s"))
                 };
-                let detail = format!(
-                    "{:.1} / {:.1} MB ({:.0}%)   [O] Skip",
-                    done as f32 / (1024.0 * 1024.0),
-                    total as f32 / (1024.0 * 1024.0),
-                    frac * 100.0
-                );
                 if let Some(ref mut screen) = ui {
-                    screen.render(stage_title, version, frac, &detail);
+                    screen.render(
+                        stage_title,
+                        version_meta,
+                        frac,
+                        &stats,
+                        "[O] lub [L] Pomin aktualizacje",
+                    );
                 }
             }
             true
@@ -304,8 +339,6 @@ fn launch_updater_or_fallback() {
         crate::vita_log!("sceAppMgrLoadExec returned 0x{:08X}", rc as u32);
     }
 
-    // Fallback when `app0:updater.bin` was not bundled in the original base VPK:
-    // unmount `app0:` to release the read-only lock on `ux0:app/RUSTCRAFT/` and swap directly.
     crate::vita_log!("OTA attempting direct app0: unmount swap fallback...");
     unsafe {
         let _ = sceAppMgrUmount(b"app0:\0".as_ptr());
@@ -332,67 +365,4 @@ fn launch_updater_or_fallback() {
             }
         }
     }
-}
-
-struct VitaUpdaterUi {
-    display: VitaDisplay,
-    pixels: Vec<u32>,
-}
-
-impl VitaUpdaterUi {
-    fn new() -> Option<Self> {
-        let display = VitaDisplay::new().ok()?;
-        Some(Self {
-            display,
-            pixels: vec![0x0012_161F; UI_W * UI_H],
-        })
-    }
-
-    fn render(&mut self, status: &str, version: &str, progress: f32, detail: &str) {
-        self.pixels.fill(0x0012_161F);
-        fill_rect(&mut self.pixels, 180, 170, 600, 200, 0x001D_2432);
-        fill_rect(&mut self.pixels, 180, 170, 600, 4, 0x004A_D974);
-
-        draw_centered(&mut self.pixels, "RUSTCRAFT AUTO-UPDATER", 200, 3, 0x00FF_FFFF);
-        if !version.is_empty() {
-            draw_centered(&mut self.pixels, version, 236, 2, 0x0090_A4AE);
-        }
-        draw_centered(&mut self.pixels, status, 268, 2, 0x00E0_E6ED);
-
-        let bar_x = 230;
-        let bar_y = 304;
-        let bar_w = 500;
-        let bar_h = 22;
-        fill_rect(&mut self.pixels, bar_x, bar_y, bar_w, bar_h, 0x000D_1117);
-        let fill_w = ((bar_w as f32) * progress.clamp(0.0, 1.0)).round() as usize;
-        if fill_w > 0 {
-            fill_rect(&mut self.pixels, bar_x, bar_y, fill_w, bar_h, 0x004A_D974);
-        }
-
-        if !detail.is_empty() {
-            draw_centered(&mut self.pixels, detail, 338, 2, 0x00B0_BEC5);
-        }
-
-        self.display.present(&self.pixels, UI_W, UI_H);
-    }
-}
-
-fn fill_rect(buf: &mut [u32], x: usize, y: usize, w: usize, h: usize, color: u32) {
-    let x_end = (x + w).min(UI_W);
-    let y_end = (y + h).min(UI_H);
-    for row in y.min(UI_H)..y_end {
-        let start = row * UI_W + x.min(UI_W);
-        let end = row * UI_W + x_end;
-        buf[start..end].fill(color);
-    }
-}
-
-fn draw_centered(buf: &mut [u32], text: &str, y: i32, scale: i32, color: u32) {
-    let w = measure_text(text, scale, 1);
-    let x = ((UI_W as i32) - w) / 2;
-    draw_text(text, x, y, scale, 1, |px, py| {
-        if px >= 0 && (px as usize) < UI_W && py >= 0 && (py as usize) < UI_H {
-            buf[(py as usize) * UI_W + (px as usize)] = color;
-        }
-    });
 }

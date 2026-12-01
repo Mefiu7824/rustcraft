@@ -46,7 +46,7 @@ public final class RustCraftUpdater {
     private static final String SERVER_PREFIX = "RUSTCRAFT_OTA_SERVER";
 
     public interface Listener {
-        void onStatus(String statusText, int progressPercent);
+        void onStatus(String stageTitle, String metaLine, String statsLine, int progressPercent);
         boolean isCancelled();
     }
 
@@ -163,16 +163,18 @@ public final class RustCraftUpdater {
             String localAssetsSha = lowerOrEmpty(readSmallFile(assetsShaFile));
             if (!remoteAssetsSha.equals(localAssetsSha) && !listener.isCancelled()) {
                 File tmpZip = new File(metaDir, "assets_patch.zip");
-                listener.onStatus("Updating mods & soundtracks...", 0);
+                String assetsMeta = "Paczka modow / zasobow  •  SHA " + remoteAssetsSha.substring(0, 8);
+                listener.onStatus("Pobieranie zasobow (mods / soundtracks)...", assetsMeta, "Laczenie z serwerem OTA...", -1);
                 if (downloadVerified(
                         joinUrl(activeBaseUrl, remoteAssetsUrl),
                         tmpZip,
                         remoteAssetsSize,
                         remoteAssetsSha,
-                        "Updating assets",
+                        "Pobieranie zasobow (mods / soundtracks)...",
+                        assetsMeta,
                         listener
                 )) {
-                    listener.onStatus("Extracting mods & soundtracks...", 100);
+                    listener.onStatus("Rozpakowywanie zasobow...", assetsMeta, "Suma SHA-256 zweryfikowana", 100);
                     if (extractZipSafely(tmpZip, context.getFilesDir())) {
                         writeSmallFile(assetsShaFile, remoteAssetsSha);
                     }
@@ -196,10 +198,10 @@ public final class RustCraftUpdater {
         }
 
         String verLabel = manifest.get("android_version");
-        String title = (verLabel != null && !verLabel.isEmpty())
-                ? "Downloading update (" + verLabel + ")"
-                : "Downloading engine patch";
-        listener.onStatus(title, 0);
+        String metaLine = ((verLabel != null && !verLabel.isEmpty()) ? ("Build " + verLabel + "  •  ") : "")
+                + "SHA " + remoteSoSha.substring(0, 8);
+        String stageTitle = "Pobieranie nowego silnika (librustcraft.so)...";
+        listener.onStatus(stageTitle, metaLine, "Laczenie z serwerem OTA...", -1);
 
         File tmpSo = new File(codeOtaDir, "librustcraft_download.tmp");
         if (tmpSo.exists()) {
@@ -212,7 +214,8 @@ public final class RustCraftUpdater {
                 tmpSo,
                 remoteSoSize,
                 remoteSoSha,
-                title,
+                stageTitle,
+                metaLine,
                 listener
         )) {
             tmpSo.delete();
@@ -418,7 +421,8 @@ public final class RustCraftUpdater {
             File dest,
             long expectedSize,
             String expectedSha256,
-            String label,
+            String stageTitle,
+            String metaLine,
             Listener listener
     ) {
         HttpURLConnection conn = null;
@@ -434,6 +438,7 @@ public final class RustCraftUpdater {
             long total = expectedSize > 0 ? expectedSize : conn.getContentLengthLong();
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             long downloaded = 0L;
+            long startMs = System.currentTimeMillis();
             long lastUiMs = 0L;
 
             try (InputStream in = conn.getInputStream();
@@ -451,12 +456,16 @@ public final class RustCraftUpdater {
                         return false;
                     }
                     long now = System.currentTimeMillis();
-                    if (now - lastUiMs >= 50L || downloaded == total) {
+                    if (now - lastUiMs >= 40L || downloaded == total) {
                         lastUiMs = now;
-                        int pct = total > 0 ? (int) Math.min(100L, (downloaded * 100L) / total) : 50;
-                        String mbDone = String.format(Locale.US, "%.1f", downloaded / (1024.0 * 1024.0));
-                        String mbTotal = String.format(Locale.US, "%.1f", Math.max(0L, total) / (1024.0 * 1024.0));
-                        listener.onStatus(label + " — " + mbDone + " / " + mbTotal + " MB (" + pct + "%)", pct);
+                        double elapsedSec = Math.max(0.05, (now - startMs) / 1000.0);
+                        double mbDone = downloaded / (1024.0 * 1024.0);
+                        double mbSpeed = mbDone / elapsedSec;
+                        int pct = total > 0 ? (int) Math.min(100L, (downloaded * 100L) / total) : -1;
+                        String stats = total > 0
+                                ? String.format(Locale.US, "%.2f / %.2f MB   •   %.1f MB/s", mbDone, total / (1024.0 * 1024.0), mbSpeed)
+                                : String.format(Locale.US, "%.2f MB   •   %.1f MB/s", mbDone, mbSpeed);
+                        listener.onStatus(stageTitle, metaLine, stats, pct);
                     }
                 }
                 out.getFD().sync();
