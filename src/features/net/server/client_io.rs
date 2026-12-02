@@ -594,6 +594,14 @@ pub(super) fn read_client_packets(
                             }
                             data.gamemode = core.authoritative_gamemode(id);
                             core.set_player_spawn_point(id, data.spawn_point);
+                            core.set_player_held_item(
+                                id,
+                                data.hotbar
+                                    .get(data.selected_hotbar_slot as usize)
+                                    .copied()
+                                    .flatten()
+                                    .map(|s| s.block),
+                            );
                             if core.is_player_dead(id) {
                                 data.x = client.x;
                                 data.y = client.y;

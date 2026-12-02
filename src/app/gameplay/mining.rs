@@ -193,8 +193,8 @@ impl RustCraftApp {
         }
     }
 
-    /// W sesji serwerowej (SP/MP) dropy po zniszczeniu bloku musza trafic do `ServerCore`,
-    /// bo `ItemSync` nadpisuje lokalne `self.items` co ~100 ms.
+    /// W sesji serwerowej (SP/MP) o dropach decyduje wylacznie `ServerCore` (`block_drops.rs`);
+    /// lokalnie wyliczone dropy sa odrzucane, zeby nie dublowac ani nie podszywac sie pod serwer.
     fn finish_breaking_block(
         &mut self,
         target: IVec3,
@@ -203,12 +203,8 @@ impl RustCraftApp {
     ) {
         let items_before = self.items.len();
         self.finish_breaking_block_local(target, broken_block, held_tool);
-        if self.has_server_session() && self.items.len() > items_before {
-            let dim = self.world.active_dimension.to_u8();
-            let spawned: Vec<ItemEntity> = self.items.split_off(items_before);
-            for it in spawned {
-                self.send_session_drop_item(dim, it.position, it.velocity, it.block.to_u8(), it.count);
-            }
+        if self.has_server_session() {
+            self.items.truncate(items_before);
         }
     }
 

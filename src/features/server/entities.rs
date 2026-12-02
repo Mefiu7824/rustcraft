@@ -317,9 +317,10 @@ pub(super) fn handle_drop_item(
     if (pos - Vec3::new(p.x, p.y, p.z)).length_sq() > 6.0 * 6.0 {
         return Err("Drop position out of range");
     }
+    // Klient wyrzuca zawsze 1 sztuke (Q / lowienie); drop z blokow liczy serwer w `block_drops.rs`.
     Ok(core
         .entities
-        .spawn_item(DimensionId::from_u8(dimension), pos, Vec3::new(vx, vy, vz), block_id, count.min(64)))
+        .spawn_item(DimensionId::from_u8(dimension), pos, Vec3::new(vx, vy, vz), block_id, 1))
 }
 
 pub(super) fn handle_pickup_item(core: &mut ServerCore, player_id: u32, item_id: u32) -> bool {

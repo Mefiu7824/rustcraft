@@ -1,6 +1,7 @@
 //! Autorytatywny silnik gry `ServerCore` współdzielony między trybem lokalnym a serwerem dedykowanym.
 //! Nie zawiera zależności TCP ani platformowego kodu `#[cfg]`.
 
+mod block_drops;
 mod chunk_stream;
 mod command_parse;
 mod commands;

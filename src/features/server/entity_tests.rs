@@ -244,3 +244,31 @@ fn tnt_explosion_destroys_blocks_and_emits_world_event() {
         "TNT explosion must carve stone crater"
     );
 }
+
+#[test]
+fn server_decides_block_break_drops_from_held_tool_not_from_client() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    for pos in [IVec3::new(9, 50, 8), IVec3::new(10, 50, 8)] {
+        core.world.set_block(DimensionId::Overworld, pos, BlockId::Stone);
+    }
+    core.add_player(1, "Miner".into(), Some(0), true, (8.5, 51.0, 8.5), 0);
+
+    // Bez kilofa kamien nie daje dropa.
+    core.handle_block_change(1, 0, 9, 50, 8, BlockId::Air.to_u8()).unwrap();
+    assert!(core.item_sync_entries().is_empty(), "stone without pickaxe must not drop");
+
+    // Z kilofem serwer sam dobiera Cobblestone.
+    core.set_player_held_item(1, Some(BlockId::WoodenPickaxe.to_u8()));
+    core.handle_block_change(1, 0, 10, 50, 8, BlockId::Air.to_u8()).unwrap();
+    let items = core.item_sync_entries();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].block, BlockId::Cobblestone.to_u8());
+
+    // Klient nie moze juz zrzucic stosu 64 sztuk diamentow: serwer tnie do 1.
+    let id = core
+        .handle_drop_item(1, 0, 8.5, 51.0, 8.5, 0.0, 0.0, 0.0, BlockId::Diamond.to_u8(), 64)
+        .unwrap();
+    let dropped = core.item_sync_entries().into_iter().find(|i| i.id == id).unwrap();
+    assert_eq!(dropped.count, 1);
+}

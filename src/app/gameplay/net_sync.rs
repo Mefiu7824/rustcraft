@@ -413,6 +413,10 @@ impl RustCraftApp {
                     self.sprint_toggled,
                     active_dim,
                 );
+                let held = self.player.inventory.hotbar
+                    [self.player.selected_hotbar_slot as usize]
+                    .map(|s| s.block.to_u8());
+                session.core.set_player_held_item(session.local_player_id, held);
                 for (pos, block) in network_block_changes {
                     session.send_block_change(pos.x, pos.y, pos.z, block, active_dim);
                 }

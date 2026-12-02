@@ -68,6 +68,7 @@ pub struct ServerPlayer {
     pub is_local: bool,
     pub view_distance: u8,
     pub spawn_point: Option<(i32, i32, i32)>,
+    pub held_block: Option<BlockId>,
     pub loaded_chunks: HashSet<(DimensionId, i32, i32)>,
 }
 
@@ -240,6 +241,7 @@ impl ServerCore {
             is_local: false,
             view_distance: self.config.view_distance,
             spawn_point: None,
+            held_block: None,
             loaded_chunks: HashSet::new(),
         };
         self.players.insert(id, player.clone());
@@ -248,6 +250,12 @@ impl ServerCore {
 
     pub fn remove_player(&mut self, id: u32) -> Option<ServerPlayer> {
         self.players.remove(&id)
+    }
+
+    pub fn set_player_held_item(&mut self, id: u32, block: Option<u8>) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.held_block = block.map(BlockId::from_u8).filter(|b| *b != BlockId::Air);
+        }
     }
 
     pub fn set_player_local(&mut self, id: u32, is_local: bool) {

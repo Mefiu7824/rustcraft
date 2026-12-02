@@ -231,5 +231,6 @@ pub(super) fn handle_block_change(
         super::portals::invalidate_portals_touching(core, dim, pos);
     }
     super::sim_interact::on_block_changed(core, dim, pos, prev_block, new_block);
+    super::block_drops::spawn_break_drops(core, player_id, dim, pos, prev_block, new_block);
     Ok(())
 }
