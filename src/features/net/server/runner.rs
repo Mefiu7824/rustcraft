@@ -104,8 +104,14 @@ fn run_server(
     if let Some(state) = embedded_state.as_ref() {
         config.level_seed = state.seed;
         config.spawn_pos = state.spawn_pos;
-    } else if config.level_seed == 0 {
-        config.level_seed = crate::cli::generate_random_seed();
+    } else {
+        if config.level_seed == 0 {
+            config.level_seed = crate::cli::generate_random_seed();
+        }
+        if config.spawn_pos == ServerConfig::default().spawn_pos {
+            let safe = crate::features::world::World::find_spawn_position(config.level_seed);
+            config.spawn_pos = (safe.x, safe.y, safe.z);
+        }
     }
 
     if !embedded {

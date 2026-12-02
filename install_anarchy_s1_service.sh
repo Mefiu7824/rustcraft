@@ -11,8 +11,11 @@ DEFAULT_URL="https://cdn.dsh.yt/cdn/rustcraft/server/amd64/rustcraft-server-x86_
 DEFAULT_PORT="26655"
 MAX_PLAYERS="32"
 DIFFICULTY="normal"
-SEED_NAME="anarchy"
-SEED_NUM="3430793942"
+SEED_NAME="rustcraft"
+SEED_NUM="258611388"
+SPAWN_X="8.5"
+SPAWN_Y="28.1"
+SPAWN_Z="8.5"
 MOTD="rustcraft-anarchy-s1"
 
 URL="${RUSTCRAFT_SERVER_URL:-$DEFAULT_URL}"
@@ -193,9 +196,9 @@ pvp=true
 gamemode=survival
 difficulty=$DIFFICULTY
 view-distance=8
-spawn-x=8.5
-spawn-y=65.0
-spawn-z=8.5
+spawn-x=$SPAWN_X
+spawn-y=$SPAWN_Y
+spawn-z=$SPAWN_Z
 logs-dir=logs
 max-log-size-mb=20
 EOF

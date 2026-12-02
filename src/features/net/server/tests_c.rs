@@ -329,3 +329,30 @@ fn server_responds_to_http_health_and_head() {
     let missing = send_and_read(b"GET /unknown HTTP/1.1\r\nHost: localhost\r\n\r\n");
     assert!(missing.starts_with("HTTP/1.1 404 Not Found\r\n"));
 }
+
+#[test]
+fn test_rustcraft_seed_and_safe_spawn() {
+    use crate::features::world::gen::{get_biome_at, get_height_at};
+    use crate::features::world::{Biome, World};
+
+    let seed = super::config::parse_seed_value("rustcraft").unwrap();
+    assert_eq!(seed, 258611388);
+    let spawn = World::find_spawn_position(seed);
+    let (biome, cont) = get_biome_at(spawn.x.floor() as i32, spawn.z.floor() as i32, seed);
+    let height = get_height_at(
+        spawn.x.floor() as i32,
+        spawn.z.floor() as i32,
+        seed,
+        biome,
+        cont,
+    );
+    println!(
+        "RUSTCRAFT_SAFE_SPAWN=({:.1}, {:.1}, {:.1}) biome={:?} height={}",
+        spawn.x, spawn.y, spawn.z, biome, height
+    );
+    assert!(!matches!(
+        biome,
+        Biome::DeepOcean | Biome::Ocean | Biome::Swamp | Biome::MushroomIsland
+    ));
+    assert!(height >= 24);
+}
