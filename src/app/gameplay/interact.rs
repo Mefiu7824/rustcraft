@@ -56,8 +56,8 @@ impl RustCraftApp {
                             self.camera.position + forward * 0.4 + Vec3::new(0.0, -0.08, 0.0);
                         let vel = forward * speed;
                         let dim = self.world.active_dimension.to_u8();
-                        if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-                            client.send_shoot_arrow(dim, spawn_pos, vel, damage);
+                        if self.has_server_session() {
+                            self.send_session_shoot_arrow(dim, spawn_pos, vel, damage);
                         } else {
                             self.arrows.push(crate::gameplay::ArrowEntity::new(
                                 spawn_pos,
@@ -192,8 +192,8 @@ impl RustCraftApp {
                 let pull_vel = pull_dir * 9.0 + Vec3::new(0.0, 4.5, 0.0);
                 let spawn_pos = bobber.pos + Vec3::new(0.0, 0.2, 0.0);
                 let dim = self.world.active_dimension.to_u8();
-                if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-                    client.send_drop_item(dim, spawn_pos, pull_vel, caught_item.to_u8(), 1);
+                if self.has_server_session() {
+                    self.send_session_drop_item(dim, spawn_pos, pull_vel, caught_item.to_u8(), 1);
                 } else {
                     self.items.push(ItemEntity::new(
                         spawn_pos,

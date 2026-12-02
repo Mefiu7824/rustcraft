@@ -82,10 +82,8 @@ impl RustCraftApp {
                     self.particles.spawn_mob_hit(hit_pos);
                     (mob.id, mob.kind, mob.health, mob.pos, was_alive)
                 };
-                if let Some(client) = &mut self.net_client {
-                    if self.is_multiplayer {
-                        client.send_attack_mob(mob_id, dmg);
-                    }
+                if self.has_server_session() {
+                    self.send_session_attack_mob(mob_id, dmg);
                 }
                 if was_alive && remaining_hp <= 0.0 {
                     let unlocked = self.achievements.record_defeated_mob();

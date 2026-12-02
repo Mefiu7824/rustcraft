@@ -250,6 +250,12 @@ impl ServerCore {
         self.players.remove(&id)
     }
 
+    pub fn set_player_local(&mut self, id: u32, is_local: bool) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.is_local = is_local;
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn update_player_pos(
         &mut self,

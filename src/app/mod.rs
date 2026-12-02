@@ -10,6 +10,7 @@ pub mod menus;
 pub mod multiplayer;
 pub mod profiler;
 mod progress;
+mod session_bridge;
 mod text_input;
 pub mod types;
 
@@ -138,6 +139,7 @@ pub struct RustCraftApp {
     pub selected_lan_server: Option<usize>,
     pub main_menu_nick_hovered: bool,
     pub net_client: Option<NetworkClient>,
+    pub local_session: Option<Box<crate::features::server::LocalServerSession>>,
     pub(crate) pending_network_events: Vec<NetworkEvent>,
     pub is_multiplayer: bool,
     pub is_hosting_multiplayer: bool,

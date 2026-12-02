@@ -35,6 +35,19 @@ pub enum WorldLoadResult {
     Error(String),
 }
 
+/// Active gameplay authority session mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActiveSessionMode {
+    /// No active server session (menus / legacy unit-test headless world).
+    None,
+    /// Singleplayer running in-process `ServerCore` (`LocalServerSession`).
+    Local,
+    /// Connected to remote dedicated/LAN/relay server via `NetworkClient`.
+    Remote,
+    /// Hosting `EmbeddedServer` + connected local `NetworkClient`.
+    HostedLocal,
+}
+
 /// Active top-level game state.
 pub enum GameState {
     /// Main splash / start screen.

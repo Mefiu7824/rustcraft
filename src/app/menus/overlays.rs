@@ -305,9 +305,9 @@ impl RustCraftApp {
                         self.world.swap_active_dimension();
                         self.renderer.swap_dimension_caches();
                     }
-                    let is_net_mp = self.is_multiplayer && self.net_client.is_some();
+                    let has_session = self.has_server_session();
                     let spawn_pos = if let Some(sp) = self.player.spawn_point {
-                        if !is_net_mp || self.world.get_block(sp) == BlockId::Bed {
+                        if !has_session || self.world.get_block(sp) == BlockId::Bed {
                             Vec3::new(
                                 sp.x as f32 + 0.5,
                                 sp.y as f32 + 1.0 + STANDING_EYE_OFFSET,
@@ -316,16 +316,12 @@ impl RustCraftApp {
                         } else {
                             self.server_spawn_pos
                         }
-                    } else if is_net_mp {
+                    } else if has_session {
                         self.server_spawn_pos
                     } else {
                         self.world.player_position
                     };
-                    if let Some(client) = &mut self.net_client {
-                        if self.is_multiplayer {
-                            client.send_player_respawn();
-                        }
-                    }
+                    self.send_session_player_respawn();
                     self.camera.position = spawn_pos;
                     self.prev_camera_pos = spawn_pos;
                     self.world.player_position = spawn_pos;
@@ -405,6 +401,7 @@ impl RustCraftApp {
                 "Disconnected from multiplayer session from Death Screen"
             );
         }
+        self.local_session = None;
         self.state = GameState::MainMenu;
         out.request_release_mouse = true;
     }

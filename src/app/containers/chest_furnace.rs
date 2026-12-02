@@ -221,9 +221,7 @@ impl RustCraftApp {
         let left_down = input.mouse_left;
         let right_down = input.mouse_right;
 
-        let is_net_mp = self.is_multiplayer
-            && self.net_client.as_ref().is_some_and(|c| c.is_connected);
-        if !is_net_mp {
+        if !self.has_server_session() {
             self.world.update_furnaces(dt);
         }
         self.world.update_chest_animations(dt, None);
@@ -420,7 +418,7 @@ impl RustCraftApp {
     }
 
     fn send_container_sync_if_mp(&mut self, kind: u8, pos: IVec3) {
-        if !self.is_multiplayer {
+        if !self.has_server_session() {
             return;
         }
         let dim = self.world.active_dimension.to_u8();
@@ -457,8 +455,6 @@ impl RustCraftApp {
             ),
             _ => return,
         };
-        if let Some(client) = &mut self.net_client {
-            client.send_container_update(dim, kind, pos.x, pos.y, pos.z, chest, furnace);
-        }
+        self.send_session_container_update(dim, kind, pos.x, pos.y, pos.z, chest, furnace);
     }
 }

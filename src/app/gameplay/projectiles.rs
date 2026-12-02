@@ -11,35 +11,36 @@ use super::super::{RumbleRequest, RustCraftApp};
 
 impl RustCraftApp {
     pub(super) fn tick_items_arrows_and_bobber(&mut self, dt: f32, is_creative: bool) {
-        let is_net_mp = self.is_multiplayer
-            && self
-                .net_client
-                .as_ref()
-                .is_some_and(|c| c.is_connected);
+        let has_session = self.has_server_session();
         let active_dim = self.world.active_dimension.to_u8();
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::DropItem) {
             let slot = self.player.selected_hotbar_slot as usize;
-            if let Some(stack) = &mut self.player.inventory.hotbar[slot] {
-                let drop_block = stack.block;
-                let drop_pos = self.camera.position + self.camera.forward() * 0.5;
-                let drop_vel = self.camera.forward() * 5.0;
-                crate::log_info!("INVENTORY", "Player dropped 1x {:?}", drop_block);
-                if let Some(client) = self.net_client.as_mut().filter(|c| is_net_mp && c.is_connected) {
-                    client.send_drop_item(active_dim, drop_pos, drop_vel, drop_block.to_u8(), 1);
-                } else {
-                    self.items
-                        .push(ItemEntity::new(drop_pos, drop_vel, drop_block, 1));
-                }
+            let drop_block = if let Some(stack) = &mut self.player.inventory.hotbar[slot] {
+                let blk = stack.block;
                 stack.count -= 1;
                 if stack.count == 0 {
                     self.player.inventory.hotbar[slot] = None;
+                }
+                Some(blk)
+            } else {
+                None
+            };
+            if let Some(drop_block) = drop_block {
+                let drop_pos = self.camera.position + self.camera.forward() * 0.5;
+                let drop_vel = self.camera.forward() * 5.0;
+                crate::log_info!("INVENTORY", "Player dropped 1x {:?}", drop_block);
+                if has_session {
+                    self.send_session_drop_item(active_dim, drop_pos, drop_vel, drop_block.to_u8(), 1);
+                } else {
+                    self.items
+                        .push(ItemEntity::new(drop_pos, drop_vel, drop_block, 1));
                 }
             }
         }
 
         let player_center = self.camera.position - Vec3::new(0.0, 0.8, 0.0);
-        if is_net_mp {
+        if has_session {
             let mut item_pickups = Vec::new();
             for item in &self.items {
                 if item.pickup_delay <= 0.0
@@ -56,13 +57,11 @@ impl RustCraftApp {
                     }
                 }
             }
-            if let Some(client) = &mut self.net_client {
-                for id in item_pickups {
-                    client.send_pickup_item(id);
-                }
-                for id in arrow_pickups {
-                    client.send_pickup_arrow(id);
-                }
+            for id in item_pickups {
+                self.send_session_pickup_item(id);
+            }
+            for id in arrow_pickups {
+                self.send_session_pickup_arrow(id);
             }
         } else {
             let mut i = 0;

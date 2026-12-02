@@ -111,16 +111,14 @@ impl RustCraftApp {
         }
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::ToggleGamemode) {
-            if self.is_multiplayer {
+            if self.is_multiplayer || self.has_server_session() {
                 if self.permission_level >= 2 {
                     let target_cmd = if self.player.gamemode == GameMode::Survival {
                         "/gamemode creative"
                     } else {
                         "/gamemode survival"
                     };
-                    if let Some(client) = &mut self.net_client {
-                        client.send_chat(target_cmd);
-                    }
+                    self.send_session_chat(target_cmd);
                 } else {
                     self.chat
                         .add_error("You do not have permission to change game mode.");
@@ -138,7 +136,7 @@ impl RustCraftApp {
             }
         }
 
-        if self.is_multiplayer && self.fly_mode && !self.can_fly() {
+        if (self.is_multiplayer || self.has_server_session()) && self.fly_mode && !self.can_fly() {
             self.fly_mode = false;
             self.fly_velocity = Vec3::zero();
         }

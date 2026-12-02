@@ -94,10 +94,8 @@ impl RustCraftApp {
                                     && command_parts
                                         .get(1)
                                         .is_some_and(|a| a.eq_ignore_ascii_case("chat")));
-                            if self.net_client.is_some() && !is_local_visual {
-                                if let Some(client) = &mut self.net_client {
-                                    client.send_chat(&text);
-                                }
+                            if self.has_server_session() && !is_local_visual {
+                                self.send_session_chat(&text);
                             } else {
                                 crate::log_info!("COMMAND", "Executing: {}", text);
                                 let mut chunks_reloaded = false;
@@ -127,8 +125,8 @@ impl RustCraftApp {
                             }
                         } else {
                             crate::log_info!("CHAT", "<{}> {}", self.settings.nickname, text);
-                            if let Some(client) = &mut self.net_client {
-                                client.send_chat(&text);
+                            if self.has_server_session() {
+                                self.send_session_chat(&text);
                             } else {
                                 self.chat.add_player_chat(&self.settings.nickname, &text);
                             }

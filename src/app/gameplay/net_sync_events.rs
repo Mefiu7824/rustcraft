@@ -8,7 +8,7 @@ use crate::world::block::BlockId;
 use super::super::{RumbleRequest, RustCraftApp};
 
 impl RustCraftApp {
-    pub(super) fn apply_item_sync(&mut self, items: Vec<crate::net::protocol::WorldItemEntry>) {
+    pub(crate) fn apply_item_sync(&mut self, items: Vec<crate::net::protocol::WorldItemEntry>) {
         let dim = self.world.active_dimension.to_u8();
         self.items = items
             .into_iter()
@@ -28,7 +28,7 @@ impl RustCraftApp {
             .collect();
     }
 
-    pub(super) fn apply_arrow_sync(&mut self, arrows: Vec<crate::net::protocol::ArrowEntry>) {
+    pub(crate) fn apply_arrow_sync(&mut self, arrows: Vec<crate::net::protocol::ArrowEntry>) {
         let dim = self.world.active_dimension.to_u8();
         self.arrows = arrows
             .into_iter()
@@ -48,7 +48,7 @@ impl RustCraftApp {
             .collect();
     }
 
-    pub(super) fn apply_tnt_sync(&mut self, tnts: Vec<crate::net::protocol::PrimedTntEntry>) {
+    pub(crate) fn apply_tnt_sync(&mut self, tnts: Vec<crate::net::protocol::PrimedTntEntry>) {
         let dim = self.world.active_dimension.to_u8();
         self.world.primed_tnts = tnts
             .into_iter()
@@ -61,7 +61,7 @@ impl RustCraftApp {
             .collect();
     }
 
-    pub(super) fn apply_container_sync(
+    pub(crate) fn apply_container_sync(
         &mut self,
         dimension: u8,
         kind: u8,
@@ -111,7 +111,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(super) fn apply_arrow_hit_player(&mut self, damage: f32, knockback_x: f32, knockback_z: f32) {
+    pub(crate) fn apply_arrow_hit_player(&mut self, damage: f32, knockback_x: f32, knockback_z: f32) {
         if self.player.is_dead()
             || self.player.gamemode != crate::gameplay::player::GameMode::Survival
         {
@@ -145,7 +145,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(super) fn apply_world_event(
+    pub(crate) fn apply_world_event(
         &mut self,
         event_kind: u8,
         dimension: u8,

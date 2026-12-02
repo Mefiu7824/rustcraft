@@ -4,8 +4,6 @@ use super::find_hovered_rect;
 use crate::app::{AppOutput, GameState, InputState, PreviousMenu, RustCraftApp, WorldLoadResult};
 use crate::core::controls::Action;
 use crate::core::profiler::FrameProfiler;
-use crate::features::entities::MobManager;
-use crate::features::player::Camera;
 use crate::features::world::get_save_metadata;
 
 impl RustCraftApp {
@@ -61,10 +59,8 @@ impl RustCraftApp {
                     } else {
                         self.player.reset(loaded_world.gamemode);
                     }
-                    self.world = loaded_world;
-                    let start_pos = loaded_pos.unwrap_or(self.world.player_position);
-                    self.camera = Camera::new(start_pos);
-                    self.mob_manager = MobManager::new();
+                    let start_pos = loaded_pos.unwrap_or(loaded_world.player_position);
+                    self.enter_local_server_world(loaded_world, start_pos);
                     self.minimap.waypoints =
                         crate::ui::minimap::load_waypoints(self.save_slot, self.world.seed);
                     self.state = GameState::Playing;
@@ -200,6 +196,11 @@ impl RustCraftApp {
                         self.is_multiplayer = false;
                         self.multiplayer_is_connecting = false;
                         self.pending_network_events.clear();
+                        let placeholder =
+                            crate::world::World::new_client(self.world.active_dimension);
+                        let extracted = std::mem::replace(&mut self.world, placeholder);
+                        let cur_pos = self.camera.position;
+                        self.enter_local_server_world(extracted, cur_pos);
                         self.multiplayer_status =
                             Some("Stopped hosting multiplayer session".to_string());
                         self.show_multiplayer_toast("Stopped hosting multiplayer session", false);
@@ -233,6 +234,7 @@ impl RustCraftApp {
                         self.pending_network_events.clear();
                     }
                     let _ = self.save_world_progress();
+                    self.local_session = None;
                     crate::ui::minimap::save_waypoints(
                         self.save_slot,
                         self.world.seed,
@@ -246,6 +248,7 @@ impl RustCraftApp {
                 }
                 6 => {
                     let _ = self.save_world_progress();
+                    self.local_session = None;
                     crate::ui::minimap::save_waypoints(
                         self.save_slot,
                         self.world.seed,
@@ -293,6 +296,7 @@ impl RustCraftApp {
                 self.pending_network_events.clear();
             }
             let _ = self.save_world_progress();
+            self.local_session = None;
             crate::ui::minimap::save_waypoints(
                 self.save_slot,
                 self.world.seed,

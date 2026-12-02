@@ -91,24 +91,42 @@ impl ServerWorld {
 
         if let WorldPersistence::SaveSlot(slot) = persistence {
             if let Ok(loaded) = WorldPersistence::load_save_slot_world(slot) {
-                sw.hydrate_from_world(loaded);
+                sw.hydrate_from_loaded_world(loaded);
             }
         }
 
         sw
     }
 
-    fn hydrate_from_world(&mut self, world: World) {
+    pub fn hydrate_from_loaded_world(&mut self, mut world: World) {
+        self.seed = world.seed;
+        self.generator_type = world.generator_type;
         let active_dim = world.active_dimension;
         let other_dim = world.other_dim.dimension;
-        for (key, chunk) in world.chunks {
+        for (key, chunk) in std::mem::take(&mut world.chunks) {
             self.dim_map_mut(active_dim)
                 .insert(key, ServerChunk::from_chunk(chunk, false, 0));
         }
-        for (key, chunk) in world.other_dim.chunks {
+        for (key, chunk) in std::mem::take(&mut world.other_dim.chunks) {
             self.dim_map_mut(other_dim)
                 .insert(key, ServerChunk::from_chunk(chunk, false, 0));
         }
+        for ((cx, cz), overrides) in std::mem::take(&mut world.block_overrides) {
+            let _ = self.ensure_chunk_sync(active_dim, cx, cz);
+            for (pos, blk) in overrides {
+                self.set_block(active_dim, pos, BlockId::from_u8(blk));
+            }
+        }
+        for ((cx, cz), overrides) in std::mem::take(&mut world.other_dim.block_overrides) {
+            let _ = self.ensure_chunk_sync(other_dim, cx, cz);
+            for (pos, blk) in overrides {
+                self.set_block(other_dim, pos, BlockId::from_u8(blk));
+            }
+        }
+    }
+
+    pub fn hydrate_chunks(&mut self, world: World) {
+        self.hydrate_from_loaded_world(world);
     }
 
     #[inline]
@@ -316,5 +334,24 @@ impl ServerWorld {
             });
         }
         unloaded
+    }
+
+    /// Exports non-empty modified blocks in Overworld for legacy EmbeddedServer hydration.
+    pub fn snapshot_modified_blocks(&self) -> Vec<(i32, i32, i32, u8)> {
+        let mut out = Vec::new();
+        for (&(cx, cz), sc) in &self.overworld {
+            if !sc.dirty_disk && !sc.chunk.dirty {
+                continue;
+            }
+            for lx in 0..crate::features::world::CHUNK_SIZE_X {
+                for lz in 0..crate::features::world::CHUNK_SIZE_Z {
+                    for y in 0..CHUNK_SIZE_Y {
+                        let b = sc.chunk.get_local(lx, y, lz).to_u8();
+                        out.push((cx * 16 + lx, y, cz * 16 + lz, b));
+                    }
+                }
+            }
+        }
+        out
     }
 }

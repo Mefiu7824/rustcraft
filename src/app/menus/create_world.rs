@@ -6,8 +6,7 @@ use std::thread;
 use super::find_hovered_rect;
 use crate::app::{AppOutput, GameState, InputState, RustCraftApp, WorldLoadResult};
 use crate::cli::generate_random_seed;
-use crate::features::entities::MobManager;
-use crate::features::player::{Camera, GameMode};
+use crate::features::player::GameMode;
 use crate::features::world::{World, WorldGeneratorType};
 
 impl RustCraftApp {
@@ -250,14 +249,11 @@ impl RustCraftApp {
                 });
                 self.state = GameState::Loading(Some(rx));
             } else {
-                self.world = World::new_with_generator(self.seed, generator_type);
-                self.world.name = name;
-                self.world.gamemode = gamemode;
-                self.permission_level = 4;
-                self.allow_fly = gamemode == GameMode::Creative;
-                self.fly_mode = false;
-                self.camera = Camera::new(self.world.player_position);
-                self.mob_manager = MobManager::new();
+                let mut new_world = World::new_with_generator(self.seed, generator_type);
+                new_world.name = name;
+                new_world.gamemode = gamemode;
+                let start_pos = new_world.player_position;
+                self.enter_local_server_world(new_world, start_pos);
                 self.state = GameState::Playing;
             }
         }

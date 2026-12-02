@@ -283,6 +283,7 @@ impl RustCraftApp {
             selected_lan_server: Some(0),
             main_menu_nick_hovered: false,
             net_client: None,
+            local_session: None,
             pending_network_events: Vec::new(),
             is_multiplayer: false,
             is_hosting_multiplayer: false,

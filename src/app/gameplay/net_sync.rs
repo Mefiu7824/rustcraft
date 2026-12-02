@@ -6,7 +6,7 @@ use crate::world::block::BlockId;
 use super::super::{AppOutput, RumbleRequest, RustCraftApp};
 
 impl RustCraftApp {
-    pub(super) fn apply_weather_snapshot(&mut self, weather: crate::net::protocol::WeatherSnapshot) {
+    pub(crate) fn apply_weather_snapshot(&mut self, weather: crate::net::protocol::WeatherSnapshot) {
         self.world.weather.set_network_state(
             match weather.current_type {
                 0 => crate::world::WeatherType::Clear,
@@ -300,7 +300,7 @@ impl RustCraftApp {
                     _ => {}
                 }
             }
-            for (pos, block) in network_block_changes {
+            for &(pos, block) in &network_block_changes {
                 client.send_block_change(pos.x, pos.y, pos.z, block, active_dim);
             }
             if let Some(data) = player_data.clone() {
@@ -398,6 +398,26 @@ impl RustCraftApp {
         for (dim, pos) in received_death_poofs {
             if dim == current_dim {
                 self.particles.spawn_mob_death_poof(pos);
+            }
+        }
+        if self.net_client.is_none() {
+            if let Some(session) = &mut self.local_session {
+                if session.last_view_distance != desired_vd {
+                    session.send_view_distance(desired_vd);
+                }
+                session.send_position(
+                    self.camera.position,
+                    self.camera.yaw,
+                    self.camera.pitch,
+                    self.crouch_toggled,
+                    self.sprint_toggled,
+                    active_dim,
+                );
+                for (pos, block) in network_block_changes {
+                    session.send_block_change(pos.x, pos.y, pos.z, block, active_dim);
+                }
+                let local_events = session.tick(dt);
+                self.apply_local_session_events(local_events);
             }
         }
         if self.is_multiplayer {

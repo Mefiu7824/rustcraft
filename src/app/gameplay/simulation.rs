@@ -17,13 +17,9 @@ impl RustCraftApp {
         cur_profiler: &mut FrameProfiler,
         out: &mut AppOutput,
     ) -> f32 {
-        let is_net_mp = self.is_multiplayer
-            && self
-                .net_client
-                .as_ref()
-                .is_some_and(|c| c.is_connected);
+        let has_session = self.has_server_session();
         let world_time_start = collect_profiling.then(std::time::Instant::now);
-        if !is_net_mp {
+        if !has_session {
             self.world.advance_time(dt);
         }
         let world_update_start = collect_profiling.then(std::time::Instant::now);
@@ -74,7 +70,7 @@ impl RustCraftApp {
         if hand_speed > 0.05 {
             self.walk_phase += dt * (5.0 + hand_speed * 0.9);
         }
-        if !is_net_mp {
+        if !has_session {
             self.material_timer += dt;
             if self.material_timer >= 0.25 {
                 self.material_timer = 0.0;
@@ -116,18 +112,18 @@ impl RustCraftApp {
 
         let mobs_start = collect_profiling.then(std::time::Instant::now);
         let is_creative = self.player.gamemode == GameMode::Creative;
-        if !is_net_mp {
+        let mut discovered_mob = false;
+        for mob in &self.mob_manager.mobs {
+            if !mob.is_dead && (mob.pos - self.camera.position).length_sq() <= 24.0 * 24.0 {
+                discovered_mob |= self.achievements.record_mob_seen(mob.kind);
+            }
+        }
+        if discovered_mob {
+            self.persist_achievement_progress();
+        }
+        if !has_session {
             self.mob_manager
                 .update_for_players(dt, &self.world, &mob_players);
-            let mut discovered_mob = false;
-            for mob in &self.mob_manager.mobs {
-                if !mob.is_dead && (mob.pos - self.camera.position).length_sq() <= 24.0 * 24.0 {
-                    discovered_mob |= self.achievements.record_mob_seen(mob.kind);
-                }
-            }
-            if discovered_mob {
-                self.persist_achievement_progress();
-            }
             for (b_pos, b_id) in self.mob_manager.pending_block_changes.drain(..) {
                 self.world.set_block(b_pos, b_id);
             }
@@ -301,12 +297,7 @@ impl RustCraftApp {
     }
 
     fn process_world_explosions_and_weather(&mut self, dt: f32) {
-        let is_net_mp = self.is_multiplayer
-            && self
-                .net_client
-                .as_ref()
-                .is_some_and(|c| c.is_connected);
-        if is_net_mp {
+        if self.has_server_session() {
             self.world.pending_explosions.clear();
             self.particles.update(dt);
             return;

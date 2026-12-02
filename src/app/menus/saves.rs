@@ -5,8 +5,7 @@ use std::thread;
 
 use super::find_hovered_rect;
 use crate::app::{AppOutput, GameState, InputState, RustCraftApp, WorldLoadResult, MAX_SAVE_SLOTS};
-use crate::features::entities::MobManager;
-use crate::features::player::{Camera, GameMode};
+use crate::features::player::GameMode;
 use crate::features::ui::VISIBLE_SAVE_ROWS;
 use crate::features::world::{delete_save, get_save_metadata, save_path, World, WorldGeneratorType};
 
@@ -189,17 +188,12 @@ impl RustCraftApp {
                         Ok(loaded_world) => {
                             let pos = loaded_world.player_position;
                             self.player.gamemode = loaded_world.gamemode;
-                            self.permission_level = 4;
-                            self.allow_fly = loaded_world.gamemode == GameMode::Creative;
-                            self.fly_mode = false;
                             if let Some(ref saved) = loaded_world.saved_player {
                                 self.player.apply_saved_state(saved);
                             } else {
                                 self.player.reset(loaded_world.gamemode);
                             }
-                            self.world = loaded_world;
-                            self.camera = Camera::new(pos);
-                            self.mob_manager = MobManager::new();
+                            self.enter_local_server_world(loaded_world, pos);
                             self.load_achievements_for_slot(self.save_slot);
                             self.load_quests_for_slot(self.save_slot);
                             self.minimap.waypoints =
@@ -207,10 +201,10 @@ impl RustCraftApp {
                             self.state = GameState::Playing;
                         }
                         Err(_) => {
-                            self.world = World::new_with_seed(self.seed);
-                            self.player.reset(self.world.gamemode);
-                            self.camera = Camera::new(self.world.player_position);
-                            self.mob_manager = MobManager::new();
+                            let fresh_world = World::new_with_seed(self.seed);
+                            let pos = fresh_world.player_position;
+                            self.player.reset(fresh_world.gamemode);
+                            self.enter_local_server_world(fresh_world, pos);
                             self.reset_achievements_for_slot(self.save_slot);
                             self.reset_quests_for_slot(
                                 self.save_slot,

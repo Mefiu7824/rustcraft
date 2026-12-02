@@ -150,6 +150,9 @@ impl RustCraftApp {
     }
 
     pub(crate) fn save_world_progress(&mut self) -> Result<(), String> {
+        if let Some(session) = &self.local_session {
+            session.sync_into_world_for_save(&mut self.world);
+        }
         let world_result = save_current_world(
             &mut self.world,
             &self.camera,

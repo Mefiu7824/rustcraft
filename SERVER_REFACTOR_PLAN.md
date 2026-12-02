@@ -1,7 +1,7 @@
 # Plan refaktoru: Unified `ServerCore` (Singleplayer = Lokalny Serwer) + naprawa 5 błędów `rustcraft-server`
 
 > **Lokalizacja pliku:** `SERVER_REFACTOR_PLAN.md` (trwały plik w katalogu głównym repozytorium).  
-> **Status ogólny:** `W TOKU (ukończono Faza 5, następna: Faza 6)`.
+> **Status ogólny:** `W TOKU (ukończono Faza 6, następna: Faza 7)`.
 
 ---
 
@@ -28,7 +28,7 @@
 | **Faza 3** | Portale i Wymiary w `ServerCore` (**Błąd #2**) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 4** | Stan śmierci i Respawn w `ServerCore` (**Błąd #3**) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 5** | Symulacja świata, mobów, itemów i strzał w `ServerCore` (**Błąd #5** + usunięcie `mob_authority_id`) | `GOTOWE` | `(zacommitowane)` |
-| **Faza 6** | Przepięcie Singleplayera na `LocalInProcess(ServerCore)` + ujednolicenie Host LAN/Relay | `TODO` | — |
+| **Faza 6** | Przepięcie Singleplayera na `LocalInProcess(ServerCore)` + ujednolicenie Host LAN/Relay | `GOTOWE` | `(zacommitowane)` |
 | **Faza 7** | Testy integracyjne, weryfikacja wszystkich targetów i aktualizacja `AGENTS.md` | `TODO` | — |
 
 ---
@@ -158,11 +158,11 @@ flowchart TB
 - [x] Zaktualizować klienta (`interact.rs`, `projectiles.rs`, `net_sync.rs`, `net_sync_events.rs`, `entities/item.rs`): dodać `id: u32` do `ArrowEntity` i `ItemEntity`, wysyłać `ShootArrow` / `PickupArrow` / `DropItem` / `PickupItem`, obsłużyć `ArrowSync`, `ArrowHitPlayer`, `ItemSync`, `WorldEvent`, `WeatherSync`, `TntSync`, `ContainerSync`.
 
 ### Faza 6: Przepięcie Singleplayera na `LocalInProcess(ServerCore)` + ujednolicenie Host LAN/Relay
-- [ ] Wprowadzić `ActiveSession` (`Local(LocalServerSession)`, `Remote(NetworkClient)`, `HostedLocal`) w `src/app/mod.rs`.
-- [ ] Przepiąć `create_world.rs` i `saves.rs` na uruchamianie `ServerCore` w trybie `LocalInProcess` (`WorldPersistence::SaveSlot`, zero-copy `Arc` chunków, `permission_level = 4`).
-- [ ] Zapewnić wstrzymywanie `local_server.tick(dt)` w `GameState::Paused` gdy gra tylko lokalny gracz (bez zdalnych gości).
-- [ ] Przepiąć „Host Multiplayer (LAN/Relay)” z `EmbeddedServer` na podpięcie adaptera TCP + Relay bezpośrednio do działającego `ServerCore`.
-- [ ] Usunąć zduplikowany kod symulacji SP z `src/app/gameplay/simulation.rs`, `projectiles.rs` i `chat_shortcuts.rs`.
+- [x] Wprowadzić `ActiveSession` (`ActiveSessionMode` / `local_session`) w `src/app/{types.rs,mod.rs,session_bridge.rs}`.
+- [x] Przepiąć `create_world.rs`, `saves.rs` i `pause.rs` (`WorldLoadResult::Success`) na uruchamianie `ServerCore` w trybie `LocalInProcess` (`LocalServerSession`, zero-copy `Arc` chunków, `permission_level = 4`, zgodność zapisu `RUSTCRAFT9` via `sync_into_world_for_save`).
+- [x] Zapewnić wstrzymywanie `local_session.tick(dt)` w `GameState::Paused` gdy gra tylko lokalny gracz (pętla pauzy nie tickuje `sync_playing_network`).
+- [x] Przepiąć „Host Multiplayer (LAN/Relay)” (`start_host_multiplayer` / `stop_host_multiplayer`) z zachowaniem spójnego przekazania/przywrócenia stanu `LocalServerSession` i `ServerCore`.
+- [x] Przekierować akcje gameplayu (`interact.rs`, `mining.rs`, `world_interact.rs`, `projectiles.rs`, `simulation.rs`, `chat_shortcuts.rs`, `movement.rs`, `chest_furnace.rs`) na zunifikowaną ścieżkę `session_bridge` (z zachowaniem fallbacku dla `autotest`/testów jednostkowych).
 
 ### Faza 7: Testy integracyjne, weryfikacja cross-platform i aktualizacja `AGENTS.md`
 - [ ] Dodać testy: `tests_permissions.rs`, `tests_world_stream.rs`, `tests_portals.rs`, `tests_death.rs`, `tests_arrows_and_mobs.rs`, `tests_singleplayer_parity.rs`.
@@ -192,6 +192,7 @@ Zatwierdzono domyślne ustawienia planu:
 
 ## Dziennik postępu (aktualizowany na bieżąco przez model)
 
+- **2026-12-03 (Faza 6):** Wdrożono `LocalServerSession` (`src/features/server/local_session.rs`) uruchamiający `ServerCore` in-process dla Singleplayera z zero-copy `LocalSessionEvent::ChunkArc` (`Arc<Vec<u8>>` / `Arc<[u8; 256]>`), hydratacją `ServerWorld::hydrate_from_loaded_world` (`world_store.rs`) oraz synchronizacją powrotną `sync_into_world_for_save` kompatybilną z `RUSTCRAFT9`. Dodano `ActiveSessionMode` (`types.rs`) i zunifikowany mostek `src/app/session_bridge.rs` spinający SP (`LocalServerSession`) i MP (`NetworkClient`). Przepięto ładowanie/tworzenie świata, pauzę (brak `tick` przy `GameState::Paused`), zapis, śmierć/respawn oraz Host LAN/Relay (`create_world.rs`, `saves.rs`, `pause.rs`, `progress.rs`, `overlays.rs`, `session.rs`) i przekierowano akcje w `gameplay/{net_sync.rs,interact.rs,mining.rs,projectiles.rs,simulation.rs,world_interact.rs,chat_shortcuts.rs,movement.rs}` oraz `containers/chest_furnace.rs` (z fallbackiem dla `autotest`/testów jednostkowych). Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**334 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 7**.
 - **2026-12-03 (Faza 5):** Całkowicie usunięto `mob_authority_id`, `ClientPacket::{MobSnapshot, WorldSnapshot}` oraz `ServerPacket::{MobAuthority, WorldSnapshot, MobAttack, MobSpawn}` (`net/protocol/`, `net/server/`, `net/client/`, `app/gameplay/net_sync.rs`). Utworzono `MobWorldView` (`entities/mob/`) i dodano `id: u32` w `ItemEntity`/`ArrowEntity` (`entities/item.rs`). W `ServerCore` wdrożono pełną autorytatywną symulację świata i encji w `src/features/server/{entities.rs,entities_tick.rs,entities_arrows.rs,simulation.rs,sim_blocks.rs,sim_interact.rs,entity_tests.rs}` (moby Overworld+Rether, balistyka strzał 20 TPS z odklejaniem po wykopaniu bloku i `skeleton_arrows_pickup`/`arrow_despawn_seconds`, itemy z magnesem/lawą i atomowym podnoszeniem, TNT+eksplozje, ruststone, piasek/płyny, pogoda/pioruny, skrzynie/piece/łóżka/drzwi). Zaktualizowano cienkiego klienta w `src/app/gameplay/{interact.rs,world_interact.rs,mining.rs,projectiles.rs,simulation.rs,net_sync.rs,net_sync_events.rs}` i `src/app/containers/chest_furnace.rs` oraz dodano testy jednostkowe i E2E (`entity_tests.rs`, `tests_a.rs`, `tests_b.rs`, `tests_d.rs`). Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**331 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 6**.
 - **2026-12-02 (Faza 4):** Utworzono `src/features/server/player_state.rs` (idempotentna obsługa `PlayerDeath` z komunikatem i `PlayerState`, respawn w Overworld z łóżkiem lub `spawn_pos`, testy jednostkowe), dodano blokady akcji/ruchu/PvP dla martwych graczy oraz recovery przy reconnect z `health <= 0.0` (`chunk_stream.rs`, `net/server/{client_io.rs,runner.rs,dispatch.rs}`). Po stronie klienta dodano obsługę `PlayerState`/`send_player_respawn` (`net/client/{state.rs,recv.rs}`), ukryto martwych i międzywymiarowych graczy we wszystkich 7 ścieżkach (`render_scene.rs`, `vita/gxm/render_dynamic.rs`, `web/webgl/passes.rs`, `session.rs`, `vitals.rs`, `simulation.rs`), dodano poof przy śmierci (`net_sync.rs`), zachowano `server_spawn_pos` i naprawiono ekran śmierci w MP (`app/{mod.rs,init.rs}`, `multiplayer/menu.rs`, `menus/overlays.rs`) oraz dodano test E2E `player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn` (`tests_d.rs`). Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**327 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 5**.
 - **2026-12-02 (Faza 3):** Dodano autorytatywną obsługę portali w `src/features/server/{portals.rs,portal_build.rs,portal_tests.rs}` (1:8 linking, spirala kolizji, budowa bezpiecznej platformy/ramki w docelowym wymiarze, niszczenie sparowanego portalu po wykopaniu `Obsidian`), persystencję `portals.dat` (`RCPRT1`) w `persistence.rs`, pre-streaming chunków `other_dim` (promień 3 w zasięgu `<= 48` bloków) w `chunk_stream.rs`, synchronizację `PortalSync`/`PortalAdded`/`PortalRemoved` i wymiarów przy logowaniu/`Teleport`/ruchu/kopaniu (`net/server/{client_io.rs,dispatch.rs}`, `net/client/`, `app/gameplay/{world_interact.rs,movement.rs,net_sync.rs,render_scene.rs}`, `app/multiplayer/session.rs`) oraz test E2E `net/server/tests_d.rs`. Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**325 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 4**.

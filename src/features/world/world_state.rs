@@ -34,7 +34,7 @@ pub struct World {
     pub portals: Vec<PortalLink>,
     pub next_portal_id: u32,
     pub chunks: HashMap<(i32, i32), Chunk>,
-    pub(super) block_overrides: HashMap<(i32, i32), HashMap<IVec3, u8>>,
+    pub block_overrides: HashMap<(i32, i32), HashMap<IVec3, u8>>,
     pub(super) pending_network_changes: HashMap<IVec3, u8>,
     pub seed: u32,
     pub player_position: Vec3,

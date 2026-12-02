@@ -12,6 +12,7 @@ mod entities_arrows;
 mod entities_tick;
 #[cfg(test)]
 mod entity_tests;
+mod local_session;
 mod permissions;
 mod persistence;
 mod player_state;
@@ -26,6 +27,7 @@ mod world_store;
 
 pub use command_parse::parse_time_value;
 pub use core::{ServerCore, ServerCoreConfig, ServerOutgoing, ServerPlayer};
+pub use local_session::{LocalServerSession, LocalSessionEvent};
 pub use permissions::{gamemode_name, parse_gamemode, OpsStore, PermissionLevel};
 pub use persistence::{LevelMeta, WorldPersistence};
 pub use portals::{portal_link_from_entry, portal_link_to_entry};

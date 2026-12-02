@@ -147,8 +147,8 @@ impl RustCraftApp {
 
         if matches!(targeted_block, BlockId::Door | BlockId::DoorOpen) && !is_crouching {
             let dim = self.world.active_dimension.to_u8();
-            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+            if self.has_server_session() {
+                self.send_session_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
                 self.hand_animation = 1.0;
                 return;
             }
@@ -187,8 +187,8 @@ impl RustCraftApp {
             );
         } else if matches!(targeted_block, BlockId::Lever | BlockId::LeverOn) && !is_crouching {
             let dim = self.world.active_dimension.to_u8();
-            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+            if self.has_server_session() {
+                self.send_session_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
                 self.hand_animation = 1.0;
                 return;
             }
@@ -216,8 +216,8 @@ impl RustCraftApp {
             );
         } else if targeted_block == BlockId::Button && !is_crouching {
             let dim = self.world.active_dimension.to_u8();
-            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+            if self.has_server_session() {
+                self.send_session_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
                 self.hand_animation = 1.0;
                 return;
             }
@@ -264,8 +264,8 @@ impl RustCraftApp {
             self.world
                 .set_chest_facing_towards(hit.block_pos, self.camera.position);
             let dim = self.world.active_dimension.to_u8();
-            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+            if self.has_server_session() {
+                self.send_session_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
             }
             self.state = GameState::Chest { pos: hit.block_pos };
             self.audio
@@ -284,8 +284,8 @@ impl RustCraftApp {
         {
             let _ = self.world.get_or_create_furnace(hit.block_pos);
             let dim = self.world.active_dimension.to_u8();
-            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+            if self.has_server_session() {
+                self.send_session_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
             }
             self.state = GameState::Furnace { pos: hit.block_pos };
             out.request_release_mouse = true;
@@ -306,8 +306,8 @@ impl RustCraftApp {
                 .unwrap_or(hit.block_pos);
             self.player.spawn_point = Some(spawn_pos);
             let dim = self.world.active_dimension.to_u8();
-            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-                client.send_interact_block(dim, spawn_pos.x, spawn_pos.y, spawn_pos.z);
+            if self.has_server_session() {
+                self.send_session_interact_block(dim, spawn_pos.x, spawn_pos.y, spawn_pos.z);
                 self.audio.play_sound(crate::audio::SoundId::UiClick, 0.6, 1.2);
                 self.chat.add_message(
                     "Punkt odrodzenia ustawiony!".to_string(),
@@ -363,14 +363,12 @@ impl RustCraftApp {
                 hit.block_pos.y as f32 + if hit.normal.y > 0 { 1.0 } else { 0.0 },
                 hit.block_pos.z as f32 + 0.5 + hit.normal.z as f32 * 0.5,
             );
-            let delegated_to_server = self.net_client.as_mut().is_some_and(|client| {
-                if self.is_multiplayer && client.is_connected {
-                    client.send_spawn_mob(mob_kind, spawn_pos);
-                    true
-                } else {
-                    false
-                }
-            });
+            let delegated_to_server = if self.has_server_session() {
+                self.send_session_spawn_mob(mob_kind, spawn_pos);
+                true
+            } else {
+                false
+            };
             if !delegated_to_server {
                 self.mob_manager.spawn_mob(mob_kind, spawn_pos);
             }
@@ -398,16 +396,19 @@ impl RustCraftApp {
                 ignite_pos.z as f32 + 0.5,
             );
             let active_dim = self.world.active_dimension.to_u8();
-            let ignited = if self.is_multiplayer && self.net_client.is_some() {
+            let ignited = if self.has_server_session() {
                 let valid = if self.world.is_remote_world {
                     self.world.detect_portal_frame(ignite_pos).is_some()
                 } else {
                     self.world.try_ignite_portal(ignite_pos).is_some()
                 };
                 if valid {
-                    if let Some(client) = &mut self.net_client {
-                        client.send_portal_ignite(active_dim, ignite_pos);
-                    }
+                    self.send_session_portal_ignite(
+                        active_dim,
+                        ignite_pos.x,
+                        ignite_pos.y,
+                        ignite_pos.z,
+                    );
                     if !self.world.is_remote_world {
                         self.particles.spawn_portal_burst(sound_pos);
                     }

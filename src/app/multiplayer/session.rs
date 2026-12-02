@@ -86,13 +86,11 @@ impl RustCraftApp {
     }
 
     pub(crate) fn announce_player_death(&mut self) {
-        if self.death_message_sent {
+        if self.death_message_sent || !self.has_server_session() {
             return;
         }
-        if let Some(client) = &mut self.net_client {
-            client.send_player_death();
-            self.death_message_sent = true;
-        }
+        self.send_session_player_death();
+        self.death_message_sent = true;
     }
 
     pub fn start_multiplayer_connect(&mut self) {
@@ -160,14 +158,28 @@ impl RustCraftApp {
         let relay_addr = configured_relay_address()?;
         let room_code = generate_room_code()?;
         let spawn = self.camera.position;
+        let (time_of_day, blocks, mobs) = if let Some(local) = self.local_session.take() {
+            local.sync_into_world_for_save(&mut self.world);
+            (
+                local.core.time_of_day,
+                local.core.world.snapshot_modified_blocks(),
+                local.core.mob_snapshot_entries(),
+            )
+        } else {
+            (
+                self.world.time_of_day,
+                snapshot_world_changes(&self.world),
+                self.mob_manager.network_snapshot(),
+            )
+        };
         let server = EmbeddedServer::start(
             DEFAULT_SERVER_PORT,
             EmbeddedServerState {
                 seed: self.world.seed,
-                time_of_day: self.world.time_of_day,
+                time_of_day,
                 spawn_pos: (spawn.x, spawn.y, spawn.z),
-                blocks: snapshot_world_changes(&self.world),
-                mobs: self.mob_manager.network_snapshot(),
+                blocks,
+                mobs,
             },
         )?;
         self.world.take_network_changes().for_each(drop);
