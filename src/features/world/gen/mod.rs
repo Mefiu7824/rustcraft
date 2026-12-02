@@ -33,6 +33,7 @@ use village::place_village_component;
 impl Chunk {
     pub fn generate(cx: i32, cz: i32, seed: u32) -> Chunk {
         let mut blocks = vec![0u8; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize];
+        let mut biomes = [Biome::Plains.to_u8(); 256];
 
         enum Decoration {
             Cactus(i32, i32, i32, i32), PineTree(i32, i32, i32), Tree(i32, i32, i32),
@@ -122,6 +123,7 @@ impl Chunk {
             for lz in 0..CHUNK_SIZE_Z {
                 let (wx, wz) = (cx * CHUNK_SIZE_X + lx, cz * CHUNK_SIZE_Z + lz);
                 let (biome, continentalness) = get_biome_at(wx, wz, seed);
+                biomes[Chunk::biome_index(lx, lz)] = biome.to_u8();
                 let height = get_height_at(wx, wz, seed, biome, continentalness);
                 let patch_noise = fractal_noise2(wx as f32 * 0.045, wz as f32 * 0.045, seed.wrapping_add(8881), 2, 0.5);
                 let is_mountain = matches!(biome, Biome::Mountain | Biome::JaggedPeaks | Biome::FrozenPeaks | Biome::SnowySlopes | Biome::MesaBryce);
@@ -354,6 +356,25 @@ impl Chunk {
             }
         }
         Chunk::new(cx, cz, blocks, true)
+    }
+
+    pub fn compute_biomes(
+        cx: i32,
+        cz: i32,
+        seed: u32,
+        generator_type: WorldGeneratorType,
+    ) -> [u8; 256] {
+        let mut biomes = [Biome::Plains.to_u8(); 256];
+        if generator_type == WorldGeneratorType::Superflat {
+            return biomes;
+        }
+        for lx in 0..CHUNK_SIZE_X {
+            for lz in 0..CHUNK_SIZE_Z {
+                let (wx, wz) = (cx * CHUNK_SIZE_X + lx, cz * CHUNK_SIZE_Z + lz);
+                biomes[Chunk::biome_index(lx, lz)] = get_biome_at(wx, wz, seed).0.to_u8();
+            }
+        }
+        biomes
     }
 
     pub fn generate_with_type(cx: i32, cz: i32, seed: u32, generator_type: WorldGeneratorType) -> Chunk {

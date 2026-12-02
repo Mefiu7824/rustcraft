@@ -220,7 +220,8 @@ impl World {
                 return Err("invalid chunk data length in world file".to_owned());
             }
             let blocks = read_bytes(&bytes, &mut cursor, block_len)?.to_vec();
-            let chunk = Chunk::new(cx, cz, blocks, true);
+            let biomes = Chunk::compute_biomes(cx, cz, world.seed, world.generator_type);
+            let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
             world.index_chunk_lights(&chunk);
             world.chunks.insert((cx, cz), chunk);
         }
@@ -337,7 +338,8 @@ impl World {
                     return Err("invalid other_dim chunk data length in world file".to_owned());
                 }
                 let blocks = read_bytes(&bytes, &mut cursor, block_len)?.to_vec();
-                let chunk = Chunk::new(cx, cz, blocks, true);
+                let biomes = Chunk::compute_biomes(cx, cz, world.seed, world.generator_type);
+                let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
                 world.other_dim.index_chunk_lights(&chunk);
                 world.other_dim.chunks.insert((cx, cz), chunk);
             }

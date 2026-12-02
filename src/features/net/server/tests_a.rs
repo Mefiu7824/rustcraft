@@ -43,12 +43,74 @@ fn player_data_is_persisted_by_case_insensitive_nickname() {
         armor: [None; 4],
         offhand: None,
         spawn_point: Some((3, 64, 8)),
+        dimension: 0,
+        gamemode: 0,
     };
 
     save_player_data(&data_dir, "RelayUser", &data).unwrap();
     assert_eq!(load_player_data(&data_dir, "relayuser").unwrap(), Some(data));
     assert_eq!(load_player_data(&data_dir, "AnotherUser").unwrap(), None);
     std::fs::remove_file(player_data_path(&data_dir, "RelayUser")).unwrap();
+    std::fs::remove_dir(&data_dir).unwrap();
+}
+
+#[test]
+fn legacy_v4_player_data_migrates_cleanly_to_v5() {
+    use crate::features::net::protocol::PacketWriter;
+
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let data_dir = std::env::temp_dir().join(format!(
+        "rustcraft_playerdata_v4_{}_{}",
+        std::process::id(),
+        unique
+    ));
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    let expected = PlayerData {
+        x: 12.5,
+        y: 70.0,
+        z: -6.0,
+        health: 16.0,
+        max_health: 20.0,
+        hunger: 14.0,
+        max_hunger: 20.0,
+        saturation: 2.0,
+        exhaustion: 1.0,
+        air: 18.0,
+        selected_hotbar_slot: 2,
+        hotbar: [Some(PlayerItemStack {
+            block: BlockId::Diamond.to_u8(),
+            count: 5,
+            durability: 42,
+        }); 10],
+        main: [None; 27],
+        armor: [None; 4],
+        offhand: None,
+        spawn_point: Some((3, 64, 8)),
+        dimension: 0,
+        gamemode: 0,
+    };
+
+    // Strip the 2 trailing v5 bytes (dimension, gamemode) from a serialized PlayerData packet.
+    let mut v5_bytes = crate::features::net::protocol::ClientPacket::PlayerData {
+        data: expected.clone(),
+    }
+    .serialize();
+    let legacy_payload_len = (v5_bytes.len() - 4 - 2) as u32;
+    let mut v4_bytes = Vec::with_capacity(v5_bytes.len() - 2);
+    v4_bytes.extend_from_slice(&legacy_payload_len.to_le_bytes());
+    v4_bytes.extend_from_slice(&v5_bytes[4..v5_bytes.len() - 2]);
+    let _ = &mut v5_bytes;
+    let _ = PacketWriter::new(0x0A);
+
+    std::fs::write(player_data_path(&data_dir, "LegacyUser"), &v4_bytes).unwrap();
+    let loaded = load_player_data(&data_dir, "legacyuser").unwrap();
+    assert_eq!(loaded, Some(expected));
+
+    std::fs::remove_file(player_data_path(&data_dir, "LegacyUser")).unwrap();
     std::fs::remove_dir(&data_dir).unwrap();
 }
 
@@ -104,6 +166,7 @@ fn non_authority_mob_attacks_are_sent_to_the_mob_authority() {
                 is_puffed: false,
                 fuse: 0.0,
                 is_ignited: false,
+                dimension: 0,
             }],
         },
     )

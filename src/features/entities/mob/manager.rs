@@ -94,6 +94,7 @@ impl MobManager {
                 is_puffed: mob.is_puffed,
                 fuse: mob.fuse,
                 is_ignited: mob.is_ignited,
+                dimension: 0,
             })
             .take(MOB_SNAPSHOT_CAP)
             .collect()

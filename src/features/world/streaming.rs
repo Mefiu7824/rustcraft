@@ -245,6 +245,7 @@ impl World {
         Some(ChunkMeshJob {
             key,
             center_blocks: Arc::clone(&chunk.blocks),
+            center_biomes: Arc::clone(&chunk.biomes),
             east_blocks: get_nb(1, 0),
             west_blocks: get_nb(-1, 0),
             south_blocks: get_nb(0, 1),

@@ -1,19 +1,27 @@
 use super::*;
 use crate::features::entities::MobKind;
 
-#[test]
-fn test_client_packets_roundtrip() {
-    let handshake = ClientPacket::Handshake {
-        protocol_version: PROTOCOL_VERSION,
-        nickname: "TestMiner123".to_string(),
-    };
-    let mut framed = handshake.serialize();
+fn assert_client_roundtrip(packet: ClientPacket) {
+    let mut framed = packet.serialize();
     let packets = extract_packets(&mut framed).unwrap();
     assert_eq!(packets.len(), 1);
-    let decoded = ClientPacket::deserialize(&packets[0]).unwrap();
-    assert_eq!(decoded, handshake);
+    assert_eq!(ClientPacket::deserialize(&packets[0]).unwrap(), packet);
+}
 
-    let pmove = ClientPacket::PlayerMove {
+fn assert_server_roundtrip(packet: ServerPacket) {
+    let mut framed = packet.serialize();
+    let packets = extract_packets(&mut framed).unwrap();
+    assert_eq!(packets.len(), 1);
+    assert_eq!(ServerPacket::deserialize(&packets[0]).unwrap(), packet);
+}
+
+#[test]
+fn test_client_packets_roundtrip() {
+    assert_client_roundtrip(ClientPacket::Handshake {
+        protocol_version: PROTOCOL_VERSION,
+        nickname: "TestMiner123".to_string(),
+    });
+    assert_client_roundtrip(ClientPacket::PlayerMove {
         x: 10.5,
         y: 64.0,
         z: -20.25,
@@ -21,72 +29,30 @@ fn test_client_packets_roundtrip() {
         pitch: -0.2,
         is_sneaking: true,
         is_sprinting: false,
-    };
-    let mut framed2 = pmove.serialize();
-    let packets2 = extract_packets(&mut framed2).unwrap();
-    assert_eq!(ClientPacket::deserialize(&packets2[0]).unwrap(), pmove);
-
-    let attack = ClientPacket::AttackPlayer {
+        dimension: 1,
+    });
+    assert_client_roundtrip(ClientPacket::BlockChange {
+        x: -4,
+        y: 32,
+        z: 9,
+        block: 5,
+        dimension: 1,
+    });
+    assert_client_roundtrip(ClientPacket::AttackPlayer {
         target_id: 101,
         damage: 6.5,
-    };
-    let mut framed_atk = attack.serialize();
-    let packets_atk = extract_packets(&mut framed_atk).unwrap();
-    assert_eq!(ClientPacket::deserialize(&packets_atk[0]).unwrap(), attack);
-
-    let attack_mob = ClientPacket::AttackMob {
+    });
+    assert_client_roundtrip(ClientPacket::AttackMob {
         mob_id: 8,
         damage: 6.5,
-    };
-    let mut framed_mob_attack = attack_mob.serialize();
-    let packets_mob_attack = extract_packets(&mut framed_mob_attack).unwrap();
-    assert_eq!(
-        ClientPacket::deserialize(&packets_mob_attack[0]).unwrap(),
-        attack_mob
-    );
-
-    let spawn_mob = ClientPacket::SpawnMob {
+    });
+    assert_client_roundtrip(ClientPacket::SpawnMob {
         kind: MobKind::Zombie as u8,
         x: 12.5,
         y: 64.0,
         z: -7.25,
-    };
-    let mut framed_spawn = spawn_mob.serialize();
-    let packets_spawn = extract_packets(&mut framed_spawn).unwrap();
-    assert_eq!(
-        ClientPacket::deserialize(&packets_spawn[0]).unwrap(),
-        spawn_mob
-    );
-
-    let mob_attack = ServerPacket::MobAttack {
-        attacker_id: 2,
-        mob_id: 8,
-        damage: 6.5,
-        direction_x: 0.0,
-        direction_y: 0.1,
-        direction_z: 1.0,
-    };
-    let mut framed_server_mob_attack = mob_attack.serialize();
-    let packets_server_mob_attack = extract_packets(&mut framed_server_mob_attack).unwrap();
-    assert_eq!(
-        ServerPacket::deserialize(&packets_server_mob_attack[0]).unwrap(),
-        mob_attack
-    );
-
-    let mob_spawn = ServerPacket::MobSpawn {
-        kind: MobKind::Zombie as u8,
-        x: 12.5,
-        y: 64.0,
-        z: -7.25,
-    };
-    let mut framed_server_spawn = mob_spawn.serialize();
-    let packets_server_spawn = extract_packets(&mut framed_server_spawn).unwrap();
-    assert_eq!(
-        ServerPacket::deserialize(&packets_server_spawn[0]).unwrap(),
-        mob_spawn
-    );
-
-    let mob_snapshot = ClientPacket::MobSnapshot {
+    });
+    assert_client_roundtrip(ClientPacket::MobSnapshot {
         mobs: vec![MobSyncEntry {
             id: 8,
             kind: 2,
@@ -103,59 +69,93 @@ fn test_client_packets_roundtrip() {
             is_puffed: false,
             fuse: 0.0,
             is_ignited: false,
+            dimension: 0,
         }],
-    };
-    let mut framed_mobs = mob_snapshot.serialize();
-    let packets_mobs = extract_packets(&mut framed_mobs).unwrap();
-    assert_eq!(
-        ClientPacket::deserialize(&packets_mobs[0]).unwrap(),
-        mob_snapshot
-    );
-
-    let mut framed_death = ClientPacket::PlayerDeath.serialize();
-    let packets_death = extract_packets(&mut framed_death).unwrap();
-    assert_eq!(
-        ClientPacket::deserialize(&packets_death[0]).unwrap(),
-        ClientPacket::PlayerDeath
-    );
-    let pong = ClientPacket::Pong { seq: 42 };
-    let mut framed_pong = pong.serialize();
-    let packets_pong = extract_packets(&mut framed_pong).unwrap();
-    assert_eq!(ClientPacket::deserialize(&packets_pong[0]).unwrap(), pong);
-
-    let player_data = PlayerData {
-        x: 2.0,
-        y: 70.0,
-        z: -4.0,
-        health: 17.0,
-        max_health: 20.0,
-        hunger: 13.0,
-        max_hunger: 20.0,
-        saturation: 2.5,
-        exhaustion: 0.5,
-        air: 20.0,
-        selected_hotbar_slot: 3,
-        hotbar: [Some(PlayerItemStack {
-            block: 1,
-            count: 32,
-            durability: 12,
-        }); 10],
-        main: [None; 27],
-        armor: [None; 4],
-        offhand: None,
-        spawn_point: Some((10, 64, -8)),
-    };
-    let packet = ClientPacket::PlayerData {
-        data: player_data.clone(),
-    };
-    let mut framed_data = packet.serialize();
-    let packets_data = extract_packets(&mut framed_data).unwrap();
-    assert_eq!(ClientPacket::deserialize(&packets_data[0]).unwrap(), packet);
+    });
+    assert_client_roundtrip(ClientPacket::PlayerDeath);
+    assert_client_roundtrip(ClientPacket::Pong { seq: 42 });
+    assert_client_roundtrip(ClientPacket::PlayerData {
+        data: PlayerData {
+            x: 2.0,
+            y: 70.0,
+            z: -4.0,
+            health: 17.0,
+            max_health: 20.0,
+            hunger: 13.0,
+            max_hunger: 20.0,
+            saturation: 2.5,
+            exhaustion: 0.5,
+            air: 20.0,
+            selected_hotbar_slot: 3,
+            hotbar: [Some(PlayerItemStack {
+                block: 1,
+                count: 32,
+                durability: 12,
+            }); 10],
+            main: [None; 27],
+            armor: [None; 4],
+            offhand: None,
+            spawn_point: Some((10, 64, -8)),
+            dimension: 1,
+            gamemode: 1,
+        },
+    });
+    assert_client_roundtrip(ClientPacket::ViewDistance { chunks: 10 });
+    assert_client_roundtrip(ClientPacket::PortalIgniteRequest {
+        dimension: 0,
+        x: 12,
+        y: 65,
+        z: -4,
+    });
+    assert_client_roundtrip(ClientPacket::PlayerRespawn);
+    assert_client_roundtrip(ClientPacket::ShootArrow {
+        dimension: 0,
+        x: 1.0,
+        y: 66.5,
+        z: 2.0,
+        vx: 15.0,
+        vy: 3.0,
+        vz: -8.0,
+        damage: 6.0,
+    });
+    assert_client_roundtrip(ClientPacket::PickupArrow { arrow_id: 77 });
+    assert_client_roundtrip(ClientPacket::DropItem {
+        dimension: 1,
+        x: 4.0,
+        y: 65.0,
+        z: 5.0,
+        vx: 0.5,
+        vy: 1.5,
+        vz: -0.5,
+        block: 3,
+        count: 16,
+    });
+    assert_client_roundtrip(ClientPacket::PickupItem { item_id: 99 });
+    assert_client_roundtrip(ClientPacket::ContainerUpdate {
+        dimension: 0,
+        kind: 1,
+        x: 1,
+        y: 64,
+        z: 2,
+        chest: Some(ChestSnapshot {
+            x: 1,
+            y: 64,
+            z: 2,
+            items: [None; 27],
+        }),
+        furnace: None,
+    });
+    assert_client_roundtrip(ClientPacket::InteractBlock {
+        dimension: 0,
+        x: 9,
+        y: 63,
+        z: -12,
+    });
 }
 
 #[test]
 fn test_server_packets_roundtrip() {
-    let login = ServerPacket::LoginSuccess {
+    assert_server_roundtrip(ServerPacket::LoginSuccess {
         player_id: 42,
         seed: 987654321,
         spawn_x: 8.5,
@@ -163,58 +163,53 @@ fn test_server_packets_roundtrip() {
         spawn_z: 8.5,
         time_of_day: 120.0,
         modified_blocks: vec![(1, 2, 3, 4), (10, 20, 30, 0)],
-    };
-    let mut framed = login.serialize();
-    let packets = extract_packets(&mut framed).unwrap();
-    assert_eq!(packets.len(), 1);
-    assert_eq!(ServerPacket::deserialize(&packets[0]).unwrap(), login);
-
-    let hurt = ServerPacket::PlayerHurt {
+        gamemode: 0,
+        permission_level: 4,
+        allow_fly: true,
+        view_distance: 8,
+        dimension: 0,
+    });
+    assert_server_roundtrip(ServerPacket::PlayerPositions {
+        updates: vec![PlayerPosUpdate {
+            id: 2,
+            x: 1.0,
+            y: 64.0,
+            z: 2.0,
+            yaw: 0.5,
+            pitch: -0.1,
+            is_sneaking: false,
+            is_sprinting: true,
+            dimension: 1,
+            is_dead: true,
+        }],
+    });
+    assert_server_roundtrip(ServerPacket::Teleport {
+        x: 10.0,
+        y: 70.0,
+        z: -5.0,
+        dimension: 1,
+    });
+    assert_server_roundtrip(ServerPacket::PlayerHurt {
         victim_id: 7,
         attacker_id: 3,
         damage: 4.5,
         knockback_x: 0.3,
         knockback_z: -0.2,
-    };
-    let mut framed_hurt = hurt.serialize();
-    let packets_hurt = extract_packets(&mut framed_hurt).unwrap();
-    assert_eq!(ServerPacket::deserialize(&packets_hurt[0]).unwrap(), hurt);
-
-    let chat = ServerPacket::ChatMessage {
+    });
+    assert_server_roundtrip(ServerPacket::ChatMessage {
         sender: "SwiftMiner".to_string(),
         text: "Hello RustCraft multiplayer!".to_string(),
         is_system: false,
-    };
-    let mut framed_chat = chat.serialize();
-    let packets_chat = extract_packets(&mut framed_chat).unwrap();
-    assert_eq!(ServerPacket::deserialize(&packets_chat[0]).unwrap(), chat);
-
-    let mod_sync = ServerPacket::ModSync {
+    });
+    assert_server_roundtrip(ServerPacket::ModSync {
         mods: vec![ModSyncEntry {
             mod_id: "emerald_expansion".to_string(),
             content: r#"{"id":"emerald_expansion","name":"Emerald Expansion"}"#.to_string(),
         }],
-    };
-    let mut framed_mod_sync = mod_sync.serialize();
-    let packets_mod_sync = extract_packets(&mut framed_mod_sync).unwrap();
-    assert_eq!(
-        ServerPacket::deserialize(&packets_mod_sync[0]).unwrap(),
-        mod_sync
-    );
-
-    let authority = ServerPacket::MobAuthority { id: 3 };
-    let mut framed_authority = authority.serialize();
-    let packets_authority = extract_packets(&mut framed_authority).unwrap();
-    assert_eq!(
-        ServerPacket::deserialize(&packets_authority[0]).unwrap(),
-        authority
-    );
-    let ping = ServerPacket::Ping { seq: 42 };
-    let mut framed_ping = ping.serialize();
-    let packets_ping = extract_packets(&mut framed_ping).unwrap();
-    assert_eq!(ServerPacket::deserialize(&packets_ping[0]).unwrap(), ping);
-
-    let mob_snapshot = ServerPacket::MobSnapshot {
+    });
+    assert_server_roundtrip(ServerPacket::MobAuthority { id: 3 });
+    assert_server_roundtrip(ServerPacket::Ping { seq: 42 });
+    assert_server_roundtrip(ServerPacket::MobSnapshot {
         mobs: vec![MobSyncEntry {
             id: 8,
             kind: 2,
@@ -231,16 +226,10 @@ fn test_server_packets_roundtrip() {
             is_puffed: false,
             fuse: 0.0,
             is_ignited: false,
+            dimension: 1,
         }],
-    };
-    let mut framed_mobs = mob_snapshot.serialize();
-    let packets_mobs = extract_packets(&mut framed_mobs).unwrap();
-    assert_eq!(
-        ServerPacket::deserialize(&packets_mobs[0]).unwrap(),
-        mob_snapshot
-    );
-
-    let player_data = ServerPacket::PlayerData {
+    });
+    assert_server_roundtrip(ServerPacket::PlayerData {
         data: Some(PlayerData {
             x: 2.0,
             y: 70.0,
@@ -262,23 +251,94 @@ fn test_server_packets_roundtrip() {
             armor: [None; 4],
             offhand: None,
             spawn_point: Some((10, 64, -8)),
+            dimension: 0,
+            gamemode: 0,
         }),
+    });
+    assert_server_roundtrip(ServerPacket::PlayerPermissions {
+        gamemode: 1,
+        permission_level: 3,
+        allow_fly: true,
+    });
+    assert_server_roundtrip(ServerPacket::GrantItem {
+        block: 12,
+        count: 64,
+        durability: 0,
+    });
+    assert_server_roundtrip(ServerPacket::PlayerCommandEffect {
+        effect: 2,
+        amplifier: 1,
+        duration: 30.0,
+    });
+    assert_server_roundtrip(ServerPacket::ChunkData {
+        dimension: 0,
+        cx: -3,
+        cz: 7,
+        compressed: vec![1, 2, 3, 4, 5],
+    });
+    assert_server_roundtrip(ServerPacket::ChunkUnload {
+        dimension: 1,
+        cx: -3,
+        cz: 7,
+    });
+    let portal = PortalLinkEntry {
+        id: 1,
+        overworld: PortalFrameEntry {
+            dimension: 0,
+            origin_x: 10,
+            origin_y: 64,
+            origin_z: 12,
+            width: 2,
+            height: 3,
+            axis: 0,
+        },
+        rether: PortalFrameEntry {
+            dimension: 1,
+            origin_x: 1,
+            origin_y: 32,
+            origin_z: 1,
+            width: 2,
+            height: 3,
+            axis: 1,
+        },
     };
-    let mut framed_data = player_data.serialize();
-    let packets_data = extract_packets(&mut framed_data).unwrap();
-    assert_eq!(
-        ServerPacket::deserialize(&packets_data[0]).unwrap(),
-        player_data
-    );
-}
-
-#[test]
-fn world_snapshot_packets_roundtrip_and_reject_non_finite_values() {
-    let snapshot = WorldSnapshot {
-        items: vec![WorldItemEntry {
+    assert_server_roundtrip(ServerPacket::PortalSync { portals: vec![portal] });
+    assert_server_roundtrip(ServerPacket::PortalAdded { portal });
+    assert_server_roundtrip(ServerPacket::PortalRemoved { portal_id: 1 });
+    assert_server_roundtrip(ServerPacket::PlayerState {
+        player_id: 9,
+        is_dead: true,
+        dimension: 1,
+    });
+    assert_server_roundtrip(ServerPacket::ArrowSync {
+        arrows: vec![ArrowEntry {
+            id: 55,
+            dimension: 0,
             x: 1.0,
-            y: 2.0,
-            z: 3.0,
+            y: 65.0,
+            z: 2.0,
+            velocity_x: 10.0,
+            velocity_y: 1.0,
+            velocity_z: 0.0,
+            shooter_is_player: false,
+            in_ground: false,
+            lifetime: 12.5,
+            damage: 4.0,
+        }],
+    });
+    assert_server_roundtrip(ServerPacket::ArrowHitPlayer {
+        arrow_id: 55,
+        damage: 4.0,
+        knockback_x: 0.4,
+        knockback_z: -0.2,
+    });
+    assert_server_roundtrip(ServerPacket::ItemSync {
+        items: vec![WorldItemEntry {
+            id: 11,
+            dimension: 0,
+            x: 3.0,
+            y: 64.0,
+            z: -2.0,
             velocity_x: 0.1,
             velocity_y: 0.2,
             velocity_z: 0.3,
@@ -287,99 +347,103 @@ fn world_snapshot_packets_roundtrip_and_reject_non_finite_values() {
             pickup_delay: 0.5,
             age: 12.0,
         }],
-        chests: vec![ChestSnapshot {
-            x: 4,
-            y: 5,
-            z: 6,
-            items: [None; 27],
-        }],
-        furnaces: vec![FurnaceSnapshot {
+    });
+    assert_server_roundtrip(ServerPacket::WorldEvent {
+        event_kind: 3,
+        dimension: 0,
+        x: 5.0,
+        y: 64.0,
+        z: 5.0,
+        param: 42,
+    });
+    assert_server_roundtrip(ServerPacket::ContainerSync {
+        dimension: 0,
+        kind: 2,
+        x: 7,
+        y: 8,
+        z: 9,
+        chest: None,
+        furnace: Some(FurnaceSnapshot {
             x: 7,
             y: 8,
             z: 9,
-            input: Some(PlayerItemStack {
-                block: 10,
-                count: 2,
-                durability: 30,
-            }),
+            input: None,
             fuel: None,
             output: None,
-            burn_time_remaining: 3.0,
-            burn_time_total: 4.0,
-            cook_progress: 5.0,
-        }],
-        primed_tnts: vec![PrimedTntEntry {
+            burn_time_remaining: 1.0,
+            burn_time_total: 2.0,
+            cook_progress: 0.5,
+        }),
+    });
+    assert_server_roundtrip(ServerPacket::WeatherSync {
+        weather: WorldSnapshot::default().weather,
+    });
+    assert_server_roundtrip(ServerPacket::TntSync {
+        tnts: vec![PrimedTntEntry {
+            dimension: 0,
             x: 1.5,
-            y: 2.5,
-            z: 3.5,
+            y: 65.0,
+            z: -2.5,
             velocity_x: 0.0,
-            velocity_y: 2.0,
+            velocity_y: 1.0,
             velocity_z: 0.0,
-            fuse: 1.25,
+            fuse: 2.5,
         }],
+    });
+}
+
+#[test]
+fn v5_bounds_and_non_finite_values_are_rejected() {
+    let mut pw = PacketWriter::new(0x98);
+    pw.write_u8(0);
+    pw.write_i32(0);
+    pw.write_i32(0);
+    pw.write_u32((MAX_COMPRESSED_CHUNK_BYTES + 1) as u32);
+    let mut oversized_chunk = pw.finish();
+    let payload = extract_packets(&mut oversized_chunk).unwrap().pop().unwrap();
+    assert_eq!(
+        ServerPacket::deserialize(&payload),
+        Err("Compressed chunk payload exceeds maximum size")
+    );
+
+    let mut pw_portal = PacketWriter::new(0x9A);
+    pw_portal.write_u16((MAX_SYNCED_PORTALS + 1) as u16);
+    let mut oversized_portals = pw_portal.finish();
+    let payload = extract_packets(&mut oversized_portals).unwrap().pop().unwrap();
+    assert_eq!(
+        ServerPacket::deserialize(&payload),
+        Err("Portal sync exceeds maximum portal count")
+    );
+
+    let nan_arrow = ServerPacket::ArrowSync {
         arrows: vec![ArrowEntry {
-            x: 6.0,
-            y: 7.0,
-            z: 8.0,
-            velocity_x: 1.0,
-            velocity_y: 2.0,
-            velocity_z: 3.0,
-            shooter_is_player: true,
+            id: 1,
+            dimension: 0,
+            x: f32::NAN,
+            y: 0.0,
+            z: 0.0,
+            velocity_x: 0.0,
+            velocity_y: 0.0,
+            velocity_z: 0.0,
+            shooter_is_player: false,
             in_ground: false,
-            lifetime: 0.75,
-            damage: 6.0,
+            lifetime: 1.0,
+            damage: 2.0,
         }],
-        weather: WeatherSnapshot {
-            current_type: 2,
-            timer: 20.0,
-            rain_strength: 0.8,
-            thunder_strength: 0.6,
-            lightning_timer: 1.5,
-            lightning_flash: 0.25,
-            rng_state: 123456789,
-            active_lightning: vec![LightningEntry {
-                x: 10.0,
-                y: 64.0,
-                z: -5.0,
-                timer: 0.1,
-                max_duration: 0.2,
-                seed: 42,
-            }],
-        },
     };
-    let client_packet = ClientPacket::WorldSnapshot {
-        snapshot: snapshot.clone(),
-    };
-    let mut frame = client_packet.serialize();
-    let payload = extract_packets(&mut frame).unwrap().pop().unwrap();
-    assert_eq!(ClientPacket::deserialize(&payload).unwrap(), client_packet);
-
-    let server_packet = ServerPacket::WorldSnapshot { snapshot };
-    let mut frame = server_packet.serialize();
-    let payload = extract_packets(&mut frame).unwrap().pop().unwrap();
-    assert_eq!(ServerPacket::deserialize(&payload).unwrap(), server_packet);
-
-    let invalid = ClientPacket::WorldSnapshot {
-        snapshot: WorldSnapshot {
-            items: vec![WorldItemEntry {
-                x: f32::NAN,
-                y: 0.0,
-                z: 0.0,
-                velocity_x: 0.0,
-                velocity_y: 0.0,
-                velocity_z: 0.0,
-                block: 1,
-                count: 1,
-                pickup_delay: 0.0,
-                age: 0.0,
-            }],
-            ..WorldSnapshot::default()
-        },
-    };
-    let mut frame = invalid.serialize();
+    let mut frame = nan_arrow.serialize();
     let payload = extract_packets(&mut frame).unwrap().pop().unwrap();
     assert_eq!(
-        ClientPacket::deserialize(&payload),
+        ServerPacket::deserialize(&payload),
+        Err("Arrow sync contains non-finite values")
+    );
+
+    let mut nan_weather = WorldSnapshot::default().weather;
+    nan_weather.rain_strength = f32::INFINITY;
+    let mut frame = ServerPacket::WeatherSync { weather: nan_weather }.serialize();
+    let payload = extract_packets(&mut frame).unwrap().pop().unwrap();
+    assert_eq!(
+        ServerPacket::deserialize(&payload),
         Err("World snapshot contains non-finite values")
     );
 }

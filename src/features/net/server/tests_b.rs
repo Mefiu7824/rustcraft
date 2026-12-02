@@ -50,6 +50,8 @@ fn authoritative_world_snapshots_reach_other_clients_and_late_joiners() {
 
     let snapshot = WorldSnapshot {
         items: vec![WorldItemEntry {
+            id: 1,
+            dimension: 0,
             x: 1.0,
             y: 2.0,
             z: 3.0,
@@ -122,6 +124,7 @@ fn embedded_server_uses_world_snapshot_and_stops_cleanly() {
         is_puffed: false,
         fuse: 0.0,
         is_ignited: false,
+        dimension: 0,
     };
     let server = EmbeddedServer::start(
         0,
@@ -224,7 +227,7 @@ fn embedded_server_uses_world_snapshot_and_stops_cleanly() {
     while Instant::now() < deadline && !observer_received_block {
         client.update(0.05);
         for event in observer.update(0.05) {
-            if let NetworkEvent::BlockChanged { x, y, z, block } = event {
+            if let NetworkEvent::BlockChanged { x, y, z, block, .. } = event {
                 observer_received_block = (x, y, z, block) == changed_block;
             }
         }

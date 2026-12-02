@@ -245,7 +245,12 @@ pub(super) fn handle_console_command(
                             client.x = x;
                             client.y = y;
                             client.z = z;
-                            let _ = client.send_packet(&ServerPacket::Teleport { x, y, z });
+                            let _ = client.send_packet(&ServerPacket::Teleport {
+                                x,
+                                y,
+                                z,
+                                dimension: 0,
+                            });
                             crate::server_info!(
                                 "[SERVER] Teleported {} to ({:.1}, {:.1}, {:.1})",
                                 client.nickname,
@@ -280,7 +285,12 @@ pub(super) fn handle_console_command(
                         c.x = x;
                         c.y = y;
                         c.z = z;
-                        let _ = c.send_packet(&ServerPacket::Teleport { x, y, z });
+                        let _ = c.send_packet(&ServerPacket::Teleport {
+                            x,
+                            y,
+                            z,
+                            dimension: 0,
+                        });
                         crate::server_info!("[SERVER] Teleported {} to {}", c.nickname, parts[2]);
                     } else {
                         crate::server_info!("[SERVER] Player '{}' not found", parts[1]);

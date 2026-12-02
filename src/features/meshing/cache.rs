@@ -14,6 +14,7 @@ const BLOCK_LIGHT_CACHE_LEN: usize =
 
 pub struct ChunkNeighborCache<'a> {
     pub center_blocks: &'a [u8],
+    pub center_biomes: &'a [u8; 256],
     pub east_blocks: Option<&'a [u8]>,   // +X
     pub west_blocks: Option<&'a [u8]>,   // -X
     pub south_blocks: Option<&'a [u8]>,  // +Z
@@ -33,7 +34,6 @@ pub struct ChunkNeighborCache<'a> {
     pub lights: Vec<LightSource>,
     pub fluid_map: Option<&'a std::collections::HashMap<IVec3, u8>>,
     block_light_cache: RefCell<Vec<f32>>,
-    biome_cache: RefCell<[Option<Biome>; 256]>,
 }
 
 impl<'a> ChunkNeighborCache<'a> {
@@ -85,6 +85,7 @@ impl<'a> ChunkNeighborCache<'a> {
 
         let mut cache = Self {
             center_blocks: chunk.blocks.as_slice(),
+            center_biomes: &chunk.biomes,
             east_blocks,
             west_blocks,
             south_blocks,
@@ -104,7 +105,6 @@ impl<'a> ChunkNeighborCache<'a> {
             lights,
             fluid_map: None,
             block_light_cache: RefCell::new(block_light_cache),
-            biome_cache: RefCell::new([None; 256]),
         };
 
         cache.populate_heightmaps();
@@ -123,6 +123,7 @@ impl<'a> ChunkNeighborCache<'a> {
 
         let mut cache = Self {
             center_blocks: job.center_blocks.as_slice(),
+            center_biomes: &job.center_biomes,
             east_blocks: job.east_blocks.as_deref().map(Vec::as_slice),
             west_blocks: job.west_blocks.as_deref().map(Vec::as_slice),
             south_blocks: job.south_blocks.as_deref().map(Vec::as_slice),
@@ -142,7 +143,6 @@ impl<'a> ChunkNeighborCache<'a> {
             lights: job.lights.clone(),
             fluid_map: Some(&job.fluid_map),
             block_light_cache: RefCell::new(block_light_cache),
-            biome_cache: RefCell::new([None; 256]),
         };
 
         cache.populate_heightmaps();
@@ -393,12 +393,7 @@ impl<'a> ChunkNeighborCache<'a> {
         let lz = wz - self.base_z;
         if (lx as u32) < CHUNK_SIZE_X as u32 && (lz as u32) < CHUNK_SIZE_Z as u32 {
             let idx = ((lx as usize) << 4) | (lz as usize);
-            if let Some(biome) = self.biome_cache.borrow()[idx] {
-                return biome;
-            }
-            let biome = get_biome_at(wx, wz, self.seed).0;
-            self.biome_cache.borrow_mut()[idx] = Some(biome);
-            return biome;
+            return Biome::from_u8(self.center_biomes[idx]);
         }
         get_biome_at(wx, wz, self.seed).0
     }

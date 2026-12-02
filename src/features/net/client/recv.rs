@@ -82,6 +82,11 @@ impl NetworkClient {
                     spawn_z,
                     time_of_day,
                     modified_blocks,
+                    gamemode,
+                    permission_level,
+                    allow_fly,
+                    view_distance,
+                    dimension,
                 }) => {
                     self.local_id = Some(player_id);
                     self.is_connected = true;
@@ -93,6 +98,11 @@ impl NetworkClient {
                         spawn_z,
                         time_of_day,
                         modified_blocks,
+                        gamemode,
+                        permission_level,
+                        allow_fly,
+                        view_distance,
+                        dimension,
                     });
                 }
                 Ok(ServerPacket::LoginDisconnect { reason }) => {
@@ -125,6 +135,8 @@ impl NetworkClient {
                                 is_sprinting: false,
                                 walk_phase: 0.0,
                                 hurt_timer: 0.0,
+                                dimension: 0,
+                                is_dead: false,
                             },
                         );
                     }
@@ -143,6 +155,8 @@ impl NetworkClient {
                             rp.pitch = u.pitch;
                             rp.is_sneaking = u.is_sneaking;
                             rp.is_sprinting = u.is_sprinting;
+                            rp.dimension = u.dimension;
+                            rp.is_dead = u.is_dead;
                         } else {
                             let name = self
                                 .player_list
@@ -163,13 +177,27 @@ impl NetworkClient {
                                     is_sprinting: u.is_sprinting,
                                     walk_phase: 0.0,
                                     hurt_timer: 0.0,
+                                    dimension: u.dimension,
+                                    is_dead: u.is_dead,
                                 },
                             );
                         }
                     }
                 }
-                Ok(ServerPacket::BlockChange { x, y, z, block }) => {
-                    events.push(NetworkEvent::BlockChanged { x, y, z, block });
+                Ok(ServerPacket::BlockChange {
+                    x,
+                    y,
+                    z,
+                    block,
+                    dimension,
+                }) => {
+                    events.push(NetworkEvent::BlockChanged {
+                        x,
+                        y,
+                        z,
+                        block,
+                        dimension,
+                    });
                 }
                 Ok(ServerPacket::ChatMessage {
                     sender,
@@ -185,8 +213,8 @@ impl NetworkClient {
                 Ok(ServerPacket::TimeSync { time_of_day }) => {
                     events.push(NetworkEvent::TimeSync { time_of_day });
                 }
-                Ok(ServerPacket::Teleport { x, y, z }) => {
-                    events.push(NetworkEvent::Teleport { x, y, z });
+                Ok(ServerPacket::Teleport { x, y, z, dimension }) => {
+                    events.push(NetworkEvent::Teleport { x, y, z, dimension });
                 }
                 Ok(ServerPacket::PlayerHurt {
                     victim_id,
@@ -248,6 +276,24 @@ impl NetworkClient {
                         crate::log_warn!("NETWORK", "Failed to reply to server ping: {}", error);
                     }
                 }
+                Ok(
+                    ServerPacket::PlayerPermissions { .. }
+                    | ServerPacket::GrantItem { .. }
+                    | ServerPacket::PlayerCommandEffect { .. }
+                    | ServerPacket::ChunkData { .. }
+                    | ServerPacket::ChunkUnload { .. }
+                    | ServerPacket::PortalSync { .. }
+                    | ServerPacket::PortalAdded { .. }
+                    | ServerPacket::PortalRemoved { .. }
+                    | ServerPacket::PlayerState { .. }
+                    | ServerPacket::ArrowSync { .. }
+                    | ServerPacket::ArrowHitPlayer { .. }
+                    | ServerPacket::ItemSync { .. }
+                    | ServerPacket::WorldEvent { .. }
+                    | ServerPacket::ContainerSync { .. }
+                    | ServerPacket::WeatherSync { .. }
+                    | ServerPacket::TntSync { .. },
+                ) => {}
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);

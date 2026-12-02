@@ -11,7 +11,7 @@ use crate::features::net::{
     EmbeddedServerState, NetworkClient, ReverseTunnelHost, DEFAULT_SERVER_PORT,
 };
 use crate::features::physics::{ray_aabb_intersect, STANDING_EYE_OFFSET, STANDING_HEIGHT};
-use crate::features::player::ItemStack;
+use crate::features::player::{GameMode, ItemStack};
 use crate::features::world::World;
 
 use crate::app::{GameState, RustCraftApp};
@@ -44,6 +44,11 @@ impl RustCraftApp {
             armor: self.player.inventory.armor.map(to_network_item),
             offhand: to_network_item(self.player.inventory.offhand),
             spawn_point: self.player.spawn_point.map(|pos| (pos.x, pos.y, pos.z)),
+            dimension: self.world.active_dimension.to_u8(),
+            gamemode: match self.player.gamemode {
+                GameMode::Survival => 0,
+                GameMode::Creative => 1,
+            },
         }
     }
 

@@ -23,7 +23,7 @@ impl RustCraftApp {
         let target_tint = if in_rether {
             [1.12, 0.90, 0.86]
         } else {
-            let (current_biome, _) = crate::world::get_biome_at(p_block.x, p_block.z, self.world.seed);
+            let current_biome = self.world.get_biome_at(p_block.x, p_block.z);
             let unlocked = self.achievements.visit_biome(current_biome);
             self.process_achievement_unlocks(unlocked);
             let q_bio = self
@@ -41,7 +41,7 @@ impl RustCraftApp {
         self.ambient_probe_timer -= dt;
         if self.ambient_probe_timer <= 0.0 {
             self.ambient_probe_timer = 0.35;
-            let (biome, _) = crate::world::get_biome_at(p_block.x, p_block.z, self.world.seed);
+            let biome = self.world.get_biome_at(p_block.x, p_block.z);
             let is_desert = !in_rether
                 && matches!(
                     biome,

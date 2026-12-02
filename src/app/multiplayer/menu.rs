@@ -231,6 +231,7 @@ impl RustCraftApp {
                         spawn_z,
                         time_of_day,
                         modified_blocks,
+                        ..
                     } => {
                         connected_result = Some((
                             player_id,

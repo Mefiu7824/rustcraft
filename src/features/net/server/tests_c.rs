@@ -32,6 +32,7 @@ fn unauthenticated_clients_cannot_change_replicated_blocks() {
                 y: 20,
                 z: 8,
                 block: BlockId::DiamondBlock.to_u8(),
+                dimension: 0,
             }
             .serialize(),
         )
@@ -96,7 +97,7 @@ fn in_game_teleport_command_moves_player_to_named_target() {
     let mut teleport = None;
     while Instant::now() < deadline && teleport.is_none() {
         for event in guest.update(0.05) {
-            if let NetworkEvent::Teleport { x, y, z } = event {
+            if let NetworkEvent::Teleport { x, y, z, .. } = event {
                 teleport = Some((x, y, z));
             }
         }

@@ -83,6 +83,8 @@ pub(super) fn read_client_packets(
                 pitch: client.pitch,
                 is_sneaking: client.is_sneaking,
                 is_sprinting: client.is_sprinting,
+                dimension: 0,
+                is_dead: false,
             })
             .collect();
 
@@ -255,6 +257,11 @@ pub(super) fn read_client_packets(
                                 spawn_z: spawn_pos.2,
                                 time_of_day,
                                 modified_blocks: block_list,
+                                gamemode: 0,
+                                permission_level: 0,
+                                allow_fly: false,
+                                view_distance: config.view_distance.min(255) as u8,
+                                dimension: 0,
                             };
                             let _ = client.send_packet(&login_success);
                             let mut players = existing_players.clone();
@@ -274,6 +281,8 @@ pub(super) fn read_client_packets(
                                 pitch: client.pitch,
                                 is_sneaking: client.is_sneaking,
                                 is_sprinting: client.is_sprinting,
+                                dimension: 0,
+                                is_dead: false,
                             });
                             let _ = client.send_packet(&ServerPacket::PlayerPositions {
                                 updates: positions,
@@ -322,6 +331,7 @@ pub(super) fn read_client_packets(
                             pitch,
                             is_sneaking,
                             is_sprinting,
+                            dimension,
                         }) => {
                             if !client.authenticated
                                 || ![x, y, z, yaw, pitch].iter().all(|value| value.is_finite())
@@ -351,9 +361,17 @@ pub(super) fn read_client_packets(
                                 pitch,
                                 is_sneaking,
                                 is_sprinting,
+                                dimension,
+                                is_dead: false,
                             });
                         }
-                        Ok(ClientPacket::BlockChange { x, y, z, block }) => {
+                        Ok(ClientPacket::BlockChange {
+                            x,
+                            y,
+                            z,
+                            block,
+                            dimension,
+                        }) => {
                             if !client.authenticated || !(0..CHUNK_SIZE_Y).contains(&y) {
                                 out.disconnected_clients
                                     .push((id, "Invalid block change".to_string()));
@@ -368,8 +386,13 @@ pub(super) fn read_client_packets(
                                 z,
                                 block
                             );
-                            out.broadcast_packets
-                                .push(ServerPacket::BlockChange { x, y, z, block });
+                            out.broadcast_packets.push(ServerPacket::BlockChange {
+                                x,
+                                y,
+                                z,
+                                block,
+                                dimension,
+                            });
                         }
                         Ok(ClientPacket::ChatMessage { text }) => {
                             if !client.authenticated {
@@ -506,6 +529,23 @@ pub(super) fn read_client_packets(
                                     client.nickname,
                                     error
                                 );
+                            }
+                        }
+                        Ok(
+                            ClientPacket::ViewDistance { .. }
+                            | ClientPacket::PortalIgniteRequest { .. }
+                            | ClientPacket::PlayerRespawn
+                            | ClientPacket::ShootArrow { .. }
+                            | ClientPacket::PickupArrow { .. }
+                            | ClientPacket::DropItem { .. }
+                            | ClientPacket::PickupItem { .. }
+                            | ClientPacket::ContainerUpdate { .. }
+                            | ClientPacket::InteractBlock { .. },
+                        ) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
                             }
                         }
                         Err(err) => {

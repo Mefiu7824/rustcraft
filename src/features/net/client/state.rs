@@ -21,6 +21,8 @@ pub struct RemotePlayer {
     pub is_sprinting: bool,
     pub walk_phase: f32,
     pub hurt_timer: f32,
+    pub dimension: u8,
+    pub is_dead: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -33,6 +35,11 @@ pub enum NetworkEvent {
         spawn_z: f32,
         time_of_day: f32,
         modified_blocks: Vec<(i32, i32, i32, u8)>,
+        gamemode: u8,
+        permission_level: u8,
+        allow_fly: bool,
+        view_distance: u8,
+        dimension: u8,
     },
     ModsSynchronized {
         mods: Vec<ModSyncEntry>,
@@ -45,6 +52,7 @@ pub enum NetworkEvent {
         y: i32,
         z: i32,
         block: u8,
+        dimension: u8,
     },
     ChatMessage {
         sender: String,
@@ -58,6 +66,7 @@ pub enum NetworkEvent {
         x: f32,
         y: f32,
         z: f32,
+        dimension: u8,
     },
     PlayerHurt {
         victim_id: u32,
@@ -192,6 +201,7 @@ impl NetworkClient {
             pitch,
             is_sneaking,
             is_sprinting,
+            dimension: 0,
         };
         let _ = self.send_packet(&packet);
     }
@@ -200,7 +210,13 @@ impl NetworkClient {
         if !self.is_connected {
             return;
         }
-        let _ = self.send_packet(&ClientPacket::BlockChange { x, y, z, block });
+        let _ = self.send_packet(&ClientPacket::BlockChange {
+            x,
+            y,
+            z,
+            block,
+            dimension: 0,
+        });
     }
 
     pub fn send_chat(&mut self, text: &str) {

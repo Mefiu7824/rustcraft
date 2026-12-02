@@ -28,6 +28,7 @@ fn test_network_snapshot_replaces_mobs_and_preserves_state() {
         is_puffed: false,
         fuse: 0.0,
         is_ignited: false,
+        dimension: 0,
     }];
 
     manager.apply_network_snapshot(&snapshot).unwrap();

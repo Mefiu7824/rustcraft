@@ -194,6 +194,7 @@ pub(super) fn handle_in_game_command(
                     x: config.spawn_pos.0,
                     y: config.spawn_pos.1,
                     z: config.spawn_pos.2,
+                    dimension: 0,
                 });
                 let _ = client.send_packet(&ServerPacket::ChatMessage {
                     sender: "Server".to_string(),
@@ -217,7 +218,12 @@ pub(super) fn handle_in_game_command(
                     client.x = x;
                     client.y = y;
                     client.z = z;
-                    let _ = client.send_packet(&ServerPacket::Teleport { x, y, z });
+                    let _ = client.send_packet(&ServerPacket::Teleport {
+                        x,
+                        y,
+                        z,
+                        dimension: 0,
+                    });
                     let _ = client.send_packet(&ServerPacket::ChatMessage {
                         sender: "Server".to_string(),
                         text: format!("Teleported to {}", target_name),

@@ -1,0 +1,195 @@
+# Plan refaktoru: Unified `ServerCore` (Singleplayer = Lokalny Serwer) + naprawa 5 błędów `rustcraft-server`
+
+> **Lokalizacja pliku:** `SERVER_REFACTOR_PLAN.md` (trwały plik w katalogu głównym repozytorium).  
+> **Status ogólny:** `W TOKU (ukończono Faza 0, następna: Faza 1)`.
+
+---
+
+## Zasady aktualizacji postępu dla modelu AI (OBOWIĄZKOWE)
+
+> **INSTRUKCJA DLA KAŻDEGO AGENTA WDRAŻAJĄCEGO TEN PLAN:**
+> 1. **Na starcie każdej sesji / tury** przeczytaj ten plik, sprawdź tabelę statusów faz, checklistę (`[ ]` / `[~]` / `[x]`) oraz ostatnie wpisy w sekcji **Dziennik postępu**, aby dokładnie wiedzieć, na czym skończono pracę — nawet po utracie kontekstu.
+> 2. **Na bieżąco aktualizuj ten plik w trakcie wdrożenia:**
+>    - Przy rozpoczęciu fazy zmień jej status w tabeli na `W TOKU` oraz oznacz bieżące zadanie jako `[~]`.
+>    - Natychmiast po ukończeniu każdego zadania zmień `[~]`/`[ ]` na `[x]`.
+>    - Po zakończeniu całej fazy zmień jej status w tabeli na `GOTOWE`, dopisz wpis w sekcji **Dziennik postępu** (data, hash commitu Git, lista kluczowych plików, wynik `cargo check`/`cargo test` oraz ewentualne uwagi/odchylenia) i zapisz ten plik **zanim** przejdziesz do kolejnej fazy.
+> 3. **Checkpointy Git (`AGENTS.md`):** Po każdej ukończonej fazie uruchom wymagane `cargo check` / `cargo test` i zrób osobny commit (wraz z aktualizacją tego pliku). Nie zostawiaj wielu faz niecommitowanych.
+> 4. **Zasady `AGENTS.md`:** Zero `#[cfg]` w `src/features/` i `src/core/`; trzymaj nowe pliki w 150–350 LOC (twardy split >400–450 LOC); aktualizuj mapę `src/` w `AGENTS.md` po dodaniu nowych modułów.
+
+---
+
+## Tabela statusów faz
+
+| Faza | Zakres | Status | Commit |
+|---|---|---|---|
+| **Faza 0** | Protokół v5 + `Chunk.biomes` + migracja `playerdata` (`v4 -> v5`) | `GOTOWE` | `(zacommitowane)` |
+| **Faza 1** | Szkielet `ServerCore` + System permisji i blokada Creative/Fly (**Błąd #1**) | `TODO` | — |
+| **Faza 2** | `ServerWorld` + Chunk Streaming + Persystencja (**Błąd #4**) | `TODO` | — |
+| **Faza 3** | Portale i Wymiary w `ServerCore` (**Błąd #2**) | `TODO` | — |
+| **Faza 4** | Stan śmierci i Respawn w `ServerCore` (**Błąd #3**) | `TODO` | — |
+| **Faza 5** | Symulacja świata, mobów, itemów i strzał w `ServerCore` (**Błąd #5** + usunięcie `mob_authority_id`) | `TODO` | — |
+| **Faza 6** | Przepięcie Singleplayera na `LocalInProcess(ServerCore)` + ujednolicenie Host LAN/Relay | `TODO` | — |
+| **Faza 7** | Testy integracyjne, weryfikacja wszystkich targetów i aktualizacja `AGENTS.md` | `TODO` | — |
+
+---
+
+## 1. Wizja architektoniczna: Jedna symulacja (`ServerCore`) dla SP i MP
+
+Zamiast utrzymywać dwie rozbieżne ścieżki symulacji (klientową w singleplayerze + `mob_authority_id` na multiplayerze), **cała autorytatywna symulacja gry** zostaje przeniesiona do czystego, wolnego od `#[cfg]` i niezależnego od TCP silnika **`ServerCore`**.
+
+```mermaid
+flowchart TB
+    subgraph Core["ServerCore (100% symulacji — zero #[cfg], zero TCP)"]
+        SW["ServerWorld (Overworld + Rether, ChunkGen, Persystencja)"]
+        SIM["Symulacja: płyny, piasek, farming, ruststone, TNT, piece, pogoda, czas"]
+        ENT["Byty: MobManager, ServerArrows, ServerItems"]
+        PRT["Portale (1:8 linking, walidacja, budowa/niszczenie)"]
+        PRM["Permisje (PermissionLevel 0..4, OpsStore, GameMode, Komendy)"]
+    end
+
+    subgraph Transports["Warstwa transportu"]
+        LOCAL["LocalInProcess (Singleplayer: PC, PS Vita, Android, WASM)<br/>zero TCP, zero flate2, zero-copy Arc&lt;Vec&lt;u8&gt;&gt;"]
+        TCP["TcpServerAdapter (rustcraft-server + Host LAN/Relay)<br/>Protokół binarny v5 + flate2 ChunkData"]
+    end
+
+    subgraph Client["RustCraftApp (Thin Client)"]
+        REN["Renderowanie 3D/HUD (Software, WGPU, Vita GXM, WebGL2)"]
+        INP["Wejście, ruch lokalny (prediction), audio, cząsteczki, UI"]
+    end
+
+    Core --> LOCAL --> Client
+    Core --> TCP --> Client
+```
+
+### Jak ta architektura rozwiązuje wszystkie 5 błędów + ograniczenia platform
+1. **Błąd #1 (Brak permisji / każdy ma Creative):** `ServerCore` jest jedynym źródłem prawdy dla `GameMode`, `PermissionLevel` (`0..=4`) i `allow_fly`. Klient nie wykonuje komend admina lokalnie i nie może przełączyć Creative/Fly bez zgody serwera. W Singleplayerze lokalny gracz dostaje poziom `4` (Owner).
+2. **Błąd #2 (Portale niewidoczne dla innych):** `ServerCore` zarządza rejestrem `portals: Vec<PortalLink>` w obu wymiarach, buduje ramkę w `other_dim`, broadcastuje `PortalAdded`/`PortalRemoved` i automatycznie pre-streamuje chunki `other_dim` wszystkim graczom w pobliżu portalu.
+3. **Błąd #3 (Martwy gracz nadal widoczny do respawnu):** `ServerCore` śledzi `is_dead` każdego gracza, natychmiast rozsyła `PlayerState { is_dead: true }`, blokuje PvP/kolizje/targetowanie mobów na martwym graczu i przywraca go dopiero po `PlayerRespawn`.
+4. **Błąd #4 (Generowanie świata po stronie serwera jak w Minecraft):** Wyłącznie `ServerCore` generuje chunki (klient nigdy nie dostaje `seed` w MP i nie uruchamia `Chunk::generate`). `ServerCore` streamuje `ChunkData` / `ChunkUnload` w zasięgu `view_distance` i persystuje zmodyfikowane chunki na dysku.
+5. **Błąd #5 (Strzały szkieletów nie dają się podnieść ani nie znikają):** Całkowicie znika `mob_authority_id` i `WorldSnapshot.arrows`. `ServerCore` symuluje zarówno moby (szkielety), jak i wszystkie strzały (balistyka, kolizje z blokami/graczami/mobami, atomowe podnoszenie bez duplikacji, czysty despawn).
+6. **PS Vita (180 MB RAM) i WASM (brak wątków / brak `TcpListener`):**
+   - W Singleplayerze `LocalInProcess` **nie używa TCP ani `flate2`**, a chunki przekazuje przez **`Arc::clone(&chunk.blocks)` i `Arc::clone(&chunk.biomes)`** (zero duplikacji RAM na PS Vita).
+   - Na WASM (`supports_threads == false`) `ServerCore` tickuje synchronicznie z budżetem klatki w głównym wątku — żadnych wątków ani socketów w Singleplayerze.
+   - W `GameState::Paused` w czystym Singleplayerze (1 lokalny gracz, bez otwartego LAN) aplikacja po prostu nie wywołuje `local_server.tick(dt)` — zachowana klasyczna pauza zatrzymująca świat.
+
+---
+
+## 2. Docelowy podział modułów (`src/features/server/`)
+
+- `src/features/server/mod.rs` — publiczna fasada `pub use` (`ServerCore`, `ServerConfig`, `ServerStorage`, `LocalSession`, `ServerOutgoing`).
+- `src/features/server/core.rs` — `ServerCore`, pętla `tick(dt)`, zarządzanie graczami (`ServerPlayer`), dyspozytor `ClientPacket`.
+- `src/features/server/permissions.rs` — `PermissionLevel` (`0..=4`), `OpsStore` (`ops.txt` w formacie `nick` i `nick:level`), walidacja uprawnień komend i `GameMode`.
+- `src/features/server/commands.rs` — ujednolicona obsługa komend czatu i konsoli (`/gamemode`, `/fly`, `/give`, `/tp`, `/time`, `/weather`, `/heal`, `/kill`, `/clear`, `/effect`, `/spawn`, `/spawnmob`, `/kick`, `/op`, `/deop`, `/perms`, `/seed`, `/list`, `/tell`, `/tps`, `/save-all`, `/help`).
+- `src/features/server/world_store.rs` — `ServerWorld` (Overworld + Rether `HashMap<(i32, i32), ServerChunk>`), pula wątków generacji (`worker_thread_count`), leniwy cache `flate2` dla TCP oraz `WorldPersistence`:
+  - `WorldPersistence::Directory(PathBuf)` — dla `rustcraft-server` (`world/level.dat`, `world/overworld/c.<cx>.<cz>.rc`, `world/rether/c.<cx>.<cz>.rc`).
+  - `WorldPersistence::SaveSlot(u8)` — dla Singleplayera (pełna kompatybilność z istniejącymi plikami `rustcraft_world_XX.bin` formatu `RUSTCRAFT9`).
+  - `WorldPersistence::Memory` — dla testów jednostkowych.
+- `src/features/server/chunk_stream.rs` — śledzenie `loaded_chunks` per gracz, streaming `ChunkData`/`ChunkUnload` (TCP: skompresowane `flate2`, budżet 12/tick; Local: zero-copy `Arc<Vec<u8>>`), pre-streaming `other_dim` wokół portali w promieniu 48 bloków.
+- `src/features/server/portals.rs` — serwerowe wykrywanie ramki, 1:8 linking + spirala kolizji, budowanie/niszczenie portalu w `other_dim`, broadcast `PortalSync`/`PortalAdded`/`PortalRemoved`.
+- `src/features/server/simulation.rs` — przeniesiona z klienta symulacja świata: `advance_time`, płyny/piasek/liście (`simulate_materials`), `tick_farming`, `update_primed_tnts` + eksplozje, `update_ruststone`, `update_furnaces`, `update_weather` + pioruny, obsługa skrzyń/pieców/łóżek/drzwi/dźwigni/przycisków.
+- `src/features/server/entities.rs` — serwerowy `MobManager` (Overworld + Rether), `ServerItemEntity` (unikalne `id`, fizyka, spalanie w lawie, atomowe podnoszenie, despawn po 300s), `ServerArrow` (unikalne `id`, balistyka, kolizja z blokami/graczami/mobami, odklejanie po wykopaniu bloku, atomowe podnoszenie, despawn po 30s).
+- `src/features/net/server/` — cienki adapter TCP + LAN Discovery + Relay Bridge + stdin konsoli (`runner.rs`, `client_io.rs`, `config.rs`) delegujący całą logikę gry do `ServerCore`.
+
+---
+
+## 3. Szczegółowa checklista faz wdrożenia
+
+### Faza 0: Protokół v5, `Chunk.biomes` i kompatybilność wsteczna `playerdata`
+- [x] Podbić `PROTOCOL_VERSION` z `4` na `5` w `src/features/net/protocol/types.rs` i zaktualizować `codec.rs` (oraz wydzielić `entries.rs` i `snapshot_codec.rs` zgodnie z limitem LOC `AGENTS.md`).
+- [x] Rozszerzyć istniejące struktury/pakiety:
+  - `PlayerPosUpdate` (`+ dimension: u8`, `+ is_dead: bool`), `ClientPacket::PlayerMove` (`+ dimension: u8`),
+  - `ClientPacket::BlockChange` & `ServerPacket::BlockChange` (`+ dimension: u8`),
+  - `ServerPacket::Teleport` (`+ dimension: u8`),
+  - `PlayerData` (`+ dimension: u8`, `+ gamemode: u8`),
+  - `MobSyncEntry` (`+ dimension: u8`), `WorldItemEntry` (`+ id: u32`, `+ dimension: u8`), `ArrowEntry` (`+ id: u32`, `+ dimension: u8`), `PrimedTntEntry` (`+ dimension: u8`),
+  - `ServerPacket::LoginSuccess` rozszerzony o `gamemode`, `permission_level`, `allow_fly`, `view_distance`, `dimension` *(tymczasowo zachowane `seed` i `modified_blocks` do Fazy 2, aby testy pozostały zielone)*.
+- [x] Pakiety `mob_authority` (`ClientPacket::MobSnapshot`, `ClientPacket::WorldSnapshot`, `ServerPacket::MobAuthority`, `ServerPacket::MobAttack`, `ServerPacket::MobSpawn`) oznaczone komentarzem do usunięcia w Fazie 5.
+- [x] Dodać nowe pakiety `ClientPacket`: `ViewDistance`, `PortalIgniteRequest`, `PlayerRespawn`, `ShootArrow`, `PickupArrow`, `DropItem`, `PickupItem`, `ContainerUpdate`, `InteractBlock`.
+- [x] Dodać nowe pakiety `ServerPacket`: `PlayerPermissions`, `GrantItem`, `PlayerCommandEffect`, `ChunkData`, `ChunkUnload`, `PortalSync`, `PortalAdded`, `PortalRemoved`, `PlayerState`, `ArrowSync`, `ArrowHitPlayer`, `ItemSync`, `WorldEvent`, `ContainerSync`, `WeatherSync`, `TntSync` (z limitami `MAX_SYNCED_PORTALS`, `MAX_COMPRESSED_CHUNK_BYTES`).
+- [x] Dodać fallback migracyjny `v4 -> v5` w `load_player_data` (`src/features/net/server/config.rs`), aby istniejące pliki `playerdata/*.dat` (np. na `rustcraft-anarchy-s1`) wczytywały się bez utraty ekwipunku.
+- [x] Dodać `Biome::to_u8` / `from_u8` (`src/features/world/biome.rs`) oraz `pub biomes: Arc<[u8; 256]>` w `Chunk` (`src/features/world/chunk.rs`), wypełniane w `Chunk::generate` i `codec.rs`.
+- [x] Przełączyć `World::get_biome_at` (`blocks_access.rs`), `ChunkNeighborCache::biome_at_cached` (`meshing/cache.rs`) i `vitals.rs` na odczyt biomów z `chunk.biomes` zamiast `self.seed` (z fallbackiem poza załadowanymi chunkami).
+- [x] Zaktualizować testy roundtrip w `src/features/net/protocol/tests.rs` oraz dodać test migracji `v4 -> v5` w `tests_a.rs` i zweryfikować `cargo test --lib` (312/312 OK).
+
+### Faza 1: Szkielet `ServerCore` + System permisji i blokada Creative/Fly (Błąd #1)
+- [ ] Utworzyć `src/features/server/permissions.rs`: `PermissionLevel(0..=4)` (`0=Player`, `1=Moderator`, `2=GameMaster`, `3=Admin`, `4=Owner`), `OpsStore` kompatybilny z `ops.txt` (`nick` oraz `nick:level`), walidacja uprawnień komend.
+- [ ] Rozszerzyć `ServerConfig` (`server.properties`) o: `force-gamemode=false`, `op-permission-level=4`, `allow-spawn-command=false`, `level-name=world`, `auto-save-interval-secs=60`, `skeleton-arrows-pickup=true`, `arrow-despawn-seconds=30.0`.
+- [ ] Egzekwować autorytatywne `gamemode`, `permission_level`, `allow_fly` na serwerze (`ServerPlayer`); ignorować `data.gamemode` przysyłane przez klienta w `ClientPacket::PlayerData`; walidować `ClientPacket::SpawnMob`.
+- [ ] Utworzyć `src/features/server/commands.rs`: pełna obsługa komend czatu i konsoli (`/gamemode`, `/fly`, `/give`, `/tp`, `/time`, `/weather`, `/heal`, `/kill`, `/clear`, `/effect`, `/spawn`, `/spawnmob`, `/kick`, `/op`, `/deop`, `/perms`, `/seed`, `/list`, `/tell`, `/tps`, `/save-all`, `/help`), z natychmiastową wysyłką `PlayerPermissions`.
+- [ ] Klient (`src/app/gameplay/chat_shortcuts.rs`): w multiplayerze wszystkie komendy `/` (poza lokalno-wizualnymi `/reloadchunks`, `/clear chat`, `/debug`) wysyłać na serwer; usunąć błędny warunek `!self.is_hosting_multiplayer` przy `/kick`.
+- [ ] Klient (`src/app/gameplay/movement.rs` i `src/app/menus/pause.rs`):
+  - `Action::ToggleGamemode`: przy `permission_level >= 2` wysyła `/gamemode ...` na serwer; przy `< 2` blokuje z komunikatem.
+  - `Action::ToggleFly`, double-tap `Jump` i przycisk `Toggle Fly Mode` w Pause Menu: dozwolone wyłącznie gdy `gamemode == Creative || allow_fly`.
+- [ ] Klient (`net_sync.rs`, `multiplayer/menu.rs`, `net/client/`): obsłużyć `PlayerPermissions`, `GrantItem`, `PlayerCommandEffect` (wymusić `fly_mode = false` przy przejściu na `Survival` bez `allow_fly`).
+
+### Faza 2: `ServerWorld`, Chunk Streaming i Persystencja (Błąd #4)
+- [ ] Utworzyć `src/features/server/world_store.rs`: `ServerWorld` (Overworld + Rether `ServerChunk { chunk, dirty_disk, compressed_cache }`), pula wątków generacji (`worker_thread_count(2, 4, 1)` lub synchroniczny budżet na WASM).
+- [ ] Zaimplementować `WorldPersistence::Directory("world")`: zapis/odczyt `world/level.dat` (`RCWORLD1`) oraz zmodyfikowanych chunków `overworld/c.<cx>.<cz>.rc` i `rether/c.<cx>.<cz>.rc` (kompresja `flate2`, zapis atomowy `.tmp` + `rename`, auto-save co 60s, `save-all`, zapis przy `stop`, wyładowywanie nieużywanych chunków z RAM).
+- [ ] Zaimplementować `WorldPersistence::SaveSlot(u8)` zgodny z formatem `RUSTCRAFT9` (`rustcraft_world_XX.bin`) dla Singleplayera.
+- [ ] Utworzyć `src/features/server/chunk_stream.rs`: per-gracz `loaded_chunks`, streaming `ChunkData` (TCP: `flate2`, max 12/tick/klient, sortowane od najbliższych; Local: zero-copy `Arc<Vec<u8>>`), `ChunkUnload` (histereza `+2`), broadcast `BlockChange` tylko do graczy mających dany chunk, walidacja zasięgu `<= 12` bloków.
+- [ ] Dodać tryb `World::new_client()` (`is_remote_world = true`, bez wątków `chunk_gen_*`) w `src/features/world/streaming.rs` i `blocks_access.rs` (`apply_network_chunk`, `apply_local_chunk_arc`, `unload_network_chunk`; `set_network_block` nigdy nie generuje chunka lokalnie).
+- [ ] W `src/app/gameplay/movement.rs`: wstrzymać grawitację (`vertical_velocity = 0.0`) i void damage, dopóki chunk pod stopami gracza nie został dostarczony przez serwer.
+
+### Faza 3: Portale i Wymiary w `ServerCore` (Błąd #2)
+- [ ] Utworzyć `src/features/server/portals.rs`: obsługa `PortalIgniteRequest` (walidacja wymiaru, żywego gracza, zasięgu `<= 10.0`, wykrycie ramki, załadowanie chunków w `other_dim`, 1:8 linking + spirala kolizji, budowa ramki i platformy w `other_dim`, broadcast `BlockChange` + `PortalAdded` do wszystkich).
+- [ ] W obsłudze `BlockChange` na serwerze: po zniszczeniu `Obsidian` wywołać `invalidate_portals_touching` -> zniszczyć ramkę w `other_dim`, rozesłać `BlockChange` + `PortalRemoved`.
+- [ ] Przy logowaniu wysyłać `ServerPacket::PortalSync { portals }`; w `chunk_stream.rs` automatycznie pre-streamować chunki `other_dim` (promień 3) wokół portali w odległości `<= 48` bloków od gracza.
+- [ ] Klient (`world_interact.rs`, `movement.rs`, `net_sync.rs`, `blocks_access.rs`, `session.rs`): wysyłać `PortalIgniteRequest`, wysyłać natychmiast `PlayerMove` z nowym `dimension` po przejściu przez portal, obsłużyć `PortalSync`/`PortalAdded`/`PortalRemoved` i wielowymiarowe `BlockChanged`/`Teleport`, pominąć lokalne `invalidate_portals_touching` gdy `is_remote_world`.
+
+### Faza 4: Stan śmierci i Respawn w `ServerCore` (Błąd #3)
+- [ ] Dodać `is_dead: bool` do `ServerPlayer` i `RemotePlayer`.
+- [ ] Obsłużyć `ClientPacket::PlayerDeath` (jednorazowy broadcast `PlayerState { is_dead: true }` + komunikat na czacie) oraz `ClientPacket::PlayerRespawn` (`is_dead = false`, `dimension = Overworld`, łóżko jeśli nadal jest `BlockId::Bed` lub `spawn_pos`, `Teleport` + broadcast `PlayerState { is_dead: false }` + nowa pozycja).
+- [ ] Zablokować na serwerze ruch/akcje/ataki od martwego gracza oraz `AttackPlayer` wymierzone w martwego gracza; uwzględnić `is_dead` w `existing_positions` dla late-joinerów; przy reconnect z `health <= 0.0` bezpiecznie przywrócić HP na spawnie.
+- [ ] Ukryć `RemotePlayer` gdy `rp.is_dead || rp.dimension != active_dimension` we wszystkich miejscach:
+  - `src/app/gameplay/render_scene.rs` (Software 3D + `direct_gpu_3d` nametag),
+  - `src/platform/vita/gxm/render_dynamic.rs`,
+  - `src/platform/web/webgl/passes.rs`,
+  - `src/app/multiplayer/session.rs` (`raycast_remote_player`),
+  - `src/app/gameplay/vitals.rs` (kolizja player-to-player).
+- [ ] Zespawnować `spawn_mob_death_poof(rp.pos)` przy przejściu `is_dead: false -> true`.
+- [ ] Poprawić `src/app/menus/overlays.rs`: zachować `server_spawn_pos` osobno od `world.player_position`; „Respawn” wysyła `PlayerRespawn`; „Title Screen”/ESC w MP rozłącza sesję sieciową bez nadpisywania lokalnego slotu zapisu.
+
+### Faza 5: Pełna symulacja świata, mobów, itemów i strzał w `ServerCore` (Błąd #5 + usunięcie `mob_authority_id`)
+- [ ] Utworzyć `src/features/server/simulation.rs`: przenieść `advance_time`, `simulate_materials`, `tick_farming`, `update_primed_tnts` + eksplozje, `update_ruststone`, `update_furnaces`, `update_weather` + pioruny, oraz autorytatywną obsługę skrzyń/pieców/drzwi/dźwigni/przycisków/łóżek do `ServerCore::tick(dt)`.
+- [ ] Utworzyć `src/features/server/entities.rs`:
+  - Przenieść `MobManager` (Overworld + Rether) do `ServerCore` i **całkowicie usunąć `mob_authority_id`**.
+  - Zaimplementować `ServerItemEntity` (unikalne `id`, fizyka, spalanie w lawie, despawn 300s, atomowe `PickupItem` -> `GrantItem`).
+  - Zaimplementować `ServerArrow` (unikalne `id`, balistyka 20 TPS na `ServerWorld`, trafienie żywego gracza -> `ArrowHitPlayer`, trafienie moba -> bezpośrednie obrażenia, odklejanie po wykopaniu bloku, atomowe `PickupArrow` respektujące `skeleton-arrows-pickup`, despawn po `arrow_despawn_seconds` / `60s`).
+- [ ] Zaktualizować klienta (`interact.rs`, `projectiles.rs`, `net_sync.rs`, `entities/item.rs`): dodać `id: u32` do `ArrowEntity` i `ItemEntity`, wysyłać `ShootArrow` / `PickupArrow` / `DropItem` / `PickupItem`, obsłużyć `ArrowSync`, `ArrowHitPlayer`, `ItemSync`, `WorldEvent`, `WeatherSync`, `TntSync`, `ContainerSync`.
+
+### Faza 6: Przepięcie Singleplayera na `LocalInProcess(ServerCore)` + ujednolicenie Host LAN/Relay
+- [ ] Wprowadzić `ActiveSession` (`Local(LocalServerSession)`, `Remote(NetworkClient)`, `HostedLocal`) w `src/app/mod.rs`.
+- [ ] Przepiąć `create_world.rs` i `saves.rs` na uruchamianie `ServerCore` w trybie `LocalInProcess` (`WorldPersistence::SaveSlot`, zero-copy `Arc` chunków, `permission_level = 4`).
+- [ ] Zapewnić wstrzymywanie `local_server.tick(dt)` w `GameState::Paused` gdy gra tylko lokalny gracz (bez zdalnych gości).
+- [ ] Przepiąć „Host Multiplayer (LAN/Relay)” z `EmbeddedServer` na podpięcie adaptera TCP + Relay bezpośrednio do działającego `ServerCore`.
+- [ ] Usunąć zduplikowany kod symulacji SP z `src/app/gameplay/simulation.rs`, `projectiles.rs` i `chat_shortcuts.rs`.
+
+### Faza 7: Testy integracyjne, weryfikacja cross-platform i aktualizacja `AGENTS.md`
+- [ ] Dodać testy: `tests_permissions.rs`, `tests_world_stream.rs`, `tests_portals.rs`, `tests_death.rs`, `tests_arrows_and_mobs.rs`, `tests_singleplayer_parity.rs`.
+- [ ] Zweryfikować kompilację i testy na wszystkich targetach z `AGENTS.md`:
+  - `cargo check --all-targets`
+  - `cargo test --lib`
+  - `cargo test --bin rustcraft-server`
+  - `cargo check --target x86_64-pc-windows-gnu --all-targets`
+  - `VITASDK=/usr/local/vitasdk RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C target-cpu=cortex-a9" cargo check --target armv7-sony-vita-newlibeabihf -Z build-std=std,panic_abort --bin rustcraft`
+  - `cargo check --target aarch64-linux-android --lib`
+  - `cargo check --target wasm32-unknown-unknown --lib`
+  - `cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation`
+- [ ] Zaktualizować mapę `src/` w `AGENTS.md` o nowe moduły `src/features/server/`.
+
+---
+
+## Otwarte decyzje do potwierdzenia przed wdrożeniem
+
+Zatwierdzono domyślne ustawienia planu:
+1. **Podnoszenie strzał szkieleta (Błąd #5):** `skeleton-arrows-pickup=true` w `server.properties` + despawn po 30s (`arrow-despawn-seconds=30.0`).
+2. **Komenda `/spawn` dla zwykłego gracza (Błąd #1):** `allow-spawn-command=false` (wyłączone dla zwykłych graczy, dostępne dla OP).
+3. **Persystencja serwera dedykowanego (Błąd #4):** katalog `world/` (`world/level.dat`, `world/overworld/c.*.rc`, `world/rether/c.*.rc`) w `WorkingDirectory` serwera, przy zachowaniu `rustcraft_world_XX.bin` (`RUSTCRAFT9`) dla Singleplayera.
+
+*(Uwaga poboczna: w `install_anarchy_s1_service.sh` w linii 20 nadal jest literówka `RELAY_ADDRESS=cc"relay.rustcraft.dsh.yt:26657"`.)*
+
+---
+
+## Dziennik postępu (aktualizowany na bieżąco przez model)
+
+- **2026-12-02 (Faza 0):** Wdrożono protokół binarny v5 (`src/features/net/protocol/{mod.rs,entries.rs,types.rs,codec.rs,snapshot_codec.rs,tests.rs}`), `Biome::to_u8`/`from_u8` oraz `Chunk.biomes` (`biome.rs`, `chunk.rs`, `gen/mod.rs`, `codec.rs`, `blocks_access.rs`, `streaming.rs`, `meshing/{types.rs,cache.rs}`, `vitals.rs`), migrację wsteczną `playerdata` `v4 -> v5` (`net/server/config.rs`) oraz zaktualizowano call-site'y i testy (`net/client/`, `net/server/`, `app/`, `entities/`). Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (312 passed), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Tymczasowo zachowano `seed`/`modified_blocks` w `LoginSuccess` (do Fazy 2) oraz pakiety `mob_authority` (do Fazy 5). Następny krok: **Faza 1**.

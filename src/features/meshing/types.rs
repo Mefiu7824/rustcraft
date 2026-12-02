@@ -60,6 +60,7 @@ pub struct LightSource {
 pub struct ChunkMeshJob {
     pub key: (i32, i32),
     pub center_blocks: Arc<Vec<u8>>,
+    pub center_biomes: Arc<[u8; 256]>,
     pub east_blocks: Option<Arc<Vec<u8>>>,
     pub west_blocks: Option<Arc<Vec<u8>>>,
     pub south_blocks: Option<Arc<Vec<u8>>>,
@@ -105,6 +106,7 @@ impl ChunkMeshJob {
         Self {
             key: (cx, cz),
             center_blocks: Arc::clone(&chunk.blocks),
+            center_biomes: Arc::clone(&chunk.biomes),
             east_blocks: copy_blocks(cx + 1, cz),
             west_blocks: copy_blocks(cx - 1, cz),
             south_blocks: copy_blocks(cx, cz + 1),

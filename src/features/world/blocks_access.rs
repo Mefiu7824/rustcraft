@@ -117,7 +117,12 @@ impl World {
         if self.generator_type == WorldGeneratorType::Superflat {
             Biome::Plains
         } else {
-            get_biome_at(wx, wz, self.seed).0
+            let (cx, cz, lx, lz) = Self::world_to_chunk(wx, wz);
+            if let Some(chunk) = self.chunks.get(&(cx, cz)) {
+                chunk.get_biome_local(lx, lz)
+            } else {
+                get_biome_at(wx, wz, self.seed).0
+            }
         }
     }
 

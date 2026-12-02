@@ -29,13 +29,14 @@ pub enum VillageComponent {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum Biome {
-    DeepOcean, Ocean, SnowyTaiga, SnowyTundra, AutumnForest, Forest, CherryGrove,
-    Plains, Swamp, Savanna, Desert, Mountain, Jungle, Badlands, DarkForest,
-    Taiga, BirchForest, IceSpikes, MushroomIsland, Meadow, JaggedPeaks,
-    FrozenPeaks, SnowySlopes, River, FrozenRiver, Beach, ColdBeach, StoneBeach,
-    SunflowerPlains, FlowerForest, MegaTaiga, JungleEdge, SavannaPlateau,
-    Mesa, MesaPlateau, MesaPlateauForest, MesaBryce,
+    DeepOcean = 0, Ocean = 1, SnowyTaiga = 2, SnowyTundra = 3, AutumnForest = 4, Forest = 5, CherryGrove = 6,
+    Plains = 7, Swamp = 8, Savanna = 9, Desert = 10, Mountain = 11, Jungle = 12, Badlands = 13, DarkForest = 14,
+    Taiga = 15, BirchForest = 16, IceSpikes = 17, MushroomIsland = 18, Meadow = 19, JaggedPeaks = 20,
+    FrozenPeaks = 21, SnowySlopes = 22, River = 23, FrozenRiver = 24, Beach = 25, ColdBeach = 26, StoneBeach = 27,
+    SunflowerPlains = 28, FlowerForest = 29, MegaTaiga = 30, JungleEdge = 31, SavannaPlateau = 32,
+    Mesa = 33, MesaPlateau = 34, MesaPlateauForest = 35, MesaBryce = 36,
 }
 
 impl Biome {
@@ -91,6 +92,69 @@ impl Biome {
     #[inline]
     pub fn has_precipitation(self) -> bool {
         !matches!(self, Self::Desert | Self::Badlands | Self::Savanna | Self::SavannaPlateau | Self::Mesa | Self::MesaPlateau | Self::MesaPlateauForest | Self::MesaBryce)
+    }
+
+    #[inline]
+    pub const fn to_u8(self) -> u8 {
+        self as u8
+    }
+
+    #[inline]
+    pub const fn from_u8(id: u8) -> Self {
+        match id {
+            0 => Self::DeepOcean,
+            1 => Self::Ocean,
+            2 => Self::SnowyTaiga,
+            3 => Self::SnowyTundra,
+            4 => Self::AutumnForest,
+            5 => Self::Forest,
+            6 => Self::CherryGrove,
+            7 => Self::Plains,
+            8 => Self::Swamp,
+            9 => Self::Savanna,
+            10 => Self::Desert,
+            11 => Self::Mountain,
+            12 => Self::Jungle,
+            13 => Self::Badlands,
+            14 => Self::DarkForest,
+            15 => Self::Taiga,
+            16 => Self::BirchForest,
+            17 => Self::IceSpikes,
+            18 => Self::MushroomIsland,
+            19 => Self::Meadow,
+            20 => Self::JaggedPeaks,
+            21 => Self::FrozenPeaks,
+            22 => Self::SnowySlopes,
+            23 => Self::River,
+            24 => Self::FrozenRiver,
+            25 => Self::Beach,
+            26 => Self::ColdBeach,
+            27 => Self::StoneBeach,
+            28 => Self::SunflowerPlains,
+            29 => Self::FlowerForest,
+            30 => Self::MegaTaiga,
+            31 => Self::JungleEdge,
+            32 => Self::SavannaPlateau,
+            33 => Self::Mesa,
+            34 => Self::MesaPlateau,
+            35 => Self::MesaPlateauForest,
+            36 => Self::MesaBryce,
+            _ => Self::Plains,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Biome;
+
+    #[test]
+    fn biome_u8_roundtrip_covers_all_variants() {
+        for id in 0..=36u8 {
+            let biome = Biome::from_u8(id);
+            assert_eq!(biome.to_u8(), id);
+        }
+        assert_eq!(Biome::from_u8(255), Biome::Plains);
     }
 }
 

@@ -34,11 +34,15 @@ impl RustCraftApp {
             })
             .collect();
 
+        let dim = self.world.active_dimension.to_u8();
         WorldSnapshot {
             items: self
                 .items
                 .iter()
-                .map(|item| WorldItemEntry {
+                .enumerate()
+                .map(|(idx, item)| WorldItemEntry {
+                    id: idx as u32,
+                    dimension: dim,
                     x: item.position.x,
                     y: item.position.y,
                     z: item.position.z,
@@ -83,6 +87,7 @@ impl RustCraftApp {
                 .primed_tnts
                 .iter()
                 .map(|tnt| PrimedTntEntry {
+                    dimension: dim,
                     x: tnt.pos.x,
                     y: tnt.pos.y,
                     z: tnt.pos.z,
@@ -95,7 +100,10 @@ impl RustCraftApp {
             arrows: self
                 .arrows
                 .iter()
-                .map(|arrow| ArrowEntry {
+                .enumerate()
+                .map(|(idx, arrow)| ArrowEntry {
+                    id: idx as u32,
+                    dimension: dim,
                     x: arrow.position.x,
                     y: arrow.position.y,
                     z: arrow.position.z,
@@ -262,7 +270,7 @@ impl RustCraftApp {
             let mut spawned_authoritative_mob = false;
             for ev in events {
                 match ev {
-                    crate::net::NetworkEvent::BlockChanged { x, y, z, block } => {
+                    crate::net::NetworkEvent::BlockChanged { x, y, z, block, .. } => {
                         self.world
                             .set_network_block(IVec3::new(x, y, z), BlockId::from_u8(block));
                     }
@@ -283,7 +291,7 @@ impl RustCraftApp {
                     crate::net::NetworkEvent::TimeSync { time_of_day } => {
                         self.world.time_of_day = time_of_day;
                     }
-                    crate::net::NetworkEvent::Teleport { x, y, z } => {
+                    crate::net::NetworkEvent::Teleport { x, y, z, .. } => {
                         self.camera.position = Vec3::new(x, y, z);
                     }
                     crate::net::NetworkEvent::PlayerHurt {

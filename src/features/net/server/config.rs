@@ -304,7 +304,16 @@ pub(super) fn load_player_data(
             "Unexpected packet in player data file '{}'",
             path.display()
         )),
-        Err(error) => Err(format!("Could not decode '{}': {error}", path.display())),
+        Err(v5_error) => match decode_legacy_v4_player_data(&packets[0]) {
+            Ok(data) => {
+                crate::server_info!(
+                    "[SERVER] Migrated legacy v4 player data for '{}'",
+                    nickname
+                );
+                Ok(Some(data))
+            }
+            Err(_) => Err(format!("Could not decode '{}': {v5_error}", path.display())),
+        },
     }
 }
 
