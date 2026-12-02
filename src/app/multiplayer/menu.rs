@@ -1,10 +1,9 @@
 //! Menu gry wieloosobowej, odkrywanie serwerów LAN i obsługa stanu łączenia (`MultiplayerMenu`, `MultiplayerConnecting`).
 
-use crate::core::math::{IVec3, Vec3};
-use crate::features::blocks::BlockId;
+use crate::core::math::Vec3;
 use crate::features::net::NetworkEvent;
 use crate::features::player::GameMode;
-use crate::features::world::World;
+use crate::features::world::{DimensionId, World};
 
 use crate::app::{AppOutput, GameState, InputState, RustCraftApp};
 
@@ -225,28 +224,26 @@ impl RustCraftApp {
                     }
                     NetworkEvent::Connected {
                         player_id,
-                        seed,
                         spawn_x,
                         spawn_y,
                         spawn_z,
                         time_of_day,
-                        modified_blocks,
                         gamemode,
                         permission_level,
                         allow_fly,
+                        dimension,
                         ..
                     } => {
                         connected_result = Some((
                             player_id,
-                            seed,
                             spawn_x,
                             spawn_y,
                             spawn_z,
                             time_of_day,
-                            modified_blocks,
                             gamemode,
                             permission_level,
                             allow_fly,
+                            dimension,
                         ));
                     }
                     NetworkEvent::Disconnected { reason } => {
@@ -269,27 +266,26 @@ impl RustCraftApp {
 
             if let Some((
                 player_id,
-                seed,
                 spawn_x,
                 spawn_y,
                 spawn_z,
                 time_of_day,
-                modified_blocks,
                 gamemode,
                 permission_level,
                 allow_fly,
+                dimension,
             )) = connected_result
             {
                 crate::log_info!(
                     "NETWORK",
-                    "Connected! Assigned Player ID: {}, World Seed: {}, Spawn: ({:.1}, {:.1}, {:.1}), Perm: {}, GM: {}",
+                    "Connected! Assigned Player ID: {}, Spawn: ({:.1}, {:.1}, {:.1}), Perm: {}, GM: {}, Dim: {}",
                     player_id,
-                    seed,
                     spawn_x,
                     spawn_y,
                     spawn_z,
                     permission_level,
-                    gamemode
+                    gamemode,
+                    dimension
                 );
                 self.permission_level = permission_level;
                 self.allow_fly = allow_fly;
@@ -301,20 +297,23 @@ impl RustCraftApp {
                 if self.is_hosting_multiplayer {
                     self.world.time_of_day = time_of_day;
                 } else {
-                    self.seed = seed;
-                    self.world = World::new_with_seed(seed);
+                    self.seed = 0;
+                    self.world = World::new_client(DimensionId::from_u8(dimension));
+                    self.renderer.clear_mesh_cache();
                     self.world.player_position = Vec3::new(spawn_x, spawn_y, spawn_z);
                     self.camera.position = Vec3::new(spawn_x, spawn_y, spawn_z);
                     self.world.time_of_day = time_of_day;
-                    for (bx, by, bz, blk) in modified_blocks {
-                        self.world
-                            .set_network_block(IVec3::new(bx, by, bz), BlockId::from_u8(blk));
-                    }
+                    self.vertical_velocity = 0.0;
+                    self.horiz_velocity = Vec3::zero();
+                    self.player.has_landed = false;
                     self.player.reset(server_mode);
                     if !self.can_fly() {
                         self.fly_mode = false;
                         self.fly_velocity = Vec3::zero();
                     }
+                }
+                if let Some(client) = &mut self.net_client {
+                    client.send_view_distance(self.settings.render_distance.clamp(2, 16) as u8);
                 }
                 match player_data_result {
                     Some(Some(data)) => self.apply_multiplayer_player_data(data),

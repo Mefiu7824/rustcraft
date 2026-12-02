@@ -133,14 +133,10 @@ pub enum ClientPacket {
 pub enum ServerPacket {
     LoginSuccess {
         player_id: u32,
-        // Removed in Faza 2 when ChunkData streaming replaces seed/modified_blocks.
-        seed: u32,
         spawn_x: f32,
         spawn_y: f32,
         spawn_z: f32,
         time_of_day: f32,
-        // Removed in Faza 2 when ChunkData streaming replaces seed/modified_blocks.
-        modified_blocks: Vec<(i32, i32, i32, u8)>,
         gamemode: u8,
         permission_level: u8,
         allow_fly: bool,

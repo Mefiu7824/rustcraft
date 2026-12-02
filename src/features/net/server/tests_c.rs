@@ -42,23 +42,37 @@ fn unauthenticated_clients_cannot_change_replicated_blocks() {
 
     let mut observer =
         NetworkClient::connect(&format!("127.0.0.1:{}", server.port), "Observer").unwrap();
+    let mut client_world = crate::features::world::World::new_client(crate::features::world::DimensionId::Overworld);
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut modified_blocks = None;
-    while Instant::now() < deadline && modified_blocks.is_none() {
+    let mut got_spawn_chunk = false;
+    while Instant::now() < deadline && !got_spawn_chunk {
         for event in observer.update(0.05) {
-            if let NetworkEvent::Connected {
-                modified_blocks: blocks,
-                ..
+            if let NetworkEvent::ChunkData {
+                dimension,
+                cx,
+                cz,
+                compressed,
             } = event
             {
-                modified_blocks = Some(blocks);
+                client_world
+                    .apply_network_chunk(
+                        crate::features::world::DimensionId::from_u8(dimension),
+                        cx,
+                        cz,
+                        &compressed,
+                    )
+                    .unwrap();
+                if cx == 0 && cz == 0 {
+                    got_spawn_chunk = true;
+                }
             }
         }
         thread::sleep(Duration::from_millis(10));
     }
-    assert_eq!(
-        modified_blocks.expect("observer should connect"),
-        Vec::<(i32, i32, i32, u8)>::new()
+    assert!(got_spawn_chunk, "observer should receive spawn chunk (0, 0)");
+    assert_ne!(
+        client_world.get_block(crate::core::math::IVec3::new(4, 20, 8)),
+        BlockId::DiamondBlock
     );
     observer.disconnect();
     drop(server);
@@ -637,5 +651,80 @@ fn op_level_hierarchy_enforces_command_permissions() {
 
     host.disconnect();
     guest.disconnect();
+    drop(server);
+}
+
+#[test]
+fn server_streams_chunks_validates_block_range_and_unloads_distant() {
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 42,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 65.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+        },
+    )
+    .unwrap();
+    let address = format!("127.0.0.1:{}", server.port);
+    let mut client = NetworkClient::connect(&address, "StreamPlayer").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut got_chunk_0_0 = false;
+    while Instant::now() < deadline && !got_chunk_0_0 {
+        for ev in client.update(0.05) {
+            if let NetworkEvent::ChunkData {
+                dimension: 0,
+                cx: 0,
+                cz: 0,
+                ..
+            } = ev
+            {
+                got_chunk_0_0 = true;
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(got_chunk_0_0);
+
+    // Block change > 12 blocks away must be rejected by ServerCore.
+    client.send_block_change(38, 30, 8, BlockId::DiamondBlock.to_u8());
+    thread::sleep(Duration::from_millis(120));
+    for ev in client.update(0.05) {
+        assert!(
+            !matches!(ev, NetworkEvent::BlockChanged { x: 38, y: 30, z: 8, .. }),
+            "out-of-range block change should be rejected"
+        );
+    }
+
+    // Move far away so (0, 0) unloads and new chunks stream in.
+    client.send_view_distance(2);
+    client.send_position(Vec3::new(320.5, 65.0, 320.5), 0.0, 0.0, false, false);
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut unloaded_0_0 = false;
+    let mut loaded_far_chunk = false;
+    while Instant::now() < deadline && !(unloaded_0_0 && loaded_far_chunk) {
+        for ev in client.update(0.05) {
+            match ev {
+                NetworkEvent::ChunkUnload {
+                    dimension: 0,
+                    cx: 0,
+                    cz: 0,
+                } => unloaded_0_0 = true,
+                NetworkEvent::ChunkData {
+                    dimension: 0,
+                    cx: 20,
+                    cz: 20,
+                    ..
+                } => loaded_far_chunk = true,
+                _ => {}
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(unloaded_0_0, "distant chunk (0, 0) should be unloaded");
+    assert!(loaded_far_chunk, "new chunk (20, 20) should be streamed");
+
+    client.disconnect();
     drop(server);
 }

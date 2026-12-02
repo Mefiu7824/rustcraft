@@ -76,12 +76,10 @@ impl NetworkClient {
             match ServerPacket::deserialize(&raw) {
                 Ok(ServerPacket::LoginSuccess {
                     player_id,
-                    seed,
                     spawn_x,
                     spawn_y,
                     spawn_z,
                     time_of_day,
-                    modified_blocks,
                     gamemode,
                     permission_level,
                     allow_fly,
@@ -92,12 +90,10 @@ impl NetworkClient {
                     self.is_connected = true;
                     events.push(NetworkEvent::Connected {
                         player_id,
-                        seed,
                         spawn_x,
                         spawn_y,
                         spawn_z,
                         time_of_day,
-                        modified_blocks,
                         gamemode,
                         permission_level,
                         allow_fly,
@@ -312,10 +308,24 @@ impl NetworkClient {
                 Ok(ServerPacket::WeatherSync { weather }) => {
                     events.push(NetworkEvent::WeatherSync { weather });
                 }
+                Ok(ServerPacket::ChunkData {
+                    dimension,
+                    cx,
+                    cz,
+                    compressed,
+                }) => {
+                    events.push(NetworkEvent::ChunkData {
+                        dimension,
+                        cx,
+                        cz,
+                        compressed,
+                    });
+                }
+                Ok(ServerPacket::ChunkUnload { dimension, cx, cz }) => {
+                    events.push(NetworkEvent::ChunkUnload { dimension, cx, cz });
+                }
                 Ok(
-                    ServerPacket::ChunkData { .. }
-                    | ServerPacket::ChunkUnload { .. }
-                    | ServerPacket::PortalSync { .. }
+                    ServerPacket::PortalSync { .. }
                     | ServerPacket::PortalAdded { .. }
                     | ServerPacket::PortalRemoved { .. }
                     | ServerPacket::PlayerState { .. }

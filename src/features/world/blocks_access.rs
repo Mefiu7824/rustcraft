@@ -1,6 +1,8 @@
 //! World voxel read/write accessors, block overrides, spawn locator, and tile entity lookup.
 //! Maintains fluid levels, torch/ruststone indices, dirty chunk marks, and multiplayer deltas.
 
+use std::sync::Arc;
+
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::physics::{
@@ -8,9 +10,9 @@ use crate::features::physics::{
 };
 
 use super::biome::{Biome, WorldGeneratorType};
-use super::chunk::Chunk;
+use super::chunk::{decode_chunk_payload, Chunk};
 use super::constants::{CARDINAL_OFFSETS, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
-use super::dimension::apply_block_overrides_map;
+use super::dimension::{apply_block_overrides_map, DimensionId};
 use super::gen::{get_biome_at, get_height_at};
 use super::tile_entity::{ChestData, FurnaceData};
 use super::world_state::{ruststone_light_params, World};
@@ -120,10 +122,18 @@ impl World {
             let (cx, cz, lx, lz) = Self::world_to_chunk(wx, wz);
             if let Some(chunk) = self.chunks.get(&(cx, cz)) {
                 chunk.get_biome_local(lx, lz)
+            } else if self.is_remote_world {
+                Biome::Plains
             } else {
                 get_biome_at(wx, wz, self.seed).0
             }
         }
+    }
+
+    #[inline]
+    pub fn is_chunk_loaded_at(&self, wx: i32, wz: i32) -> bool {
+        let (cx, cz, _, _) = Self::world_to_chunk(wx, wz);
+        self.chunks.contains_key(&(cx, cz))
     }
 
 
@@ -222,13 +232,16 @@ impl World {
         }
     }
 
-    /// Applies a server-provided block, generating its chunk if it is not loaded yet.
+    /// Applies a server-provided block; never generates chunks locally when `is_remote_world`.
     pub fn set_network_block(&mut self, pos: IVec3, block: BlockId) {
         if (pos.y as u32) >= CHUNK_SIZE_Y as u32 {
             return;
         }
         let (cx, cz, _, _) = Self::world_to_chunk(pos.x, pos.z);
         if !self.chunks.contains_key(&(cx, cz)) {
+            if self.is_remote_world {
+                return;
+            }
             let mut chunk = Chunk::generate_for_dimension(
                 cx,
                 cz,
@@ -245,6 +258,95 @@ impl World {
             return;
         }
         self.set_block_inner(pos, block, false);
+    }
+
+    pub fn set_network_block_in_dimension(
+        &mut self,
+        dimension: DimensionId,
+        pos: IVec3,
+        block: BlockId,
+    ) {
+        if dimension == self.active_dimension {
+            self.set_network_block(pos, block);
+            return;
+        }
+        if dimension != self.other_dim.dimension || (pos.y as u32) >= CHUNK_SIZE_Y as u32 {
+            return;
+        }
+        let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
+        if let Some(chunk) = self.other_dim.chunks.get_mut(&(cx, cz)) {
+            chunk.set_local(lx, pos.y, lz, block);
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                if let Some(nb) = self.other_dim.chunks.get_mut(&(cx + dx, cz + dz)) {
+                    nb.dirty = true;
+                }
+            }
+        }
+        self.other_dim
+            .block_overrides
+            .entry((cx, cz))
+            .or_default()
+            .insert(pos, block.to_u8());
+    }
+
+    pub fn apply_network_chunk(
+        &mut self,
+        dimension: DimensionId,
+        cx: i32,
+        cz: i32,
+        compressed: &[u8],
+    ) -> Result<(), String> {
+        let (blocks, biomes) = decode_chunk_payload(compressed)?;
+        let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
+        self.insert_streamed_chunk(dimension, cx, cz, chunk);
+        Ok(())
+    }
+
+    pub fn apply_local_chunk_arc(
+        &mut self,
+        dimension: DimensionId,
+        cx: i32,
+        cz: i32,
+        blocks: Arc<Vec<u8>>,
+        biomes: Arc<[u8; 256]>,
+    ) {
+        let chunk = Chunk::from_arcs(cx, cz, blocks, biomes, true);
+        self.insert_streamed_chunk(dimension, cx, cz, chunk);
+    }
+
+    fn insert_streamed_chunk(&mut self, dimension: DimensionId, cx: i32, cz: i32, chunk: Chunk) {
+        if dimension == self.active_dimension {
+            self.pending_chunks.remove(&(cx, cz));
+            self.index_chunk_lights(&chunk);
+            self.chunks.insert((cx, cz), chunk);
+            self.mark_neighbors_dirty(cx, cz);
+        } else if dimension == self.other_dim.dimension {
+            self.other_dim.pending_chunks.remove(&(cx, cz));
+            self.other_dim.index_chunk_lights(&chunk);
+            self.other_dim.chunks.insert((cx, cz), chunk);
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                if let Some(nb) = self.other_dim.chunks.get_mut(&(cx + dx, cz + dz)) {
+                    nb.dirty = true;
+                }
+            }
+        }
+    }
+
+    pub fn unload_network_chunk(&mut self, dimension: DimensionId, cx: i32, cz: i32) {
+        let in_chunk = |pos: &IVec3| (pos.x >> 4) == cx && (pos.z >> 4) == cz;
+        if dimension == self.active_dimension {
+            self.chunks.remove(&(cx, cz));
+            self.pending_chunks.remove(&(cx, cz));
+            self.torches.retain(|p| !in_chunk(p));
+            self.ruststone_lights.retain(|p, _| !in_chunk(p));
+            self.chest_positions.retain(|p| !in_chunk(p));
+        } else if dimension == self.other_dim.dimension {
+            self.other_dim.chunks.remove(&(cx, cz));
+            self.other_dim.pending_chunks.remove(&(cx, cz));
+            self.other_dim.torches.retain(|p| !in_chunk(p));
+            self.other_dim.ruststone_lights.retain(|p, _| !in_chunk(p));
+            self.other_dim.chest_positions.retain(|p| !in_chunk(p));
+        }
     }
 
     pub fn take_network_changes(

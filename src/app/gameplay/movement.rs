@@ -317,6 +317,17 @@ impl RustCraftApp {
             return;
         }
 
+        if self.world.is_remote_world
+            && !self
+                .world
+                .is_chunk_loaded_at(self.camera.position.x.floor() as i32, self.camera.position.z.floor() as i32)
+        {
+            self.vertical_velocity = 0.0;
+            self.horiz_velocity = Vec3::zero();
+            self.player.fall_distance = 0.0;
+            return;
+        }
+
         let feet_pos = Vec3::new(
             self.camera.position.x,
             self.camera.position.y - self.current_eye_offset - 0.08,
@@ -535,7 +546,13 @@ impl RustCraftApp {
             self.damage_tilt_timer = (self.damage_tilt_timer - dt).max(0.0);
         }
 
-        if self.camera.position.y < -32.0 {
+        if self.camera.position.y < -32.0
+            && (!self.world.is_remote_world
+                || self.world.is_chunk_loaded_at(
+                    self.camera.position.x.floor() as i32,
+                    self.camera.position.z.floor() as i32,
+                ))
+        {
             if self.player.take_damage(20.0) {
                 self.damage_tilt_timer = 0.4;
                 self.request_rumble(1.0, 1.0, 300);

@@ -1,7 +1,7 @@
 # Plan refaktoru: Unified `ServerCore` (Singleplayer = Lokalny Serwer) + naprawa 5 błędów `rustcraft-server`
 
 > **Lokalizacja pliku:** `SERVER_REFACTOR_PLAN.md` (trwały plik w katalogu głównym repozytorium).  
-> **Status ogólny:** `W TOKU (ukończono Faza 1, następna: Faza 2)`.
+> **Status ogólny:** `W TOKU (ukończono Faza 2, następna: Faza 3)`.
 
 ---
 
@@ -24,7 +24,7 @@
 |---|---|---|---|
 | **Faza 0** | Protokół v5 + `Chunk.biomes` + migracja `playerdata` (`v4 -> v5`) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 1** | Szkielet `ServerCore` + System permisji i blokada Creative/Fly (**Błąd #1**) | `GOTOWE` | `(zacommitowane)` |
-| **Faza 2** | `ServerWorld` + Chunk Streaming + Persystencja (**Błąd #4**) | `TODO` | — |
+| **Faza 2** | `ServerWorld` + Chunk Streaming + Persystencja (**Błąd #4**) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 3** | Portale i Wymiary w `ServerCore` (**Błąd #2**) | `TODO` | — |
 | **Faza 4** | Stan śmierci i Respawn w `ServerCore` (**Błąd #3**) | `TODO` | — |
 | **Faza 5** | Symulacja świata, mobów, itemów i strzał w `ServerCore` (**Błąd #5** + usunięcie `mob_authority_id`) | `TODO` | — |
@@ -123,12 +123,12 @@ flowchart TB
 - [x] Klient (`net_sync.rs`, `multiplayer/menu.rs`, `net/client/`): obsłużyć `PlayerPermissions`, `GrantItem`, `PlayerCommandEffect`, `WeatherSync` (wymusić `fly_mode = false` przy przejściu na `Survival` bez `allow_fly`).
 
 ### Faza 2: `ServerWorld`, Chunk Streaming i Persystencja (Błąd #4)
-- [ ] Utworzyć `src/features/server/world_store.rs`: `ServerWorld` (Overworld + Rether `ServerChunk { chunk, dirty_disk, compressed_cache }`), pula wątków generacji (`worker_thread_count(2, 4, 1)` lub synchroniczny budżet na WASM).
-- [ ] Zaimplementować `WorldPersistence::Directory("world")`: zapis/odczyt `world/level.dat` (`RCWORLD1`) oraz zmodyfikowanych chunków `overworld/c.<cx>.<cz>.rc` i `rether/c.<cx>.<cz>.rc` (kompresja `flate2`, zapis atomowy `.tmp` + `rename`, auto-save co 60s, `save-all`, zapis przy `stop`, wyładowywanie nieużywanych chunków z RAM).
-- [ ] Zaimplementować `WorldPersistence::SaveSlot(u8)` zgodny z formatem `RUSTCRAFT9` (`rustcraft_world_XX.bin`) dla Singleplayera.
-- [ ] Utworzyć `src/features/server/chunk_stream.rs`: per-gracz `loaded_chunks`, streaming `ChunkData` (TCP: `flate2`, max 12/tick/klient, sortowane od najbliższych; Local: zero-copy `Arc<Vec<u8>>`), `ChunkUnload` (histereza `+2`), broadcast `BlockChange` tylko do graczy mających dany chunk, walidacja zasięgu `<= 12` bloków.
-- [ ] Dodać tryb `World::new_client()` (`is_remote_world = true`, bez wątków `chunk_gen_*`) w `src/features/world/streaming.rs` i `blocks_access.rs` (`apply_network_chunk`, `apply_local_chunk_arc`, `unload_network_chunk`; `set_network_block` nigdy nie generuje chunka lokalnie).
-- [ ] W `src/app/gameplay/movement.rs`: wstrzymać grawitację (`vertical_velocity = 0.0`) i void damage, dopóki chunk pod stopami gracza nie został dostarczony przez serwer.
+- [x] Utworzyć `src/features/server/world_store.rs`: `ServerWorld` (Overworld + Rether `ServerChunk { chunk, dirty_disk, compressed_cache, last_used_tick }`), pula wątków generacji (`worker_thread_count(2, 4, 1)` lub budżet synchroniczny na WASM).
+- [x] Zaimplementować `WorldPersistence::Directory("world")` (`src/features/server/persistence.rs`): zapis/odczyt `world/level.dat` (`RCWORLD1`) oraz zmodyfikowanych chunków `overworld/c.<cx>.<cz>.rc` i `rether/c.<cx>.<cz>.rc` (`RCCHK1` + `flate2`, zapis atomowy `.rc.tmp` + `rename`, auto-save co 60s, `save-all`, zapis przy `stop`, wyładowywanie nieużywanych chunków z RAM).
+- [x] Zaimplementować `WorldPersistence::SaveSlot(u8)` zgodny z formatem `RUSTCRAFT9` (`rustcraft_world_XX.bin`) dla Singleplayera.
+- [x] Utworzyć `src/features/server/chunk_stream.rs`: per-gracz `loaded_chunks`, streaming `ChunkData`/`ChunkUnload` (TCP: `flate2`, max 12/tick/klient, sortowane od najbliższych; Local: zero-copy `LocalChunkArc`), `ChunkUnload` (histereza `+2`), broadcast `BlockChange` tylko do graczy mających dany chunk, walidacja zasięgu `<= 12` bloków; usunięto `seed` i `modified_blocks` z `ServerPacket::LoginSuccess`.
+- [x] Dodać tryb `World::new_client()` (`is_remote_world = true`, bez wątków `chunk_gen_*`) w `src/features/world/streaming.rs` i `blocks_access.rs` (`apply_network_chunk`, `apply_local_chunk_arc`, `unload_network_chunk`, `set_network_block_in_dimension`; `set_network_block` nigdy nie generuje chunka lokalnie).
+- [x] W `src/app/gameplay/movement.rs`: wstrzymać grawitację (`vertical_velocity = 0.0`) i void damage, dopóki chunk pod stopami gracza nie został dostarczony przez serwer.
 
 ### Faza 3: Portale i Wymiary w `ServerCore` (Błąd #2)
 - [ ] Utworzyć `src/features/server/portals.rs`: obsługa `PortalIgniteRequest` (walidacja wymiaru, żywego gracza, zasięgu `<= 10.0`, wykrycie ramki, załadowanie chunków w `other_dim`, 1:8 linking + spirala kolizji, budowa ramki i platformy w `other_dim`, broadcast `BlockChange` + `PortalAdded` do wszystkich).
@@ -192,5 +192,6 @@ Zatwierdzono domyślne ustawienia planu:
 
 ## Dziennik postępu (aktualizowany na bieżąco przez model)
 
+- **2026-12-02 (Faza 2):** Dodano wspólny kodek kompresji chunków `encode_chunk_payload`/`decode_chunk_payload` (`world/chunk.rs`), tryb klienta `World::new_client` (`world/{world_state.rs,streaming.rs,blocks_access.rs}`), warstwę persystencji i magazynu świata serwera `src/features/server/{persistence.rs,world_store.rs,chunk_stream.rs}` (183–323 LOC/plik), usunięto `seed` i `modified_blocks` z `ServerPacket::LoginSuccess`, podpięto streaming chunków i walidację zasięgu `BlockChange` w `net/server/`, `net/client/` oraz `app/` (z wstrzymaniem grawitacji/void damage do nadejścia chunka pod stopami). Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**322 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 3**.
 - **2026-12-02 (Faza 1):** Utworzono `src/features/server/{mod.rs,permissions.rs,core.rs,command_parse.rs,commands.rs,commands_admin.rs,commands_effects.rs}` (13–294 LOC/plik, zero `#[cfg]`, zero TCP), rozszerzono `ServerConfig` (`server.properties`), podpięto `ServerCore` do `src/features/net/server/{client_io.rs,runner.rs,dispatch.rs}` (usunięto `commands_console.rs`) oraz wdrożono blokadę Creative/Fly i obsługę `PlayerPermissions`/`GrantItem`/`PlayerCommandEffect`/`WeatherSync` po stronie klienta (`net/client/`, `app/gameplay/{movement.rs,chat_shortcuts.rs,net_sync.rs}`, `app/menus/pause.rs`, `app/multiplayer/`). Zaktualizowano mapę `src/` w `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**318 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 2**.
 - **2026-12-02 (Faza 0):** Wdrożono protokół binarny v5 (`src/features/net/protocol/{mod.rs,entries.rs,types.rs,codec.rs,snapshot_codec.rs,tests.rs}`), `Biome::to_u8`/`from_u8` oraz `Chunk.biomes` (`biome.rs`, `chunk.rs`, `gen/mod.rs`, `codec.rs`, `blocks_access.rs`, `streaming.rs`, `meshing/{types.rs,cache.rs}`, `vitals.rs`), migrację wsteczną `playerdata` `v4 -> v5` (`net/server/config.rs`) oraz zaktualizowano call-site'y i testy (`net/client/`, `net/server/`, `app/`, `entities/`). Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (312 passed), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Tymczasowo zachowano `seed`/`modified_blocks` w `LoginSuccess` (do Fazy 2) oraz pakiety `mob_authority` (do Fazy 5). Następny krok: **Faza 1**.

@@ -1,12 +1,21 @@
 //! `Chunk` voxel storage grid (16x64x16) and bounds-checked local block accessors.
 //! Mutates block array elements via copy-on-write `Arc` and tracks the chunk `dirty` remesh flag.
 
+use std::io::{Read, Write};
 use std::sync::Arc;
+
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
 
 use crate::features::blocks::BlockId;
 
 use super::biome::Biome;
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
+
+pub const CHUNK_BLOCKS_LEN: usize = (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize;
+pub const CHUNK_BIOMES_LEN: usize = 256;
+pub const CHUNK_RAW_PAYLOAD_LEN: usize = CHUNK_BLOCKS_LEN + CHUNK_BIOMES_LEN;
 
 pub struct Chunk {
     pub cx: i32,
@@ -89,6 +98,69 @@ impl Chunk {
             Arc::make_mut(&mut self.blocks)[Chunk::index(x, y, z)] = b.to_u8();
             self.dirty = true;
         }
+    }
+}
+
+pub fn encode_chunk_payload(blocks: &[u8], biomes: &[u8; 256]) -> Result<Vec<u8>, String> {
+    if blocks.len() != CHUNK_BLOCKS_LEN {
+        return Err(format!(
+            "Invalid chunk block length: expected {}, got {}",
+            CHUNK_BLOCKS_LEN,
+            blocks.len()
+        ));
+    }
+    let mut encoder = ZlibEncoder::new(Vec::with_capacity(1024), Compression::fast());
+    encoder
+        .write_all(blocks)
+        .map_err(|e| format!("Failed to compress chunk blocks: {e}"))?;
+    encoder
+        .write_all(biomes)
+        .map_err(|e| format!("Failed to compress chunk biomes: {e}"))?;
+    encoder
+        .finish()
+        .map_err(|e| format!("Failed to finish chunk compression: {e}"))
+}
+
+pub fn decode_chunk_payload(compressed: &[u8]) -> Result<(Vec<u8>, [u8; 256]), String> {
+    let decoder = ZlibDecoder::new(compressed);
+    let mut raw = Vec::with_capacity(CHUNK_RAW_PAYLOAD_LEN);
+    decoder
+        .take((CHUNK_RAW_PAYLOAD_LEN + 1) as u64)
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("Failed to decompress chunk payload: {e}"))?;
+    if raw.len() != CHUNK_RAW_PAYLOAD_LEN {
+        return Err(format!(
+            "Unexpected decompressed chunk payload size: expected {}, got {}",
+            CHUNK_RAW_PAYLOAD_LEN,
+            raw.len()
+        ));
+    }
+    let mut biomes = [0u8; CHUNK_BIOMES_LEN];
+    biomes.copy_from_slice(&raw[CHUNK_BLOCKS_LEN..CHUNK_RAW_PAYLOAD_LEN]);
+    raw.truncate(CHUNK_BLOCKS_LEN);
+    Ok((raw, biomes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chunk_payload_compress_decompress_roundtrip_and_rejects_corrupt() {
+        let mut blocks = vec![0u8; CHUNK_BLOCKS_LEN];
+        blocks[0] = 1;
+        blocks[CHUNK_BLOCKS_LEN - 1] = 42;
+        let mut biomes = [7u8; CHUNK_BIOMES_LEN];
+        biomes[17] = 10;
+
+        let encoded = encode_chunk_payload(&blocks, &biomes).unwrap();
+        let (dec_blocks, dec_biomes) = decode_chunk_payload(&encoded).unwrap();
+        assert_eq!(dec_blocks, blocks);
+        assert_eq!(dec_biomes, biomes);
+
+        assert!(decode_chunk_payload(&[1, 2, 3]).is_err());
+        let short = encode_chunk_payload(&vec![0u8; 10], &biomes);
+        assert!(short.is_err());
     }
 }
 

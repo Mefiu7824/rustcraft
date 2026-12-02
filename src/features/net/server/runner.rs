@@ -7,11 +7,14 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::core::math::IVec3;
+use crate::features::blocks::BlockId;
 use crate::features::net::discovery::LanDiscoveryHost;
 use crate::features::net::protocol::*;
 use crate::features::net::server_log::{init_server_logger_with_max_size, shutdown_server_logger};
 use crate::features::player::RecipeBook;
-use crate::features::server::{OpsStore, PermissionLevel, ServerCore};
+use crate::features::server::{OpsStore, PermissionLevel, ServerCore, WorldPersistence};
+use crate::features::world::DimensionId;
 
 use super::client_io::read_client_packets;
 use super::config::{
@@ -186,16 +189,6 @@ fn run_server(
 
     let mut clients: HashMap<u32, ConnectedClient> = HashMap::new();
     let mut next_client_id: u32 = 1;
-    let mut modified_blocks: HashMap<(i32, i32, i32), u8> = embedded_state
-        .as_ref()
-        .map(|state| {
-            state
-                .blocks
-                .iter()
-                .map(|&(x, y, z, block)| ((x, y, z), block))
-                .collect()
-        })
-        .unwrap_or_default();
     let mut mob_authority_id = None;
     let mut embedded_host_id = None;
     let core_config = config.to_core_config();
@@ -204,18 +197,29 @@ fn run_server(
     } else {
         OpsStore::memory(PermissionLevel::Owner)
     };
-    let mut core = ServerCore::new(core_config, ops_store);
+    let persistence = if embedded {
+        WorldPersistence::Memory
+    } else {
+        WorldPersistence::Directory(std::path::PathBuf::from(&config.level_name))
+    };
+    let mut core = ServerCore::new(core_config, ops_store, persistence);
+    if let Some(state) = embedded_state.as_ref() {
+        core.time_of_day = state.time_of_day;
+        for &(x, y, z, b) in &state.blocks {
+            core.world.ensure_chunk_sync(DimensionId::Overworld, x >> 4, z >> 4);
+            core.world.set_block(DimensionId::Overworld, IVec3::new(x, y, z), BlockId::from_u8(b));
+        }
+        core.modified_block_count = state.blocks.len();
+    }
+    core.world.pregenerate_spawn(core.config.spawn_pos, 2);
     let mut mob_snapshot = embedded_state
         .as_ref()
         .map(|state| state.mobs.clone())
         .unwrap_or_default();
     let mut world_snapshot = WorldSnapshot::default();
     let mut world_snapshot_initialized = false;
-    let mut time_of_day = embedded_state
-        .as_ref()
-        .map_or(120.0, |state| state.time_of_day);
-    core.time_of_day = time_of_day;
-    let spawn_pos = config.spawn_pos;
+    let mut time_of_day = core.time_of_day;
+    let spawn_pos = core.config.spawn_pos;
 
     let mut recipe_book = RecipeBook::new();
     crate::engine::modding::ModManager::load_mods(&mut recipe_book);
@@ -337,7 +341,6 @@ fn run_server(
         let mut inputs = read_client_packets(
             &mut clients,
             &mut core,
-            &mut modified_blocks,
             &config,
             embedded,
             &mut embedded_host_id,
@@ -454,7 +457,6 @@ fn run_server(
         core.tps = current_tps;
         core.mspt = current_mspt;
         core.uptime_secs = start_time.elapsed().as_secs();
-        core.modified_block_count = modified_blocks.len();
         core.time_of_day = time_of_day;
 
         for (sender_id, cmd_text) in inputs.in_game_commands {
@@ -512,6 +514,7 @@ fn run_server(
         while let Ok(cmd_line) = cmd_rx.try_recv() {
             core.execute_command(None, &cmd_line);
         }
+        core.tick(0.05);
         dispatch_core_outgoing(
             &mut core,
             &mut clients,
@@ -619,7 +622,11 @@ fn run_server(
     }
 
     crate::server_info!("[SERVER] Server shutting down... Disconnecting all active players.");
+    let _ = core.save_world();
     for client in clients.values_mut() {
+        if client.authenticated {
+            persist_client_player_data(client);
+        }
         let _ = client.send_packet(&ServerPacket::LoginDisconnect {
             reason: "Server shut down by host console".to_string(),
         });

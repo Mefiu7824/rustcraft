@@ -505,3 +505,24 @@ fn multiplayer_survival_blocks_fly_and_gamemode_shortcuts() {
     let _ = app.update_and_render(0.016, &input);
     assert!(!app.fly_mode, "Double-tap Jump must not enable flight in Survival");
 }
+
+#[test]
+fn remote_world_holds_gravity_and_void_damage_until_chunk_loaded() {
+    let mut app = RustCraftApp::new(160, 120, "software", 12345);
+    app.state = GameState::Playing;
+    app.is_multiplayer = true;
+    app.world = crate::features::world::World::new_client(crate::features::world::DimensionId::Overworld);
+    app.player.reset(GameMode::Survival);
+    app.fly_mode = false;
+    app.vertical_velocity = -5.0;
+    app.camera.position = Vec3::new(8.5, 40.0, 8.5);
+
+    let input = InputState::default();
+    let _ = app.update_and_render(0.1, &input);
+    assert_eq!(app.camera.position.y, 40.0, "Player must not fall before standing chunk loads");
+    assert_eq!(app.vertical_velocity, 0.0);
+
+    app.camera.position = Vec3::new(8.5, -40.0, 8.5);
+    let _ = app.update_and_render(0.1, &input);
+    assert_eq!(app.player.health, app.player.max_health, "Void damage must wait until standing chunk loads");
+}

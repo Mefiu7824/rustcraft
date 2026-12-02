@@ -1,13 +1,18 @@
 //! Rdzeń autorytatywnego silnika serwera (`ServerCore`, `ServerPlayer`, `ServerOutgoing`).
-//! Zarządza graczami, uprawnieniami, trybem gry i kolejką pakietów wychodzących bez użycia TCP ani `#[cfg]`.
+//! Zarządza graczami, uprawnieniami, światem `ServerWorld`, streamingiem chunków i kolejką pakietów wychodzących.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::ServerPacket;
+use crate::features::world::{DimensionId, WorldGeneratorType};
 
+use super::chunk_stream::{handle_block_change, tick_chunk_streaming};
 use super::commands::execute_command;
 use super::permissions::{OpsStore, PermissionLevel};
+use super::persistence::{LevelMeta, WorldPersistence};
+use super::world_store::ServerWorld;
 
 #[derive(Clone, Debug)]
 pub struct ServerCoreConfig {
@@ -46,6 +51,9 @@ pub struct ServerPlayer {
     pub permission_level: PermissionLevel,
     pub allow_fly: bool,
     pub is_host: bool,
+    pub is_local: bool,
+    pub view_distance: u8,
+    pub loaded_chunks: HashSet<(DimensionId, i32, i32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -57,11 +65,20 @@ pub enum ServerOutgoing {
     RequestSaveAll,
     RequestShutdown,
     SpawnMob { kind: u8, x: f32, y: f32, z: f32 },
+    LocalChunkArc {
+        player_id: u32,
+        dimension: u8,
+        cx: i32,
+        cz: i32,
+        blocks: Arc<Vec<u8>>,
+        biomes: Arc<[u8; 256]>,
+    },
 }
 
 pub struct ServerCore {
     pub config: ServerCoreConfig,
     pub ops: OpsStore,
+    pub world: ServerWorld,
     pub players: HashMap<u32, ServerPlayer>,
     pub time_of_day: f32,
     pub weather_type: u8,
@@ -70,23 +87,72 @@ pub struct ServerCore {
     pub mspt: f32,
     pub uptime_secs: u64,
     pub modified_block_count: usize,
+    auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
 }
 
 impl ServerCore {
-    pub fn new(config: ServerCoreConfig, ops: OpsStore) -> Self {
+    pub fn new(
+        mut config: ServerCoreConfig,
+        ops: OpsStore,
+        persistence: WorldPersistence,
+    ) -> Self {
+        let mut generator_type = WorldGeneratorType::Default;
+        let mut time_of_day = 120.0;
+        let mut weather_type = 0u8;
+        let mut weather_timer = 900.0;
+
+        if let Some(meta) = persistence.load_level_meta() {
+            config.level_seed = meta.seed;
+            config.spawn_pos = meta.spawn_pos;
+            generator_type = meta.generator_type;
+            time_of_day = meta.time_of_day;
+            weather_type = meta.weather_type;
+            weather_timer = meta.weather_timer;
+        }
+
+        let world = ServerWorld::new(config.level_seed, generator_type, persistence);
         Self {
             config,
             ops,
+            world,
             players: HashMap::new(),
-            time_of_day: 120.0,
-            weather_type: 0,
-            weather_timer: 900.0,
+            time_of_day,
+            weather_type,
+            weather_timer,
             tps: 20.0,
             mspt: 0.0,
             uptime_secs: 0,
             modified_block_count: 0,
+            auto_save_accum: 0.0,
             outgoing: Vec::new(),
+        }
+    }
+
+    pub fn level_meta(&self) -> LevelMeta {
+        LevelMeta {
+            seed: self.world.seed,
+            generator_type: self.world.generator_type,
+            spawn_pos: self.config.spawn_pos,
+            time_of_day: self.time_of_day,
+            weather_type: self.weather_type,
+            weather_timer: self.weather_timer,
+        }
+    }
+
+    pub fn save_world(&mut self) -> Result<usize, String> {
+        let meta = self.level_meta();
+        self.world.save_dirty(&meta)
+    }
+
+    pub fn tick(&mut self, dt: f32) {
+        tick_chunk_streaming(self);
+        let interval = self.config.auto_save_interval_secs.max(5) as f32;
+        self.auto_save_accum += dt;
+        if self.auto_save_accum >= interval {
+            self.auto_save_accum = 0.0;
+            let _ = self.save_world();
+            self.emit(ServerOutgoing::RequestSaveAll);
         }
     }
 
@@ -128,6 +194,9 @@ impl ServerCore {
             permission_level,
             allow_fly: gamemode == 1,
             is_host,
+            is_local: false,
+            view_distance: self.config.view_distance,
+            loaded_chunks: HashSet::new(),
         };
         self.players.insert(id, player.clone());
         player
@@ -162,10 +231,28 @@ impl ServerCore {
         }
     }
 
+    pub fn set_player_view_distance(&mut self, id: u32, chunks: u8) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.view_distance = chunks.clamp(2, self.config.view_distance.max(2));
+        }
+    }
+
     pub fn set_player_ping(&mut self, id: u32, ping_ms: u32) {
         if let Some(p) = self.players.get_mut(&id) {
             p.ping_ms = ping_ms;
         }
+    }
+
+    pub fn handle_block_change(
+        &mut self,
+        player_id: u32,
+        dimension: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+        block: u8,
+    ) -> Result<(), &'static str> {
+        handle_block_change(self, player_id, dimension, x, y, z, block)
     }
 
     pub fn authoritative_gamemode(&self, id: u32) -> u8 {

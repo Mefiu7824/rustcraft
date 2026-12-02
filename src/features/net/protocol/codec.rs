@@ -232,7 +232,7 @@ impl_packet_codec! {
 
 impl_packet_codec! {
     ServerPacket, "Unknown server packet ID",
-    0x81 => LoginSuccess { player_id, seed, spawn_x, spawn_y, spawn_z, time_of_day, modified_blocks, gamemode, permission_level, allow_fly, view_distance, dimension },
+    0x81 => LoginSuccess { player_id, spawn_x, spawn_y, spawn_z, time_of_day, gamemode, permission_level, allow_fly, view_distance, dimension },
     0x82 => LoginDisconnect { reason },
     0x83 => PlayerList { players },
     0x84 => PlayerJoined { id, nickname },

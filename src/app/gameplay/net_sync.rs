@@ -255,7 +255,11 @@ impl RustCraftApp {
             .filter(|client| client.can_send_world_snapshot())
             .map(|_| self.network_world_snapshot());
 
+        let desired_vd = self.settings.render_distance.clamp(2, 16) as u8;
         if let Some(client) = &mut self.net_client {
+            if client.is_connected && client.last_sent_view_distance != desired_vd {
+                client.send_view_distance(desired_vd);
+            }
             let now = crate::platform::system::monotonic_seconds();
             if (now - client.last_move_sent) >= 0.05 {
                 client.send_position(
@@ -272,11 +276,36 @@ impl RustCraftApp {
             let mut should_disconnect = None;
             let mut pending_mods = Vec::new();
             let mut spawned_authoritative_mob = false;
+            let mut received_world_events = Vec::new();
             for ev in events {
                 match ev {
-                    crate::net::NetworkEvent::BlockChanged { x, y, z, block, .. } => {
-                        self.world
-                            .set_network_block(IVec3::new(x, y, z), BlockId::from_u8(block));
+                    crate::net::NetworkEvent::BlockChanged {
+                        x,
+                        y,
+                        z,
+                        block,
+                        dimension,
+                    } => {
+                        received_world_events.push((
+                            0u8,
+                            dimension,
+                            x,
+                            y,
+                            z,
+                            block,
+                            Vec::new(),
+                        ));
+                    }
+                    crate::net::NetworkEvent::ChunkData {
+                        dimension,
+                        cx,
+                        cz,
+                        compressed,
+                    } => {
+                        received_world_events.push((1u8, dimension, cx, 0, cz, 0, compressed));
+                    }
+                    crate::net::NetworkEvent::ChunkUnload { dimension, cx, cz } => {
+                        received_world_events.push((2u8, dimension, cx, 0, cz, 0, Vec::new()));
                     }
                     crate::net::NetworkEvent::ChatMessage {
                         sender,
@@ -473,6 +502,30 @@ impl RustCraftApp {
             if let Some(reason) = should_disconnect {
                 self.handle_multiplayer_disconnect(reason);
                 out.request_release_mouse = true;
+            }
+            for (kind, dimension, a, b, c, blk, compressed) in received_world_events {
+                let dim = crate::world::DimensionId::from_u8(dimension);
+                match kind {
+                    0 => {
+                        self.world
+                            .set_network_block_in_dimension(dim, IVec3::new(a, b, c), BlockId::from_u8(blk));
+                    }
+                    1 if self.world.is_remote_world => {
+                        if let Err(err) = self.world.apply_network_chunk(dim, a, c, &compressed) {
+                            crate::log_warn!(
+                                "NETWORK",
+                                "Failed to apply streamed chunk ({}, {}): {}",
+                                a,
+                                c,
+                                err
+                            );
+                        }
+                    }
+                    2 if self.world.is_remote_world => {
+                        self.world.unload_network_chunk(dim, a, c);
+                    }
+                    _ => {}
+                }
             }
         }
         if let Some(snapshot) = received_world_snapshot {

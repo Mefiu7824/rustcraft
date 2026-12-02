@@ -60,6 +60,7 @@ pub struct World {
     pub(super) chunk_res_rx: Option<Mutex<Receiver<(DimensionId, Chunk)>>>,
     pub(super) pending_chunks: HashSet<(i32, i32)>,
     pub(super) last_stream_regions: Vec<(i32, i32, i32, i32)>,
+    pub is_remote_world: bool,
 }
 
 impl Default for World {

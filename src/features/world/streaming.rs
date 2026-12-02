@@ -17,6 +17,45 @@ use super::weather::WeatherState;
 use super::world_state::World;
 
 impl World {
+    pub fn new_client(initial_dimension: DimensionId) -> Self {
+        Self {
+            name: "Multiplayer".to_string(),
+            gamemode: GameMode::Survival,
+            generator_type: WorldGeneratorType::Default,
+            active_dimension: initial_dimension,
+            other_dim: Box::new(DimensionStorage::new(initial_dimension.opposite())),
+            portals: Vec::new(),
+            next_portal_id: 1,
+            chunks: HashMap::new(),
+            block_overrides: HashMap::new(),
+            pending_network_changes: HashMap::new(),
+            seed: 0,
+            player_position: Vec3::new(8.5, 65.0, 8.5),
+            fluid_levels: HashMap::new(),
+            active_sand: HashSet::new(),
+            chests: HashMap::new(),
+            chest_positions: HashSet::new(),
+            chest_animations: HashMap::new(),
+            furnaces: HashMap::new(),
+            saved_player: None,
+            sim_tick: 0,
+            time_of_day: 120.0,
+            torches: HashSet::new(),
+            ruststone_lights: HashMap::new(),
+            button_timers: HashMap::new(),
+            active_pressure_plates: HashSet::new(),
+            ruststone_sound_events: Vec::new(),
+            pending_explosions: Vec::new(),
+            primed_tnts: Vec::new(),
+            weather: WeatherState::new(0),
+            chunk_req_tx: None,
+            chunk_res_rx: None,
+            pending_chunks: HashSet::new(),
+            last_stream_regions: Vec::new(),
+            is_remote_world: true,
+        }
+    }
+
     pub fn new_with_seed(seed: u32) -> Self {
         Self::new_with_generator(seed, WorldGeneratorType::Default)
     }
@@ -124,6 +163,7 @@ impl World {
             chunk_res_rx,
             pending_chunks: HashSet::new(),
             last_stream_regions: Vec::new(),
+            is_remote_world: false,
         };
 
         for dz in -radius..=radius {
@@ -273,6 +313,9 @@ impl World {
         view_distance: i32,
         simulation_centers: &[Vec3],
     ) {
+        if self.is_remote_world {
+            return;
+        }
         let view_distance = view_distance.clamp(2, 16);
         let mut regions = Vec::with_capacity(simulation_centers.len() + 1);
         let mut add_region = |pos: Vec3, load_radius: i32, retain_radius: i32| {
@@ -418,7 +461,7 @@ impl World {
 
     /// Pre-streams chunks in `other_dim` around portals near `player_pos` for seamless rendering & entry.
     pub fn update_portal_streaming(&mut self, player_pos: Vec3) {
-        if self.portals.is_empty() {
+        if self.is_remote_world || self.portals.is_empty() {
             return;
         }
         let active_dim = self.active_dimension;
@@ -499,6 +542,9 @@ impl World {
     }
 
     pub fn purge_distant_chunks(&mut self, player_pos: Vec3, view_distance: i32) {
+        if self.is_remote_world {
+            return;
+        }
         let view_distance = view_distance.clamp(2, 16);
         let (pcx, pcz) = ((player_pos.x.floor() as i32) >> 4, (player_pos.z.floor() as i32) >> 4);
         let unload_dist_sq = (view_distance + 2) * (view_distance + 2);

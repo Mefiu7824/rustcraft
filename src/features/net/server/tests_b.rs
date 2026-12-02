@@ -139,35 +139,36 @@ fn embedded_server_uses_world_snapshot_and_stops_cleanly() {
     .unwrap();
     let mut client = NetworkClient::connect(&format!("127.0.0.1:{}", server.port), "Host").unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut connected = None;
+    let mut connected_time = None;
     let mut host_received_mob_snapshot = false;
-    while Instant::now() < deadline {
+    let mut spawn_chunk_has_stone = false;
+    while Instant::now() < deadline && (connected_time.is_none() || !spawn_chunk_has_stone) {
         for event in client.update(0.05) {
             match event {
-                NetworkEvent::Connected {
-                    seed,
-                    time_of_day,
-                    modified_blocks,
-                    ..
-                } => connected = Some((seed, time_of_day, modified_blocks)),
+                NetworkEvent::Connected { time_of_day, .. } => connected_time = Some(time_of_day),
                 NetworkEvent::MobSnapshot { .. } => {
                     host_received_mob_snapshot = true;
+                }
+                NetworkEvent::ChunkData {
+                    dimension: 0,
+                    cx: 0,
+                    cz: -1,
+                    compressed,
+                } => {
+                    let (blocks, _) = crate::features::world::decode_chunk_payload(&compressed).unwrap();
+                    let chunk = crate::features::world::Chunk::new(0, -1, blocks, false);
+                    spawn_chunk_has_stone = chunk.get_local(3, 10, 14) == BlockId::Stone;
                 }
                 _ => {}
             }
         }
-        if connected.is_some() {
-            break;
-        }
         thread::sleep(Duration::from_millis(10));
     }
-    let (seed, time_of_day, modified_blocks) = connected.expect("host client should log in");
-    assert_eq!(seed, 98765);
-    assert_eq!(time_of_day, 42.0);
-    assert_eq!(modified_blocks, vec![(3, 10, -2, BlockId::Stone.to_u8())]);
+    assert_eq!(connected_time.expect("host client should log in"), 42.0);
+    assert!(spawn_chunk_has_stone, "streamed chunk should include initial stone block");
 
     assert!(!host_received_mob_snapshot);
-    let host_position = Vec3::new(31.0, 72.0, -8.0);
+    let host_position = Vec3::new(31.0, 58.0, -8.0);
     client.send_position(host_position, 0.3, -0.1, false, true);
     thread::sleep(Duration::from_millis(100));
     client.update(0.05);
@@ -175,16 +176,29 @@ fn embedded_server_uses_world_snapshot_and_stops_cleanly() {
         NetworkClient::connect(&format!("127.0.0.1:{}", server.port), "Observer").unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut observer_received_mobs = false;
-    while Instant::now() < deadline && !observer_received_mobs {
+    let mut observer_has_target_chunk = false;
+    while Instant::now() < deadline && !(observer_received_mobs && observer_has_target_chunk) {
         client.update(0.05);
         for event in observer.update(0.05) {
-            if let NetworkEvent::MobSnapshot { mobs } = event {
-                observer_received_mobs = mobs == vec![initial_mob.clone()];
+            match event {
+                NetworkEvent::MobSnapshot { mobs } => {
+                    observer_received_mobs |= mobs == vec![initial_mob.clone()];
+                }
+                NetworkEvent::ChunkData {
+                    dimension: 0,
+                    cx: 1,
+                    cz: -1,
+                    ..
+                } => {
+                    observer_has_target_chunk = true;
+                }
+                _ => {}
             }
         }
         thread::sleep(Duration::from_millis(10));
     }
     assert!(observer_received_mobs);
+    assert!(observer_has_target_chunk);
     let host_id = client.local_id.expect("host should have an assigned ID");
     let replicated_host = observer
         .remote_players
@@ -215,7 +229,7 @@ fn embedded_server_uses_world_snapshot_and_stops_cleanly() {
     assert!(observer_received_update);
     assert!(!authority_received_own_update);
 
-    let changed_block = (6, 20, -7, BlockId::Dirt.to_u8());
+    let changed_block = (30, 58, -8, BlockId::Dirt.to_u8());
     client.send_block_change(
         changed_block.0,
         changed_block.1,
@@ -238,22 +252,29 @@ fn embedded_server_uses_world_snapshot_and_stops_cleanly() {
     let mut late_joiner =
         NetworkClient::connect(&format!("127.0.0.1:{}", server.port), "LateJoiner").unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut late_joiner_blocks = None;
-    while Instant::now() < deadline && late_joiner_blocks.is_none() {
+    let mut late_joiner_has_dirt = false;
+    while Instant::now() < deadline && !late_joiner_has_dirt {
         client.update(0.05);
         observer.update(0.05);
         for event in late_joiner.update(0.05) {
-            if let NetworkEvent::Connected {
-                modified_blocks, ..
+            if let NetworkEvent::ChunkData {
+                dimension: 0,
+                cx: 1,
+                cz: -1,
+                compressed,
             } = event
             {
-                late_joiner_blocks = Some(modified_blocks);
+                let (blocks, _) = crate::features::world::decode_chunk_payload(&compressed).unwrap();
+                let chunk = crate::features::world::Chunk::new(1, -1, blocks, false);
+                late_joiner_has_dirt = chunk.get_local(14, 58, 8) == BlockId::Dirt;
             }
         }
         thread::sleep(Duration::from_millis(10));
     }
-    let late_joiner_blocks = late_joiner_blocks.expect("late joiner should receive world changes");
-    assert!(late_joiner_blocks.contains(&changed_block));
+    assert!(
+        late_joiner_has_dirt,
+        "late joiner should receive modified block inside streamed chunk"
+    );
 
     late_joiner.disconnect();
     observer.disconnect();

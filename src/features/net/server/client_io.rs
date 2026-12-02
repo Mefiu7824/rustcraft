@@ -3,10 +3,11 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
+use crate::core::math::IVec3;
+use crate::features::blocks::BlockId;
 use crate::features::entities::MobKind;
 use crate::features::net::protocol::*;
 use crate::features::server::ServerCore;
-use crate::features::world::CHUNK_SIZE_Y;
 
 use super::config::{
     is_valid_nickname, load_player_data, save_player_data, ConnectedClient, ServerConfig,
@@ -28,7 +29,6 @@ pub(super) struct TickClientInputs {
 pub(super) fn read_client_packets(
     clients: &mut HashMap<u32, ConnectedClient>,
     core: &mut ServerCore,
-    modified_blocks: &mut HashMap<(i32, i32, i32), u8>,
     config: &ServerConfig,
     embedded: bool,
     embedded_host_id: &mut Option<u32>,
@@ -263,19 +263,12 @@ pub(super) fn read_client_packets(
                                 mods: active_server_mods.to_vec(),
                             });
 
-                            let block_list: Vec<(i32, i32, i32, u8)> = modified_blocks
-                                .iter()
-                                .map(|(&(bx, by, bz), &blk)| (bx, by, bz, blk))
-                                .collect();
-
                             let login_success = ServerPacket::LoginSuccess {
                                 player_id: id,
-                                seed: config.level_seed,
                                 spawn_x: spawn_pos.0,
                                 spawn_y: spawn_pos.1,
                                 spawn_z: spawn_pos.2,
                                 time_of_day,
-                                modified_blocks: block_list,
                                 gamemode: sp.gamemode,
                                 permission_level: sp.permission_level.to_u8(),
                                 allow_fly: sp.allow_fly,
@@ -403,27 +396,35 @@ pub(super) fn read_client_packets(
                             block,
                             dimension,
                         }) => {
-                            if !client.authenticated || !(0..CHUNK_SIZE_Y).contains(&y) {
+                            if !client.authenticated {
                                 out.disconnected_clients
-                                    .push((id, "Invalid block change".to_string()));
+                                    .push((id, "Login required".to_string()));
                                 break;
                             }
-                            modified_blocks.insert((x, y, z), block);
-                            crate::server_info!(
-                                "[SERVER] Block change from '{}' at ({}, {}, {}) -> BlockId {}",
-                                client.nickname,
-                                x,
-                                y,
-                                z,
-                                block
-                            );
-                            out.broadcast_packets.push(ServerPacket::BlockChange {
-                                x,
-                                y,
-                                z,
-                                block,
-                                dimension,
-                            });
+                            if let Err(reason) =
+                                core.handle_block_change(id, dimension, x, y, z, block)
+                            {
+                                crate::log_debug!(
+                                    "SERVER",
+                                    "Ignored block change from '{}' at ({}, {}, {}): {}",
+                                    client.nickname,
+                                    x,
+                                    y,
+                                    z,
+                                    reason
+                                );
+                            } else {
+                                let _ = IVec3::new(x, y, z);
+                                let _ = BlockId::from_u8(block);
+                            }
+                        }
+                        Ok(ClientPacket::ViewDistance { chunks }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            core.set_player_view_distance(id, chunks);
                         }
                         Ok(ClientPacket::ChatMessage { text }) => {
                             if !client.authenticated {
@@ -577,8 +578,7 @@ pub(super) fn read_client_packets(
                             }
                         }
                         Ok(
-                            ClientPacket::ViewDistance { .. }
-                            | ClientPacket::PortalIgniteRequest { .. }
+                            ClientPacket::PortalIgniteRequest { .. }
                             | ClientPacket::PlayerRespawn
                             | ClientPacket::ShootArrow { .. }
                             | ClientPacket::PickupArrow { .. }

@@ -29,17 +29,26 @@ pub struct RemotePlayer {
 pub enum NetworkEvent {
     Connected {
         player_id: u32,
-        seed: u32,
         spawn_x: f32,
         spawn_y: f32,
         spawn_z: f32,
         time_of_day: f32,
-        modified_blocks: Vec<(i32, i32, i32, u8)>,
         gamemode: u8,
         permission_level: u8,
         allow_fly: bool,
         view_distance: u8,
         dimension: u8,
+    },
+    ChunkData {
+        dimension: u8,
+        cx: i32,
+        cz: i32,
+        compressed: Vec<u8>,
+    },
+    ChunkUnload {
+        dimension: u8,
+        cx: i32,
+        cz: i32,
     },
     ModsSynchronized {
         mods: Vec<ModSyncEntry>,
@@ -128,6 +137,7 @@ pub struct NetworkClient {
     pub disconnect_reason: Option<String>,
     pub last_move_sent: f64,
     pub ping_ms: u32,
+    pub last_sent_view_distance: u8,
     pub(super) last_mob_snapshot_sent: f64,
     pub(super) last_world_snapshot_sent: f64,
     pub(super) last_player_data_sent: f64,
@@ -152,6 +162,7 @@ impl NetworkClient {
             disconnect_reason: None,
             last_move_sent: now,
             ping_ms: 0,
+            last_sent_view_distance: 0,
             last_mob_snapshot_sent: now,
             last_world_snapshot_sent: now,
             last_player_data_sent: now,
@@ -235,6 +246,16 @@ impl NetworkClient {
             block,
             dimension: 0,
         });
+    }
+
+    pub fn send_view_distance(&mut self, chunks: u8) {
+        if !self.is_connected {
+            return;
+        }
+        let clamped = chunks.clamp(2, 32);
+        if self.send_packet(&ClientPacket::ViewDistance { chunks: clamped }).is_ok() {
+            self.last_sent_view_distance = clamped;
+        }
     }
 
     pub fn send_chat(&mut self, text: &str) {

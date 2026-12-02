@@ -157,12 +157,10 @@ fn test_client_packets_roundtrip() {
 fn test_server_packets_roundtrip() {
     assert_server_roundtrip(ServerPacket::LoginSuccess {
         player_id: 42,
-        seed: 987654321,
         spawn_x: 8.5,
         spawn_y: 65.0,
         spawn_z: 8.5,
         time_of_day: 120.0,
-        modified_blocks: vec![(1, 2, 3, 4), (10, 20, 30, 0)],
         gamemode: 0,
         permission_level: 4,
         allow_fly: true,
