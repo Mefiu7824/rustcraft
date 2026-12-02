@@ -13,8 +13,69 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  check-changes:
+    name: Check for new commits
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      commit_count: ${{ steps.check.outputs.commit_count }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare commit count and SHA against last nightly release
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT_SHA="$(git rev-parse HEAD)"
+          CURRENT_COUNT="$(git rev-list --count HEAD)"
+          echo "commit_count=${CURRENT_COUNT}" >> "$GITHUB_OUTPUT"
+          echo "Current HEAD: ${CURRENT_SHA} (commit count: ${CURRENT_COUNT})"
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Manual workflow_dispatch triggered — forcing nightly build."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if ! RELEASE_JSON="$(gh api "repos/${{ github.repository }}/releases/tags/nightly" 2>/dev/null)"; then
+            echo "No existing 'nightly' release found — running nightly build."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BODY="$(printf '%s' "$RELEASE_JSON" | jq -r '.body // ""')"
+          LAST_COUNT="$(printf '%s' "$BODY" | sed -n 's/.*Commit count: `\([0-9][0-9]*\)`.*/\1/p' | head -n 1)"
+          LAST_SHA="$(printf '%s' "$BODY" | sed -n 's/.*Built from commit `\([0-9a-fA-F]\{7,40\}\)`.*/\1/p' | head -n 1)"
+          if [ -z "$LAST_SHA" ]; then
+            LAST_SHA="$(printf '%s' "$RELEASE_JSON" | jq -r '.target_commitish // ""')"
+          fi
+
+          echo "Last nightly release: sha=${LAST_SHA:-none}, commit_count=${LAST_COUNT:-none}"
+
+          if [ -n "$LAST_COUNT" ]; then
+            if [ "$CURRENT_COUNT" != "$LAST_COUNT" ] || [ "$CURRENT_SHA" != "$LAST_SHA" ]; then
+              echo "Changes detected since last nightly release — running builds."
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "No new commits since last nightly release — skipping builds."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ "$CURRENT_SHA" != "$LAST_SHA" ]; then
+            echo "HEAD SHA changed since last nightly release — running builds."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No new commits since last nightly release — skipping builds."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-linux-x86_64:
     name: Build Linux x86_64
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +104,8 @@ jobs:
 
   build-linux-arm64:
     name: Build Linux ARM64
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +134,8 @@ jobs:
 
   build-linux-armv7:
     name: Build Linux ARMv7
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -99,6 +164,8 @@ jobs:
 
   build-rpi-armv6:
     name: Build RPi Zero W (ARMv6)
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,6 +194,8 @@ jobs:
 
   build-linux-riscv64:
     name: Build Linux RISC-V 64
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -155,6 +224,8 @@ jobs:
 
   build-linux-i686:
     name: Build Linux 32-bit (i686)
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -181,6 +252,8 @@ jobs:
 
   build-freebsd:
     name: Build FreeBSD x86_64
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -205,6 +278,8 @@ jobs:
 
   build-windows:
     name: Build Windows x86_64
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -227,6 +302,8 @@ jobs:
 
   build-windows-i686:
     name: Build Windows 32-bit (i686)
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -249,6 +326,8 @@ jobs:
 
   build-windows-arm64:
     name: Build Windows ARM64 (AArch64)
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -271,6 +350,8 @@ jobs:
 
   build-vita:
     name: Build PS Vita (.vpk)
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -296,6 +377,8 @@ jobs:
 
   build-wasm:
     name: Build WebAssembly (WASM)
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -319,6 +402,8 @@ jobs:
 
   build-macos:
     name: Build macOS Universal 2 (.app / .tar.gz)
+    needs: [check-changes]
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -341,6 +426,7 @@ jobs:
   publish-nightly:
     name: Publish Nightly Release
     needs: [
+      check-changes,
       build-linux-x86_64,
       build-linux-arm64,
       build-linux-armv7,
@@ -355,7 +441,7 @@ jobs:
       build-wasm,
       build-macos
     ]
-    if: ${{ !cancelled() && contains(needs.*.result, 'success') }}
+    if: ${{ !cancelled() && needs.check-changes.outputs.should_build == 'true' && (needs.build-linux-x86_64.result == 'success' || needs.build-linux-arm64.result == 'success' || needs.build-linux-armv7.result == 'success' || needs.build-rpi-armv6.result == 'success' || needs.build-linux-riscv64.result == 'success' || needs.build-linux-i686.result == 'success' || needs.build-freebsd.result == 'success' || needs.build-windows.result == 'success' || needs.build-windows-i686.result == 'success' || needs.build-windows-arm64.result == 'success' || needs.build-vita.result == 'success' || needs.build-wasm.result == 'success' || needs.build-macos.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -483,6 +569,7 @@ jobs:
           body: |
             Automated Nightly build of **RustCraft**.
             Built from commit `${{ github.sha }}` on branch `${{ github.ref_name }}`.
+            Commit count: `${{ needs.check-changes.outputs.commit_count }}`.
 
             Only artifacts from successful platform builds are attached; platforms that fail to build are omitted.
           prerelease: true

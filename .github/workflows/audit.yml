@@ -1,16 +1,6 @@
 name: Security Audit
 
 on:
-  push:
-    paths:
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-    branches: [ "main" ]
-  pull_request:
-    paths:
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-    branches: [ "main" ]
   schedule:
     # Run every Sunday at 00:00 UTC
     - cron: '0 0 * * 0'
