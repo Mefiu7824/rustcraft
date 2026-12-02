@@ -75,6 +75,14 @@ pub fn resolve_web_connect_target(addr: &str, page_is_https: bool) -> Result<Web
         });
     }
 
+    for server in crate::features::net::DEFAULT_SERVERS {
+        if trimmed.eq_ignore_ascii_case(&server.addr()) {
+            if let Some(web_relay_addr) = server.web_relay_addr {
+                return resolve_web_connect_target(web_relay_addr, page_is_https);
+            }
+        }
+    }
+
     Err("In browser, use a relay:// invite or ws:// / wss:// address".to_string())
 }
 
@@ -376,5 +384,13 @@ mod tests {
         assert!(direct.relay_auth.is_none());
 
         assert!(resolve_web_connect_target("127.0.0.1:26656", true).is_err());
+
+        let s1_https = resolve_web_connect_target("s1.rustcraft.dsh.yt:26655", true).unwrap();
+        assert_eq!(s1_https.ws_url, "wss://relay.rustcraft.dsh.yt");
+        assert!(s1_https.relay_auth.is_some());
+
+        let s1_http = resolve_web_connect_target("s1.rustcraft.dsh.yt:26655", false).unwrap();
+        assert_eq!(s1_http.ws_url, "ws://relay.rustcraft.dsh.yt:26657");
+        assert!(s1_http.relay_auth.is_some());
     }
 }

@@ -124,6 +124,10 @@ impl ReverseTunnelHost {
             thread: Some(thread),
         })
     }
+
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(|t| t.is_finished())
+    }
 }
 
 impl Drop for ReverseTunnelHost {

@@ -229,6 +229,56 @@ fn run_server(
 
     let mut lan_discovery = LanDiscoveryHost::new(port, &config.motd, config.max_players as u32);
 
+    if !embedded {
+        if let (Some(relay_addr), Some(relay_code)) =
+            (config.relay_address.clone(), config.relay_code.clone())
+        {
+            let bridge_running = Arc::clone(&running);
+            let local_addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            let _ = thread::Builder::new()
+                .name("rustcraft-server-relay-bridge".to_string())
+                .spawn(move || {
+                    while bridge_running.load(Ordering::Acquire) {
+                        match crate::features::net::relay::ReverseTunnelHost::connect(
+                            &relay_addr,
+                            relay_code.clone(),
+                            local_addr,
+                        ) {
+                            Ok(tunnel) => {
+                                crate::server_info!(
+                                    "[SERVER] Relay bridge connected to {} (browser/WASM players enabled)",
+                                    relay_addr
+                                );
+                                while bridge_running.load(Ordering::Acquire) && !tunnel.is_finished()
+                                {
+                                    thread::sleep(Duration::from_millis(500));
+                                }
+                                if bridge_running.load(Ordering::Acquire) {
+                                    crate::server_info!(
+                                        "[SERVER] Relay bridge to {} disconnected; reconnecting...",
+                                        relay_addr
+                                    );
+                                }
+                            }
+                            Err(err) => {
+                                crate::server_info!(
+                                    "[SERVER] Relay bridge to {} failed ({}); retrying in 5s...",
+                                    relay_addr,
+                                    err
+                                );
+                            }
+                        }
+                        for _ in 0..10 {
+                            if !bridge_running.load(Ordering::Acquire) {
+                                break;
+                            }
+                            thread::sleep(Duration::from_millis(500));
+                        }
+                    }
+                });
+        }
+    }
+
     let mut last_fps_check = Instant::now();
     let mut ticks_in_second = 0;
     let mut current_tps = 20.0;

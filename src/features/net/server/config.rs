@@ -81,6 +81,8 @@ pub struct ServerConfig {
     pub spawn_pos: (f32, f32, f32),
     pub logs_dir: String,
     pub max_log_size_mb: u64,
+    pub relay_address: Option<String>,
+    pub relay_code: Option<String>,
 }
 
 impl Default for ServerConfig {
@@ -97,6 +99,8 @@ impl Default for ServerConfig {
             spawn_pos: (8.5, 65.0, 8.5),
             logs_dir: "logs".to_string(),
             max_log_size_mb: 20,
+            relay_address: None,
+            relay_code: None,
         }
     }
 }
@@ -175,6 +179,12 @@ impl ServerConfig {
                                 if let Ok(mb) = val.parse::<u64>() {
                                     cfg.max_log_size_mb = mb;
                                 }
+                            }
+                            "relay-address" => {
+                                cfg.relay_address = (!val.is_empty()).then(|| val.to_string());
+                            }
+                            "relay-code" => {
+                                cfg.relay_code = (!val.is_empty()).then(|| val.to_string());
                             }
                             _ => {}
                         }

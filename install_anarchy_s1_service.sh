@@ -17,6 +17,8 @@ SPAWN_X="8.5"
 SPAWN_Y="28.1"
 SPAWN_Z="8.5"
 MOTD="rustcraft-anarchy-s1"
+RELAY_ADDRESS="relay.rustcraft.dsh.yt:26657"
+RELAY_CODE="727573746372616674616e6172636879.73317075626c696372656c617962726964676532303236727573746372616674"
 
 URL="${RUSTCRAFT_SERVER_URL:-$DEFAULT_URL}"
 PORT="$DEFAULT_PORT"
@@ -201,6 +203,8 @@ spawn-y=$SPAWN_Y
 spawn-z=$SPAWN_Z
 logs-dir=logs
 max-log-size-mb=20
+relay-address=$RELAY_ADDRESS
+relay-code=$RELAY_CODE
 EOF
 else
     echo "==> Keeping existing $CONFIG_PATH (pass --force-config to overwrite)."

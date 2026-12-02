@@ -8,7 +8,7 @@ pub(super) const ROOM_ID_LEN: usize = 32;
 pub(super) const ROOM_SECRET_LEN: usize = 64;
 pub(super) const MAX_INVITE_CODE_LEN: usize = ROOM_ID_LEN + 1 + ROOM_SECRET_LEN;
 pub(super) const MAX_CONTROL_LINE: usize = 128;
-pub(super) const MAX_GUESTS_PER_ROOM: usize = 20;
+pub(super) const MAX_GUESTS_PER_ROOM: usize = 32;
 pub(super) const MAX_RELAY_CONNECTIONS: usize = 256;
 pub(super) const PAIR_TIMEOUT: Duration = Duration::from_secs(10);
 

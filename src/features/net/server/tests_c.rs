@@ -356,3 +356,26 @@ fn test_rustcraft_seed_and_safe_spawn() {
     ));
     assert!(height >= 24);
 }
+
+#[test]
+fn test_server_config_parses_relay_bridge_fields() {
+    let props = format!(
+        "server-port=26655\nrelay-address=relay.rustcraft.dsh.yt:26657\nrelay-code={}\n",
+        crate::features::net::discovery::ANARCHY_S1_RELAY_CODE
+    );
+    let config_path = std::env::temp_dir().join(format!(
+        "test_relay_bridge_props_{}.properties",
+        std::process::id()
+    ));
+    std::fs::write(&config_path, props).unwrap();
+    let loaded = ServerConfig::load_or_create(config_path.to_str().unwrap());
+    assert_eq!(
+        loaded.relay_address.as_deref(),
+        Some("relay.rustcraft.dsh.yt:26657")
+    );
+    assert_eq!(
+        loaded.relay_code.as_deref(),
+        Some(crate::features::net::discovery::ANARCHY_S1_RELAY_CODE)
+    );
+    let _ = std::fs::remove_file(&config_path);
+}
