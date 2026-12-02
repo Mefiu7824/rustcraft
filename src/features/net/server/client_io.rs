@@ -85,8 +85,8 @@ pub(super) fn read_client_packets(
                 pitch: client.pitch,
                 is_sneaking: client.is_sneaking,
                 is_sprinting: client.is_sprinting,
-                dimension: 0,
-                is_dead: false,
+                dimension: core.players.get(&client.id).map_or(0, |p| p.dimension),
+                is_dead: core.players.get(&client.id).is_some_and(|p| p.is_dead),
             })
             .collect();
 
@@ -293,11 +293,14 @@ pub(super) fn read_client_packets(
                                 pitch: client.pitch,
                                 is_sneaking: client.is_sneaking,
                                 is_sprinting: client.is_sprinting,
-                                dimension: 0,
-                                is_dead: false,
+                                dimension: sp.dimension,
+                                is_dead: sp.is_dead,
                             });
                             let _ = client.send_packet(&ServerPacket::PlayerPositions {
                                 updates: positions,
+                            });
+                            let _ = client.send_packet(&ServerPacket::PortalSync {
+                                portals: core.portal_sync_entries(),
                             });
                             if let Some(authority_id) = *mob_authority_id {
                                 let _ = client
@@ -577,9 +580,33 @@ pub(super) fn read_client_packets(
                                 );
                             }
                         }
+                        Ok(ClientPacket::PortalIgniteRequest {
+                            dimension,
+                            x,
+                            y,
+                            z,
+                        }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            if let Err(reason) =
+                                core.handle_portal_ignite_request(id, dimension, x, y, z)
+                            {
+                                crate::log_debug!(
+                                    "SERVER",
+                                    "Ignored portal ignite from '{}' at ({}, {}, {}): {}",
+                                    client.nickname,
+                                    x,
+                                    y,
+                                    z,
+                                    reason
+                                );
+                            }
+                        }
                         Ok(
-                            ClientPacket::PortalIgniteRequest { .. }
-                            | ClientPacket::PlayerRespawn
+                            ClientPacket::PlayerRespawn
                             | ClientPacket::ShootArrow { .. }
                             | ClientPacket::PickupArrow { .. }
                             | ClientPacket::DropItem { .. }

@@ -5,13 +5,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::features::blocks::BlockId;
-use crate::features::net::protocol::ServerPacket;
-use crate::features::world::{DimensionId, WorldGeneratorType};
+use crate::features::net::protocol::{PortalLinkEntry, ServerPacket};
+use crate::features::world::{DimensionId, PortalLink, WorldGeneratorType};
 
 use super::chunk_stream::{handle_block_change, tick_chunk_streaming};
 use super::commands::execute_command;
 use super::permissions::{OpsStore, PermissionLevel};
 use super::persistence::{LevelMeta, WorldPersistence};
+use super::portals::{
+    handle_portal_ignite_request, portal_link_from_entry, portal_link_to_entry, portal_sync_entries,
+};
 use super::world_store::ServerWorld;
 
 #[derive(Clone, Debug)]
@@ -87,6 +90,9 @@ pub struct ServerCore {
     pub mspt: f32,
     pub uptime_secs: u64,
     pub modified_block_count: usize,
+    pub portals: Vec<PortalLink>,
+    pub next_portal_id: u32,
+    pub(super) portals_dirty: bool,
     auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
 }
@@ -111,6 +117,14 @@ impl ServerCore {
             weather_timer = meta.weather_timer;
         }
 
+        let (next_portal_id, portals) = match persistence.load_portals() {
+            Some((next_id, entries)) => (
+                next_id.max(1),
+                entries.iter().map(portal_link_from_entry).collect(),
+            ),
+            None => (1, Vec::new()),
+        };
+
         let world = ServerWorld::new(config.level_seed, generator_type, persistence);
         Self {
             config,
@@ -124,6 +138,9 @@ impl ServerCore {
             mspt: 0.0,
             uptime_secs: 0,
             modified_block_count: 0,
+            portals,
+            next_portal_id,
+            portals_dirty: false,
             auto_save_accum: 0.0,
             outgoing: Vec::new(),
         }
@@ -142,6 +159,14 @@ impl ServerCore {
 
     pub fn save_world(&mut self) -> Result<usize, String> {
         let meta = self.level_meta();
+        if self.portals_dirty {
+            let entries: Vec<PortalLinkEntry> =
+                self.portals.iter().map(portal_link_to_entry).collect();
+            self.world
+                .persistence
+                .save_portals(self.next_portal_id, &entries)?;
+            self.portals_dirty = false;
+        }
         self.world.save_dirty(&meta)
     }
 
@@ -253,6 +278,21 @@ impl ServerCore {
         block: u8,
     ) -> Result<(), &'static str> {
         handle_block_change(self, player_id, dimension, x, y, z, block)
+    }
+
+    pub fn handle_portal_ignite_request(
+        &mut self,
+        player_id: u32,
+        dimension: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Result<u32, &'static str> {
+        handle_portal_ignite_request(self, player_id, dimension, x, y, z)
+    }
+
+    pub fn portal_sync_entries(&self) -> Vec<PortalLinkEntry> {
+        portal_sync_entries(&self.portals)
     }
 
     pub fn authoritative_gamemode(&self, id: u32) -> u8 {

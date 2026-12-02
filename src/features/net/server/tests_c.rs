@@ -101,7 +101,7 @@ fn in_game_teleport_command_moves_player_to_named_target() {
     }
     assert!(host.is_connected && guest.is_connected);
 
-    host.send_position(Vec3::new(31.0, 72.0, -8.0), 0.0, 0.0, false, false);
+    host.send_position(Vec3::new(31.0, 72.0, -8.0), 0.0, 0.0, false, false, 0);
     thread::sleep(Duration::from_millis(100));
     host.send_chat("/op Guest");
     thread::sleep(Duration::from_millis(200));
@@ -688,7 +688,7 @@ fn server_streams_chunks_validates_block_range_and_unloads_distant() {
     assert!(got_chunk_0_0);
 
     // Block change > 12 blocks away must be rejected by ServerCore.
-    client.send_block_change(38, 30, 8, BlockId::DiamondBlock.to_u8());
+    client.send_block_change(38, 30, 8, BlockId::DiamondBlock.to_u8(), 0);
     thread::sleep(Duration::from_millis(120));
     for ev in client.update(0.05) {
         assert!(
@@ -699,7 +699,7 @@ fn server_streams_chunks_validates_block_range_and_unloads_distant() {
 
     // Move far away so (0, 0) unloads and new chunks stream in.
     client.send_view_distance(2);
-    client.send_position(Vec3::new(320.5, 65.0, 320.5), 0.0, 0.0, false, false);
+    client.send_position(Vec3::new(320.5, 65.0, 320.5), 0.0, 0.0, false, false, 0);
     let deadline = Instant::now() + Duration::from_secs(4);
     let mut unloaded_0_0 = false;
     let mut loaded_far_chunk = false;

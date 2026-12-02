@@ -32,7 +32,7 @@ pub struct World {
     pub active_dimension: DimensionId,
     pub other_dim: Box<DimensionStorage>,
     pub portals: Vec<PortalLink>,
-    pub(super) next_portal_id: u32,
+    pub next_portal_id: u32,
     pub chunks: HashMap<(i32, i32), Chunk>,
     pub(super) block_overrides: HashMap<(i32, i32), HashMap<IVec3, u8>>,
     pub(super) pending_network_changes: HashMap<IVec3, u8>,

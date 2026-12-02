@@ -324,11 +324,17 @@ impl NetworkClient {
                 Ok(ServerPacket::ChunkUnload { dimension, cx, cz }) => {
                     events.push(NetworkEvent::ChunkUnload { dimension, cx, cz });
                 }
+                Ok(ServerPacket::PortalSync { portals }) => {
+                    events.push(NetworkEvent::PortalSync { portals });
+                }
+                Ok(ServerPacket::PortalAdded { portal }) => {
+                    events.push(NetworkEvent::PortalAdded { portal });
+                }
+                Ok(ServerPacket::PortalRemoved { portal_id }) => {
+                    events.push(NetworkEvent::PortalRemoved { portal_id });
+                }
                 Ok(
-                    ServerPacket::PortalSync { .. }
-                    | ServerPacket::PortalAdded { .. }
-                    | ServerPacket::PortalRemoved { .. }
-                    | ServerPacket::PlayerState { .. }
+                    ServerPacket::PlayerState { .. }
                     | ServerPacket::ArrowSync { .. }
                     | ServerPacket::ArrowHitPlayer { .. }
                     | ServerPacket::ItemSync { .. }

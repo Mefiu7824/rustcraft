@@ -9,10 +9,15 @@ mod commands_effects;
 mod core;
 mod permissions;
 mod persistence;
+mod portal_build;
+#[cfg(test)]
+mod portal_tests;
+mod portals;
 mod world_store;
 
 pub use command_parse::parse_time_value;
 pub use core::{ServerCore, ServerCoreConfig, ServerOutgoing, ServerPlayer};
 pub use permissions::{gamemode_name, parse_gamemode, OpsStore, PermissionLevel};
 pub use persistence::{LevelMeta, WorldPersistence};
+pub use portals::{portal_link_from_entry, portal_link_to_entry};
 pub use world_store::{ServerChunk, ServerWorld};

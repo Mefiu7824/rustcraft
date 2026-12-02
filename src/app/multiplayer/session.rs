@@ -62,7 +62,13 @@ impl RustCraftApp {
                 )
             })
         };
+        let target_dim = crate::features::world::DimensionId::from_u8(data.dimension);
+        if target_dim != self.world.active_dimension {
+            self.world.swap_active_dimension();
+            self.renderer.swap_dimension_caches();
+        }
         self.camera.position = Vec3::new(data.x, data.y, data.z);
+        self.prev_camera_pos = self.camera.position;
         self.world.player_position = self.camera.position;
         self.player.health = data.health;
         self.player.max_health = data.max_health;
@@ -282,7 +288,11 @@ impl RustCraftApp {
         let dir = dir.normalized();
         let mut closest_hit: Option<(u32, f32)> = None;
 
+        let active_dim = self.world.active_dimension.to_u8();
         for (&id, rp) in &client.remote_players {
+            if rp.dimension != active_dim {
+                continue;
+            }
             let feet_y = rp.pos.y - STANDING_EYE_OFFSET;
             let half = 0.40f32;
             let min = Vec3::new(rp.pos.x - half, feet_y, rp.pos.z - half);

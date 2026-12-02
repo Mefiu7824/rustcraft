@@ -20,11 +20,23 @@ pub(super) fn dispatch_core_outgoing(
     for event in core.drain_outgoing() {
         match event {
             ServerOutgoing::ToPlayer(pid, packet) => {
-                if let ServerPacket::Teleport { x, y, z, .. } = &packet {
+                if let ServerPacket::Teleport {
+                    x,
+                    y,
+                    z,
+                    dimension,
+                } = &packet
+                {
                     if let Some(client) = clients.get_mut(&pid) {
                         client.x = *x;
                         client.y = *y;
                         client.z = *z;
+                        if let Some(data) = &mut client.player_data {
+                            data.x = *x;
+                            data.y = *y;
+                            data.z = *z;
+                            data.dimension = *dimension;
+                        }
                     }
                 }
                 if let Some(client) = clients.get_mut(&pid) {

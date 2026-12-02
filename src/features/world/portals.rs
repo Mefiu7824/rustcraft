@@ -193,7 +193,7 @@ impl PortalFrame {
             && az1 + h_margin >= bz0
     }
 
-    pub(super) fn perimeter_positions(&self) -> Vec<IVec3> {
+    pub fn perimeter_positions(&self) -> Vec<IVec3> {
         let step_h = match self.axis {
             PortalAxis::X => IVec3::new(1, 0, 0),
             PortalAxis::Z => IVec3::new(0, 0, 1),

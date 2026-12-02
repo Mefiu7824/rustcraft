@@ -87,8 +87,12 @@ impl RustCraftApp {
         if self.direct_gpu_3d {
             self.renderer.color_buffer.fill(0);
             if let Some(client) = &self.net_client {
+                let active_dim = self.world.active_dimension.to_u8();
                 let view_proj = self.proj_matrix.mul(&effective_camera.view_matrix());
                 for rp in client.remote_players.values() {
+                    if rp.dimension != active_dim {
+                        continue;
+                    }
                     let feet_pos = Vec3::new(
                         rp.pos.x,
                         rp.pos.y - crate::features::physics::STANDING_EYE_OFFSET,
@@ -282,7 +286,11 @@ impl RustCraftApp {
         }
 
         if let Some(client) = &self.net_client {
+            let active_dim = self.world.active_dimension.to_u8();
             for rp in client.remote_players.values() {
+                if rp.dimension != active_dim {
+                    continue;
+                }
                 self.renderer
                     .draw_remote_player(rp, &effective_camera, &view_proj);
             }

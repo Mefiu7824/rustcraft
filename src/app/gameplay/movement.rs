@@ -526,7 +526,20 @@ impl RustCraftApp {
             self.world.swap_active_dimension();
             self.camera.position = self.camera.position + delta;
             self.prev_camera_pos = self.camera.position;
+            self.world.player_position = self.camera.position;
             self.renderer.swap_dimension_caches();
+            let new_dim = self.world.active_dimension.to_u8();
+            if let Some(client) = &mut self.net_client {
+                client.send_position(
+                    self.camera.position,
+                    self.camera.yaw,
+                    self.camera.pitch,
+                    self.crouch_toggled,
+                    self.sprint_toggled,
+                    new_dim,
+                );
+                client.last_move_sent = crate::platform::system::monotonic_seconds();
+            }
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.55, 0.55);
             crate::log_info!(

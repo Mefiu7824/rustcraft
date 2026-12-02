@@ -13,6 +13,8 @@ use super::core::{ServerCore, ServerOutgoing};
 const MAX_CHUNKS_SENT_PER_TICK_PER_PLAYER: usize = 12;
 const UNLOAD_HYSTERESIS: i32 = 2;
 const MAX_BLOCK_INTERACT_RANGE_SQ: f32 = 12.0 * 12.0;
+const PORTAL_PRESTREAM_RANGE_SQ: f32 = 48.0 * 48.0;
+const PORTAL_PRESTREAM_RADIUS: i32 = 3;
 
 pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
     core.world.tick_counter = core.world.tick_counter.wrapping_add(1);
@@ -23,12 +25,15 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
     let mut sync_budget = 4usize;
 
     for pid in player_ids {
-        let (px, pz, pdim, eff_r, is_local, current_loaded) = {
+        let (px_world, py_world, pz_world, px, pz, pdim, eff_r, is_local, current_loaded) = {
             let Some(p) = core.players.get(&pid) else {
                 continue;
             };
             let eff_r = p.view_distance.clamp(2, core.config.view_distance.max(2)) as i32;
             (
+                p.x,
+                p.y,
+                p.z,
                 (p.x.floor() as i32) >> 4,
                 (p.z.floor() as i32) >> 4,
                 DimensionId::from_u8(p.dimension),
@@ -38,13 +43,37 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
             )
         };
 
+        let other_dim = pdim.opposite();
+        let mut portal_dst_centers: Vec<(i32, i32)> = Vec::new();
+        for link in &core.portals {
+            let center = link.frame_for(pdim).center();
+            let pdx = center.x - px_world;
+            let pdy = center.y - py_world;
+            let pdz = center.z - pz_world;
+            if pdx * pdx + pdy * pdy + pdz * pdz <= PORTAL_PRESTREAM_RANGE_SQ {
+                let dst = link.other_frame_for(pdim);
+                let ck = (dst.origin.x >> 4, dst.origin.z >> 4);
+                if !portal_dst_centers.contains(&ck) {
+                    portal_dst_centers.push(ck);
+                }
+            }
+        }
+
         let retain_sq = (eff_r + UNLOAD_HYSTERESIS) * (eff_r + UNLOAD_HYSTERESIS);
+        let portal_retain_r = PORTAL_PRESTREAM_RADIUS + UNLOAD_HYSTERESIS;
+        let portal_retain_sq = portal_retain_r * portal_retain_r;
         let mut to_unload = Vec::new();
         for &(dim, cx, cz) in &current_loaded {
             let dx = cx - px;
             let dz = cz - pz;
-            let keep = dim == pdim && (dx * dx + dz * dz <= retain_sq);
-            if keep {
+            let keep_main = dim == pdim && (dx * dx + dz * dz <= retain_sq);
+            let keep_portal = dim == other_dim
+                && portal_dst_centers.iter().any(|&(pcx, pcz)| {
+                    let pdx = cx - pcx;
+                    let pdz = cz - pcz;
+                    pdx * pdx + pdz * pdz <= portal_retain_sq
+                });
+            if keep_main || keep_portal {
                 all_needed.insert((dim, cx, cz));
             } else {
                 to_unload.push((dim, cx, cz));
@@ -69,15 +98,31 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
         }
 
         let load_sq = eff_r * eff_r;
+        let portal_load_sq = PORTAL_PRESTREAM_RADIUS * PORTAL_PRESTREAM_RADIUS;
         let mut missing = Vec::new();
+        let mut queued_keys: HashSet<(DimensionId, i32, i32)> = HashSet::new();
         for dz in -eff_r..=eff_r {
             for dx in -eff_r..=eff_r {
                 let d_sq = dx * dx + dz * dz;
                 if d_sq <= load_sq {
                     let key = (pdim, px + dx, pz + dz);
                     all_needed.insert(key);
-                    if !current_loaded.contains(&key) {
+                    if !current_loaded.contains(&key) && queued_keys.insert(key) {
                         missing.push((d_sq, key));
+                    }
+                }
+            }
+        }
+        for (pcx, pcz) in portal_dst_centers {
+            for dz in -PORTAL_PRESTREAM_RADIUS..=PORTAL_PRESTREAM_RADIUS {
+                for dx in -PORTAL_PRESTREAM_RADIUS..=PORTAL_PRESTREAM_RADIUS {
+                    let d_sq = dx * dx + dz * dz;
+                    if d_sq <= portal_load_sq {
+                        let key = (other_dim, pcx + dx, pcz + dz);
+                        all_needed.insert(key);
+                        if !current_loaded.contains(&key) && queued_keys.insert(key) {
+                            missing.push((d_sq + 1, key));
+                        }
                     }
                 }
             }
@@ -154,10 +199,10 @@ pub(super) fn handle_block_change(
     }
 
     let dim = DimensionId::from_u8(dimension);
-    if !core
-        .world
-        .set_block(dim, IVec3::new(x, y, z), BlockId::from_u8(block))
-    {
+    let pos = IVec3::new(x, y, z);
+    let prev_block = core.world.get_block(dim, pos);
+    let new_block = BlockId::from_u8(block);
+    if !core.world.set_block(dim, pos, new_block) {
         return Err("Target chunk not loaded on server");
     }
     core.modified_block_count += 1;
@@ -178,6 +223,9 @@ pub(super) fn handle_block_change(
     };
     for pid in targets {
         core.emit(ServerOutgoing::ToPlayer(pid, pkt.clone()));
+    }
+    if prev_block == BlockId::Obsidian && new_block != BlockId::Obsidian {
+        super::portals::invalidate_portals_touching(core, dim, pos);
     }
     Ok(())
 }

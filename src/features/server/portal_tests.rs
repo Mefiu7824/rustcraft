@@ -1,0 +1,122 @@
+use crate::core::math::IVec3;
+use crate::features::blocks::BlockId;
+use crate::features::net::protocol::ServerPacket;
+use crate::features::world::{DimensionId, PortalAxis, PortalFrame};
+
+use super::{OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence};
+
+fn test_core() -> ServerCore {
+    let cfg = ServerCoreConfig {
+        level_seed: 133742,
+        motd: String::new(),
+        max_players: 8,
+        pvp: true,
+        default_gamemode: 0,
+        force_gamemode: false,
+        op_permission_level: PermissionLevel::Owner,
+        allow_spawn_command: false,
+        difficulty: "normal".to_string(),
+        view_distance: 4,
+        spawn_pos: (8.5, 50.0, 8.5),
+        level_name: "test".to_string(),
+        auto_save_interval_secs: 60,
+        skeleton_arrows_pickup: true,
+        arrow_despawn_seconds: 30.0,
+    };
+    ServerCore::new(
+        cfg,
+        OpsStore::memory(PermissionLevel::Owner),
+        WorldPersistence::Memory,
+    )
+}
+
+fn build_ow_frame(core: &mut ServerCore, origin: IVec3) {
+    let _ = core
+        .world
+        .ensure_chunk_sync(DimensionId::Overworld, origin.x >> 4, origin.z >> 4);
+    let frame = PortalFrame {
+        dimension: DimensionId::Overworld,
+        origin,
+        width: 2,
+        height: 3,
+        axis: PortalAxis::X,
+    };
+    for h in 0..2 {
+        for dy in 0..3 {
+            core.world.set_block(
+                DimensionId::Overworld,
+                origin + IVec3::new(h, dy, 0),
+                BlockId::Air,
+            );
+        }
+    }
+    for p in frame.perimeter_positions() {
+        core.world
+            .set_block(DimensionId::Overworld, p, BlockId::Obsidian);
+    }
+}
+
+#[test]
+fn ignite_creates_linked_rether_portal_and_break_destroys_both() {
+    let mut core = test_core();
+    let origin = IVec3::new(8, 40, 8);
+    build_ow_frame(&mut core, origin);
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 40.0, 10.0), 0);
+
+    // Wrong dimension / out of range rejected
+    assert!(core.handle_portal_ignite_request(1, 1, 8, 40, 8).is_err());
+    assert!(core.handle_portal_ignite_request(1, 0, 40, 40, 8).is_err());
+
+    let portal_id = core.handle_portal_ignite_request(1, 0, 8, 40, 8).unwrap();
+    assert_eq!(core.portals.len(), 1);
+    let link = core.portals[0];
+    assert_eq!(link.rether.origin.x, 1);
+    assert_eq!(link.rether.origin.z, 1);
+    for rp in link.rether.perimeter_positions() {
+        assert_eq!(core.world.get_block(DimensionId::Rether, rp), BlockId::Obsidian);
+    }
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::Broadcast(ServerPacket::PortalAdded { portal }) if portal.id == portal_id
+    )));
+
+    // Breaking one Obsidian block destroys portal in Rether and emits PortalRemoved
+    core.handle_block_change(1, 0, 8, 39, 8, BlockId::Air.to_u8())
+        .unwrap();
+    assert!(core.portals.is_empty());
+    for rp in link.rether.perimeter_positions() {
+        assert_eq!(core.world.get_block(DimensionId::Rether, rp), BlockId::Air);
+    }
+    let out2 = core.drain_outgoing();
+    assert!(out2.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::Broadcast(ServerPacket::PortalRemoved { portal_id: pid }) if *pid == portal_id
+    )));
+}
+
+#[test]
+fn chunk_streaming_prestreams_other_dim_around_nearby_portal() {
+    let mut core = test_core();
+    build_ow_frame(&mut core, IVec3::new(8, 40, 8));
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 40.0, 10.0), 0);
+    core.handle_portal_ignite_request(1, 0, 8, 40, 8).unwrap();
+    core.drain_outgoing();
+
+    let mut sent_rether = false;
+    for _ in 0..8 {
+        core.tick(0.05);
+        for o in core.drain_outgoing() {
+            if let ServerOutgoing::ToPlayer(
+                1,
+                ServerPacket::ChunkData { dimension: 1, .. },
+            ) = o
+            {
+                sent_rether = true;
+            }
+        }
+    }
+    assert!(sent_rether, "expected Rether chunks near portal to be pre-streamed");
+    let p = core.players.get(&1).unwrap();
+    assert!(p.loaded_chunks.contains(&(DimensionId::Rether, 0, 0)));
+}

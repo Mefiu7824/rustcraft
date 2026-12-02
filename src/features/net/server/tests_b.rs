@@ -169,7 +169,7 @@ fn embedded_server_uses_world_snapshot_and_stops_cleanly() {
 
     assert!(!host_received_mob_snapshot);
     let host_position = Vec3::new(31.0, 58.0, -8.0);
-    client.send_position(host_position, 0.3, -0.1, false, true);
+    client.send_position(host_position, 0.3, -0.1, false, true, 0);
     thread::sleep(Duration::from_millis(100));
     client.update(0.05);
     let mut observer =
@@ -235,6 +235,7 @@ fn embedded_server_uses_world_snapshot_and_stops_cleanly() {
         changed_block.1,
         changed_block.2,
         changed_block.3,
+        0,
     );
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut observer_received_block = false;

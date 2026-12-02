@@ -2,13 +2,19 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::features::net::protocol::{PortalFrameEntry, PortalLinkEntry, MAX_SYNCED_PORTALS};
 use crate::features::world::{
     decode_chunk_payload, encode_chunk_payload, save_path, Chunk, DimensionId, World,
     WorldGeneratorType,
 };
 
+use super::portals::portal_link_to_entry;
+
 const LEVEL_MAGIC: &[u8; 8] = b"RCWORLD1";
 const CHUNK_MAGIC: &[u8; 6] = b"RCCHK1";
+const PORTALS_MAGIC: &[u8; 6] = b"RCPRT1";
+const PORTAL_FRAME_BYTES: usize = 1 + 5 * 4 + 1;
+const PORTAL_LINK_BYTES: usize = 4 + 2 * PORTAL_FRAME_BYTES;
 
 #[derive(Clone, Debug)]
 pub enum WorldPersistence {
@@ -94,6 +100,108 @@ impl WorldPersistence {
     pub fn save_world_slot(slot: u8, world: &World) -> Result<(), String> {
         world.save(&save_path(slot))
     }
+
+    pub fn load_portals(&self) -> Option<(u32, Vec<PortalLinkEntry>)> {
+        match self {
+            Self::Directory(root) => load_dir_portals(&root.join("portals.dat")),
+            Self::SaveSlot(slot) => {
+                let world = World::load(&save_path(*slot)).ok()?;
+                let entries = world
+                    .portals
+                    .iter()
+                    .take(MAX_SYNCED_PORTALS)
+                    .map(portal_link_to_entry)
+                    .collect();
+                Some((world.next_portal_id.max(1), entries))
+            }
+            Self::Memory => None,
+        }
+    }
+
+    pub fn save_portals(
+        &self,
+        next_portal_id: u32,
+        portals: &[PortalLinkEntry],
+    ) -> Result<(), String> {
+        match self {
+            Self::Directory(root) => {
+                save_dir_portals(&root.join("portals.dat"), next_portal_id, portals)
+            }
+            Self::SaveSlot(_) | Self::Memory => Ok(()),
+        }
+    }
+}
+
+fn encode_frame(buf: &mut Vec<u8>, f: &PortalFrameEntry) {
+    buf.push(f.dimension);
+    buf.extend_from_slice(&f.origin_x.to_le_bytes());
+    buf.extend_from_slice(&f.origin_y.to_le_bytes());
+    buf.extend_from_slice(&f.origin_z.to_le_bytes());
+    buf.extend_from_slice(&f.width.to_le_bytes());
+    buf.extend_from_slice(&f.height.to_le_bytes());
+    buf.push(f.axis);
+}
+
+fn decode_frame(bytes: &[u8]) -> Option<PortalFrameEntry> {
+    if bytes.len() < PORTAL_FRAME_BYTES {
+        return None;
+    }
+    Some(PortalFrameEntry {
+        dimension: bytes[0],
+        origin_x: i32::from_le_bytes(bytes[1..5].try_into().ok()?),
+        origin_y: i32::from_le_bytes(bytes[5..9].try_into().ok()?),
+        origin_z: i32::from_le_bytes(bytes[9..13].try_into().ok()?),
+        width: i32::from_le_bytes(bytes[13..17].try_into().ok()?),
+        height: i32::from_le_bytes(bytes[17..21].try_into().ok()?),
+        axis: bytes[21],
+    })
+}
+
+fn load_dir_portals(path: &Path) -> Option<(u32, Vec<PortalLinkEntry>)> {
+    let bytes = std::fs::read(path).ok()?;
+    let hdr = PORTALS_MAGIC.len() + 6;
+    if bytes.len() < hdr || &bytes[..PORTALS_MAGIC.len()] != PORTALS_MAGIC {
+        return None;
+    }
+    let next_id = u32::from_le_bytes(bytes[6..10].try_into().ok()?).max(1);
+    let count = (u16::from_le_bytes(bytes[10..12].try_into().ok()?) as usize).min(MAX_SYNCED_PORTALS);
+    let mut off = hdr;
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        if off + PORTAL_LINK_BYTES > bytes.len() {
+            break;
+        }
+        let id = u32::from_le_bytes(bytes[off..off + 4].try_into().ok()?);
+        let ow = decode_frame(&bytes[off + 4..off + 4 + PORTAL_FRAME_BYTES])?;
+        let re = decode_frame(
+            &bytes[off + 4 + PORTAL_FRAME_BYTES..off + PORTAL_LINK_BYTES],
+        )?;
+        out.push(PortalLinkEntry {
+            id,
+            overworld: ow,
+            rether: re,
+        });
+        off += PORTAL_LINK_BYTES;
+    }
+    Some((next_id, out))
+}
+
+fn save_dir_portals(
+    path: &Path,
+    next_portal_id: u32,
+    portals: &[PortalLinkEntry],
+) -> Result<(), String> {
+    let count = portals.len().min(MAX_SYNCED_PORTALS);
+    let mut bytes = Vec::with_capacity(PORTALS_MAGIC.len() + 6 + count * PORTAL_LINK_BYTES);
+    bytes.extend_from_slice(PORTALS_MAGIC);
+    bytes.extend_from_slice(&next_portal_id.max(1).to_le_bytes());
+    bytes.extend_from_slice(&(count as u16).to_le_bytes());
+    for link in &portals[..count] {
+        bytes.extend_from_slice(&link.id.to_le_bytes());
+        encode_frame(&mut bytes, &link.overworld);
+        encode_frame(&mut bytes, &link.rether);
+    }
+    atomic_write(path, &bytes)
 }
 
 fn chunk_file_path(root: &Path, dim: DimensionId, cx: i32, cz: i32) -> PathBuf {
@@ -216,6 +324,32 @@ mod tests {
         p.save_chunk(DimensionId::Rether, &re).unwrap();
         let re_loaded = p.load_chunk(DimensionId::Rether, 0, 0).unwrap();
         assert_eq!(re_loaded.get_local(5, 30, 5), BlockId::Glowstone);
+
+        let entry = PortalLinkEntry {
+            id: 3,
+            overworld: PortalFrameEntry {
+                dimension: 0,
+                origin_x: 8,
+                origin_y: 40,
+                origin_z: 8,
+                width: 2,
+                height: 3,
+                axis: 0,
+            },
+            rether: PortalFrameEntry {
+                dimension: 1,
+                origin_x: 1,
+                origin_y: 24,
+                origin_z: 1,
+                width: 2,
+                height: 3,
+                axis: 0,
+            },
+        };
+        p.save_portals(4, &[entry]).unwrap();
+        let (next_id, loaded_portals) = p.load_portals().unwrap();
+        assert_eq!(next_id, 4);
+        assert_eq!(loaded_portals, vec![entry]);
 
         let _ = std::fs::remove_dir_all(&root);
     }

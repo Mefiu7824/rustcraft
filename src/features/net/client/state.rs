@@ -50,6 +50,15 @@ pub enum NetworkEvent {
         cx: i32,
         cz: i32,
     },
+    PortalSync {
+        portals: Vec<PortalLinkEntry>,
+    },
+    PortalAdded {
+        portal: PortalLinkEntry,
+    },
+    PortalRemoved {
+        portal_id: u32,
+    },
     ModsSynchronized {
         mods: Vec<ModSyncEntry>,
     },
@@ -218,6 +227,7 @@ impl NetworkClient {
         pitch: f32,
         is_sneaking: bool,
         is_sprinting: bool,
+        dimension: u8,
     ) {
         if !self.is_connected {
             return;
@@ -230,12 +240,19 @@ impl NetworkClient {
             pitch,
             is_sneaking,
             is_sprinting,
-            dimension: 0,
+            dimension,
         };
         let _ = self.send_packet(&packet);
     }
 
-    pub fn send_block_change(&mut self, x: i32, y: i32, z: i32, block: u8) {
+    pub fn send_block_change(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        block: u8,
+        dimension: u8,
+    ) {
         if !self.is_connected {
             return;
         }
@@ -244,7 +261,19 @@ impl NetworkClient {
             y,
             z,
             block,
-            dimension: 0,
+            dimension,
+        });
+    }
+
+    pub fn send_portal_ignite(&mut self, dimension: u8, pos: crate::core::math::IVec3) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::PortalIgniteRequest {
+            dimension,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
         });
     }
 

@@ -361,9 +361,32 @@ impl RustCraftApp {
                 ignite_pos.y as f32 + 0.5,
                 ignite_pos.z as f32 + 0.5,
             );
-            if self.world.try_ignite_portal(ignite_pos).is_some() {
-                self.play_world_sound_varied(crate::audio::SoundId::UiClick, sound_pos, 1.0);
+            let active_dim = self.world.active_dimension.to_u8();
+            let ignited = if self.is_multiplayer && self.net_client.is_some() {
+                let valid = if self.world.is_remote_world {
+                    self.world.detect_portal_frame(ignite_pos).is_some()
+                } else {
+                    self.world.try_ignite_portal(ignite_pos).is_some()
+                };
+                if valid {
+                    if let Some(client) = &mut self.net_client {
+                        client.send_portal_ignite(active_dim, ignite_pos);
+                    }
+                    if !self.world.is_remote_world {
+                        self.particles.spawn_portal_burst(sound_pos);
+                    }
+                    true
+                } else {
+                    false
+                }
+            } else if self.world.try_ignite_portal(ignite_pos).is_some() {
                 self.particles.spawn_portal_burst(sound_pos);
+                true
+            } else {
+                false
+            };
+            if ignited {
+                self.play_world_sound_varied(crate::audio::SoundId::UiClick, sound_pos, 1.0);
                 self.hand_animation = 1.0;
                 if self.player.gamemode == GameMode::Survival {
                     let selected = self.player.selected_hotbar_slot as usize;

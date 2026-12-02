@@ -12,6 +12,8 @@ mod tests_a;
 mod tests_b;
 #[cfg(test)]
 mod tests_c;
+#[cfg(test)]
+mod tests_d;
 
 pub use config::{bind_server_listener, parse_seed_value, ServerConfig};
 pub use runner::{run_dedicated_server, EmbeddedServer, EmbeddedServerState};

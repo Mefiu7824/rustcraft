@@ -187,7 +187,11 @@ impl World {
                 self.pending_network_changes.insert(pos, block.to_u8());
             }
 
-            if changed && previous_block == BlockId::Obsidian && block != BlockId::Obsidian {
+            if !self.is_remote_world
+                && changed
+                && previous_block == BlockId::Obsidian
+                && block != BlockId::Obsidian
+            {
                 self.invalidate_portals_touching(pos);
             }
 

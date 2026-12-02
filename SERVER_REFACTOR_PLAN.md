@@ -1,7 +1,7 @@
 # Plan refaktoru: Unified `ServerCore` (Singleplayer = Lokalny Serwer) + naprawa 5 błędów `rustcraft-server`
 
 > **Lokalizacja pliku:** `SERVER_REFACTOR_PLAN.md` (trwały plik w katalogu głównym repozytorium).  
-> **Status ogólny:** `W TOKU (ukończono Faza 2, następna: Faza 3)`.
+> **Status ogólny:** `W TOKU (ukończono Faza 3, następna: Faza 4)`.
 
 ---
 
@@ -25,7 +25,7 @@
 | **Faza 0** | Protokół v5 + `Chunk.biomes` + migracja `playerdata` (`v4 -> v5`) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 1** | Szkielet `ServerCore` + System permisji i blokada Creative/Fly (**Błąd #1**) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 2** | `ServerWorld` + Chunk Streaming + Persystencja (**Błąd #4**) | `GOTOWE` | `(zacommitowane)` |
-| **Faza 3** | Portale i Wymiary w `ServerCore` (**Błąd #2**) | `TODO` | — |
+| **Faza 3** | Portale i Wymiary w `ServerCore` (**Błąd #2**) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 4** | Stan śmierci i Respawn w `ServerCore` (**Błąd #3**) | `TODO` | — |
 | **Faza 5** | Symulacja świata, mobów, itemów i strzał w `ServerCore` (**Błąd #5** + usunięcie `mob_authority_id`) | `TODO` | — |
 | **Faza 6** | Przepięcie Singleplayera na `LocalInProcess(ServerCore)` + ujednolicenie Host LAN/Relay | `TODO` | — |
@@ -131,10 +131,10 @@ flowchart TB
 - [x] W `src/app/gameplay/movement.rs`: wstrzymać grawitację (`vertical_velocity = 0.0`) i void damage, dopóki chunk pod stopami gracza nie został dostarczony przez serwer.
 
 ### Faza 3: Portale i Wymiary w `ServerCore` (Błąd #2)
-- [ ] Utworzyć `src/features/server/portals.rs`: obsługa `PortalIgniteRequest` (walidacja wymiaru, żywego gracza, zasięgu `<= 10.0`, wykrycie ramki, załadowanie chunków w `other_dim`, 1:8 linking + spirala kolizji, budowa ramki i platformy w `other_dim`, broadcast `BlockChange` + `PortalAdded` do wszystkich).
-- [ ] W obsłudze `BlockChange` na serwerze: po zniszczeniu `Obsidian` wywołać `invalidate_portals_touching` -> zniszczyć ramkę w `other_dim`, rozesłać `BlockChange` + `PortalRemoved`.
-- [ ] Przy logowaniu wysyłać `ServerPacket::PortalSync { portals }`; w `chunk_stream.rs` automatycznie pre-streamować chunki `other_dim` (promień 3) wokół portali w odległości `<= 48` bloków od gracza.
-- [ ] Klient (`world_interact.rs`, `movement.rs`, `net_sync.rs`, `blocks_access.rs`, `session.rs`): wysyłać `PortalIgniteRequest`, wysyłać natychmiast `PlayerMove` z nowym `dimension` po przejściu przez portal, obsłużyć `PortalSync`/`PortalAdded`/`PortalRemoved` i wielowymiarowe `BlockChanged`/`Teleport`, pominąć lokalne `invalidate_portals_touching` gdy `is_remote_world`.
+- [x] Utworzyć `src/features/server/portals.rs`: obsługa `PortalIgniteRequest` (walidacja wymiaru, żywego gracza, zasięgu `<= 10.0`, wykrycie ramki, załadowanie chunków w `other_dim`, 1:8 linking + spirala kolizji, budowa ramki i platformy w `other_dim`, broadcast `BlockChange` + `PortalAdded` do wszystkich).
+- [x] W obsłudze `BlockChange` na serwerze: po zniszczeniu `Obsidian` wywołać `invalidate_portals_touching` -> zniszczyć ramkę w `other_dim`, rozesłać `BlockChange` + `PortalRemoved`.
+- [x] Przy logowaniu wysyłać `ServerPacket::PortalSync { portals }`; w `chunk_stream.rs` automatycznie pre-streamować chunki `other_dim` (promień 3) wokół portali w odległości `<= 48` bloków od gracza.
+- [x] Klient (`world_interact.rs`, `movement.rs`, `net_sync.rs`, `blocks_access.rs`, `session.rs`): wysyłać `PortalIgniteRequest`, wysyłać natychmiast `PlayerMove` z nowym `dimension` po przejściu przez portal, obsłużyć `PortalSync`/`PortalAdded`/`PortalRemoved` i wielowymiarowe `BlockChanged`/`Teleport`, pominąć lokalne `invalidate_portals_touching` gdy `is_remote_world`.
 
 ### Faza 4: Stan śmierci i Respawn w `ServerCore` (Błąd #3)
 - [ ] Dodać `is_dead: bool` do `ServerPlayer` i `RemotePlayer`.
@@ -192,6 +192,7 @@ Zatwierdzono domyślne ustawienia planu:
 
 ## Dziennik postępu (aktualizowany na bieżąco przez model)
 
+- **2026-12-02 (Faza 3):** Dodano autorytatywną obsługę portali w `src/features/server/{portals.rs,portal_build.rs,portal_tests.rs}` (1:8 linking, spirala kolizji, budowa bezpiecznej platformy/ramki w docelowym wymiarze, niszczenie sparowanego portalu po wykopaniu `Obsidian`), persystencję `portals.dat` (`RCPRT1`) w `persistence.rs`, pre-streaming chunków `other_dim` (promień 3 w zasięgu `<= 48` bloków) w `chunk_stream.rs`, synchronizację `PortalSync`/`PortalAdded`/`PortalRemoved` i wymiarów przy logowaniu/`Teleport`/ruchu/kopaniu (`net/server/{client_io.rs,dispatch.rs}`, `net/client/`, `app/gameplay/{world_interact.rs,movement.rs,net_sync.rs,render_scene.rs}`, `app/multiplayer/session.rs`) oraz test E2E `net/server/tests_d.rs`. Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**325 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 4**.
 - **2026-12-02 (Faza 2):** Dodano wspólny kodek kompresji chunków `encode_chunk_payload`/`decode_chunk_payload` (`world/chunk.rs`), tryb klienta `World::new_client` (`world/{world_state.rs,streaming.rs,blocks_access.rs}`), warstwę persystencji i magazynu świata serwera `src/features/server/{persistence.rs,world_store.rs,chunk_stream.rs}` (183–323 LOC/plik), usunięto `seed` i `modified_blocks` z `ServerPacket::LoginSuccess`, podpięto streaming chunków i walidację zasięgu `BlockChange` w `net/server/`, `net/client/` oraz `app/` (z wstrzymaniem grawitacji/void damage do nadejścia chunka pod stopami). Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**322 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 3**.
 - **2026-12-02 (Faza 1):** Utworzono `src/features/server/{mod.rs,permissions.rs,core.rs,command_parse.rs,commands.rs,commands_admin.rs,commands_effects.rs}` (13–294 LOC/plik, zero `#[cfg]`, zero TCP), rozszerzono `ServerConfig` (`server.properties`), podpięto `ServerCore` do `src/features/net/server/{client_io.rs,runner.rs,dispatch.rs}` (usunięto `commands_console.rs`) oraz wdrożono blokadę Creative/Fly i obsługę `PlayerPermissions`/`GrantItem`/`PlayerCommandEffect`/`WeatherSync` po stronie klienta (`net/client/`, `app/gameplay/{movement.rs,chat_shortcuts.rs,net_sync.rs}`, `app/menus/pause.rs`, `app/multiplayer/`). Zaktualizowano mapę `src/` w `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**318 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 2**.
 - **2026-12-02 (Faza 0):** Wdrożono protokół binarny v5 (`src/features/net/protocol/{mod.rs,entries.rs,types.rs,codec.rs,snapshot_codec.rs,tests.rs}`), `Biome::to_u8`/`from_u8` oraz `Chunk.biomes` (`biome.rs`, `chunk.rs`, `gen/mod.rs`, `codec.rs`, `blocks_access.rs`, `streaming.rs`, `meshing/{types.rs,cache.rs}`, `vitals.rs`), migrację wsteczną `playerdata` `v4 -> v5` (`net/server/config.rs`) oraz zaktualizowano call-site'y i testy (`net/client/`, `net/server/`, `app/`, `entities/`). Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (312 passed), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Tymczasowo zachowano `seed`/`modified_blocks` w `LoginSuccess` (do Fazy 2) oraz pakiety `mob_authority` (do Fazy 5). Następny krok: **Faza 1**.

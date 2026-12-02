@@ -256,6 +256,11 @@ impl RustCraftApp {
             .map(|_| self.network_world_snapshot());
 
         let desired_vd = self.settings.render_distance.clamp(2, 16) as u8;
+        let active_dim = self.world.active_dimension.to_u8();
+        let mut received_teleport = None;
+        let mut received_portal_sync = None;
+        let mut received_portal_added = Vec::new();
+        let mut received_portal_removed = Vec::new();
         if let Some(client) = &mut self.net_client {
             if client.is_connected && client.last_sent_view_distance != desired_vd {
                 client.send_view_distance(desired_vd);
@@ -268,6 +273,7 @@ impl RustCraftApp {
                     self.camera.pitch,
                     self.crouch_toggled,
                     self.sprint_toggled,
+                    active_dim,
                 );
                 client.last_move_sent = now;
             }
@@ -307,6 +313,15 @@ impl RustCraftApp {
                     crate::net::NetworkEvent::ChunkUnload { dimension, cx, cz } => {
                         received_world_events.push((2u8, dimension, cx, 0, cz, 0, Vec::new()));
                     }
+                    crate::net::NetworkEvent::PortalSync { portals } => {
+                        received_portal_sync = Some(portals);
+                    }
+                    crate::net::NetworkEvent::PortalAdded { portal } => {
+                        received_portal_added.push(portal);
+                    }
+                    crate::net::NetworkEvent::PortalRemoved { portal_id } => {
+                        received_portal_removed.push(portal_id);
+                    }
                     crate::net::NetworkEvent::ChatMessage {
                         sender,
                         text,
@@ -324,8 +339,8 @@ impl RustCraftApp {
                     crate::net::NetworkEvent::TimeSync { time_of_day } => {
                         self.world.time_of_day = time_of_day;
                     }
-                    crate::net::NetworkEvent::Teleport { x, y, z, .. } => {
-                        self.camera.position = Vec3::new(x, y, z);
+                    crate::net::NetworkEvent::Teleport { x, y, z, dimension } => {
+                        received_teleport = Some((x, y, z, dimension));
                     }
                     crate::net::NetworkEvent::PlayerHurt {
                         victim_id,
@@ -491,7 +506,7 @@ impl RustCraftApp {
                 client.send_world_snapshot(snapshot);
             }
             for (pos, block) in network_block_changes {
-                client.send_block_change(pos.x, pos.y, pos.z, block);
+                client.send_block_change(pos.x, pos.y, pos.z, block, active_dim);
             }
             if let Some(data) = player_data.clone() {
                 client.send_player_data(data, false);
@@ -533,6 +548,41 @@ impl RustCraftApp {
         }
         if let Some(weather) = received_weather_sync {
             self.apply_weather_snapshot(weather);
+        }
+        if let Some((tx, ty, tz, tdim)) = received_teleport {
+            let target_dim = crate::world::DimensionId::from_u8(tdim);
+            if target_dim != self.world.active_dimension {
+                self.world.swap_active_dimension();
+                self.renderer.swap_dimension_caches();
+            }
+            self.camera.position = Vec3::new(tx, ty, tz);
+            self.prev_camera_pos = self.camera.position;
+            self.world.player_position = self.camera.position;
+        }
+        if let Some(portals) = received_portal_sync {
+            self.world.portals = portals
+                .iter()
+                .map(crate::features::server::portal_link_from_entry)
+                .collect();
+            let max_id = self.world.portals.iter().map(|p| p.id).max().unwrap_or(0);
+            self.world.next_portal_id = self.world.next_portal_id.max(max_id + 1);
+        }
+        for entry in received_portal_added {
+            let link = crate::features::server::portal_link_from_entry(&entry);
+            self.world.portals.retain(|p| {
+                p.id != link.id
+                    && (self.world.is_remote_world
+                        || !p.overworld.overlaps_with_margin(&link.overworld, 0, 0))
+            });
+            self.world.portals.push(link);
+            self.world.next_portal_id = self.world.next_portal_id.max(link.id + 1);
+            let center = link.frame_for(self.world.active_dimension).center();
+            if (center - self.camera.position).length_sq() <= 32.0 * 32.0 {
+                self.particles.spawn_portal_burst(center);
+            }
+        }
+        for portal_id in received_portal_removed {
+            self.world.portals.retain(|p| p.id != portal_id);
         }
         if self.is_multiplayer {
             if let Some(data) = received_player_data {
