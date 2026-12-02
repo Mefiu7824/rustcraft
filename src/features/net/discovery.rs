@@ -28,7 +28,7 @@ impl FeaturedServer {
 pub const DEFAULT_SERVERS: &[FeaturedServer] = &[FeaturedServer {
     name: "rustcraft-anarchy-s1",
     host: "s1.rustcraft.dsh.yt",
-    port: 25566,
+    port: 26655,
     tag: "PUBLIC",
     description: "Anarchy / Survival",
 }];
@@ -300,6 +300,6 @@ mod tests {
     fn test_default_featured_server() {
         assert!(!DEFAULT_SERVERS.is_empty());
         assert_eq!(DEFAULT_SERVERS[0].name, "rustcraft-anarchy-s1");
-        assert_eq!(DEFAULT_SERVERS[0].addr(), "s1.rustcraft.dsh.yt:25566");
+        assert_eq!(DEFAULT_SERVERS[0].addr(), "s1.rustcraft.dsh.yt:26655");
     }
 }
