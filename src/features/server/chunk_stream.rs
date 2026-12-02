@@ -188,6 +188,9 @@ pub(super) fn handle_block_change(
     let Some(p) = core.players.get(&player_id) else {
         return Err("Unknown player");
     };
+    if p.is_dead {
+        return Err("Dead player cannot modify blocks");
+    }
     if p.dimension != dimension {
         return Err("Block change dimension mismatch");
     }

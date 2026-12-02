@@ -31,9 +31,11 @@ impl RustCraftApp {
         let mut remote_mob_centers = Vec::new();
         if let Some(client) = self.net_client.as_ref() {
             if client.is_connected && client.local_id == client.mob_authority_id {
+                let active_dim = self.world.active_dimension.to_u8();
                 let mut remote_positions: Vec<_> = client
                     .remote_players
                     .values()
+                    .filter(|remote| !remote.is_dead && remote.dimension == active_dim)
                     .map(|remote| remote.target_pos)
                     .collect();
                 remote_positions.sort_by(|a, b| {

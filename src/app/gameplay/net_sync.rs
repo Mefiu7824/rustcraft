@@ -261,6 +261,7 @@ impl RustCraftApp {
         let mut received_portal_sync = None;
         let mut received_portal_added = Vec::new();
         let mut received_portal_removed = Vec::new();
+        let mut received_death_poofs: Vec<(u8, Vec3)> = Vec::new();
         if let Some(client) = &mut self.net_client {
             if client.is_connected && client.last_sent_view_distance != desired_vd {
                 client.send_view_distance(desired_vd);
@@ -322,6 +323,14 @@ impl RustCraftApp {
                     crate::net::NetworkEvent::PortalRemoved { portal_id } => {
                         received_portal_removed.push(portal_id);
                     }
+                    crate::net::NetworkEvent::PlayerState {
+                        dimension,
+                        pos: Some(pos),
+                        just_died: true,
+                        ..
+                    } => {
+                        received_death_poofs.push((dimension, pos));
+                    }
                     crate::net::NetworkEvent::ChatMessage {
                         sender,
                         text,
@@ -351,7 +360,7 @@ impl RustCraftApp {
                     } => {
                         let is_local = client.local_id == Some(victim_id);
                         if is_local {
-                            if self.player.take_damage(damage) {
+                            if !self.player.is_dead() && self.player.take_damage(damage) {
                                 self.damage_tilt_timer = 0.4;
                                 self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
                                 self.horiz_velocity.x += knockback_x * 8.0;
@@ -373,7 +382,9 @@ impl RustCraftApp {
                                 );
                             }
                         } else if let Some(rp) = client.remote_players.get(&victim_id) {
-                            self.particles.spawn_mob_hit(rp.pos);
+                            if !rp.is_dead && rp.dimension == active_dim {
+                                self.particles.spawn_mob_hit(rp.pos);
+                            }
                         }
                     }
                     crate::net::NetworkEvent::MobSnapshot { mobs } => {
@@ -583,6 +594,12 @@ impl RustCraftApp {
         }
         for portal_id in received_portal_removed {
             self.world.portals.retain(|p| p.id != portal_id);
+        }
+        let current_dim = self.world.active_dimension.to_u8();
+        for (dim, pos) in received_death_poofs {
+            if dim == current_dim {
+                self.particles.spawn_mob_death_poof(pos);
+            }
         }
         if self.is_multiplayer {
             if let Some(data) = received_player_data {

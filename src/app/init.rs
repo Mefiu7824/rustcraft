@@ -288,6 +288,7 @@ impl RustCraftApp {
             is_hosting_multiplayer: false,
             permission_level: 4,
             allow_fly: false,
+            server_spawn_pos: Vec3::new(8.5, 65.0, 8.5),
             death_message_sent: false,
             multiplayer_invite: None,
             embedded_server: None,

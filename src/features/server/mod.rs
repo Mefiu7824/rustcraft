@@ -9,6 +9,7 @@ mod commands_effects;
 mod core;
 mod permissions;
 mod persistence;
+mod player_state;
 mod portal_build;
 #[cfg(test)]
 mod portal_tests;

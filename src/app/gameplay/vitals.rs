@@ -155,7 +155,11 @@ impl RustCraftApp {
     ) {
         // Multiplayer player-to-player collision pushing
         if let Some(client) = &self.net_client {
+            let active_dim = self.world.active_dimension.to_u8();
             for rp in client.remote_players.values() {
+                if rp.is_dead || rp.dimension != active_dim {
+                    continue;
+                }
                 let dy = (self.camera.position.y - rp.pos.y).abs();
                 if dy < self.current_player_height {
                     let dx = self.camera.position.x - rp.pos.x;

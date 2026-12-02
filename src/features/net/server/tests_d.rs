@@ -155,3 +155,151 @@ fn authoritative_portal_ignite_prestream_late_sync_and_removal() {
     client_c.disconnect();
     drop(server);
 }
+
+#[test]
+fn player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn() {
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 133742,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 42.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    let mut client_a = connect_and_wait_chunk(server.port, "DeadA");
+    let mut client_b = connect_and_wait_chunk(server.port, "AliveB");
+    let a_id = client_a.local_id.expect("Client A local_id");
+
+    let death_pos = Vec3::new(12.5, 42.0, 12.5);
+    client_a.send_position(death_pos, 0.0, 0.0, false, false, 0);
+    client_b.send_position(Vec3::new(12.5, 42.0, 13.0), 0.0, 0.0, false, false, 0);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline
+        && client_b
+            .remote_players
+            .get(&a_id)
+            .is_none_or(|rp| (rp.target_pos - death_pos).length() > 0.2)
+    {
+        client_a.update(0.05);
+        client_b.update(0.05);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        client_b.remote_players.contains_key(&a_id),
+        "Client B must see Client A before death"
+    );
+
+    client_a.send_player_death();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut b_saw_just_died = false;
+    while Instant::now() < deadline && !b_saw_just_died {
+        client_a.update(0.05);
+        for ev in client_b.update(0.05) {
+            if let NetworkEvent::PlayerState {
+                player_id,
+                is_dead: true,
+                just_died: true,
+                ..
+            } = ev
+            {
+                if player_id == a_id {
+                    b_saw_just_died = true;
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(b_saw_just_died, "Client B should see just_died PlayerState for A");
+    assert!(client_b.remote_players[&a_id].is_dead);
+
+    // Dead player cannot be PvP-damaged and cannot place/break blocks.
+    client_b.send_attack_player(a_id, 5.0);
+    client_a.send_block_change(12, 40, 12, BlockId::Dirt.to_u8(), 0);
+    thread::sleep(Duration::from_millis(120));
+    for ev in client_a.update(0.05) {
+        assert!(
+            !matches!(ev, NetworkEvent::PlayerHurt { .. })
+                && !matches!(ev, NetworkEvent::BlockChanged { x: 12, y: 40, z: 12, .. }),
+            "dead player must ignore PvP hurt and block changes"
+        );
+    }
+    for ev in client_b.update(0.05) {
+        assert!(!matches!(ev, NetworkEvent::PlayerHurt { .. }));
+    }
+
+    // Late joiner C sees A as is_dead.
+    let mut client_c = connect_and_wait_chunk(server.port, "LateC");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline
+        && !client_c
+            .remote_players
+            .get(&a_id)
+            .is_some_and(|rp| rp.is_dead)
+    {
+        client_a.update(0.05);
+        client_b.update(0.05);
+        client_c.update(0.05);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        client_c
+            .remote_players
+            .get(&a_id)
+            .is_some_and(|rp| rp.is_dead),
+        "late joiner C must receive A's dead state"
+    );
+
+    // Respawn brings A back to spawn (Overworld) and clears is_dead on B and C.
+    client_a.send_player_respawn();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut a_teleported = None;
+    let mut b_revived = false;
+    let mut c_revived = false;
+    while Instant::now() < deadline && (a_teleported.is_none() || !b_revived || !c_revived) {
+        for ev in client_a.update(0.05) {
+            if let NetworkEvent::Teleport { x, y, z, dimension } = ev {
+                a_teleported = Some((x, y, z, dimension));
+            }
+        }
+        for ev in client_b.update(0.05) {
+            if matches!(
+                ev,
+                NetworkEvent::PlayerState {
+                    player_id,
+                    is_dead: false,
+                    dimension: 0,
+                    ..
+                } if player_id == a_id
+            ) {
+                b_revived = true;
+            }
+        }
+        for ev in client_c.update(0.05) {
+            if matches!(
+                ev,
+                NetworkEvent::PlayerState {
+                    player_id,
+                    is_dead: false,
+                    dimension: 0,
+                    ..
+                } if player_id == a_id
+            ) {
+                c_revived = true;
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(a_teleported, Some((8.5, 42.0, 8.5, 0)));
+    assert!(b_revived && c_revived);
+    assert!(!client_b.remote_players[&a_id].is_dead);
+    assert!(!client_c.remote_players[&a_id].is_dead);
+
+    client_a.disconnect();
+    client_b.disconnect();
+    client_c.disconnect();
+    drop(server);
+}

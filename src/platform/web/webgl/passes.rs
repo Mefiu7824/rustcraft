@@ -408,7 +408,11 @@ impl WebGl2Renderer {
             );
         }
         if let Some(client) = &app.net_client {
+            let active_dim = app.world.active_dimension.to_u8();
             for rp in client.remote_players.values() {
+                if rp.is_dead || rp.dimension != active_dim {
+                    continue;
+                }
                 append_remote_player(&mut self.entity_batch, rp, cam.position, daylight, brightness);
             }
         }

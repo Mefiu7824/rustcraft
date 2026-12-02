@@ -289,6 +289,7 @@ impl RustCraftApp {
                 );
                 self.permission_level = permission_level;
                 self.allow_fly = allow_fly;
+                self.server_spawn_pos = Vec3::new(spawn_x, spawn_y, spawn_z);
                 let server_mode = if gamemode == 1 {
                     GameMode::Creative
                 } else {

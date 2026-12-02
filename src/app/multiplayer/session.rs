@@ -290,7 +290,7 @@ impl RustCraftApp {
 
         let active_dim = self.world.active_dimension.to_u8();
         for (&id, rp) in &client.remote_players {
-            if rp.dimension != active_dim {
+            if rp.is_dead || rp.dimension != active_dim {
                 continue;
             }
             let feet_y = rp.pos.y - STANDING_EYE_OFFSET;

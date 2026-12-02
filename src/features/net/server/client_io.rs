@@ -213,8 +213,39 @@ pub(super) fn read_client_packets(
                             } else {
                                 match load_player_data(std::path::Path::new("playerdata"), &nickname)
                                 {
-                                    Ok(data) => {
-                                        if let Some(data) = &data {
+                                    Ok(mut data) => {
+                                        if let Some(data) = &mut data {
+                                            if !data.health.is_finite() || data.health <= 0.0 {
+                                                data.health = data.max_health.max(20.0);
+                                                data.hunger = data.max_hunger.max(20.0);
+                                                data.saturation = 5.0;
+                                                data.exhaustion = 0.0;
+                                                data.air = 10.0;
+                                                data.dimension = 0;
+                                                data.x = spawn_pos.0;
+                                                data.y = spawn_pos.1;
+                                                data.z = spawn_pos.2;
+                                                if let Some((bx, by, bz)) = data.spawn_point {
+                                                    core.world.ensure_chunk_sync(
+                                                        crate::features::world::DimensionId::Overworld,
+                                                        bx >> 4,
+                                                        bz >> 4,
+                                                    );
+                                                    if core.world.get_block(
+                                                        crate::features::world::DimensionId::Overworld,
+                                                        IVec3::new(bx, by, bz),
+                                                    ) == BlockId::Bed
+                                                    {
+                                                        data.x = bx as f32 + 0.5;
+                                                        data.y = by as f32
+                                                            + 1.0
+                                                            + crate::features::physics::STANDING_EYE_OFFSET;
+                                                        data.z = bz as f32 + 0.5;
+                                                    } else {
+                                                        data.spawn_point = None;
+                                                    }
+                                                }
+                                            }
                                             client.x = data.x;
                                             client.y = data.y;
                                             client.z = data.z;
@@ -245,6 +276,10 @@ pub(super) fn read_client_packets(
                                 is_host,
                                 (client.x, client.y, client.z),
                                 saved_dim,
+                            );
+                            core.set_player_spawn_point(
+                                id,
+                                client.player_data.as_ref().and_then(|d| d.spawn_point),
                             );
                             if let Some(ref mut data) = client.player_data {
                                 data.gamemode = sp.gamemode;
@@ -354,6 +389,9 @@ pub(super) fn read_client_packets(
                                 out.disconnected_clients
                                     .push((id, "Invalid player movement".to_string()));
                                 break;
+                            }
+                            if core.is_player_dead(id) {
+                                continue;
                             }
                             client.x = x;
                             client.y = y;
@@ -470,6 +508,8 @@ pub(super) fn read_client_packets(
                                 out.disconnected_clients
                                     .push((id, "Login required".to_string()));
                                 break;
+                            } else if core.is_player_dead(id) {
+                                continue;
                             } else if !config.pvp {
                                 crate::server_info!(
                                     "[SERVER] Attack from '{}' on player ID {} ignored (pvp=false)",
@@ -496,13 +536,15 @@ pub(super) fn read_client_packets(
                                     .push((id, "Invalid mob attack".to_string()));
                                 break;
                             }
-                            out.pending_mob_attacks.push((
-                                id,
-                                mob_id,
-                                damage,
-                                client.yaw,
-                                client.pitch,
-                            ));
+                            if !core.is_player_dead(id) {
+                                out.pending_mob_attacks.push((
+                                    id,
+                                    mob_id,
+                                    damage,
+                                    client.yaw,
+                                    client.pitch,
+                                ));
+                            }
                         }
                         Ok(ClientPacket::SpawnMob { kind, x, y, z }) => {
                             if !client.authenticated
@@ -512,6 +554,9 @@ pub(super) fn read_client_packets(
                                 out.disconnected_clients
                                     .push((id, "Invalid mob spawn request".to_string()));
                                 break;
+                            }
+                            if core.is_player_dead(id) {
+                                continue;
                             }
                             let held_block = client.player_data.as_ref().and_then(|d| {
                                 let slot = d.selected_hotbar_slot as usize;
@@ -546,12 +591,40 @@ pub(super) fn read_client_packets(
                             }
                         }
                         Ok(ClientPacket::PlayerDeath) => {
-                            if client.authenticated {
-                                out.broadcast_packets.push(ServerPacket::ChatMessage {
-                                    sender: "Server".to_string(),
-                                    text: format!("{} died", client.nickname),
-                                    is_system: true,
-                                });
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            core.handle_player_death(id);
+                            if let Some(data) = &mut client.player_data {
+                                data.health = 0.0;
+                            }
+                        }
+                        Ok(ClientPacket::PlayerRespawn) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            if let Some((rx, ry, rz, dim)) = core.handle_player_respawn(id) {
+                                client.x = rx;
+                                client.y = ry;
+                                client.z = rz;
+                                client.pitch = 0.0;
+                                client.is_sneaking = false;
+                                client.is_sprinting = false;
+                                if let Some(data) = &mut client.player_data {
+                                    data.x = rx;
+                                    data.y = ry;
+                                    data.z = rz;
+                                    data.dimension = dim;
+                                    data.health = data.max_health.max(20.0);
+                                    data.hunger = data.max_hunger.max(20.0);
+                                    data.saturation = 5.0;
+                                    data.exhaustion = 0.0;
+                                    data.air = 10.0;
+                                }
                             }
                         }
                         Ok(ClientPacket::PlayerData { mut data }) => {
@@ -563,9 +636,17 @@ pub(super) fn read_client_packets(
                                 break;
                             }
                             data.gamemode = core.authoritative_gamemode(id);
-                            client.x = data.x;
-                            client.y = data.y;
-                            client.z = data.z;
+                            core.set_player_spawn_point(id, data.spawn_point);
+                            if core.is_player_dead(id) {
+                                data.x = client.x;
+                                data.y = client.y;
+                                data.z = client.z;
+                                data.health = 0.0;
+                            } else {
+                                client.x = data.x;
+                                client.y = data.y;
+                                client.z = data.z;
+                            }
                             client.player_data = Some(data.clone());
                             if let Err(error) = save_player_data(
                                 std::path::Path::new("playerdata"),
@@ -606,8 +687,7 @@ pub(super) fn read_client_packets(
                             }
                         }
                         Ok(
-                            ClientPacket::PlayerRespawn
-                            | ClientPacket::ShootArrow { .. }
+                            ClientPacket::ShootArrow { .. }
                             | ClientPacket::PickupArrow { .. }
                             | ClientPacket::DropItem { .. }
                             | ClientPacket::PickupItem { .. }

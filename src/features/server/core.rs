@@ -12,6 +12,7 @@ use super::chunk_stream::{handle_block_change, tick_chunk_streaming};
 use super::commands::execute_command;
 use super::permissions::{OpsStore, PermissionLevel};
 use super::persistence::{LevelMeta, WorldPersistence};
+use super::player_state::{handle_player_death, handle_player_respawn};
 use super::portals::{
     handle_portal_ignite_request, portal_link_from_entry, portal_link_to_entry, portal_sync_entries,
 };
@@ -56,6 +57,7 @@ pub struct ServerPlayer {
     pub is_host: bool,
     pub is_local: bool,
     pub view_distance: u8,
+    pub spawn_point: Option<(i32, i32, i32)>,
     pub loaded_chunks: HashSet<(DimensionId, i32, i32)>,
 }
 
@@ -221,6 +223,7 @@ impl ServerCore {
             is_host,
             is_local: false,
             view_distance: self.config.view_distance,
+            spawn_point: None,
             loaded_chunks: HashSet::new(),
         };
         self.players.insert(id, player.clone());
@@ -293,6 +296,28 @@ impl ServerCore {
 
     pub fn portal_sync_entries(&self) -> Vec<PortalLinkEntry> {
         portal_sync_entries(&self.portals)
+    }
+
+    pub fn is_player_dead(&self, id: u32) -> bool {
+        self.players.get(&id).is_some_and(|p| p.is_dead)
+    }
+
+    pub fn player_dimension(&self, id: u32) -> Option<u8> {
+        self.players.get(&id).map(|p| p.dimension)
+    }
+
+    pub fn set_player_spawn_point(&mut self, id: u32, spawn_point: Option<(i32, i32, i32)>) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.spawn_point = spawn_point;
+        }
+    }
+
+    pub fn handle_player_death(&mut self, id: u32) -> bool {
+        handle_player_death(self, id)
+    }
+
+    pub fn handle_player_respawn(&mut self, id: u32) -> Option<(f32, f32, f32, u8)> {
+        handle_player_respawn(self, id)
     }
 
     pub fn authoritative_gamemode(&self, id: u32) -> u8 {

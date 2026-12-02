@@ -143,6 +143,7 @@ pub struct RustCraftApp {
     pub is_hosting_multiplayer: bool,
     pub permission_level: u8,
     pub allow_fly: bool,
+    pub server_spawn_pos: Vec3,
     pub death_message_sent: bool,
     pub multiplayer_invite: Option<String>,
     pub embedded_server: Option<EmbeddedServer>,

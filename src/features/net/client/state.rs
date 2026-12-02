@@ -59,6 +59,13 @@ pub enum NetworkEvent {
     PortalRemoved {
         portal_id: u32,
     },
+    PlayerState {
+        player_id: u32,
+        is_dead: bool,
+        dimension: u8,
+        pos: Option<Vec3>,
+        just_died: bool,
+    },
     ModsSynchronized {
         mods: Vec<ModSyncEntry>,
     },
@@ -299,6 +306,12 @@ impl NetworkClient {
     pub fn send_player_death(&mut self) {
         if self.is_connected {
             let _ = self.send_packet(&ClientPacket::PlayerDeath);
+        }
+    }
+
+    pub fn send_player_respawn(&mut self) {
+        if self.is_connected {
+            let _ = self.send_packet(&ClientPacket::PlayerRespawn);
         }
     }
 

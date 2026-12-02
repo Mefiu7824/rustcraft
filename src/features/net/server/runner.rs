@@ -424,6 +424,12 @@ fn run_server(
 
         for (attacker_id, attacker_name, (ax, ay, az), target_id, damage) in inputs.pending_attacks
         {
+            if core.is_player_dead(attacker_id)
+                || core.is_player_dead(target_id)
+                || core.player_dimension(attacker_id) != core.player_dimension(target_id)
+            {
+                continue;
+            }
             if let Some(target_client) = clients.get_mut(&target_id) {
                 let dx = target_client.x - ax;
                 let dy = target_client.y - ay;

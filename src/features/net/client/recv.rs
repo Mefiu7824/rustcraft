@@ -146,7 +146,11 @@ impl NetworkClient {
                             continue;
                         }
                         if let Some(rp) = self.remote_players.get_mut(&u.id) {
-                            rp.target_pos = Vec3::new(u.x, u.y, u.z);
+                            let new_target = Vec3::new(u.x, u.y, u.z);
+                            if (rp.is_dead && !u.is_dead) || rp.dimension != u.dimension {
+                                rp.pos = new_target;
+                            }
+                            rp.target_pos = new_target;
                             rp.yaw = u.yaw;
                             rp.pitch = u.pitch;
                             rp.is_sneaking = u.is_sneaking;
@@ -333,9 +337,37 @@ impl NetworkClient {
                 Ok(ServerPacket::PortalRemoved { portal_id }) => {
                     events.push(NetworkEvent::PortalRemoved { portal_id });
                 }
+                Ok(ServerPacket::PlayerState {
+                    player_id,
+                    is_dead,
+                    dimension,
+                }) => {
+                    if Some(player_id) != self.local_id {
+                        if let Some(rp) = self.remote_players.get_mut(&player_id) {
+                            let just_died = !rp.is_dead && is_dead;
+                            let pos = rp.pos;
+                            rp.is_dead = is_dead;
+                            rp.dimension = dimension;
+                            events.push(NetworkEvent::PlayerState {
+                                player_id,
+                                is_dead,
+                                dimension,
+                                pos: Some(pos),
+                                just_died,
+                            });
+                        } else {
+                            events.push(NetworkEvent::PlayerState {
+                                player_id,
+                                is_dead,
+                                dimension,
+                                pos: None,
+                                just_died: false,
+                            });
+                        }
+                    }
+                }
                 Ok(
-                    ServerPacket::PlayerState { .. }
-                    | ServerPacket::ArrowSync { .. }
+                    ServerPacket::ArrowSync { .. }
                     | ServerPacket::ArrowHitPlayer { .. }
                     | ServerPacket::ItemSync { .. }
                     | ServerPacket::WorldEvent { .. }

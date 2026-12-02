@@ -63,6 +63,7 @@ pub(super) fn dispatch_core_outgoing(
                         data.x = client.x;
                         data.y = client.y;
                         data.z = client.z;
+                        data.dimension = core.player_dimension(client.id).unwrap_or(data.dimension);
                         data.gamemode = core.authoritative_gamemode(client.id);
                         if let Err(error) =
                             save_player_data(std::path::Path::new("playerdata"), &client.nickname, &data)

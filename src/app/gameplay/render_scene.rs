@@ -90,7 +90,7 @@ impl RustCraftApp {
                 let active_dim = self.world.active_dimension.to_u8();
                 let view_proj = self.proj_matrix.mul(&effective_camera.view_matrix());
                 for rp in client.remote_players.values() {
-                    if rp.dimension != active_dim {
+                    if rp.is_dead || rp.dimension != active_dim {
                         continue;
                     }
                     let feet_pos = Vec3::new(
@@ -288,7 +288,7 @@ impl RustCraftApp {
         if let Some(client) = &self.net_client {
             let active_dim = self.world.active_dimension.to_u8();
             for rp in client.remote_players.values() {
-                if rp.dimension != active_dim {
+                if rp.is_dead || rp.dimension != active_dim {
                     continue;
                 }
                 self.renderer

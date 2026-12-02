@@ -1,7 +1,7 @@
 # Plan refaktoru: Unified `ServerCore` (Singleplayer = Lokalny Serwer) + naprawa 5 błędów `rustcraft-server`
 
 > **Lokalizacja pliku:** `SERVER_REFACTOR_PLAN.md` (trwały plik w katalogu głównym repozytorium).  
-> **Status ogólny:** `W TOKU (ukończono Faza 3, następna: Faza 4)`.
+> **Status ogólny:** `W TOKU (ukończono Faza 4, następna: Faza 5)`.
 
 ---
 
@@ -26,7 +26,7 @@
 | **Faza 1** | Szkielet `ServerCore` + System permisji i blokada Creative/Fly (**Błąd #1**) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 2** | `ServerWorld` + Chunk Streaming + Persystencja (**Błąd #4**) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 3** | Portale i Wymiary w `ServerCore` (**Błąd #2**) | `GOTOWE` | `(zacommitowane)` |
-| **Faza 4** | Stan śmierci i Respawn w `ServerCore` (**Błąd #3**) | `TODO` | — |
+| **Faza 4** | Stan śmierci i Respawn w `ServerCore` (**Błąd #3**) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 5** | Symulacja świata, mobów, itemów i strzał w `ServerCore` (**Błąd #5** + usunięcie `mob_authority_id`) | `TODO` | — |
 | **Faza 6** | Przepięcie Singleplayera na `LocalInProcess(ServerCore)` + ujednolicenie Host LAN/Relay | `TODO` | — |
 | **Faza 7** | Testy integracyjne, weryfikacja wszystkich targetów i aktualizacja `AGENTS.md` | `TODO` | — |
@@ -137,17 +137,17 @@ flowchart TB
 - [x] Klient (`world_interact.rs`, `movement.rs`, `net_sync.rs`, `blocks_access.rs`, `session.rs`): wysyłać `PortalIgniteRequest`, wysyłać natychmiast `PlayerMove` z nowym `dimension` po przejściu przez portal, obsłużyć `PortalSync`/`PortalAdded`/`PortalRemoved` i wielowymiarowe `BlockChanged`/`Teleport`, pominąć lokalne `invalidate_portals_touching` gdy `is_remote_world`.
 
 ### Faza 4: Stan śmierci i Respawn w `ServerCore` (Błąd #3)
-- [ ] Dodać `is_dead: bool` do `ServerPlayer` i `RemotePlayer`.
-- [ ] Obsłużyć `ClientPacket::PlayerDeath` (jednorazowy broadcast `PlayerState { is_dead: true }` + komunikat na czacie) oraz `ClientPacket::PlayerRespawn` (`is_dead = false`, `dimension = Overworld`, łóżko jeśli nadal jest `BlockId::Bed` lub `spawn_pos`, `Teleport` + broadcast `PlayerState { is_dead: false }` + nowa pozycja).
-- [ ] Zablokować na serwerze ruch/akcje/ataki od martwego gracza oraz `AttackPlayer` wymierzone w martwego gracza; uwzględnić `is_dead` w `existing_positions` dla late-joinerów; przy reconnect z `health <= 0.0` bezpiecznie przywrócić HP na spawnie.
-- [ ] Ukryć `RemotePlayer` gdy `rp.is_dead || rp.dimension != active_dimension` we wszystkich miejscach:
+- [x] Dodać `is_dead: bool` do `ServerPlayer` i `RemotePlayer`.
+- [x] Obsłużyć `ClientPacket::PlayerDeath` (jednorazowy broadcast `PlayerState { is_dead: true }` + komunikat na czacie) oraz `ClientPacket::PlayerRespawn` (`is_dead = false`, `dimension = Overworld`, łóżko jeśli nadal jest `BlockId::Bed` lub `spawn_pos`, `Teleport` + broadcast `PlayerState { is_dead: false }` + nowa pozycja).
+- [x] Zablokować na serwerze ruch/akcje/ataki od martwego gracza oraz `AttackPlayer` wymierzone w martwego gracza; uwzględnić `is_dead` w `existing_positions` dla late-joinerów; przy reconnect z `health <= 0.0` bezpiecznie przywrócić HP na spawnie.
+- [x] Ukryć `RemotePlayer` gdy `rp.is_dead || rp.dimension != active_dimension` we wszystkich miejscach:
   - `src/app/gameplay/render_scene.rs` (Software 3D + `direct_gpu_3d` nametag),
   - `src/platform/vita/gxm/render_dynamic.rs`,
   - `src/platform/web/webgl/passes.rs`,
   - `src/app/multiplayer/session.rs` (`raycast_remote_player`),
   - `src/app/gameplay/vitals.rs` (kolizja player-to-player).
-- [ ] Zespawnować `spawn_mob_death_poof(rp.pos)` przy przejściu `is_dead: false -> true`.
-- [ ] Poprawić `src/app/menus/overlays.rs`: zachować `server_spawn_pos` osobno od `world.player_position`; „Respawn” wysyła `PlayerRespawn`; „Title Screen”/ESC w MP rozłącza sesję sieciową bez nadpisywania lokalnego slotu zapisu.
+- [x] Zespawnować `spawn_mob_death_poof(rp.pos)` przy przejściu `is_dead: false -> true`.
+- [x] Poprawić `src/app/menus/overlays.rs`: zachować `server_spawn_pos` osobno od `world.player_position`; „Respawn” wysyła `PlayerRespawn`; „Title Screen”/ESC w MP rozłącza sesję sieciową bez nadpisywania lokalnego slotu zapisu.
 
 ### Faza 5: Pełna symulacja świata, mobów, itemów i strzał w `ServerCore` (Błąd #5 + usunięcie `mob_authority_id`)
 - [ ] Utworzyć `src/features/server/simulation.rs`: przenieść `advance_time`, `simulate_materials`, `tick_farming`, `update_primed_tnts` + eksplozje, `update_ruststone`, `update_furnaces`, `update_weather` + pioruny, oraz autorytatywną obsługę skrzyń/pieców/drzwi/dźwigni/przycisków/łóżek do `ServerCore::tick(dt)`.
@@ -192,6 +192,7 @@ Zatwierdzono domyślne ustawienia planu:
 
 ## Dziennik postępu (aktualizowany na bieżąco przez model)
 
+- **2026-12-02 (Faza 4):** Utworzono `src/features/server/player_state.rs` (idempotentna obsługa `PlayerDeath` z komunikatem i `PlayerState`, respawn w Overworld z łóżkiem lub `spawn_pos`, testy jednostkowe), dodano blokady akcji/ruchu/PvP dla martwych graczy oraz recovery przy reconnect z `health <= 0.0` (`chunk_stream.rs`, `net/server/{client_io.rs,runner.rs,dispatch.rs}`). Po stronie klienta dodano obsługę `PlayerState`/`send_player_respawn` (`net/client/{state.rs,recv.rs}`), ukryto martwych i międzywymiarowych graczy we wszystkich 7 ścieżkach (`render_scene.rs`, `vita/gxm/render_dynamic.rs`, `web/webgl/passes.rs`, `session.rs`, `vitals.rs`, `simulation.rs`), dodano poof przy śmierci (`net_sync.rs`), zachowano `server_spawn_pos` i naprawiono ekran śmierci w MP (`app/{mod.rs,init.rs}`, `multiplayer/menu.rs`, `menus/overlays.rs`) oraz dodano test E2E `player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn` (`tests_d.rs`). Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**327 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 5**.
 - **2026-12-02 (Faza 3):** Dodano autorytatywną obsługę portali w `src/features/server/{portals.rs,portal_build.rs,portal_tests.rs}` (1:8 linking, spirala kolizji, budowa bezpiecznej platformy/ramki w docelowym wymiarze, niszczenie sparowanego portalu po wykopaniu `Obsidian`), persystencję `portals.dat` (`RCPRT1`) w `persistence.rs`, pre-streaming chunków `other_dim` (promień 3 w zasięgu `<= 48` bloków) w `chunk_stream.rs`, synchronizację `PortalSync`/`PortalAdded`/`PortalRemoved` i wymiarów przy logowaniu/`Teleport`/ruchu/kopaniu (`net/server/{client_io.rs,dispatch.rs}`, `net/client/`, `app/gameplay/{world_interact.rs,movement.rs,net_sync.rs,render_scene.rs}`, `app/multiplayer/session.rs`) oraz test E2E `net/server/tests_d.rs`. Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**325 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 4**.
 - **2026-12-02 (Faza 2):** Dodano wspólny kodek kompresji chunków `encode_chunk_payload`/`decode_chunk_payload` (`world/chunk.rs`), tryb klienta `World::new_client` (`world/{world_state.rs,streaming.rs,blocks_access.rs}`), warstwę persystencji i magazynu świata serwera `src/features/server/{persistence.rs,world_store.rs,chunk_stream.rs}` (183–323 LOC/plik), usunięto `seed` i `modified_blocks` z `ServerPacket::LoginSuccess`, podpięto streaming chunków i walidację zasięgu `BlockChange` w `net/server/`, `net/client/` oraz `app/` (z wstrzymaniem grawitacji/void damage do nadejścia chunka pod stopami). Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**322 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 3**.
 - **2026-12-02 (Faza 1):** Utworzono `src/features/server/{mod.rs,permissions.rs,core.rs,command_parse.rs,commands.rs,commands_admin.rs,commands_effects.rs}` (13–294 LOC/plik, zero `#[cfg]`, zero TCP), rozszerzono `ServerConfig` (`server.properties`), podpięto `ServerCore` do `src/features/net/server/{client_io.rs,runner.rs,dispatch.rs}` (usunięto `commands_console.rs`) oraz wdrożono blokadę Creative/Fly i obsługę `PlayerPermissions`/`GrantItem`/`PlayerCommandEffect`/`WeatherSync` po stronie klienta (`net/client/`, `app/gameplay/{movement.rs,chat_shortcuts.rs,net_sync.rs}`, `app/menus/pause.rs`, `app/multiplayer/`). Zaktualizowano mapę `src/` w `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**318 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 2**.

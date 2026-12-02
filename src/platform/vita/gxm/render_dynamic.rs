@@ -96,7 +96,11 @@ impl GxmRenderer {
             );
         }
         if let Some(rps) = input.remote_players {
+            let active_dim = input.world.active_dimension.to_u8();
             for rp in rps.values() {
+                if rp.is_dead || rp.dimension != active_dim {
+                    continue;
+                }
                 append_remote_player(&mut batch, rp, input.camera.position, input.daylight, input.brightness);
             }
         }
