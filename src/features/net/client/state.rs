@@ -94,6 +94,24 @@ pub enum NetworkEvent {
     PlayerDataLoaded {
         data: Option<PlayerData>,
     },
+    PermissionsChanged {
+        gamemode: u8,
+        permission_level: u8,
+        allow_fly: bool,
+    },
+    GrantItem {
+        block: u8,
+        count: u8,
+        durability: u16,
+    },
+    CommandEffect {
+        effect: u8,
+        amplifier: u8,
+        duration: f32,
+    },
+    WeatherSync {
+        weather: WeatherSnapshot,
+    },
 }
 
 pub struct NetworkClient {

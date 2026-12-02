@@ -1,0 +1,294 @@
+//! Komendy administracyjne i rozgrywki `ServerCore` (`gamemode`, `fly`, `give`, `op`, `deop`, `kick`, `perms`).
+
+use crate::features::net::protocol::ServerPacket;
+use crate::features::ui::chat::parse_block_id;
+
+use super::core::{ServerCore, ServerOutgoing};
+use super::permissions::{gamemode_name, parse_gamemode, PermissionLevel};
+
+pub(super) fn cmd_perms(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
+    let info = if let Some(name) = args.first().copied() {
+        if let Some(pid) = core.find_player_id_by_name(name) {
+            let p = &core.players[&pid];
+            format!(
+                "{}: level={} ({}), gamemode={}, allow_fly={}",
+                p.nickname,
+                p.permission_level.to_u8(),
+                p.permission_level.name(),
+                gamemode_name(p.gamemode),
+                p.allow_fly
+            )
+        } else {
+            let lvl = core.ops.level_for(name);
+            format!("{name} (offline): level={} ({})", lvl.to_u8(), lvl.name())
+        }
+    } else if let Some(sid) = sender_id {
+        let Some(p) = core.players.get(&sid) else {
+            return;
+        };
+        format!(
+            "{}: level={} ({}), gamemode={}, allow_fly={}",
+            p.nickname,
+            p.permission_level.to_u8(),
+            p.permission_level.name(),
+            gamemode_name(p.gamemode),
+            p.allow_fly
+        )
+    } else {
+        "Console: level=4 (Owner)".to_string()
+    };
+    core.send_system(sender_id, info);
+}
+
+pub(super) fn cmd_gamemode(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
+    let Some(gm) = args.first().and_then(|s| parse_gamemode(s)) else {
+        core.send_system(sender_id, "Usage: /gamemode <survival|creative> [player]");
+        return;
+    };
+    let target_id = match args.get(1) {
+        Some(name) => match core.find_player_id_by_name(name) {
+            Some(id) => id,
+            None => {
+                core.send_system(sender_id, format!("Player '{name}' not found"));
+                return;
+            }
+        },
+        None => match sender_id {
+            Some(id) => id,
+            None => {
+                core.send_system(sender_id, "Usage: gamemode <survival|creative> <player>");
+                return;
+            }
+        },
+    };
+    let target_nick = {
+        let Some(p) = core.players.get_mut(&target_id) else {
+            return;
+        };
+        p.gamemode = gm;
+        p.allow_fly = gm == 1;
+        p.nickname.clone()
+    };
+    core.send_permissions(target_id);
+    let label = gamemode_name(gm);
+    core.send_system(Some(target_id), format!("Your game mode has been set to {label} Mode"));
+    if sender_id != Some(target_id) {
+        core.send_system(sender_id, format!("Set {target_nick}'s game mode to {label} Mode"));
+    }
+}
+
+pub(super) fn cmd_fly(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
+    let (target_id, explicit_state) = match args {
+        [] => match sender_id {
+            Some(id) => (id, None),
+            None => {
+                core.send_system(sender_id, "Usage: fly <player> [on|off]");
+                return;
+            }
+        },
+        [first] => {
+            if let Some(b) = parse_bool_toggle(first) {
+                match sender_id {
+                    Some(id) => (id, Some(b)),
+                    None => {
+                        core.send_system(sender_id, "Usage: fly <player> [on|off]");
+                        return;
+                    }
+                }
+            } else if let Some(id) = core.find_player_id_by_name(first) {
+                (id, None)
+            } else {
+                core.send_system(sender_id, format!("Player '{first}' not found"));
+                return;
+            }
+        }
+        [name, state, ..] => {
+            let Some(id) = core.find_player_id_by_name(name) else {
+                core.send_system(sender_id, format!("Player '{name}' not found"));
+                return;
+            };
+            let Some(b) = parse_bool_toggle(state) else {
+                core.send_system(sender_id, "Usage: /fly [player] [on|off]");
+                return;
+            };
+            (id, Some(b))
+        }
+    };
+
+    let (enabled, target_nick) = {
+        let Some(p) = core.players.get_mut(&target_id) else {
+            return;
+        };
+        p.allow_fly = explicit_state.unwrap_or(!p.allow_fly);
+        (p.allow_fly, p.nickname.clone())
+    };
+    core.send_permissions(target_id);
+    let status = if enabled { "ENABLED" } else { "DISABLED" };
+    core.send_system(Some(target_id), format!("Flight mode: {status}"));
+    if sender_id != Some(target_id) {
+        core.send_system(sender_id, format!("Flight mode for {target_nick}: {status}"));
+    }
+}
+
+fn parse_bool_toggle(s: &str) -> Option<bool> {
+    match s.to_ascii_lowercase().as_str() {
+        "on" | "true" | "enable" | "1" => Some(true),
+        "off" | "false" | "disable" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+pub(super) fn cmd_give(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
+    if args.is_empty() {
+        core.send_system(sender_id, "Usage: /give [player] <item> [count]");
+        return;
+    }
+    let (target_id, item_arg, count_arg) = if let Some(pid) = core.find_player_id_by_name(args[0]) {
+        if args.len() < 2 {
+            core.send_system(sender_id, "Usage: /give <player> <item> [count]");
+            return;
+        }
+        (pid, args[1], args.get(2).copied())
+    } else {
+        match sender_id {
+            Some(sid) => (sid, args[0], args.get(1).copied()),
+            None => {
+                core.send_system(sender_id, format!("Player '{}' not found", args[0]));
+                return;
+            }
+        }
+    };
+
+    let Some(block) = parse_block_id(item_arg) else {
+        core.send_system(sender_id, format!("Unknown item: '{item_arg}'"));
+        return;
+    };
+    let count = count_arg
+        .and_then(|c| c.parse::<u8>().ok())
+        .unwrap_or(1)
+        .clamp(1, 64);
+    let target_nick = core
+        .players
+        .get(&target_id)
+        .map(|p| p.nickname.clone())
+        .unwrap_or_default();
+
+    core.emit(ServerOutgoing::ToPlayer(
+        target_id,
+        ServerPacket::GrantItem {
+            block: block.to_u8(),
+            count,
+            durability: block.max_durability(),
+        },
+    ));
+    core.send_system(
+        sender_id,
+        format!("Gave {} [{}] to {}", count, block.name(), target_nick),
+    );
+}
+
+pub(super) fn cmd_kick(
+    core: &mut ServerCore,
+    sender_id: Option<u32>,
+    caller_level: PermissionLevel,
+    caller_name: &str,
+    args: &[&str],
+) {
+    let Some(&target_name) = args.first() else {
+        core.send_system(sender_id, "Usage: /kick <player> [reason]");
+        return;
+    };
+    let Some(target_id) = core.find_player_id_by_name(target_name) else {
+        core.send_system(sender_id, format!("Player '{target_name}' not found"));
+        return;
+    };
+    let target = &core.players[&target_id];
+    if target.is_host || target.permission_level > caller_level {
+        core.send_system(sender_id, "You cannot kick a higher-privileged player or host.");
+        return;
+    }
+    let reason = if args.len() > 1 {
+        args[1..].join(" ")
+    } else {
+        format!("Kicked by {caller_name}")
+    };
+    let nick = target.nickname.clone();
+    core.emit(ServerOutgoing::Kick {
+        player_id: target_id,
+        reason: reason.clone(),
+    });
+    core.send_system(sender_id, format!("Kicked {nick}: {reason}"));
+}
+
+pub(super) fn cmd_op_deop(
+    core: &mut ServerCore,
+    sender_id: Option<u32>,
+    caller_level: PermissionLevel,
+    grant: bool,
+    args: &[&str],
+) {
+    let Some(&target) = args.first() else {
+        let name = if grant { "op" } else { "deop" };
+        core.send_system(sender_id, format!("Usage: /{name} <player>{}", if grant { " [level]" } else { "" }));
+        return;
+    };
+    let online = core.find_player_id_by_name(target).map(|id| {
+        let p = &core.players[&id];
+        (id, p.nickname.clone(), p.is_host, p.permission_level)
+    });
+    if !grant && online.as_ref().is_some_and(|(_, _, is_host, _)| *is_host) {
+        core.send_system(sender_id, "The host cannot be de-opped.");
+        return;
+    }
+    if let Some((_, _, _, cur_lvl)) = &online {
+        if *cur_lvl > caller_level {
+            core.send_system(sender_id, "You cannot modify a higher-privileged operator.");
+            return;
+        }
+    }
+    let display_name = online
+        .as_ref()
+        .map(|(_, n, _, _)| n.clone())
+        .unwrap_or_else(|| target.to_string());
+
+    let changed = if grant {
+        let req_level = match args.get(1) {
+            Some(raw) => match raw.parse::<u8>() {
+                Ok(v) if (1..=4).contains(&v) => Some(PermissionLevel::from_u8(v).min(caller_level)),
+                _ => {
+                    core.send_system(sender_id, "Op level must be 1..=4.");
+                    return;
+                }
+            },
+            None => Some(core.config.op_permission_level.min(caller_level).max(PermissionLevel::Moderator)),
+        };
+        core.ops.grant_op(&display_name, req_level)
+    } else {
+        core.ops.revoke_op(&display_name)
+    };
+
+    if let Some((pid, _, _, _)) = online {
+        let new_level = core.ops.level_for(&display_name);
+        if let Some(p) = core.players.get_mut(&pid) {
+            p.permission_level = new_level;
+            if !grant && p.gamemode != 1 {
+                p.allow_fly = false;
+            }
+        }
+        core.send_permissions(pid);
+        if changed {
+            core.send_system(
+                Some(pid),
+                if grant { "You are now an operator" } else { "You are no longer an operator" },
+            );
+        }
+    }
+
+    let msg = match (changed, grant) {
+        (true, true) => format!("Made {display_name} operator status"),
+        (true, false) => format!("Removed {display_name} operator status"),
+        (false, true) => "Nothing changed. That player already has that operator level".to_string(),
+        (false, false) => "Nothing changed. That player is not an operator".to_string(),
+    };
+    core.send_system(sender_id, msg);
+}

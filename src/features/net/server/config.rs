@@ -1,6 +1,6 @@
 //! Konfiguracja serwera (`server.properties`), bindowanie gniazda TCP oraz zapis/odczyt `playerdata` i `ops.txt`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::Instant;
@@ -76,9 +76,16 @@ pub struct ServerConfig {
     pub max_players: usize,
     pub pvp: bool,
     pub gamemode: String,
+    pub force_gamemode: bool,
+    pub op_permission_level: u8,
+    pub allow_spawn_command: bool,
     pub difficulty: String,
     pub view_distance: u32,
     pub spawn_pos: (f32, f32, f32),
+    pub level_name: String,
+    pub auto_save_interval_secs: u64,
+    pub skeleton_arrows_pickup: bool,
+    pub arrow_despawn_seconds: f32,
     pub logs_dir: String,
     pub max_log_size_mb: u64,
     pub relay_address: Option<String>,
@@ -94,9 +101,16 @@ impl Default for ServerConfig {
             max_players: 20,
             pvp: true,
             gamemode: "survival".to_string(),
+            force_gamemode: false,
+            op_permission_level: 4,
+            allow_spawn_command: false,
             difficulty: "normal".to_string(),
             view_distance: 8,
             spawn_pos: (8.5, 65.0, 8.5),
+            level_name: "world".to_string(),
+            auto_save_interval_secs: 60,
+            skeleton_arrows_pickup: true,
+            arrow_despawn_seconds: 30.0,
             logs_dir: "logs".to_string(),
             max_log_size_mb: 20,
             relay_address: None,
@@ -153,6 +167,15 @@ impl ServerConfig {
                             }
                             "pvp" => cfg.pvp = val.eq_ignore_ascii_case("true"),
                             "gamemode" => cfg.gamemode = val.to_string(),
+                            "force-gamemode" => cfg.force_gamemode = val.eq_ignore_ascii_case("true"),
+                            "op-permission-level" => {
+                                if let Ok(lvl) = val.parse::<u8>() {
+                                    cfg.op_permission_level = lvl.clamp(1, 4);
+                                }
+                            }
+                            "allow-spawn-command" => {
+                                cfg.allow_spawn_command = val.eq_ignore_ascii_case("true");
+                            }
                             "difficulty" => cfg.difficulty = val.to_string(),
                             "view-distance" => {
                                 if let Ok(vd) = val.parse::<u32>() {
@@ -172,6 +195,26 @@ impl ServerConfig {
                             "spawn-z" => {
                                 if let Ok(z) = val.parse::<f32>() {
                                     cfg.spawn_pos.2 = z;
+                                }
+                            }
+                            "level-name" => {
+                                if !val.is_empty() {
+                                    cfg.level_name = val.to_string();
+                                }
+                            }
+                            "auto-save-interval-secs" => {
+                                if let Ok(s) = val.parse::<u64>() {
+                                    cfg.auto_save_interval_secs = s.max(5);
+                                }
+                            }
+                            "skeleton-arrows-pickup" => {
+                                cfg.skeleton_arrows_pickup = val.eq_ignore_ascii_case("true");
+                            }
+                            "arrow-despawn-seconds" => {
+                                if let Ok(s) = val.parse::<f32>() {
+                                    if s.is_finite() && s >= 1.0 {
+                                        cfg.arrow_despawn_seconds = s;
+                                    }
                                 }
                             }
                             "logs-dir" => cfg.logs_dir = val.to_string(),
@@ -205,11 +248,18 @@ impl ServerConfig {
              max-players={}\n\
              pvp={}\n\
              gamemode={}\n\
+             force-gamemode={}\n\
+             op-permission-level={}\n\
+             allow-spawn-command={}\n\
              difficulty={}\n\
              view-distance={}\n\
              spawn-x={:.1}\n\
              spawn-y={:.1}\n\
              spawn-z={:.1}\n\
+             level-name={}\n\
+             auto-save-interval-secs={}\n\
+             skeleton-arrows-pickup={}\n\
+             arrow-despawn-seconds={:.1}\n\
              logs-dir={}\n\
              max-log-size-mb={}\n",
             default_cfg.server_port,
@@ -218,17 +268,45 @@ impl ServerConfig {
             default_cfg.max_players,
             default_cfg.pvp,
             default_cfg.gamemode,
+            default_cfg.force_gamemode,
+            default_cfg.op_permission_level,
+            default_cfg.allow_spawn_command,
             default_cfg.difficulty,
             default_cfg.view_distance,
             default_cfg.spawn_pos.0,
             default_cfg.spawn_pos.1,
             default_cfg.spawn_pos.2,
+            default_cfg.level_name,
+            default_cfg.auto_save_interval_secs,
+            default_cfg.skeleton_arrows_pickup,
+            default_cfg.arrow_despawn_seconds,
             default_cfg.logs_dir,
             default_cfg.max_log_size_mb,
         );
         let _ = std::fs::write(path, props);
         crate::server_info!("[SERVER] Created default configuration file at '{}'", path);
         default_cfg
+    }
+
+    pub fn to_core_config(&self) -> crate::features::server::ServerCoreConfig {
+        use crate::features::server::{parse_gamemode, PermissionLevel, ServerCoreConfig};
+        ServerCoreConfig {
+            level_seed: self.level_seed,
+            motd: self.motd.clone(),
+            max_players: self.max_players,
+            pvp: self.pvp,
+            default_gamemode: parse_gamemode(&self.gamemode).unwrap_or(0),
+            force_gamemode: self.force_gamemode,
+            op_permission_level: PermissionLevel::from_u8(self.op_permission_level.clamp(1, 4)),
+            allow_spawn_command: self.allow_spawn_command,
+            difficulty: self.difficulty.clone(),
+            view_distance: self.view_distance.clamp(2, 32) as u8,
+            spawn_pos: self.spawn_pos,
+            level_name: self.level_name.clone(),
+            auto_save_interval_secs: self.auto_save_interval_secs,
+            skeleton_arrows_pickup: self.skeleton_arrows_pickup,
+            arrow_despawn_seconds: self.arrow_despawn_seconds,
+        }
     }
 }
 
@@ -379,54 +457,4 @@ pub(super) fn kick_client(
         let _ = other.send_packet(&chat_packet);
     }
     Some(nickname)
-}
-
-const OPS_FILE: &str = "ops.txt";
-
-pub(super) fn load_ops(persist_to_disk: bool) -> HashSet<String> {
-    if !persist_to_disk {
-        return Default::default();
-    }
-    std::fs::read_to_string(OPS_FILE)
-        .map(|text| {
-            text.lines()
-                .map(|line| line.trim().to_lowercase())
-                .filter(|line| !line.is_empty() && !line.starts_with('#'))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-pub(super) fn save_ops(ops: &HashSet<String>, persist_to_disk: bool) {
-    if !persist_to_disk {
-        return;
-    }
-    let mut names: Vec<&String> = ops.iter().collect();
-    names.sort();
-    let text = names
-        .iter()
-        .map(|n| n.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if let Err(error) = std::fs::write(OPS_FILE, text) {
-        crate::server_info!("[SERVER] Could not save {}: {}", OPS_FILE, error);
-    }
-}
-
-pub(super) fn set_op(
-    ops: &mut HashSet<String>,
-    name: &str,
-    grant: bool,
-    persist_to_disk: bool,
-) -> bool {
-    let key = name.to_lowercase();
-    let changed = if grant {
-        ops.insert(key)
-    } else {
-        ops.remove(&key)
-    };
-    if changed {
-        save_ops(ops, persist_to_disk);
-    }
-    changed
 }

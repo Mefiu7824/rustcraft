@@ -141,6 +141,8 @@ pub struct RustCraftApp {
     pub(crate) pending_network_events: Vec<NetworkEvent>,
     pub is_multiplayer: bool,
     pub is_hosting_multiplayer: bool,
+    pub permission_level: u8,
+    pub allow_fly: bool,
     pub death_message_sent: bool,
     pub multiplayer_invite: Option<String>,
     pub embedded_server: Option<EmbeddedServer>,

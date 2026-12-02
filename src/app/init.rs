@@ -286,6 +286,8 @@ impl RustCraftApp {
             pending_network_events: Vec::new(),
             is_multiplayer: false,
             is_hosting_multiplayer: false,
+            permission_level: 4,
+            allow_fly: false,
             death_message_sent: false,
             multiplayer_invite: None,
             embedded_server: None,

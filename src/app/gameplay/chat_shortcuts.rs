@@ -79,51 +79,51 @@ impl RustCraftApp {
                     }
                     crate::gameplay::chat::ChatAction::Execute(text) => {
                         out.request_capture_mouse = true;
-                        let command_parts: Vec<&str> = text.split_whitespace().collect();
-                        let tp_to_player = command_parts.len() == 2
-                            && matches!(
-                                command_parts[0].to_ascii_lowercase().as_str(),
-                                "/tp" | "/teleport"
-                            );
-                        let kick_player = command_parts.len() >= 2
-                            && command_parts[0].eq_ignore_ascii_case("/kick");
-                        let time_command = command_parts
-                            .first()
-                            .is_some_and(|command| command.eq_ignore_ascii_case("/time"));
-                        let tps_command = command_parts
-                            .first()
-                            .is_some_and(|command| command.eq_ignore_ascii_case("/tps"));
-                        if kick_player && !self.is_hosting_multiplayer {
-                            self.chat
-                                .add_info("Only the multiplayer host can kick players.");
-                        } else if (tp_to_player || kick_player || time_command || tps_command)
-                            && self.net_client.is_some()
-                        {
-                            if let Some(client) = &mut self.net_client {
-                                client.send_chat(&text);
-                            }
-                        } else if text.starts_with('/') {
-                            crate::log_info!("COMMAND", "Executing: {}", text);
-                            let mut chunks_reloaded = false;
-                            let mut ctx = crate::gameplay::chat::CommandContext {
-                                player: &mut self.player,
-                                camera: &mut self.camera,
-                                world: &mut self.world,
-                                mob_manager: &mut self.mob_manager,
-                                items: &mut self.items,
-                                particles: &mut self.particles,
-                                is_flying: &mut self.fly_mode,
-                                fly_velocity: &mut self.fly_velocity,
-                                horiz_velocity: &mut self.horiz_velocity,
-                                reload_chunks_requested: &mut chunks_reloaded,
-                            };
-                            self.chat.execute_command(&text, &mut ctx);
-                            if chunks_reloaded {
-                                self.renderer.clear_mesh_cache();
-                                crate::log_info!(
-                                    "WORLD",
-                                    "Cleared mesh cache following chunk reload command"
-                                );
+                        if text.starts_with('/') {
+                            let command_parts: Vec<&str> = text.split_whitespace().collect();
+                            let cmd_lower = command_parts
+                                .first()
+                                .map(|c| c.to_ascii_lowercase())
+                                .unwrap_or_default();
+                            let is_local_visual = cmd_lower == "/reloadchunks"
+                                || cmd_lower == "/debug"
+                                || cmd_lower == "/mobs"
+                                || cmd_lower == "/moblist"
+                                || cmd_lower == "/listmobs"
+                                || (cmd_lower == "/clear"
+                                    && command_parts
+                                        .get(1)
+                                        .is_some_and(|a| a.eq_ignore_ascii_case("chat")));
+                            if self.net_client.is_some() && !is_local_visual {
+                                if let Some(client) = &mut self.net_client {
+                                    client.send_chat(&text);
+                                }
+                            } else {
+                                crate::log_info!("COMMAND", "Executing: {}", text);
+                                let mut chunks_reloaded = false;
+                                let mut ctx = crate::gameplay::chat::CommandContext {
+                                    player: &mut self.player,
+                                    camera: &mut self.camera,
+                                    world: &mut self.world,
+                                    mob_manager: &mut self.mob_manager,
+                                    items: &mut self.items,
+                                    particles: &mut self.particles,
+                                    is_flying: &mut self.fly_mode,
+                                    fly_velocity: &mut self.fly_velocity,
+                                    horiz_velocity: &mut self.horiz_velocity,
+                                    reload_chunks_requested: &mut chunks_reloaded,
+                                };
+                                self.chat.execute_command(&text, &mut ctx);
+                                if cmd_lower == "/fly" {
+                                    self.allow_fly = self.fly_mode;
+                                }
+                                if chunks_reloaded {
+                                    self.renderer.clear_mesh_cache();
+                                    crate::log_info!(
+                                        "WORLD",
+                                        "Cleared mesh cache following chunk reload command"
+                                    );
+                                }
                             }
                         } else {
                             crate::log_info!("CHAT", "<{}> {}", self.settings.nickname, text);

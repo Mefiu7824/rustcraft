@@ -11,13 +11,13 @@ use crate::features::net::discovery::LanDiscoveryHost;
 use crate::features::net::protocol::*;
 use crate::features::net::server_log::{init_server_logger_with_max_size, shutdown_server_logger};
 use crate::features::player::RecipeBook;
+use crate::features::server::{OpsStore, PermissionLevel, ServerCore};
 
 use super::client_io::read_client_packets;
-use super::commands_chat::handle_in_game_command;
-use super::commands_console::handle_console_command;
 use super::config::{
-    bind_server_listener, load_ops, persist_client_player_data, ConnectedClient, ServerConfig,
+    bind_server_listener, persist_client_player_data, ConnectedClient, ServerConfig,
 };
+use super::dispatch::dispatch_core_outgoing;
 
 #[derive(Clone)]
 pub struct EmbeddedServerState {
@@ -198,8 +198,13 @@ fn run_server(
         .unwrap_or_default();
     let mut mob_authority_id = None;
     let mut embedded_host_id = None;
-    let persist_ops = !embedded;
-    let mut ops = load_ops(persist_ops);
+    let core_config = config.to_core_config();
+    let ops_store = if !embedded {
+        OpsStore::load_file("ops.txt", core_config.op_permission_level)
+    } else {
+        OpsStore::memory(PermissionLevel::Owner)
+    };
+    let mut core = ServerCore::new(core_config, ops_store);
     let mut mob_snapshot = embedded_state
         .as_ref()
         .map(|state| state.mobs.clone())
@@ -209,6 +214,7 @@ fn run_server(
     let mut time_of_day = embedded_state
         .as_ref()
         .map_or(120.0, |state| state.time_of_day);
+    core.time_of_day = time_of_day;
     let spawn_pos = config.spawn_pos;
 
     let mut recipe_book = RecipeBook::new();
@@ -330,6 +336,7 @@ fn run_server(
 
         let mut inputs = read_client_packets(
             &mut clients,
+            &mut core,
             &mut modified_blocks,
             &config,
             embedded,
@@ -444,23 +451,18 @@ fn run_server(
             }
         }
 
+        core.tps = current_tps;
+        core.mspt = current_mspt;
+        core.uptime_secs = start_time.elapsed().as_secs();
+        core.modified_block_count = modified_blocks.len();
+        core.time_of_day = time_of_day;
+
         for (sender_id, cmd_text) in inputs.in_game_commands {
-            handle_in_game_command(
-                &cmd_text,
-                sender_id,
-                embedded_host_id,
-                &mut ops,
-                persist_ops,
-                &mut clients,
-                &mut inputs.broadcast_packets,
-                &mut time_of_day,
-                &config,
-                current_tps,
-                current_mspt,
-            );
+            core.execute_command(Some(sender_id), &cmd_text);
         }
 
         for (id, reason) in inputs.disconnected_clients {
+            core.remove_player(id);
             if let Some(mut client) = clients.remove(&id) {
                 let _ = client.flush_outgoing();
                 let was_authenticated = client.authenticated;
@@ -506,6 +508,18 @@ fn run_server(
                     .push(ServerPacket::MobAuthority { id });
             }
         }
+
+        while let Ok(cmd_line) = cmd_rx.try_recv() {
+            core.execute_command(None, &cmd_line);
+        }
+        dispatch_core_outgoing(
+            &mut core,
+            &mut clients,
+            &mut inputs.broadcast_packets,
+            &mut time_of_day,
+            mob_authority_id,
+            &running,
+        );
 
         for packet in &inputs.broadcast_packets {
             for client in clients.values_mut() {
@@ -578,22 +592,6 @@ fn run_server(
                 let _ = client.send_packet(&time_sync);
                 let _ = client.send_packet(&list_packet);
             }
-        }
-
-        while let Ok(cmd_line) = cmd_rx.try_recv() {
-            handle_console_command(
-                &cmd_line,
-                &mut clients,
-                &mut modified_blocks,
-                &mut time_of_day,
-                &mut ops,
-                persist_ops,
-                seed,
-                current_tps,
-                current_mspt,
-                start_time.elapsed(),
-                &running,
-            );
         }
 
         lan_discovery.update(

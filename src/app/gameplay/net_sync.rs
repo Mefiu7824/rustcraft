@@ -133,6 +133,35 @@ impl RustCraftApp {
         }
     }
 
+    pub(super) fn apply_weather_snapshot(&mut self, weather: crate::net::protocol::WeatherSnapshot) {
+        self.world.weather.set_network_state(
+            match weather.current_type {
+                0 => crate::world::WeatherType::Clear,
+                1 => crate::world::WeatherType::Rain,
+                _ => crate::world::WeatherType::Thunder,
+            },
+            weather.timer,
+            weather.rain_strength,
+            weather.thunder_strength,
+            weather.lightning_timer,
+            weather.lightning_flash,
+            weather.rng_state,
+            weather
+                .active_lightning
+                .into_iter()
+                .map(|bolt| {
+                    let mut strike = crate::world::LightningStrike::new(
+                        Vec3::new(bolt.x, bolt.y, bolt.z),
+                        bolt.max_duration,
+                        bolt.seed,
+                    );
+                    strike.timer = bolt.timer;
+                    strike
+                })
+                .collect(),
+        );
+    }
+
     pub(super) fn apply_network_world_snapshot(&mut self, snapshot: crate::net::protocol::WorldSnapshot) {
         use crate::net::protocol::PlayerItemStack;
 
@@ -211,33 +240,7 @@ impl RustCraftApp {
                 entity
             })
             .collect();
-        let weather = snapshot.weather;
-        self.world.weather.set_network_state(
-            match weather.current_type {
-                0 => crate::world::WeatherType::Clear,
-                1 => crate::world::WeatherType::Rain,
-                _ => crate::world::WeatherType::Thunder,
-            },
-            weather.timer,
-            weather.rain_strength,
-            weather.thunder_strength,
-            weather.lightning_timer,
-            weather.lightning_flash,
-            weather.rng_state,
-            weather
-                .active_lightning
-                .into_iter()
-                .map(|bolt| {
-                    let mut strike = crate::world::LightningStrike::new(
-                        Vec3::new(bolt.x, bolt.y, bolt.z),
-                        bolt.max_duration,
-                        bolt.seed,
-                    );
-                    strike.timer = bolt.timer;
-                    strike
-                })
-                .collect(),
-        );
+        self.apply_weather_snapshot(snapshot.weather);
     }
 
     pub(super) fn sync_playing_network(&mut self, dt: f32, out: &mut AppOutput) {
@@ -245,6 +248,7 @@ impl RustCraftApp {
         let network_block_changes = self.world.take_network_changes().collect::<Vec<_>>();
         let mut received_player_data = None;
         let mut received_world_snapshot = None;
+        let mut received_weather_sync = None;
         let outgoing_world_snapshot = self
             .net_client
             .as_ref()
@@ -382,6 +386,70 @@ impl RustCraftApp {
                     crate::net::NetworkEvent::Disconnected { reason } => {
                         should_disconnect = Some(reason);
                     }
+                    crate::net::NetworkEvent::PermissionsChanged {
+                        gamemode,
+                        permission_level,
+                        allow_fly,
+                    } => {
+                        self.player.gamemode = if gamemode == 1 {
+                            crate::gameplay::player::GameMode::Creative
+                        } else {
+                            crate::gameplay::player::GameMode::Survival
+                        };
+                        self.permission_level = permission_level;
+                        self.allow_fly = allow_fly;
+                        if self.player.gamemode != crate::gameplay::player::GameMode::Creative
+                            && !allow_fly
+                        {
+                            self.fly_mode = false;
+                            self.fly_velocity = Vec3::zero();
+                        }
+                    }
+                    crate::net::NetworkEvent::GrantItem { block, count, .. } => {
+                        let block_id = BlockId::from_u8(block);
+                        if block_id != BlockId::Air && count > 0 {
+                            let leftover = self.player.inventory.add_item(block_id, count);
+                            if leftover > 0 {
+                                self.chat.add_error(format!(
+                                    "Inventory full! Could not receive {leftover} items."
+                                ));
+                            }
+                        }
+                    }
+                    crate::net::NetworkEvent::CommandEffect {
+                        effect,
+                        amplifier,
+                        duration,
+                    } => match effect {
+                        0 => {
+                            self.player.health = self.player.max_health;
+                            self.player.hunger = self.player.max_hunger;
+                            self.player.saturation = 20.0;
+                            self.player.air = self.player.max_air;
+                            self.player.fire_timer = 0.0;
+                        }
+                        1 => {
+                            self.player.health = 0.0;
+                        }
+                        2 => {
+                            self.player.inventory.hotbar = [None; 10];
+                            self.player.inventory.main = [None; 27];
+                            self.player.inventory.armor = [None; 4];
+                            self.player.inventory.offhand = None;
+                            self.player.inventory.held_item = None;
+                        }
+                        3 => {
+                            let dur = if duration < 0.0 { f32::INFINITY } else { duration };
+                            self.player.set_jump_boost(dur, amplifier);
+                        }
+                        4 => {
+                            self.player.clear_effects();
+                        }
+                        _ => {}
+                    },
+                    crate::net::NetworkEvent::WeatherSync { weather } => {
+                        received_weather_sync = Some(weather);
+                    }
                     _ => {}
                 }
             }
@@ -409,6 +477,9 @@ impl RustCraftApp {
         }
         if let Some(snapshot) = received_world_snapshot {
             self.apply_network_world_snapshot(snapshot);
+        }
+        if let Some(weather) = received_weather_sync {
+            self.apply_weather_snapshot(weather);
         }
         if self.is_multiplayer {
             if let Some(data) = received_player_data {

@@ -79,7 +79,7 @@ impl RustCraftApp {
 
         if !self.chat.is_open
             && self.controls.is_just_pressed(Action::Jump)
-            && self.player.gamemode == GameMode::Creative
+            && self.can_fly()
         {
             if self.jump_double_tap_timer > 0.0 {
                 self.fly_mode = !self.fly_mode;
@@ -100,20 +100,47 @@ impl RustCraftApp {
         }
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::ToggleFly) {
-            self.fly_mode = !self.fly_mode;
-            self.horiz_velocity = Vec3::zero();
-            self.fly_velocity = Vec3::zero();
-            crate::log_debug!("PLAYER", "Flight mode: {}", self.fly_mode);
+            if self.can_fly() {
+                self.fly_mode = !self.fly_mode;
+                self.horiz_velocity = Vec3::zero();
+                self.fly_velocity = Vec3::zero();
+                crate::log_debug!("PLAYER", "Flight mode: {}", self.fly_mode);
+            } else {
+                self.chat.add_info("Flight is disabled in Survival mode.");
+            }
         }
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::ToggleGamemode) {
-            self.player.gamemode = if self.player.gamemode == GameMode::Survival {
-                GameMode::Creative
+            if self.is_multiplayer {
+                if self.permission_level >= 2 {
+                    let target_cmd = if self.player.gamemode == GameMode::Survival {
+                        "/gamemode creative"
+                    } else {
+                        "/gamemode survival"
+                    };
+                    if let Some(client) = &mut self.net_client {
+                        client.send_chat(target_cmd);
+                    }
+                } else {
+                    self.chat
+                        .add_error("You do not have permission to change game mode.");
+                }
             } else {
-                self.fly_mode = false;
-                GameMode::Survival
-            };
-            crate::log_info!("PLAYER", "Gamemode changed to {:?}", self.player.gamemode);
+                self.player.gamemode = if self.player.gamemode == GameMode::Survival {
+                    GameMode::Creative
+                } else {
+                    if !self.allow_fly {
+                        self.fly_mode = false;
+                    }
+                    GameMode::Survival
+                };
+                crate::log_info!("PLAYER", "Gamemode changed to {:?}", self.player.gamemode);
+            }
+        }
+
+        if self.is_multiplayer && self.fly_mode && !self.can_fly() {
+            self.fly_mode = false;
+            self.fly_velocity = Vec3::zero();
         }
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::SwapOffhand) {

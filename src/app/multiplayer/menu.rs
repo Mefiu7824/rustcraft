@@ -231,6 +231,9 @@ impl RustCraftApp {
                         spawn_z,
                         time_of_day,
                         modified_blocks,
+                        gamemode,
+                        permission_level,
+                        allow_fly,
                         ..
                     } => {
                         connected_result = Some((
@@ -241,6 +244,9 @@ impl RustCraftApp {
                             spawn_z,
                             time_of_day,
                             modified_blocks,
+                            gamemode,
+                            permission_level,
+                            allow_fly,
                         ));
                     }
                     NetworkEvent::Disconnected { reason } => {
@@ -261,18 +267,37 @@ impl RustCraftApp {
                 ));
             }
 
-            if let Some((player_id, seed, spawn_x, spawn_y, spawn_z, time_of_day, modified_blocks)) =
-                connected_result
+            if let Some((
+                player_id,
+                seed,
+                spawn_x,
+                spawn_y,
+                spawn_z,
+                time_of_day,
+                modified_blocks,
+                gamemode,
+                permission_level,
+                allow_fly,
+            )) = connected_result
             {
                 crate::log_info!(
                     "NETWORK",
-                    "Connected! Assigned Player ID: {}, World Seed: {}, Spawn: ({:.1}, {:.1}, {:.1})",
+                    "Connected! Assigned Player ID: {}, World Seed: {}, Spawn: ({:.1}, {:.1}, {:.1}), Perm: {}, GM: {}",
                     player_id,
                     seed,
                     spawn_x,
                     spawn_y,
-                    spawn_z
+                    spawn_z,
+                    permission_level,
+                    gamemode
                 );
+                self.permission_level = permission_level;
+                self.allow_fly = allow_fly;
+                let server_mode = if gamemode == 1 {
+                    GameMode::Creative
+                } else {
+                    GameMode::Survival
+                };
                 if self.is_hosting_multiplayer {
                     self.world.time_of_day = time_of_day;
                 } else {
@@ -285,7 +310,11 @@ impl RustCraftApp {
                         self.world
                             .set_network_block(IVec3::new(bx, by, bz), BlockId::from_u8(blk));
                     }
-                    self.player.reset(GameMode::Survival);
+                    self.player.reset(server_mode);
+                    if !self.can_fly() {
+                        self.fly_mode = false;
+                        self.fly_velocity = Vec3::zero();
+                    }
                 }
                 match player_data_result {
                     Some(Some(data)) => self.apply_multiplayer_player_data(data),

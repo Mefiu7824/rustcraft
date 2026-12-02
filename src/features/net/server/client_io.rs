@@ -5,6 +5,7 @@ use std::io::Read;
 
 use crate::features::entities::MobKind;
 use crate::features::net::protocol::*;
+use crate::features::server::ServerCore;
 use crate::features::world::CHUNK_SIZE_Y;
 
 use super::config::{
@@ -26,6 +27,7 @@ pub(super) struct TickClientInputs {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn read_client_packets(
     clients: &mut HashMap<u32, ConnectedClient>,
+    core: &mut ServerCore,
     modified_blocks: &mut HashMap<(i32, i32, i32), u8>,
     config: &ServerConfig,
     embedded: bool,
@@ -233,11 +235,28 @@ pub(super) fn read_client_packets(
                             if mob_authority_id.is_none() {
                                 *mob_authority_id = Some(id);
                             }
+                            let is_host = embedded && *embedded_host_id == Some(id);
+                            let saved_gm = client.player_data.as_ref().map(|d| d.gamemode);
+                            let saved_dim = client.player_data.as_ref().map_or(0, |d| d.dimension);
+                            let sp = core.add_player(
+                                id,
+                                nickname.clone(),
+                                saved_gm,
+                                is_host,
+                                (client.x, client.y, client.z),
+                                saved_dim,
+                            );
+                            if let Some(ref mut data) = client.player_data {
+                                data.gamemode = sp.gamemode;
+                                data.dimension = sp.dimension;
+                            }
                             crate::server_info!(
-                                "[SERVER] Player '{}' (ID {}) logged in from {}",
+                                "[SERVER] Player '{}' (ID {}) logged in from {} (perm={}, gm={})",
                                 nickname,
                                 id,
-                                client.addr
+                                client.addr,
+                                sp.permission_level.to_u8(),
+                                sp.gamemode
                             );
 
                             let _ = client.send_packet(&ServerPacket::ModSync {
@@ -257,11 +276,11 @@ pub(super) fn read_client_packets(
                                 spawn_z: spawn_pos.2,
                                 time_of_day,
                                 modified_blocks: block_list,
-                                gamemode: 0,
-                                permission_level: 0,
-                                allow_fly: false,
-                                view_distance: config.view_distance.min(255) as u8,
-                                dimension: 0,
+                                gamemode: sp.gamemode,
+                                permission_level: sp.permission_level.to_u8(),
+                                allow_fly: sp.allow_fly,
+                                view_distance: config.view_distance.clamp(2, 32) as u8,
+                                dimension: sp.dimension,
                             };
                             let _ = client.send_packet(&login_success);
                             let mut players = existing_players.clone();
@@ -351,7 +370,19 @@ pub(super) fn read_client_packets(
                                 data.x = x;
                                 data.y = y;
                                 data.z = z;
+                                data.dimension = dimension;
                             }
+                            core.update_player_pos(
+                                id,
+                                x,
+                                y,
+                                z,
+                                yaw,
+                                pitch,
+                                is_sneaking,
+                                is_sprinting,
+                                dimension,
+                            );
                             out.player_pos_updates.push(PlayerPosUpdate {
                                 id,
                                 x,
@@ -423,6 +454,7 @@ pub(super) fn read_client_packets(
                                     .clamp(1, u32::MAX as u128)
                                     as u32;
                                 client.pending_ping_seq = None;
+                                core.set_player_ping(id, client.ping_ms);
                             }
                         }
                         Ok(ClientPacket::Disconnect { reason }) => {
@@ -477,7 +509,19 @@ pub(super) fn read_client_packets(
                                     .push((id, "Invalid mob spawn request".to_string()));
                                 break;
                             }
-                            out.pending_mob_spawns.push((id, kind, x, y, z));
+                            let held_block = client.player_data.as_ref().and_then(|d| {
+                                let slot = d.selected_hotbar_slot as usize;
+                                d.hotbar.get(slot).and_then(|s| s.map(|item| item.block))
+                            });
+                            if core.can_spawn_mob(id, kind, held_block) {
+                                out.pending_mob_spawns.push((id, kind, x, y, z));
+                            } else {
+                                let _ = client.send_packet(&ServerPacket::ChatMessage {
+                                    sender: "Server".to_string(),
+                                    text: "You do not have permission to spawn mobs.".to_string(),
+                                    is_system: true,
+                                });
+                            }
                         }
                         Ok(ClientPacket::MobSnapshot { mobs }) => {
                             if client.authenticated {
@@ -506,7 +550,7 @@ pub(super) fn read_client_packets(
                                 });
                             }
                         }
-                        Ok(ClientPacket::PlayerData { data }) => {
+                        Ok(ClientPacket::PlayerData { mut data }) => {
                             if !client.authenticated
                                 || ![data.x, data.y, data.z].iter().all(|value| value.is_finite())
                             {
@@ -514,6 +558,7 @@ pub(super) fn read_client_packets(
                                     .push((id, "Invalid player data".to_string()));
                                 break;
                             }
+                            data.gamemode = core.authoritative_gamemode(id);
                             client.x = data.x;
                             client.y = data.y;
                             client.z = data.z;

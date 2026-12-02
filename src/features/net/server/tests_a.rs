@@ -266,6 +266,40 @@ fn non_authority_mob_spawns_are_sent_to_the_mob_authority() {
 
     let spawn_pos = Vec3::new(9.0, 65.0, 8.5);
     guest.send_spawn_mob(MobKind::Zombie, spawn_pos);
+    let deny_deadline = Instant::now() + Duration::from_secs(2);
+    let mut spawn_denied = false;
+    while Instant::now() < deny_deadline && !spawn_denied {
+        assert!(
+            !authority
+                .update(0.05)
+                .into_iter()
+                .any(|e| matches!(e, NetworkEvent::MobSpawn { .. })),
+            "unauthorized survival guest must not trigger authoritative mob spawn"
+        );
+        spawn_denied |= guest.update(0.05).into_iter().any(|e| {
+            matches!(
+                e,
+                NetworkEvent::ChatMessage { text, is_system: true, .. }
+                    if text.contains("do not have permission to spawn mobs")
+            )
+        });
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(spawn_denied, "guest should be notified when spawn is denied");
+
+    authority.send_chat("/op SpawnGuest");
+    let op_deadline = Instant::now() + Duration::from_secs(2);
+    let mut got_op = false;
+    while Instant::now() < op_deadline && !got_op {
+        authority.update(0.05);
+        got_op |= guest.update(0.05).into_iter().any(|e| {
+            matches!(e, NetworkEvent::PermissionsChanged { permission_level, .. } if permission_level >= 2)
+        });
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(got_op, "guest should receive op permission update");
+
+    guest.send_spawn_mob(MobKind::Zombie, spawn_pos);
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut received = false;
     let mut replicated = false;

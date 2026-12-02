@@ -1,7 +1,7 @@
 # Plan refaktoru: Unified `ServerCore` (Singleplayer = Lokalny Serwer) + naprawa 5 błędów `rustcraft-server`
 
 > **Lokalizacja pliku:** `SERVER_REFACTOR_PLAN.md` (trwały plik w katalogu głównym repozytorium).  
-> **Status ogólny:** `W TOKU (ukończono Faza 0, następna: Faza 1)`.
+> **Status ogólny:** `W TOKU (ukończono Faza 1, następna: Faza 2)`.
 
 ---
 
@@ -23,7 +23,7 @@
 | Faza | Zakres | Status | Commit |
 |---|---|---|---|
 | **Faza 0** | Protokół v5 + `Chunk.biomes` + migracja `playerdata` (`v4 -> v5`) | `GOTOWE` | `(zacommitowane)` |
-| **Faza 1** | Szkielet `ServerCore` + System permisji i blokada Creative/Fly (**Błąd #1**) | `TODO` | — |
+| **Faza 1** | Szkielet `ServerCore` + System permisji i blokada Creative/Fly (**Błąd #1**) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 2** | `ServerWorld` + Chunk Streaming + Persystencja (**Błąd #4**) | `TODO` | — |
 | **Faza 3** | Portale i Wymiary w `ServerCore` (**Błąd #2**) | `TODO` | — |
 | **Faza 4** | Stan śmierci i Respawn w `ServerCore` (**Błąd #3**) | `TODO` | — |
@@ -112,15 +112,15 @@ flowchart TB
 - [x] Zaktualizować testy roundtrip w `src/features/net/protocol/tests.rs` oraz dodać test migracji `v4 -> v5` w `tests_a.rs` i zweryfikować `cargo test --lib` (312/312 OK).
 
 ### Faza 1: Szkielet `ServerCore` + System permisji i blokada Creative/Fly (Błąd #1)
-- [ ] Utworzyć `src/features/server/permissions.rs`: `PermissionLevel(0..=4)` (`0=Player`, `1=Moderator`, `2=GameMaster`, `3=Admin`, `4=Owner`), `OpsStore` kompatybilny z `ops.txt` (`nick` oraz `nick:level`), walidacja uprawnień komend.
-- [ ] Rozszerzyć `ServerConfig` (`server.properties`) o: `force-gamemode=false`, `op-permission-level=4`, `allow-spawn-command=false`, `level-name=world`, `auto-save-interval-secs=60`, `skeleton-arrows-pickup=true`, `arrow-despawn-seconds=30.0`.
-- [ ] Egzekwować autorytatywne `gamemode`, `permission_level`, `allow_fly` na serwerze (`ServerPlayer`); ignorować `data.gamemode` przysyłane przez klienta w `ClientPacket::PlayerData`; walidować `ClientPacket::SpawnMob`.
-- [ ] Utworzyć `src/features/server/commands.rs`: pełna obsługa komend czatu i konsoli (`/gamemode`, `/fly`, `/give`, `/tp`, `/time`, `/weather`, `/heal`, `/kill`, `/clear`, `/effect`, `/spawn`, `/spawnmob`, `/kick`, `/op`, `/deop`, `/perms`, `/seed`, `/list`, `/tell`, `/tps`, `/save-all`, `/help`), z natychmiastową wysyłką `PlayerPermissions`.
-- [ ] Klient (`src/app/gameplay/chat_shortcuts.rs`): w multiplayerze wszystkie komendy `/` (poza lokalno-wizualnymi `/reloadchunks`, `/clear chat`, `/debug`) wysyłać na serwer; usunąć błędny warunek `!self.is_hosting_multiplayer` przy `/kick`.
-- [ ] Klient (`src/app/gameplay/movement.rs` i `src/app/menus/pause.rs`):
+- [x] Utworzyć `src/features/server/permissions.rs`: `PermissionLevel(0..=4)` (`0=Player`, `1=Moderator`, `2=GameMaster`, `3=Admin`, `4=Owner`), `OpsStore` kompatybilny z `ops.txt` (`nick` oraz `nick:level`), walidacja uprawnień komend.
+- [x] Rozszerzyć `ServerConfig` (`server.properties`) o: `force-gamemode=false`, `op-permission-level=4`, `allow-spawn-command=false`, `level-name=world`, `auto-save-interval-secs=60`, `skeleton-arrows-pickup=true`, `arrow-despawn-seconds=30.0`.
+- [x] Egzekwować autorytatywne `gamemode`, `permission_level`, `allow_fly` na serwerze (`ServerPlayer`); ignorować `data.gamemode` przysyłane przez klienta w `ClientPacket::PlayerData`; walidować `ClientPacket::SpawnMob`.
+- [x] Utworzyć `src/features/server/{core.rs,command_parse.rs,commands.rs,commands_admin.rs,commands_effects.rs}`: pełna obsługa komend czatu i konsoli (`/gamemode`, `/fly`, `/give`, `/tp`, `/time`, `/weather`, `/heal`, `/kill`, `/clear`, `/effect`, `/spawn`, `/spawnmob`, `/kick`, `/op`, `/deop`, `/perms`, `/seed`, `/list`, `/tell`, `/tps`, `/save-all`, `/help`), z natychmiastową wysyłką `PlayerPermissions`.
+- [x] Klient (`src/app/gameplay/chat_shortcuts.rs`): w multiplayerze wszystkie komendy `/` (poza lokalno-wizualnymi `/reloadchunks`, `/clear chat`, `/debug`, `/mobs`) wysyłać na serwer; usunięty błędny warunek `!self.is_hosting_multiplayer` przy `/kick`.
+- [x] Klient (`src/app/gameplay/movement.rs` i `src/app/menus/pause.rs`):
   - `Action::ToggleGamemode`: przy `permission_level >= 2` wysyła `/gamemode ...` na serwer; przy `< 2` blokuje z komunikatem.
   - `Action::ToggleFly`, double-tap `Jump` i przycisk `Toggle Fly Mode` w Pause Menu: dozwolone wyłącznie gdy `gamemode == Creative || allow_fly`.
-- [ ] Klient (`net_sync.rs`, `multiplayer/menu.rs`, `net/client/`): obsłużyć `PlayerPermissions`, `GrantItem`, `PlayerCommandEffect` (wymusić `fly_mode = false` przy przejściu na `Survival` bez `allow_fly`).
+- [x] Klient (`net_sync.rs`, `multiplayer/menu.rs`, `net/client/`): obsłużyć `PlayerPermissions`, `GrantItem`, `PlayerCommandEffect`, `WeatherSync` (wymusić `fly_mode = false` przy przejściu na `Survival` bez `allow_fly`).
 
 ### Faza 2: `ServerWorld`, Chunk Streaming i Persystencja (Błąd #4)
 - [ ] Utworzyć `src/features/server/world_store.rs`: `ServerWorld` (Overworld + Rether `ServerChunk { chunk, dirty_disk, compressed_cache }`), pula wątków generacji (`worker_thread_count(2, 4, 1)` lub synchroniczny budżet na WASM).
@@ -192,4 +192,5 @@ Zatwierdzono domyślne ustawienia planu:
 
 ## Dziennik postępu (aktualizowany na bieżąco przez model)
 
+- **2026-12-02 (Faza 1):** Utworzono `src/features/server/{mod.rs,permissions.rs,core.rs,command_parse.rs,commands.rs,commands_admin.rs,commands_effects.rs}` (13–294 LOC/plik, zero `#[cfg]`, zero TCP), rozszerzono `ServerConfig` (`server.properties`), podpięto `ServerCore` do `src/features/net/server/{client_io.rs,runner.rs,dispatch.rs}` (usunięto `commands_console.rs`) oraz wdrożono blokadę Creative/Fly i obsługę `PlayerPermissions`/`GrantItem`/`PlayerCommandEffect`/`WeatherSync` po stronie klienta (`net/client/`, `app/gameplay/{movement.rs,chat_shortcuts.rs,net_sync.rs}`, `app/menus/pause.rs`, `app/multiplayer/`). Zaktualizowano mapę `src/` w `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**318 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 2**.
 - **2026-12-02 (Faza 0):** Wdrożono protokół binarny v5 (`src/features/net/protocol/{mod.rs,entries.rs,types.rs,codec.rs,snapshot_codec.rs,tests.rs}`), `Biome::to_u8`/`from_u8` oraz `Chunk.biomes` (`biome.rs`, `chunk.rs`, `gen/mod.rs`, `codec.rs`, `blocks_access.rs`, `streaming.rs`, `meshing/{types.rs,cache.rs}`, `vitals.rs`), migrację wsteczną `playerdata` `v4 -> v5` (`net/server/config.rs`) oraz zaktualizowano call-site'y i testy (`net/client/`, `net/server/`, `app/`, `entities/`). Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (312 passed), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Tymczasowo zachowano `seed`/`modified_blocks` w `LoginSuccess` (do Fazy 2) oraz pakiety `mob_authority` (do Fazy 5). Następny krok: **Faza 1**.

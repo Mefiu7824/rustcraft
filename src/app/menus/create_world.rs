@@ -253,6 +253,9 @@ impl RustCraftApp {
                 self.world = World::new_with_generator(self.seed, generator_type);
                 self.world.name = name;
                 self.world.gamemode = gamemode;
+                self.permission_level = 4;
+                self.allow_fly = gamemode == GameMode::Creative;
+                self.fly_mode = false;
                 self.camera = Camera::new(self.world.player_position);
                 self.mob_manager = MobManager::new();
                 self.state = GameState::Playing;

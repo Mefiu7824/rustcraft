@@ -276,11 +276,44 @@ impl NetworkClient {
                         crate::log_warn!("NETWORK", "Failed to reply to server ping: {}", error);
                     }
                 }
+                Ok(ServerPacket::PlayerPermissions {
+                    gamemode,
+                    permission_level,
+                    allow_fly,
+                }) => {
+                    events.push(NetworkEvent::PermissionsChanged {
+                        gamemode,
+                        permission_level,
+                        allow_fly,
+                    });
+                }
+                Ok(ServerPacket::GrantItem {
+                    block,
+                    count,
+                    durability,
+                }) => {
+                    events.push(NetworkEvent::GrantItem {
+                        block,
+                        count,
+                        durability,
+                    });
+                }
+                Ok(ServerPacket::PlayerCommandEffect {
+                    effect,
+                    amplifier,
+                    duration,
+                }) => {
+                    events.push(NetworkEvent::CommandEffect {
+                        effect,
+                        amplifier,
+                        duration,
+                    });
+                }
+                Ok(ServerPacket::WeatherSync { weather }) => {
+                    events.push(NetworkEvent::WeatherSync { weather });
+                }
                 Ok(
-                    ServerPacket::PlayerPermissions { .. }
-                    | ServerPacket::GrantItem { .. }
-                    | ServerPacket::PlayerCommandEffect { .. }
-                    | ServerPacket::ChunkData { .. }
+                    ServerPacket::ChunkData { .. }
                     | ServerPacket::ChunkUnload { .. }
                     | ServerPacket::PortalSync { .. }
                     | ServerPacket::PortalAdded { .. }
@@ -291,7 +324,6 @@ impl NetworkClient {
                     | ServerPacket::ItemSync { .. }
                     | ServerPacket::WorldEvent { .. }
                     | ServerPacket::ContainerSync { .. }
-                    | ServerPacket::WeatherSync { .. }
                     | ServerPacket::TntSync { .. },
                 ) => {}
                 Err(err) => {

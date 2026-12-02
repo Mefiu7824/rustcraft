@@ -1,0 +1,255 @@
+//! Ujednolicony dyspozytor komend czatu oraz konsoli dla `ServerCore`.
+
+use crate::features::net::protocol::{ServerPacket, WeatherSnapshot};
+
+use super::command_parse::{format_help_lines, parse_time_value};
+use super::commands_admin::{cmd_fly, cmd_gamemode, cmd_give, cmd_kick, cmd_op_deop, cmd_perms};
+use super::commands_effects::{cmd_player_effect, cmd_spawnmob, cmd_tp, teleport_player};
+use super::core::{ServerCore, ServerOutgoing};
+use super::permissions::{command_required_level, PermissionLevel};
+
+pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw_line: &str) {
+    let trimmed = raw_line.trim().trim_start_matches('/');
+    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+    if parts.is_empty() {
+        return;
+    }
+
+    let command = parts[0].to_ascii_lowercase();
+    let args = &parts[1..];
+    let (caller_level, caller_name) = match sender_id {
+        Some(id) => core
+            .players
+            .get(&id)
+            .map(|p| (p.permission_level, p.nickname.clone()))
+            .unwrap_or((PermissionLevel::Player, "Player".to_string())),
+        None => (PermissionLevel::Owner, "Console".to_string()),
+    };
+
+    let required = command_required_level(&command, args, core.config.allow_spawn_command);
+    if caller_level < required {
+        core.send_system(sender_id, "You do not have permission to use this command.");
+        return;
+    }
+
+    match command.as_str() {
+        "help" | "?" => {
+            for line in format_help_lines(caller_level, core.config.allow_spawn_command) {
+                core.send_system(sender_id, line);
+            }
+        }
+        "list" => {
+            if sender_id.is_some() {
+                let mut names: Vec<String> = core
+                    .players
+                    .values()
+                    .map(|p| format!("{} ({}ms)", p.nickname, p.ping_ms))
+                    .collect();
+                names.sort();
+                core.send_system(
+                    sender_id,
+                    format!(
+                        "Online ({}/{}): {}",
+                        core.players.len(),
+                        core.config.max_players,
+                        names.join(", ")
+                    ),
+                );
+            } else {
+                core.send_system(
+                    None,
+                    format!("Connected Players ({}/{}):", core.players.len(), core.config.max_players),
+                );
+                let lines: Vec<String> = core
+                    .players
+                    .values()
+                    .map(|p| {
+                        format!(
+                            "  - {} (ID: {}, Pos: ({:.1}, {:.1}, {:.1}), Dim: {}, GM: {}, Ping: {}ms)",
+                            p.nickname, p.id, p.x, p.y, p.z, p.dimension, p.gamemode, p.ping_ms
+                        )
+                    })
+                    .collect();
+                for line in lines {
+                    core.send_system(None, line);
+                }
+            }
+        }
+        "say" => {
+            if args.is_empty() {
+                core.send_system(sender_id, "Usage: /say <message>");
+            } else {
+                let msg = args.join(" ");
+                core.emit(ServerOutgoing::ConsoleLog(format!("[SERVER SAY] {msg}")));
+                core.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
+                    sender: "[Server]".to_string(),
+                    text: msg,
+                    is_system: true,
+                }));
+            }
+        }
+        "tell" | "w" | "msg" => {
+            if args.len() < 2 {
+                core.send_system(sender_id, "Usage: /tell <player> <message>");
+                return;
+            }
+            let whisper = args[1..].join(" ");
+            if let Some(target_id) = core.find_player_id_by_name(args[0]) {
+                let target_nick = core.players[&target_id].nickname.clone();
+                if Some(target_id) != sender_id {
+                    core.emit(ServerOutgoing::ToPlayer(
+                        target_id,
+                        ServerPacket::ChatMessage {
+                            sender: format!("{caller_name} -> you"),
+                            text: whisper.clone(),
+                            is_system: sender_id.is_none(),
+                        },
+                    ));
+                }
+                if sender_id.is_some() {
+                    core.emit(ServerOutgoing::ToPlayer(
+                        sender_id.unwrap(),
+                        ServerPacket::ChatMessage {
+                            sender: format!("you -> {target_nick}"),
+                            text: whisper,
+                            is_system: false,
+                        },
+                    ));
+                } else {
+                    core.send_system(None, format!("Whispered to {target_nick}: {whisper}"));
+                }
+            } else {
+                core.send_system(sender_id, format!("Player '{}' not found", args[0]));
+            }
+        }
+        "tps" => core.send_system(
+            sender_id,
+            format!("Server TPS: {:.1} / 20.0 | MSPT: {:.2} ms", core.tps, core.mspt),
+        ),
+        "status" => {
+            let secs = core.uptime_secs;
+            core.send_system(
+                sender_id,
+                format!(
+                    "Status: TPS {:.1} | Uptime {:02}:{:02}:{:02} | Players {}/{} | Modified Blocks {} | Time {:.1}s",
+                    core.tps,
+                    secs / 3600,
+                    (secs % 3600) / 60,
+                    secs % 60,
+                    core.players.len(),
+                    core.config.max_players,
+                    core.modified_block_count,
+                    core.time_of_day
+                ),
+            );
+        }
+        "seed" => core.send_system(sender_id, format!("World Seed: {}", core.config.level_seed)),
+        "perms" => cmd_perms(core, sender_id, args),
+        "gamemode" | "gm" => cmd_gamemode(core, sender_id, args),
+        "fly" => cmd_fly(core, sender_id, args),
+        "give" => cmd_give(core, sender_id, args),
+        "tp" | "teleport" => cmd_tp(core, sender_id, args),
+        "heal" | "kill" | "clear" | "effect" => cmd_player_effect(core, sender_id, &command, args),
+        "spawnmob" => cmd_spawnmob(core, sender_id, args),
+        "kick" => cmd_kick(core, sender_id, caller_level, &caller_name, args),
+        "op" => cmd_op_deop(core, sender_id, caller_level, true, args),
+        "deop" => cmd_op_deop(core, sender_id, caller_level, false, args),
+        "spawn" => {
+            let Some(sid) = sender_id else {
+                core.send_system(None, "spawn must be run by a player.");
+                return;
+            };
+            let (sx, sy, sz) = core.config.spawn_pos;
+            teleport_player(core, sid, sx, sy, sz, 0);
+            core.send_system(Some(sid), "Teleported to spawn point");
+        }
+        "time" => cmd_time(core, sender_id, &caller_name, args),
+        "weather" => cmd_weather(core, sender_id, args),
+        "save-all" => {
+            core.emit(ServerOutgoing::RequestSaveAll);
+            core.send_system(sender_id, "Saved player and world state.");
+        }
+        "stop" | "exit" | "quit" => {
+            core.send_system(sender_id, "Initiating server shutdown...");
+            core.emit(ServerOutgoing::RequestShutdown);
+        }
+        unknown => core.send_system(
+            sender_id,
+            format!("Unknown command: /{unknown}. Type /help for a list of commands."),
+        ),
+    }
+}
+
+fn cmd_time(core: &mut ServerCore, sender_id: Option<u32>, caller_name: &str, args: &[&str]) {
+    if args.first().is_some_and(|a| a.eq_ignore_ascii_case("query")) {
+        let ticks = (core.time_of_day / 480.0 * 24_000.0).round() as u32;
+        core.send_system(sender_id, format!("The time is {ticks} ticks"));
+        return;
+    }
+    let raw = match args {
+        [v] if !v.eq_ignore_ascii_case("set") => Some(*v),
+        [s, v] if s.eq_ignore_ascii_case("set") => Some(*v),
+        _ => None,
+    };
+    if let Some(value) = raw.and_then(parse_time_value) {
+        core.time_of_day = value;
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::TimeSync {
+            time_of_day: value,
+        }));
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
+            sender: "Server".to_string(),
+            text: format!(
+                "{caller_name} set the time to {:.0} ticks",
+                value / 480.0 * 24_000.0
+            ),
+            is_system: true,
+        }));
+    } else {
+        core.send_system(sender_id, "Usage: /time set <day|noon|night|midnight|number>");
+    }
+}
+
+fn cmd_weather(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
+    let sub = args.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+    if sub == "query" {
+        let name = match core.weather_type {
+            1 => "rain",
+            2 => "thunder",
+            _ => "clear",
+        };
+        core.send_system(
+            sender_id,
+            format!("The weather is currently {name} ({:.0}s remaining)", core.weather_timer),
+        );
+        return;
+    }
+    let dur = args.get(1).and_then(|s| s.parse::<f32>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+    let (wtype, default_dur, label) = match sub.as_str() {
+        "clear" => (0u8, 600.0, "clear"),
+        "rain" => (1u8, 360.0, "rain"),
+        "thunder" | "thunderstorm" => (2u8, 240.0, "thunder"),
+        _ => {
+            core.send_system(sender_id, "Usage: /weather <clear|rain|thunder|query> [duration]");
+            return;
+        }
+    };
+    let timer = dur.unwrap_or(default_dur);
+    core.weather_type = wtype;
+    core.weather_timer = timer;
+    let weather = WeatherSnapshot {
+        current_type: wtype,
+        timer,
+        rain_strength: if wtype == 0 { 0.0 } else { 1.0 },
+        thunder_strength: if wtype == 2 { 1.0 } else { 0.0 },
+        lightning_timer: 8.0,
+        lightning_flash: 0.0,
+        rng_state: 0,
+        active_lightning: Vec::new(),
+    };
+    core.emit(ServerOutgoing::Broadcast(ServerPacket::WeatherSync { weather }));
+    core.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
+        sender: "Server".to_string(),
+        text: format!("Weather set to {label} ({timer:.0}s)"),
+        is_system: true,
+    }));
+}

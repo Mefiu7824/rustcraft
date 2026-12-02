@@ -128,6 +128,8 @@ impl RustCraftApp {
         self.show_multiplayer_toast(format!("Disconnected: {reason}"), true);
         self.pending_network_events.clear();
         self.is_multiplayer = false;
+        self.permission_level = 4;
+        self.allow_fly = false;
         self.net_client = None;
         self.stop_host_multiplayer();
         self.state = GameState::MainMenu;
@@ -190,6 +192,10 @@ impl RustCraftApp {
             start_time_secs: crate::platform::system::monotonic_seconds(),
         };
         Ok(())
+    }
+
+    pub(crate) fn can_fly(&self) -> bool {
+        self.player.gamemode == GameMode::Creative || self.allow_fly
     }
 
     pub(crate) fn stop_host_multiplayer(&mut self) {

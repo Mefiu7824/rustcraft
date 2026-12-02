@@ -189,6 +189,9 @@ impl RustCraftApp {
                         Ok(loaded_world) => {
                             let pos = loaded_world.player_position;
                             self.player.gamemode = loaded_world.gamemode;
+                            self.permission_level = 4;
+                            self.allow_fly = loaded_world.gamemode == GameMode::Creative;
+                            self.fly_mode = false;
                             if let Some(ref saved) = loaded_world.saved_player {
                                 self.player.apply_saved_state(saved);
                             } else {

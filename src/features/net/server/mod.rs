@@ -3,8 +3,8 @@
 
 mod client_io;
 mod commands_chat;
-mod commands_console;
 mod config;
+mod dispatch;
 mod runner;
 #[cfg(test)]
 mod tests_a;

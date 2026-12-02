@@ -53,6 +53,9 @@ impl RustCraftApp {
                     self.load_achievements_for_slot(self.save_slot);
                     self.load_quests_for_slot(self.save_slot);
                     self.player.gamemode = loaded_world.gamemode;
+                    self.permission_level = 4;
+                    self.allow_fly = loaded_world.gamemode == crate::features::player::GameMode::Creative;
+                    self.fly_mode = false;
                     if let Some(ref saved) = loaded_world.saved_player {
                         self.player.apply_saved_state(saved);
                     } else {
@@ -179,9 +182,14 @@ impl RustCraftApp {
                     crate::log_info!("MENU", "Opened Settings from Pause Menu");
                 }
                 2 => {
-                    self.fly_mode = !self.fly_mode;
-                    self.vertical_velocity = 0.0;
-                    crate::log_info!("GAMEPLAY", "Toggled Fly Mode: {}", self.fly_mode);
+                    if self.can_fly() {
+                        self.fly_mode = !self.fly_mode;
+                        self.vertical_velocity = 0.0;
+                        crate::log_info!("GAMEPLAY", "Toggled Fly Mode: {}", self.fly_mode);
+                    } else {
+                        self.chat.add_info("Flight is disabled in Survival mode.");
+                        self.show_multiplayer_toast("Flight is disabled in Survival mode", true);
+                    }
                 }
                 3 => {
                     if self.is_hosting_multiplayer {
@@ -219,6 +227,8 @@ impl RustCraftApp {
                         }
                         self.net_client = None;
                         self.is_multiplayer = false;
+                        self.permission_level = 4;
+                        self.allow_fly = false;
                         self.stop_host_multiplayer();
                         self.pending_network_events.clear();
                     }
@@ -277,6 +287,8 @@ impl RustCraftApp {
                 }
                 self.net_client = None;
                 self.is_multiplayer = false;
+                self.permission_level = 4;
+                self.allow_fly = false;
                 self.stop_host_multiplayer();
                 self.pending_network_events.clear();
             }

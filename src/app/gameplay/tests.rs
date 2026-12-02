@@ -473,3 +473,35 @@ fn test_aquatic_update_mechanics() {
     let bobber = app.fishing_bobber.take().unwrap();
     assert!(bobber.in_water && bobber.bite_timer <= 0.0 && bobber.bite_window > 0.0);
 }
+
+#[test]
+fn multiplayer_survival_blocks_fly_and_gamemode_shortcuts() {
+    let mut app = RustCraftApp::new(160, 120, "software", 12345);
+    app.state = GameState::Playing;
+    app.is_multiplayer = true;
+    app.permission_level = 0;
+    app.allow_fly = false;
+    app.player.gamemode = GameMode::Survival;
+    app.fly_mode = false;
+
+    let mut input = InputState::default();
+    input.is_mouse_captured = true;
+
+    input.key_g = true;
+    let _ = app.update_and_render(0.016, &input);
+    assert!(!app.fly_mode, "ToggleFly must be blocked in Survival without allow_fly");
+
+    input.key_g = false;
+    input.keys_down.insert(crate::core::controls::KeyCode::F4);
+    let _ = app.update_and_render(0.016, &input);
+    assert_eq!(app.player.gamemode, GameMode::Survival, "ToggleGamemode must be blocked without perm >= 2");
+
+    input.keys_down.remove(&crate::core::controls::KeyCode::F4);
+    input.key_space = true;
+    let _ = app.update_and_render(0.016, &input);
+    input.key_space = false;
+    let _ = app.update_and_render(0.05, &input);
+    input.key_space = true;
+    let _ = app.update_and_render(0.016, &input);
+    assert!(!app.fly_mode, "Double-tap Jump must not enable flight in Survival");
+}

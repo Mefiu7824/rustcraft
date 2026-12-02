@@ -82,6 +82,7 @@ cargo test --lib platform::ota
   - `ui/` — `draw`, `widgets`, `hud`, `inventory/`, `minimap/`, `worldmap`, `chat/`, menus (`main_menu`, `pause`, `settings`, `saves`, `multiplayer`, `questbook`, `death`, `loading`, `overlay`).
   - `audio/` — procedural `synth/`, `mixer/`, `engine/`, `spatial`, `sound/` (WAV/OGG/Opus), `soundtrack/`.
   - `net/` — multiplayer `protocol/`, `client/`, `server/`, `relay/`, `discovery`, `server_log`, `websocket`.
+  - `server/` — authoritative `ServerCore`, permissions (`PermissionLevel 0..4`, `OpsStore`), unified commands.
   - `modding/` — custom blocks/items/recipes/commands, JSON parser, procedural mod texture synthesis.
   - `autotest/` — automated gameplay smoke-test runner & HUD overlay.
 - `src/app/` — top-level game loop & state machine (`init`, `frame`, `gamepad_ui`, `progress`, `types`, `helpers`, `profiler`, `gameplay/`, `containers/`, `multiplayer/`, `menus/`).

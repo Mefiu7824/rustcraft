@@ -380,3 +380,262 @@ fn test_server_config_parses_relay_bridge_fields() {
     );
     let _ = std::fs::remove_file(&config_path);
 }
+
+#[test]
+fn test_server_config_parses_faza1_properties() {
+    let default_cfg = ServerConfig::default();
+    assert!(!default_cfg.force_gamemode);
+    assert_eq!(default_cfg.op_permission_level, 4);
+    assert!(!default_cfg.allow_spawn_command);
+    assert_eq!(default_cfg.level_name, "world");
+    assert_eq!(default_cfg.auto_save_interval_secs, 60);
+    assert!(default_cfg.skeleton_arrows_pickup);
+    assert_eq!(default_cfg.arrow_despawn_seconds, 30.0);
+
+    let props = "\
+force-gamemode=true
+op-permission-level=3
+allow-spawn-command=true
+level-name=anarchy_world
+auto-save-interval-secs=30
+skeleton-arrows-pickup=false
+arrow-despawn-seconds=45.0
+";
+    let config_path = std::env::temp_dir().join(format!(
+        "test_faza1_props_{}.properties",
+        std::process::id()
+    ));
+    std::fs::write(&config_path, props).unwrap();
+    let loaded = ServerConfig::load_or_create(config_path.to_str().unwrap());
+    assert!(loaded.force_gamemode);
+    assert_eq!(loaded.op_permission_level, 3);
+    assert!(loaded.allow_spawn_command);
+    assert_eq!(loaded.level_name, "anarchy_world");
+    assert_eq!(loaded.auto_save_interval_secs, 30);
+    assert!(!loaded.skeleton_arrows_pickup);
+    assert_eq!(loaded.arrow_despawn_seconds, 45.0);
+    let _ = std::fs::remove_file(&config_path);
+}
+
+#[test]
+fn survival_guest_cannot_use_gamemode_fly_or_forged_playerdata() {
+    use crate::features::net::protocol::PlayerData;
+
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 1,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 65.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+        },
+    )
+    .unwrap();
+    let address = format!("127.0.0.1:{}", server.port);
+    let mut host = NetworkClient::connect(&address, "PermHost").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && !host.is_connected {
+        host.update(0.05);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(host.is_connected);
+
+    let mut guest = NetworkClient::connect(&address, "PermGuest").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && (!host.is_connected || !guest.is_connected) {
+        host.update(0.05);
+        guest.update(0.05);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(host.is_connected && guest.is_connected);
+
+    guest.send_chat("/gamemode creative");
+    guest.send_chat("/fly");
+    let mut denied_count = 0;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline && denied_count < 2 {
+        host.update(0.05);
+        for ev in guest.update(0.05) {
+            if let NetworkEvent::ChatMessage { text, .. } = ev {
+                if text.contains("do not have permission") {
+                    denied_count += 1;
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(denied_count, 2);
+
+    // Forged PlayerData claiming gamemode=1 must be overwritten to 0 by ServerCore.
+    guest.send_player_data(
+        PlayerData {
+            x: 8.5,
+            y: 65.0,
+            z: 8.5,
+            health: 20.0,
+            max_health: 20.0,
+            hunger: 20.0,
+            max_hunger: 20.0,
+            saturation: 5.0,
+            exhaustion: 0.0,
+            air: 20.0,
+            selected_hotbar_slot: 0,
+            hotbar: [None; 10],
+            main: [None; 27],
+            armor: [None; 4],
+            offhand: None,
+            spawn_point: None,
+            dimension: 0,
+            gamemode: 1,
+        },
+        true,
+    );
+    thread::sleep(Duration::from_millis(100));
+
+    host.send_chat("/gamemode creative PermGuest");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut got_creative = false;
+    while Instant::now() < deadline && !got_creative {
+        host.update(0.05);
+        got_creative |= guest.update(0.05).into_iter().any(|ev| {
+            matches!(
+                ev,
+                NetworkEvent::PermissionsChanged {
+                    gamemode: 1,
+                    allow_fly: true,
+                    ..
+                }
+            )
+        });
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(got_creative);
+
+    host.send_chat("/gamemode survival PermGuest");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut got_survival = false;
+    while Instant::now() < deadline && !got_survival {
+        host.update(0.05);
+        got_survival |= guest.update(0.05).into_iter().any(|ev| {
+            matches!(
+                ev,
+                NetworkEvent::PermissionsChanged {
+                    gamemode: 0,
+                    allow_fly: false,
+                    ..
+                }
+            )
+        });
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(got_survival);
+
+    host.disconnect();
+    guest.disconnect();
+    drop(server);
+}
+
+#[test]
+fn op_level_hierarchy_enforces_command_permissions() {
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 1,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 65.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+        },
+    )
+    .unwrap();
+    let address = format!("127.0.0.1:{}", server.port);
+    let mut host = NetworkClient::connect(&address, "HierHost").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && !host.is_connected {
+        host.update(0.05);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(host.is_connected);
+
+    let mut guest = NetworkClient::connect(&address, "HierGuest").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && (!host.is_connected || !guest.is_connected) {
+        host.update(0.05);
+        guest.update(0.05);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(host.is_connected && guest.is_connected);
+
+    host.send_chat("/op HierGuest 2");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut level2 = false;
+    while Instant::now() < deadline && !level2 {
+        host.update(0.05);
+        level2 |= guest.update(0.05).into_iter().any(|ev| {
+            matches!(
+                ev,
+                NetworkEvent::PermissionsChanged {
+                    permission_level: 2,
+                    ..
+                }
+            )
+        });
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(level2);
+
+    guest.send_chat("/fly");
+    guest.send_chat("/give diamond 4");
+    guest.send_chat("/op SomeoneElse");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut got_fly = false;
+    let mut got_diamond = false;
+    let mut denied_op = false;
+    while Instant::now() < deadline && !(got_fly && got_diamond && denied_op) {
+        host.update(0.05);
+        for ev in guest.update(0.05) {
+            match ev {
+                NetworkEvent::PermissionsChanged {
+                    allow_fly: true, ..
+                } => got_fly = true,
+                NetworkEvent::GrantItem { block, count: 4, .. }
+                    if block == BlockId::Diamond.to_u8() =>
+                {
+                    got_diamond = true
+                }
+                NetworkEvent::ChatMessage { text, .. }
+                    if text.contains("do not have permission") =>
+                {
+                    denied_op = true
+                }
+                _ => {}
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(got_fly && got_diamond && denied_op);
+
+    host.send_chat("/deop HierGuest");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut revoked = false;
+    while Instant::now() < deadline && !revoked {
+        host.update(0.05);
+        revoked |= guest.update(0.05).into_iter().any(|ev| {
+            matches!(
+                ev,
+                NetworkEvent::PermissionsChanged {
+                    permission_level: 0,
+                    allow_fly: false,
+                    ..
+                }
+            )
+        });
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(revoked);
+
+    host.disconnect();
+    guest.disconnect();
+    drop(server);
+}
