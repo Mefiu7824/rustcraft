@@ -9,6 +9,7 @@ import init, {
 } from './pkg/rustcraft.js';
 import { initGamepadListeners, pollGamepads, triggerRumble } from './gamepad.js';
 import { WebAudioPlayer } from './audio.js';
+import { WebMusicPlayer } from './music.js';
 import { WebStorageBridge } from './storage.js';
 
 // Status bitflags matching `src/platform/web/mod.rs`
@@ -84,9 +85,15 @@ const gamepadName = document.getElementById('gamepad-name');
 const gamepadBadge = document.getElementById('gamepad-badge');
 
 const audioPlayer = new WebAudioPlayer();
+const musicPlayer = new WebMusicPlayer();
 const webStorage = new WebStorageBridge({
   onError: (msg) => showToast(msg, 3400),
 });
+
+function unlockAllAudio() {
+  audioPlayer.unlock();
+  musicPlayer.unlock();
+}
 
 function flushWebStorage() {
   webStorage.flushFromWasm({
@@ -182,6 +189,7 @@ if (autoFullscreenToggle) {
 
 if (audioMuted) {
   audioPlayer.setMuted(true);
+  musicPlayer.setMuted(true);
   if (muteBtn) {
     muteBtn.classList.add('muted');
     const label = muteBtn.querySelector('span');
@@ -346,7 +354,7 @@ function syncKeyboardLock() {
 }
 
 function acquirePlayLock() {
-  audioPlayer.unlock();
+  unlockAllAudio();
   if (autoFullscreenEnabled && isFullscreenSupported() && !isFullscreen()) {
     requestFullscreenCompat(canvasContainer);
   }
@@ -443,7 +451,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  audioPlayer.unlock();
+  unlockAllAudio();
   if (!game) return;
 
   const code = e.code || '';
@@ -539,7 +547,7 @@ window.addEventListener('mousemove', (e) => {
 
 function handlePlayOverlayOrCanvasClick(e) {
   focusGameCanvas();
-  audioPlayer.unlock();
+  unlockAllAudio();
   if (!game) return;
   updateCanvasMousePos(e);
 
@@ -563,7 +571,7 @@ if (pointerlockPrompt) {
     e.preventDefault();
     e.stopPropagation();
     focusGameCanvas();
-    audioPlayer.unlock();
+    unlockAllAudio();
     if (isGameCurrentlyPlaying && !isPointerLocked) {
       acquirePlayLock();
     }
@@ -687,6 +695,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     flushWebStorage();
     audioPlayer.suspend();
+    musicPlayer.suspend();
     if (game) {
       game.clear_inputs();
       if (isGameCurrentlyPlaying) {
@@ -695,6 +704,7 @@ document.addEventListener('visibilitychange', () => {
     }
   } else {
     audioPlayer.resume();
+    musicPlayer.resume();
   }
 });
 
@@ -706,7 +716,7 @@ window.addEventListener('pagehide', () => {
 
 if (fullscreenBtn) {
   fullscreenBtn.addEventListener('click', () => {
-    audioPlayer.unlock();
+    unlockAllAudio();
     if (!isFullscreen()) {
       requestFullscreenCompat(canvasContainer);
       if (isGameCurrentlyPlaying && !isPointerLocked && !isGamepadActive) {
@@ -733,9 +743,10 @@ if (autoFullscreenToggle) {
 
 if (muteBtn) {
   muteBtn.addEventListener('click', () => {
-    audioPlayer.unlock();
+    unlockAllAudio();
     audioMuted = !audioMuted;
     audioPlayer.setMuted(audioMuted);
+    musicPlayer.setMuted(audioMuted);
     muteBtn.classList.toggle('muted', audioMuted);
     const label = muteBtn.querySelector('span');
     if (label) {
@@ -847,7 +858,10 @@ if (warningBtn && warningModal) {
 }
 
 if (warningAcceptBtn) {
-  warningAcceptBtn.addEventListener('click', () => closeWarningModal(true));
+  warningAcceptBtn.addEventListener('click', () => {
+    unlockAllAudio();
+    closeWarningModal(true);
+  });
 }
 
 if (warningCloseBtn) {
@@ -975,6 +989,7 @@ function frameLoop(now) {
       }
 
       audioPlayer.pump(game, wasmMemory);
+      musicPlayer.update(dt, game.music_context_code(), game.music_effective_volume(), game);
 
       if (hasRumble) {
         triggerRumble(game.rumble_strong(), game.rumble_weak(), game.rumble_duration_ms());
@@ -1049,10 +1064,12 @@ canvas.addEventListener('webglcontextrestored', () => {
 
 async function start() {
   try {
+    const musicInitPromise = musicPlayer.init();
     const wasmExports = await init();
     wasmMemory = wasmExports.memory;
 
     const savedFiles = await webStorage.init();
+    await musicInitPromise;
     for (const file of savedFiles) {
       preload_storage_file(file.path, file.data, file.modifiedSecs);
     }

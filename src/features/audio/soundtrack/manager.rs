@@ -14,6 +14,15 @@ use crate::platform::{
 use super::toast::MusicToast;
 use super::types::{AsyncTrackLoader, SoundtrackCategory, SoundtrackTrack};
 
+pub(super) struct ExternalMusicState {
+    pub(super) title: String,
+    pub(super) artist: String,
+    pub(super) category: SoundtrackCategory,
+    pub(super) progress: f32,
+    pub(super) duration_sec: f32,
+    pub(super) playing: bool,
+}
+
 pub struct SoundtrackManager {
     pub base_dir: PathBuf,
     pub tracks: Vec<SoundtrackTrack>,
@@ -29,6 +38,7 @@ pub struct SoundtrackManager {
     pub loading_track: Option<AsyncTrackLoader>,
     pub current_duration_sec: f32,
     pub pending_intro: Option<usize>,
+    pub(super) external_playback: Option<ExternalMusicState>,
 }
 
 static PRELOADED_MANAGER: std::sync::Mutex<Option<SoundtrackManager>> = std::sync::Mutex::new(None);
@@ -71,6 +81,7 @@ impl SoundtrackManager {
             loading_track: None,
             current_duration_sec: 0.0,
             pending_intro: None,
+            external_playback: None,
         };
 
         manager.reload();
@@ -125,6 +136,38 @@ impl SoundtrackManager {
         self.uncategorized_queue = new_queue;
     }
 
+    /// Syncs playback status & progress from an external streaming backend (e.g. browser HTMLAudioElement).
+    pub fn set_external_playback(
+        &mut self,
+        playing: bool,
+        title: &str,
+        artist: &str,
+        category: SoundtrackCategory,
+        progress: f32,
+        duration_sec: f32,
+    ) {
+        let (prev_playing, prev_title) = self
+            .external_playback
+            .as_ref()
+            .map(|e| (e.playing, e.title.as_str()))
+            .unwrap_or((false, ""));
+        let newly_started = playing && (!prev_playing || prev_title != title);
+
+        self.current_duration_sec = duration_sec.max(0.0);
+        self.external_playback = Some(ExternalMusicState {
+            title: title.to_owned(),
+            artist: artist.to_owned(),
+            category,
+            progress: progress.clamp(0.0, 1.0),
+            duration_sec: duration_sec.max(0.0),
+            playing,
+        });
+
+        if newly_started && !title.is_empty() {
+            self.toast.show(title, artist, category);
+        }
+    }
+
     pub fn update(
         &mut self,
         dt: f32,
@@ -134,6 +177,10 @@ impl SoundtrackManager {
         is_muted: bool,
     ) {
         self.toast.update(dt);
+
+        if self.external_playback.is_some() || !crate::platform::capabilities().supports_threads {
+            return;
+        }
 
         if let Some(loader) = &self.loading_track {
             match loader.receiver.try_recv() {
@@ -321,6 +368,24 @@ impl SoundtrackManager {
         is_paused: bool,
         audio: &AudioEngine,
     ) {
+        if let Some(ext) = &self.external_playback {
+            let music_active = ext.playing;
+            let progress = ext.playing.then_some(ext.progress.clamp(0.0, 1.0));
+            let duration = (ext.duration_sec > 0.0).then_some(ext.duration_sec);
+
+            if is_paused && music_active {
+                self.toast.title = ext.title.clone();
+                self.toast.artist = ext.artist.clone();
+                self.toast.category_name = ext.category.display_name().to_string();
+                self.toast.accent_color = ext.category.accent_color();
+                self.toast.visible = true;
+                self.toast.draw(buffer, width, height, true, progress, duration);
+            } else {
+                self.toast.draw(buffer, width, height, false, progress, duration);
+            }
+            return;
+        }
+
         let progress = audio.music_playback_progress();
         let music_active = audio.is_music_playing();
 

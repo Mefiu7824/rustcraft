@@ -47,6 +47,59 @@ fi
 
 echo -e "${GREEN}✓ WebAssembly package built successfully in web/pkg!${NC}"
 
+if [[ -d "soundtracks" ]] && command -v python3 &> /dev/null; then
+    echo -e "${BLUE}Staging streaming soundtracks into web/soundtracks/...${NC}"
+    rm -rf web/soundtracks
+    mkdir -p web/soundtracks
+    cp -r soundtracks/. web/soundtracks/
+    python3 - <<'PY'
+import json
+from pathlib import Path
+
+root = Path("soundtracks")
+manifest_path = root / "manifest.json"
+min_delay, max_delay = 12.0, 35.0
+manifest_map = {}
+if manifest_path.is_file():
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    settings = data.get("settings") or {}
+    min_delay = float(settings.get("min_delay_seconds", min_delay))
+    max_delay = float(settings.get("max_delay_seconds", max_delay))
+    for item in data.get("tracks") or []:
+        f = item.get("file")
+        if f:
+            manifest_map[f.replace("\\", "/")] = item
+
+def prettify(stem: str) -> str:
+    return " ".join(w.capitalize() for w in stem.replace("_", " ").replace("-", " ").split())
+
+tracks = []
+for path in sorted(root.rglob("*")):
+    if path.is_file() and path.suffix.lower() in {".opus", ".ogg", ".wav"}:
+        rel = path.relative_to(root).as_posix()
+        meta = manifest_map.get(rel, {})
+        parent_cat = path.parent.name.lower() if path.parent != root else "uncategorized"
+        if parent_cat not in {"creative", "survival", "menu", "uncategorized"}:
+            parent_cat = "uncategorized"
+        cats = meta.get("categories") or ([meta["category"]] if "category" in meta else [parent_cat])
+        tracks.append({
+            "id": meta.get("id") or path.stem,
+            "title": meta.get("name") or meta.get("title") or prettify(path.stem),
+            "artist": meta.get("artist") or "RustCraft",
+            "file": rel,
+            "categories": [str(c).lower() for c in cats],
+        })
+
+out = {
+    "min_delay_seconds": min_delay,
+    "max_delay_seconds": max(min_delay, max_delay),
+    "tracks": tracks,
+}
+Path("web/soundtracks/web_index.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+print(f"Indexed {len(tracks)} web soundtrack tracks")
+PY
+fi
+
 if [[ "${1:-}" == "--serve" ]]; then
     PORT="${2:-8080}"
     echo -e "${BLUE}Serving RustCraft Web at http://127.0.0.1:${PORT} ...${NC}"

@@ -208,3 +208,33 @@ fn test_uncategorized_random_shuffling_and_no_repeats() {
         );
     }
 }
+
+#[test]
+fn external_playback_shows_toast_once_per_track_and_updates_progress() {
+    let mut mgr = SoundtrackManager::new("soundtracks");
+    assert!(!mgr.toast.visible);
+
+    mgr.set_external_playback(
+        true,
+        "Arctic Silence",
+        "RustCraft",
+        SoundtrackCategory::Uncategorized,
+        0.05,
+        180.0,
+    );
+    assert!(mgr.toast.visible);
+    assert_eq!(mgr.toast.title, "Arctic Silence");
+    assert_eq!(mgr.toast.artist, "RustCraft");
+
+    // Progress updates on the same track must not re-show a dismissed toast.
+    mgr.toast.visible = false;
+    mgr.set_external_playback(
+        true,
+        "Arctic Silence",
+        "RustCraft",
+        SoundtrackCategory::Uncategorized,
+        0.50,
+        180.0,
+    );
+    assert!(!mgr.toast.visible);
+}

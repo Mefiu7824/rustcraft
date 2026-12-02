@@ -48,8 +48,9 @@ jobs:
         run: |
           rm -rf dist-pages
           mkdir -p dist-pages/pkg
-          cp web/index.html web/embed.html web/style.css web/app.js web/audio.js web/gamepad.js web/storage.js dist-pages/
+          cp web/index.html web/embed.html web/style.css web/app.js web/audio.js web/music.js web/gamepad.js web/storage.js dist-pages/
           cp web/pkg/rustcraft.js web/pkg/rustcraft_bg.wasm dist-pages/pkg/
+          if [ -d web/soundtracks ]; then cp -r web/soundtracks dist-pages/soundtracks; fi
           touch dist-pages/.nojekyll
 
       - name: Setup Pages

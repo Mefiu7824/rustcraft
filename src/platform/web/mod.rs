@@ -12,7 +12,11 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 #[cfg(target_arch = "wasm32")]
-use crate::app::{RumbleRequest, RustCraftApp, HEIGHT, WIDTH};
+use crate::app::{GameState, RumbleRequest, RustCraftApp, HEIGHT, WIDTH};
+#[cfg(target_arch = "wasm32")]
+use crate::features::audio::soundtrack::SoundtrackCategory;
+#[cfg(target_arch = "wasm32")]
+use crate::features::player::GameMode;
 #[cfg(target_arch = "wasm32")]
 use gamepad::WebGamepadState;
 #[cfg(target_arch = "wasm32")]
@@ -327,5 +331,52 @@ impl WebGame {
 
     pub fn get_clipboard_text(&self) -> String {
         crate::ui::clipboard::get_clipboard()
+    }
+
+    pub fn music_effective_volume(&self) -> f32 {
+        if self.app.settings.mute_audio {
+            0.0
+        } else {
+            (self.app.settings.master_volume * self.app.settings.music_volume).clamp(0.0, 1.0)
+        }
+    }
+
+    pub fn music_context_code(&self) -> u8 {
+        match self.app.state {
+            GameState::Playing
+            | GameState::Paused
+            | GameState::AchievementTree
+            | GameState::Questbook
+            | GameState::Inventory
+            | GameState::Chest { .. }
+            | GameState::Furnace { .. }
+            | GameState::VillagerTrade { .. }
+            | GameState::DeathScreen
+            | GameState::WorldMap => match self.app.player.gamemode {
+                GameMode::Creative => 2,
+                GameMode::Survival => 1,
+            },
+            _ => 0,
+        }
+    }
+
+    pub fn sync_external_music(
+        &mut self,
+        playing: bool,
+        title: &str,
+        artist: &str,
+        category_code: u8,
+        progress: f32,
+        duration_sec: f32,
+    ) {
+        let category = match category_code {
+            0 => SoundtrackCategory::Menu,
+            1 => SoundtrackCategory::Survival,
+            2 => SoundtrackCategory::Creative,
+            _ => SoundtrackCategory::Uncategorized,
+        };
+        self.app
+            .soundtrack
+            .set_external_playback(playing, title, artist, category, progress, duration_sec);
     }
 }
