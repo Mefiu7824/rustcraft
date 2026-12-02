@@ -1,7 +1,7 @@
 //! Multiplayer join menu and server connection interface with LAN discovery.
 //! Zero platform `#[cfg]`.
 
-use crate::net::DiscoveredServer;
+use crate::net::{DiscoveredServer, DEFAULT_SERVERS};
 
 use super::draw::pack_color;
 use super::widgets::{Button, Rect, TextInput, UiCanvas};
@@ -129,25 +129,33 @@ pub fn draw_multiplayer_menu(
     );
 
     let lan_title = crate::core::i18n::t("multiplayer.lan_title");
+    let visible_lan: Vec<&DiscoveredServer> = lan_servers
+        .iter()
+        .filter(|lan| !DEFAULT_SERVERS.iter().any(|def| def.addr() == lan.addr()))
+        .collect();
+    let total_visible = DEFAULT_SERVERS.len() + visible_lan.len();
+
     let scan_hint = if is_refreshing {
         "[*] SCANNING LOCAL NETWORK (UDP 26655)..."
-    } else if lan_servers.is_empty() {
-        "[!] NO LOCAL HOSTS FOUND"
+    } else if total_visible == 0 {
+        "[!] NO SERVERS FOUND"
+    } else if visible_lan.is_empty() {
+        "[+] PUBLIC SERVER READY (NO LOCAL LAN)"
     } else {
-        "[+] LOCAL SERVERS DISCOVERED"
+        "[+] SERVERS AVAILABLE"
     };
 
     ui.text(lan_title, addr_rect.x, 180, 1, 1, pack_color(0.95, 0.85, 0.40));
     let sh_col = if is_refreshing {
         pack_color(0.35, 0.85, 1.0)
-    } else if lan_servers.is_empty() {
+    } else if total_visible == 0 {
         pack_color(0.85, 0.65, 0.35)
     } else {
         pack_color(0.40, 0.95, 0.50)
     };
     ui.text_right(scan_hint, addr_rect.right(), 180, 1, 1, sh_col);
 
-    if lan_servers.is_empty() {
+    if total_visible == 0 {
         let empty_rect = Rect::new(addr_rect.x, 206, addr_rect.w, 236);
         ui.bordered_box(
             empty_rect,
@@ -179,10 +187,55 @@ pub fn draw_multiplayer_menu(
             pack_color(0.40, 0.70, 0.85),
         );
     } else {
-        for (i, server) in lan_servers.iter().take(MAX_LAN_SERVERS_DISPLAY).enumerate() {
-            let card = Rect::from_tuple(rects[6 + i]);
-            let is_selected = selected_lan == Some(i);
-            let is_card_hover = hovered_idx == Some(6 + i);
+        let mut slot = 0usize;
+        for server in DEFAULT_SERVERS.iter().take(MAX_LAN_SERVERS_DISPLAY) {
+            let card = Rect::from_tuple(rects[6 + slot]);
+            let is_selected = selected_lan == Some(slot);
+            let is_card_hover = hovered_idx == Some(6 + slot);
+
+            let (card_bg, border_col) = if is_selected {
+                (pack_color(0.10, 0.18, 0.30), pack_color(0.35, 0.75, 1.0))
+            } else if is_card_hover {
+                (pack_color(0.08, 0.12, 0.20), pack_color(0.45, 0.60, 0.80))
+            } else {
+                (pack_color(0.04, 0.06, 0.09), pack_color(0.24, 0.28, 0.38))
+            };
+
+            ui.bordered_box(card, 2, card_bg, border_col);
+            let badge = format!("[{}]", server.tag);
+            ui.text(&badge, card.x + 12, card.y + 10, 1, 1, pack_color(1.0, 0.78, 0.25));
+            ui.text(server.name, card.x + 88, card.y + 9, 2, 1, pack_color(1.0, 1.0, 1.0));
+            ui.text_right(
+                server.description,
+                card.right() - 14,
+                card.y + 10,
+                1,
+                1,
+                pack_color(0.95, 0.75, 0.35),
+            );
+
+            let addr_line = format!("Server: {}", server.addr());
+            ui.text(&addr_line, card.x + 14, card.y + 32, 1, 1, pack_color(0.65, 0.72, 0.85));
+
+            let (status_tag, tag_col) = if is_selected {
+                (
+                    "[SELECTED - CLICK CONNECT OR PRESS ENTER]",
+                    pack_color(1.0, 0.90, 0.40),
+                )
+            } else {
+                ("[CLICK TO SELECT]", pack_color(0.45, 0.50, 0.60))
+            };
+            ui.text_right(status_tag, card.right() - 14, card.y + 32, 1, 1, tag_col);
+            slot += 1;
+        }
+
+        for server in visible_lan
+            .iter()
+            .take(MAX_LAN_SERVERS_DISPLAY.saturating_sub(slot))
+        {
+            let card = Rect::from_tuple(rects[6 + slot]);
+            let is_selected = selected_lan == Some(slot);
+            let is_card_hover = hovered_idx == Some(6 + slot);
 
             let (card_bg, border_col) = if is_selected {
                 (pack_color(0.10, 0.18, 0.30), pack_color(0.35, 0.75, 1.0))
@@ -222,6 +275,7 @@ pub fn draw_multiplayer_menu(
                 ("[CLICK TO SELECT]", pack_color(0.45, 0.50, 0.60))
             };
             ui.text_right(status_tag, card.right() - 14, card.y + 32, 1, 1, tag_col);
+            slot += 1;
         }
     }
 

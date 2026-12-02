@@ -282,3 +282,50 @@ fn test_server_config_creates_missing_file() {
 
     let _ = std::fs::remove_file(&config_path);
 }
+
+#[test]
+fn test_parse_seed_value_numeric_text_and_empty() {
+    assert_eq!(super::config::parse_seed_value("anarchy"), Some(3430793942));
+    assert_eq!(super::config::parse_seed_value("424242"), Some(424242));
+    assert_eq!(super::config::parse_seed_value("   "), None);
+    assert_eq!(super::config::parse_seed_value(""), None);
+}
+
+#[test]
+fn server_responds_to_http_health_and_head() {
+    use std::io::Read;
+
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 1,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 65.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    let send_and_read = |req: &[u8]| -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        s.write_all(req).unwrap();
+        s.flush().unwrap();
+        let mut buf = Vec::new();
+        let _ = s.read_to_end(&mut buf);
+        String::from_utf8(buf).unwrap()
+    };
+
+    let health = send_and_read(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert!(health.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(health.contains("\"status\":\"ok\""));
+    assert!(health.contains("\"service\":\"rustcraft-server\""));
+
+    let head = send_and_read(b"HEAD /health HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert!(head.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(head.ends_with("\r\n\r\n"));
+
+    let missing = send_and_read(b"GET /unknown HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert!(missing.starts_with("HTTP/1.1 404 Not Found\r\n"));
+}

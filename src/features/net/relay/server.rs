@@ -1,7 +1,7 @@
 //! Serwer przekaźnika TCP (`RelayServer`), tunel zwrotny hosta (`ReverseTunnelHost`) oraz mostek połączenia gościa (`connect_guest`).
 
 use std::collections::HashMap;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -14,7 +14,9 @@ use super::helpers::{
     write_control, write_control_stream, MAX_CONTROL_LINE, MAX_GUESTS_PER_ROOM,
     MAX_RELAY_CONNECTIONS, PAIR_TIMEOUT,
 };
-use crate::features::net::websocket::accept_websocket;
+use crate::features::net::websocket::{
+    accept_http_or_websocket, format_http_health_response, HttpOrWebSocket,
+};
 
 type RelayState = Arc<Mutex<HashMap<String, Room>>>;
 
@@ -228,35 +230,55 @@ fn handle_connection(stream: TcpStream, rooms: RelayState) {
     let Ok(command) = read_control_line(&stream) else {
         return;
     };
-    if command.starts_with("GET ") {
-        let Ok(mut ws) = accept_websocket(&command, stream) else {
+    if command.starts_with("GET ") || command.starts_with("HEAD ") {
+        let Ok(http_or_ws) = accept_http_or_websocket(&command, stream) else {
             return;
         };
-        let Ok(ws_cmd) = read_control_line_stream(&mut ws) else {
-            return;
-        };
-        let mut ws_parts = ws_cmd.split_whitespace();
-        match (
-            ws_parts.next(),
-            ws_parts.next(),
-            ws_parts.next(),
-            ws_parts.next(),
-        ) {
-            (Some("JOIN"), Some(room_id), None, None) => {
-                if validate_room_id(room_id).is_err() {
-                    let _ = write_control_stream(&mut ws, "ERR invalid room code\n");
+        match http_or_ws {
+            HttpOrWebSocket::WebSocket(mut ws) => {
+                let Ok(ws_cmd) = read_control_line_stream(&mut ws) else {
                     return;
+                };
+                let mut ws_parts = ws_cmd.split_whitespace();
+                match (
+                    ws_parts.next(),
+                    ws_parts.next(),
+                    ws_parts.next(),
+                    ws_parts.next(),
+                ) {
+                    (Some("JOIN"), Some(room_id), None, None) => {
+                        if validate_room_id(room_id).is_err() {
+                            let _ = write_control_stream(&mut ws, "ERR invalid room code\n");
+                            return;
+                        }
+                        handle_guest_stream(ws, rooms, room_id.to_string());
+                    }
+                    _ => {
+                        let _ = write_control_stream(&mut ws, "ERR invalid websocket request\n");
+                    }
                 }
-                handle_guest_stream(ws, rooms, room_id.to_string());
             }
-            _ => {
-                let _ = write_control_stream(&mut ws, "ERR invalid websocket request\n");
+            HttpOrWebSocket::Http {
+                method,
+                path,
+                mut stream,
+            } => {
+                let room_count = rooms.lock().map(|r| r.len()).unwrap_or(0);
+                let body = format!(
+                    "{{\"status\":\"ok\",\"service\":\"rustcraft-relay\",\"rooms\":{room_count}}}\n"
+                );
+                let response = format_http_health_response(&method, &path, &body);
+                let _ = stream.write_all(&response);
+                let _ = stream.flush();
             }
         }
         return;
     }
     let mut parts = command.split_whitespace();
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some("PING"), None, None, None) => {
+            let _ = write_control(&stream, "PONG\n");
+        }
         (Some("HOST"), Some(room_id), None, None) => {
             if validate_room_id(room_id).is_err() {
                 let _ = write_control(&stream, "ERR invalid room code\n");

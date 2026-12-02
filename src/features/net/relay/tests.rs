@@ -142,3 +142,39 @@ fn relay_pairs_websocket_guest_with_host_tunnel() {
     drop(tunnel);
     drop(relay);
 }
+
+#[test]
+fn relay_responds_to_http_health_head_and_ping() {
+    let relay = RelayServer::bind("127.0.0.1:0").unwrap();
+    let addr = relay.local_addr();
+
+    let send_and_read = |req: &[u8]| -> String {
+        let mut s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        s.write_all(req).unwrap();
+        s.flush().unwrap();
+        let mut buf = Vec::new();
+        let _ = s.read_to_end(&mut buf);
+        String::from_utf8(buf).unwrap()
+    };
+
+    let health = send_and_read(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert!(health.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(health.contains("\"status\":\"ok\""));
+    assert!(health.contains("\"service\":\"rustcraft-relay\""));
+
+    let root = send_and_read(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert!(root.starts_with("HTTP/1.1 200 OK\r\n"));
+
+    let head = send_and_read(b"HEAD /health HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert!(head.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(head.ends_with("\r\n\r\n"));
+
+    let missing = send_and_read(b"GET /unknown HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    assert!(missing.starts_with("HTTP/1.1 404 Not Found\r\n"));
+
+    let pong = send_and_read(b"PING\n");
+    assert_eq!(pong.trim(), "PONG");
+
+    drop(relay);
+}

@@ -9,6 +9,30 @@ pub const LAN_DISCOVERY_PORT: u16 = 26655;
 pub const LAN_SERVER_PREFIX: &str = "RUSTCRAFT_LAN_SERVER";
 pub const LAN_PING_PREFIX: &str = "RUSTCRAFT_LAN_PING";
 
+/// Static public/featured server entry displayed at the top of the multiplayer server list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeaturedServer {
+    pub name: &'static str,
+    pub host: &'static str,
+    pub port: u16,
+    pub tag: &'static str,
+    pub description: &'static str,
+}
+
+impl FeaturedServer {
+    pub fn addr(&self) -> String {
+        format!("{}:{}", self.host, self.port)
+    }
+}
+
+pub const DEFAULT_SERVERS: &[FeaturedServer] = &[FeaturedServer {
+    name: "rustcraft-anarchy-s1",
+    host: "s1.rustcraft.dsh.yt",
+    port: 25566,
+    tag: "PUBLIC",
+    description: "Anarchy / Survival",
+}];
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiscoveredServer {
     pub ip: String,
@@ -270,5 +294,12 @@ mod tests {
             assert_eq!(s.player_count, 3);
             assert_eq!(s.max_players, 12);
         }
+    }
+
+    #[test]
+    fn test_default_featured_server() {
+        assert!(!DEFAULT_SERVERS.is_empty());
+        assert_eq!(DEFAULT_SERVERS[0].name, "rustcraft-anarchy-s1");
+        assert_eq!(DEFAULT_SERVERS[0].addr(), "s1.rustcraft.dsh.yt:25566");
     }
 }

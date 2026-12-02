@@ -19,12 +19,25 @@ pub fn compute_websocket_accept(client_key: &str) -> String {
     base64_encode(&digest)
 }
 
-/// Completes an HTTP/1.1 WebSocket upgrade handshake starting after `first_line`.
-pub fn accept_websocket(first_line: &str, mut stream: TcpStream) -> io::Result<WsStream> {
-    if !first_line.starts_with("GET ") {
+/// Result of inspecting an incoming HTTP connection on a dual HTTP/WebSocket port.
+pub enum HttpOrWebSocket {
+    WebSocket(WsStream),
+    Http {
+        method: String,
+        path: String,
+        stream: TcpStream,
+    },
+}
+
+/// Completes an HTTP/1.1 WebSocket upgrade handshake or returns a plain HTTP `GET`/`HEAD` request.
+pub fn accept_http_or_websocket(first_line: &str, mut stream: TcpStream) -> io::Result<HttpOrWebSocket> {
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("/");
+    if method != "GET" && method != "HEAD" {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "websocket handshake must use HTTP GET",
+            "HTTP request must use GET or HEAD",
         ));
     }
 
@@ -43,7 +56,7 @@ pub fn accept_websocket(first_line: &str, mut stream: TcpStream) -> io::Result<W
         if header_buf.len() >= MAX_HTTP_HEADER_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "websocket HTTP headers exceed 8 KiB limit",
+                "HTTP headers exceed 8 KiB limit",
             ));
         }
     }
@@ -61,29 +74,80 @@ pub fn accept_websocket(first_line: &str, mut stream: TcpStream) -> io::Result<W
         }
     }
 
-    let Some(client_key) = ws_key else {
-        let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
-        let _ = stream.flush();
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "missing Sec-WebSocket-Key header",
-        ));
-    };
+    if method == "GET" {
+        if let Some(client_key) = ws_key {
+            let accept_key = compute_websocket_accept(&client_key);
+            let response = format!(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept_key}\r\n\r\n"
+            );
+            stream.write_all(response.as_bytes())?;
+            stream.flush()?;
 
-    let accept_key = compute_websocket_accept(&client_key);
-    let response = format!(
-        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept_key}\r\n\r\n"
-    );
-    stream.write_all(response.as_bytes())?;
-    stream.flush()?;
+            return Ok(HttpOrWebSocket::WebSocket(WsStream {
+                stream,
+                tx_lock: Arc::new(Mutex::new(())),
+                rx_payload: Vec::new(),
+                rx_offset: 0,
+                closed: false,
+            }));
+        }
+    }
 
-    Ok(WsStream {
+    Ok(HttpOrWebSocket::Http {
+        method: method.to_string(),
+        path: path.to_string(),
         stream,
-        tx_lock: Arc::new(Mutex::new(())),
-        rx_payload: Vec::new(),
-        rx_offset: 0,
-        closed: false,
     })
+}
+
+/// Formats an HTTP/1.1 JSON response for `/`, `/health`, and `/healthz`, or `404` otherwise.
+pub fn format_http_health_response(method: &str, path: &str, json_body: &str) -> Vec<u8> {
+    let clean_path = path.split('?').next().unwrap_or("/");
+    if clean_path == "/" || clean_path == "/health" || clean_path == "/healthz" {
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+            json_body.len()
+        );
+        let mut out = header.into_bytes();
+        if method != "HEAD" {
+            out.extend_from_slice(json_body.as_bytes());
+        }
+        out
+    } else {
+        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+    }
+}
+
+/// Escapes `\` and `"` and control characters for embedding into a JSON string literal.
+pub fn escape_json_str(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Completes an HTTP/1.1 WebSocket upgrade handshake starting after `first_line`.
+pub fn accept_websocket(first_line: &str, stream: TcpStream) -> io::Result<WsStream> {
+    match accept_http_or_websocket(first_line, stream)? {
+        HttpOrWebSocket::WebSocket(ws) => Ok(ws),
+        HttpOrWebSocket::Http { mut stream, .. } => {
+            let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+            let _ = stream.flush();
+            Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "missing Sec-WebSocket-Key header",
+            ))
+        }
+    }
 }
 
 /// Framed RFC 6455 WebSocket byte stream over `TcpStream`.

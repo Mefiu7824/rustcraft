@@ -13,5 +13,5 @@ mod tests_b;
 #[cfg(test)]
 mod tests_c;
 
-pub use config::{bind_server_listener, ServerConfig};
+pub use config::{bind_server_listener, parse_seed_value, ServerConfig};
 pub use runner::{run_dedicated_server, EmbeddedServer, EmbeddedServerState};

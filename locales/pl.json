@@ -31,7 +31,7 @@
   "multiplayer.failed": "Blad polaczenia",
   "multiplayer.players": "Gracze ({})",
   "multiplayer.refresh_btn": "ODSWIEZ",
-  "multiplayer.lan_title": "SERWERY W SIECI LOKALNEJ (LAN)",
+  "multiplayer.lan_title": "SERWERY (PUBLICZNE I LAN)",
   "multiplayer.lan_scanning": "Wyszukiwanie serwerow w podsieci (UDP 26655)...",
   "multiplayer.lan_empty": "Brak serwerow LAN. Uruchom serwer lub kliknij Odswiez.",
   "save_select.title": "WYBIERZ SWIAT",

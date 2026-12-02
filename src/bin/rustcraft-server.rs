@@ -5,20 +5,27 @@ RustCraft headless server and relay
 
 Usage:
   rustcraft-server --relay-server [--relay-port PORT]
-  rustcraft-server --server [--port PORT] [--seed NUMBER]
+  rustcraft-server --server [--port PORT] [--seed SEED]
 ";
 
+#[derive(Debug, PartialEq, Eq)]
 enum Mode {
     Relay { port: u16 },
     Server { port: u16, seed: u32 },
 }
 
 fn parse_args() -> Result<Mode, String> {
-    let mut args = std::env::args().skip(1);
+    parse_args_from(std::env::args().skip(1))
+}
+
+fn parse_args_from<I>(mut args: I) -> Result<Mode, String>
+where
+    I: Iterator<Item = String>,
+{
     let mut mode = None;
     let mut relay_port = 26657;
     let mut server_port = rustcraft::net::DEFAULT_SERVER_PORT;
-    let mut seed = rustcraft::cli::generate_random_seed();
+    let mut seed = 0;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -41,10 +48,9 @@ fn parse_args() -> Result<Mode, String> {
             "--seed" => {
                 let value = args
                     .next()
-                    .ok_or_else(|| "--seed requires an integer.".to_string())?;
-                seed = value
-                    .parse()
-                    .map_err(|_| format!("Invalid seed: {value}"))?;
+                    .ok_or_else(|| "--seed requires a numeric or text seed.".to_string())?;
+                seed = rustcraft::net::parse_seed_value(&value)
+                    .ok_or_else(|| format!("Invalid seed: {value}"))?;
             }
             "--help" | "-h" => return Err(USAGE.to_string()),
             unknown => return Err(format!("Unknown argument: {unknown}\n\n{USAGE}")),
@@ -116,5 +122,31 @@ mod tests {
         assert!(parse_port("--port", Some("0".to_string())).is_err());
         assert!(parse_port("--port", Some("not-a-port".to_string())).is_err());
         assert!(parse_port("--port", None).is_err());
+    }
+
+    #[test]
+    fn parses_text_seed_and_preserves_default_zero_seed() {
+        let parsed = parse_args_from(
+            ["--server", "--port", "25566", "--seed", "anarchy"]
+                .into_iter()
+                .map(String::from),
+        )
+        .unwrap();
+        assert_eq!(
+            parsed,
+            Mode::Server {
+                port: 25566,
+                seed: 3430793942
+            }
+        );
+
+        let default_seed = parse_args_from(["--server"].into_iter().map(String::from)).unwrap();
+        assert_eq!(
+            default_seed,
+            Mode::Server {
+                port: rustcraft::net::DEFAULT_SERVER_PORT,
+                seed: 0
+            }
+        );
     }
 }

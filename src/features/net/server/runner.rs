@@ -104,6 +104,8 @@ fn run_server(
     if let Some(state) = embedded_state.as_ref() {
         config.level_seed = state.seed;
         config.spawn_pos = state.spawn_pos;
+    } else if config.level_seed == 0 {
+        config.level_seed = crate::cli::generate_random_seed();
     }
 
     if !embedded {

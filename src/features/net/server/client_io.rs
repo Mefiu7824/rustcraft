@@ -100,6 +100,40 @@ pub(super) fn read_client_packets(
             }
             Ok(n) => {
                 client.rx_buffer.extend_from_slice(&buf[..n]);
+                if !client.authenticated
+                    && (client.rx_buffer.starts_with(b"GET ")
+                        || client.rx_buffer.starts_with(b"HEAD "))
+                {
+                    let complete = client.rx_buffer.windows(4).any(|w| w == b"\r\n\r\n")
+                        || client.rx_buffer.windows(2).any(|w| w == b"\n\n");
+                    if !complete {
+                        if client.rx_buffer.len() > 8192 {
+                            out.disconnected_clients
+                                .push((id, "HTTP health header too large".to_string()));
+                        }
+                        continue;
+                    }
+                    let req = String::from_utf8_lossy(&client.rx_buffer);
+                    let first_line = req.lines().next().unwrap_or("");
+                    let mut parts = first_line.split_whitespace();
+                    let method = parts.next().unwrap_or("GET");
+                    let path = parts.next().unwrap_or("/");
+                    let body = format!(
+                        "{{\"status\":\"ok\",\"service\":\"rustcraft-server\",\"motd\":\"{}\",\"players\":{},\"max_players\":{},\"difficulty\":\"{}\"}}\n",
+                        crate::features::net::websocket::escape_json_str(&config.motd),
+                        authenticated_client_count,
+                        config.max_players,
+                        crate::features::net::websocket::escape_json_str(&config.difficulty),
+                    );
+                    let response = crate::features::net::websocket::format_http_health_response(
+                        method, path, &body,
+                    );
+                    client.tx_buffer.extend_from_slice(&response);
+                    let _ = client.flush_outgoing();
+                    out.disconnected_clients
+                        .push((id, "HTTP health check".to_string()));
+                    continue;
+                }
                 let raw_packets = match extract_packets(&mut client.rx_buffer) {
                     Ok(packets) => packets,
                     Err(error) => {

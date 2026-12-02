@@ -92,16 +92,35 @@ impl RustCraftApp {
                     }
                     6..=9 => {
                         let slot = idx - 6;
-                        if slot < self.lan_discovery.servers.len() {
+                        let defaults = crate::features::net::DEFAULT_SERVERS;
+                        if slot < defaults.len() {
                             self.selected_lan_server = Some(slot);
-                            let s = &self.lan_discovery.servers[slot];
+                            let s = &defaults[slot];
                             self.multiplayer_server_addr = s.addr();
                             crate::log_info!(
-                                "LAN",
-                                "Selected LAN server {}: {}",
-                                s.motd,
+                                "NET",
+                                "Selected default server {}: {}",
+                                s.name,
                                 s.addr()
                             );
+                        } else {
+                            let visible_lan: Vec<_> = self
+                                .lan_discovery
+                                .servers
+                                .iter()
+                                .filter(|lan| !defaults.iter().any(|def| def.addr() == lan.addr()))
+                                .collect();
+                            let lan_idx = slot - defaults.len();
+                            if let Some(s) = visible_lan.get(lan_idx) {
+                                self.selected_lan_server = Some(slot);
+                                self.multiplayer_server_addr = s.addr();
+                                crate::log_info!(
+                                    "LAN",
+                                    "Selected LAN server {}: {}",
+                                    s.motd,
+                                    s.addr()
+                                );
+                            }
                         }
                     }
                     _ => {}

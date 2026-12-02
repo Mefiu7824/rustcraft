@@ -122,7 +122,9 @@ impl RustCraftApp {
             self.multiplayer_status = None;
             self.multiplayer_is_connecting = false;
             self.multiplayer_focus = 1;
-            self.selected_lan_server = None;
+            self.selected_lan_server = crate::features::net::DEFAULT_SERVERS
+                .iter()
+                .position(|s| s.addr() == self.multiplayer_server_addr);
             self.lan_discovery.refresh();
             crate::log_info!("MENU", "Opened Multiplayer menu from Main Menu");
         } else if click_button == Some(2) || (enter_down && !self.prev_enter_down && hovered_idx == Some(2)) {

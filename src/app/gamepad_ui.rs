@@ -209,9 +209,16 @@ impl RustCraftApp {
                 push_grid_centers(&mut targets, layout.hotbar_grid(), 10);
             }
             GameState::MultiplayerMenu => {
-                let lan_len = self.lan_discovery.servers.len().min(4);
+                let defaults = crate::features::net::DEFAULT_SERVERS;
+                let lan_len = self
+                    .lan_discovery
+                    .servers
+                    .iter()
+                    .filter(|lan| !defaults.iter().any(|def| def.addr() == lan.addr()))
+                    .count();
+                let visible_len = (defaults.len() + lan_len).min(crate::ui::MAX_LAN_SERVERS_DISPLAY);
                 for (i, &(x, y, w, h)) in self.multiplayer_menu_rects.iter().enumerate() {
-                    if i >= 6 && (i - 6) >= lan_len {
+                    if i >= 6 && (i - 6) >= visible_len {
                         continue;
                     }
                     if w > 0 && h > 0 {

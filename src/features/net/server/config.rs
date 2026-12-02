@@ -101,6 +101,22 @@ impl Default for ServerConfig {
     }
 }
 
+/// Parses a numeric or text seed (using the same polynomial hash as world creation).
+pub fn parse_seed_value(raw: &str) -> Option<u32> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(num) = trimmed.parse::<u32>() {
+        return Some(num);
+    }
+    let mut hash = 0u32;
+    for byte in trimmed.bytes() {
+        hash = hash.wrapping_mul(31).wrapping_add(byte as u32);
+    }
+    Some(hash)
+}
+
 impl ServerConfig {
     pub fn load_or_create(path: &str) -> Self {
         if std::path::Path::new(path).exists() {
@@ -121,7 +137,7 @@ impl ServerConfig {
                                 }
                             }
                             "level-seed" => {
-                                if let Ok(s) = val.parse::<u32>() {
+                                if let Some(s) = parse_seed_value(val) {
                                     cfg.level_seed = s;
                                 }
                             }
