@@ -52,26 +52,6 @@ fn test_client_packets_roundtrip() {
         y: 64.0,
         z: -7.25,
     });
-    assert_client_roundtrip(ClientPacket::MobSnapshot {
-        mobs: vec![MobSyncEntry {
-            id: 8,
-            kind: 2,
-            x: 1.0,
-            y: 64.0,
-            z: -3.0,
-            yaw: 0.5,
-            health: 4.0,
-            is_dead: false,
-            walk_phase: 1.25,
-            is_baby: false,
-            wool_color: 0,
-            is_sheared: false,
-            is_puffed: false,
-            fuse: 0.0,
-            is_ignited: false,
-            dimension: 0,
-        }],
-    });
     assert_client_roundtrip(ClientPacket::PlayerDeath);
     assert_client_roundtrip(ClientPacket::Pong { seq: 42 });
     assert_client_roundtrip(ClientPacket::PlayerData {
@@ -205,7 +185,6 @@ fn test_server_packets_roundtrip() {
             content: r#"{"id":"emerald_expansion","name":"Emerald Expansion"}"#.to_string(),
         }],
     });
-    assert_server_roundtrip(ServerPacket::MobAuthority { id: 3 });
     assert_server_roundtrip(ServerPacket::Ping { seq: 42 });
     assert_server_roundtrip(ServerPacket::MobSnapshot {
         mobs: vec![MobSyncEntry {

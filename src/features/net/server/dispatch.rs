@@ -14,7 +14,6 @@ pub(super) fn dispatch_core_outgoing(
     clients: &mut HashMap<u32, ConnectedClient>,
     broadcast_packets: &mut Vec<ServerPacket>,
     time_of_day: &mut f32,
-    mob_authority_id: Option<u32>,
     running: &Arc<AtomicBool>,
 ) {
     for event in core.drain_outgoing() {
@@ -80,13 +79,6 @@ pub(super) fn dispatch_core_outgoing(
             }
             ServerOutgoing::RequestShutdown => {
                 running.store(false, Ordering::Relaxed);
-            }
-            ServerOutgoing::SpawnMob { kind, x, y, z } => {
-                if let Some(auth_id) = mob_authority_id {
-                    if let Some(authority) = clients.get_mut(&auth_id) {
-                        let _ = authority.send_packet(&ServerPacket::MobSpawn { kind, x, y, z });
-                    }
-                }
             }
             ServerOutgoing::LocalChunkArc { .. } => {}
         }

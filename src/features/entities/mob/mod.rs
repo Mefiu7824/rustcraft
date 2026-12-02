@@ -17,6 +17,45 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+use crate::core::math::{IVec3, Vec3};
+use crate::features::blocks::BlockId;
+use crate::features::world::World;
+
+pub trait MobWorldView {
+    fn get_block(&self, pos: IVec3) -> BlockId;
+    fn box_collides(&self, min: Vec3, max: Vec3) -> bool;
+    fn raycast_camera_collision(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> f32;
+    fn is_daytime(&self) -> bool;
+    fn sunlight_factor(&self) -> f32;
+}
+
+impl MobWorldView for World {
+    #[inline]
+    fn get_block(&self, pos: IVec3) -> BlockId {
+        World::get_block(self, pos)
+    }
+
+    #[inline]
+    fn box_collides(&self, min: Vec3, max: Vec3) -> bool {
+        World::box_collides(self, min, max)
+    }
+
+    #[inline]
+    fn raycast_camera_collision(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> f32 {
+        World::raycast_camera_collision(self, origin, dir, max_dist)
+    }
+
+    #[inline]
+    fn is_daytime(&self) -> bool {
+        World::is_daytime(self)
+    }
+
+    #[inline]
+    fn sunlight_factor(&self) -> f32 {
+        World::sunlight_factor(self)
+    }
+}
+
 pub use kind::MobKind;
 pub use manager::{MobDrop, MobManager, MobPlayerContext};
 pub use models::{emit_mob_boxes, MobBox};

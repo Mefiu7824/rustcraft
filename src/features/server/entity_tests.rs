@@ -1,0 +1,246 @@
+use crate::core::math::{IVec3, Vec3};
+use crate::features::blocks::BlockId;
+use crate::features::entities::MobKind;
+use crate::features::net::protocol::{ServerPacket, WORLD_EVENT_EXPLOSION};
+use crate::features::world::DimensionId;
+
+use super::{
+    OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence,
+};
+
+fn test_core() -> ServerCore {
+    let cfg = ServerCoreConfig {
+        level_seed: 133742,
+        motd: String::new(),
+        max_players: 8,
+        pvp: true,
+        default_gamemode: 0,
+        force_gamemode: false,
+        op_permission_level: PermissionLevel::Owner,
+        allow_spawn_command: false,
+        difficulty: "normal".to_string(),
+        view_distance: 4,
+        spawn_pos: (8.5, 50.0, 8.5),
+        level_name: "test".to_string(),
+        auto_save_interval_secs: 60,
+        skeleton_arrows_pickup: true,
+        arrow_despawn_seconds: 30.0,
+    };
+    ServerCore::new(
+        cfg,
+        OpsStore::memory(PermissionLevel::Owner),
+        WorldPersistence::Memory,
+    )
+}
+
+#[test]
+fn arrow_hits_mob_sticks_in_block_and_unsticks_when_block_mined() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    for x in 6..=15 {
+        for z in 6..=15 {
+            core.world
+                .set_block(DimensionId::Overworld, IVec3::new(x, 49, z), BlockId::Stone);
+            for y in 50..=55 {
+                core.world
+                    .set_block(DimensionId::Overworld, IVec3::new(x, y, z), BlockId::Air);
+            }
+        }
+    }
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(12, 53, 8), BlockId::Stone);
+    core.add_player(1, "Archer".into(), Some(0), true, (8.5, 53.5, 8.5), 0);
+
+    let arrow_id = core
+        .handle_shoot_arrow(1, 0, 10.0, 53.5, 8.5, 14.0, 0.2, 0.0, 6.0)
+        .expect("shoot arrow should succeed");
+    for _ in 0..16 {
+        core.tick(0.05);
+    }
+    let stuck = core
+        .arrow_sync_entries()
+        .into_iter()
+        .find(|a| a.id == arrow_id)
+        .expect("arrow should remain in world");
+    assert!(stuck.in_ground, "arrow should stick in stone wall");
+    let stuck_y = stuck.y;
+
+    core.handle_block_change(1, 0, 12, 53, 8, BlockId::Air.to_u8())
+        .expect("mining support stone should succeed");
+    for _ in 0..4 {
+        core.tick(0.05);
+    }
+    let unstuck = core
+        .arrow_sync_entries()
+        .into_iter()
+        .find(|a| a.id == arrow_id)
+        .expect("arrow should still exist after unsticking");
+    assert!(
+        !unstuck.in_ground && unstuck.y < stuck_y,
+        "arrow should unstick and fall when supporting block is mined"
+    );
+
+    let zombie_id = core.entities.spawn_mob(
+        DimensionId::Overworld,
+        MobKind::Zombie,
+        Vec3::new(8.5, 50.0, 12.5),
+    );
+    core.handle_shoot_arrow(1, 0, 8.5, 50.8, 10.0, 0.0, 0.2, 16.0, 8.0)
+        .expect("shoot arrow at zombie");
+    for _ in 0..12 {
+        core.tick(0.05);
+    }
+    let zombie = core
+        .mob_snapshot_entries()
+        .into_iter()
+        .find(|m| m.id == zombie_id);
+    assert!(
+        zombie.is_none_or(|m| m.health < 20.0 || m.is_dead),
+        "arrow should damage zombie server-side"
+    );
+}
+
+#[test]
+fn skeleton_arrow_pickup_and_despawn_config_respected() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(8, 49, 8), BlockId::Stone);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(8, 50, 8), BlockId::Air);
+    core.add_player(1, "Runner".into(), Some(0), true, (8.5, 50.0, 8.5), 0);
+
+    let skel_id = core.entities.alloc_arrow_id();
+    core.entities.arrows.push(super::entities_arrows::ServerArrow {
+        id: skel_id,
+        dimension: DimensionId::Overworld,
+        pos: Vec3::new(8.5, 50.2, 8.5),
+        vel: Vec3::zero(),
+        shooter_id: None,
+        shooter_is_player: false,
+        in_ground: true,
+        stuck_block: Some(IVec3::new(8, 49, 8)),
+        lifetime: 0.0,
+        damage: 4.0,
+    });
+
+    core.config.skeleton_arrows_pickup = false;
+    assert!(
+        !core.handle_pickup_arrow(1, skel_id),
+        "skeleton_arrows_pickup=false must deny pickup"
+    );
+
+    core.config.skeleton_arrows_pickup = true;
+    assert!(
+        core.handle_pickup_arrow(1, skel_id),
+        "skeleton_arrows_pickup=true should grant Arrow"
+    );
+    assert!(core.drain_outgoing().into_iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::GrantItem { block, count: 1, .. }
+        ) if block == BlockId::Arrow.to_u8()
+    )));
+
+    let despawn_id = core.entities.alloc_arrow_id();
+    core.entities.arrows.push(super::entities_arrows::ServerArrow {
+        id: despawn_id,
+        dimension: DimensionId::Overworld,
+        pos: Vec3::new(8.5, 50.2, 8.5),
+        vel: Vec3::zero(),
+        shooter_id: None,
+        shooter_is_player: false,
+        in_ground: true,
+        stuck_block: Some(IVec3::new(8, 49, 8)),
+        lifetime: 0.0,
+        damage: 4.0,
+    });
+    core.config.arrow_despawn_seconds = 1.0;
+    for _ in 0..24 {
+        core.tick(0.05);
+    }
+    assert!(
+        core.arrow_sync_entries().into_iter().all(|a| a.id != despawn_id),
+        "skeleton arrow should despawn after arrow_despawn_seconds"
+    );
+}
+
+#[test]
+fn atomic_item_pickup_prevents_duplication() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(8, 49, 8), BlockId::Stone);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(8, 50, 8), BlockId::Air);
+    core.add_player(1, "P1".into(), Some(0), true, (8.5, 50.0, 8.5), 0);
+    core.add_player(2, "P2".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+
+    let item_id = core
+        .handle_drop_item(1, 0, 8.5, 50.2, 8.5, 0.0, 0.0, 0.0, BlockId::Diamond.to_u8(), 1)
+        .expect("drop diamond");
+    for _ in 0..25 {
+        core.tick(0.05);
+    }
+    let _ = core.drain_outgoing();
+
+    assert!(core.handle_pickup_item(1, item_id), "first pickup must succeed");
+    assert!(!core.handle_pickup_item(2, item_id), "second pickup must fail atomically");
+
+    let grants: Vec<_> = core
+        .drain_outgoing()
+        .into_iter()
+        .filter(|ev| matches!(ev, ServerOutgoing::ToPlayer(_, ServerPacket::GrantItem { .. })))
+        .collect();
+    assert_eq!(grants.len(), 1);
+    assert!(matches!(
+        grants[0],
+        ServerOutgoing::ToPlayer(1, ServerPacket::GrantItem { block, count: 1, .. })
+            if block == BlockId::Diamond.to_u8()
+    ));
+}
+
+#[test]
+fn tnt_explosion_destroys_blocks_and_emits_world_event() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    for x in 7..=13 {
+        for z in 5..=11 {
+            core.world
+                .set_block(DimensionId::Overworld, IVec3::new(x, 48, z), BlockId::Stone);
+            core.world
+                .set_block(DimensionId::Overworld, IVec3::new(x, 49, z), BlockId::Air);
+        }
+    }
+    core.add_player(1, "Bomber".into(), Some(1), true, (8.5, 50.0, 8.5), 0);
+    core.handle_block_change(1, 0, 10, 49, 8, BlockId::Tnt.to_u8())
+        .expect("place tnt");
+    core.handle_block_change(1, 0, 11, 49, 8, BlockId::RustStoneBlock.to_u8())
+        .expect("place ruststone block to ignite tnt");
+    assert_eq!(core.tnt_sync_entries().len(), 1);
+
+    let mut saw_explosion = false;
+    for _ in 0..50 {
+        core.tick(0.1);
+        for ev in core.drain_outgoing() {
+            if matches!(
+                ev,
+                ServerOutgoing::Broadcast(ServerPacket::WorldEvent {
+                    event_kind,
+                    dimension: 0,
+                    ..
+                }) if event_kind == WORLD_EVENT_EXPLOSION
+            ) {
+                saw_explosion = true;
+            }
+        }
+    }
+    assert!(saw_explosion, "TNT detonation must broadcast WORLD_EVENT_EXPLOSION");
+    assert!(core.tnt_sync_entries().is_empty());
+    assert_eq!(
+        core.world.get_block(DimensionId::Overworld, IVec3::new(10, 48, 8)),
+        BlockId::Air,
+        "TNT explosion must carve stone crater"
+    );
+}

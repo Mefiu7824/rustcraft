@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::Write;
 
 use crate::core::math::Vec3;
-use crate::features::entities::{MobKind, MobManager};
+use crate::features::entities::MobKind;
 use crate::features::net::protocol::*;
 use crate::platform::net::NetStream;
 use crate::platform::system::monotonic_seconds;
@@ -103,19 +103,6 @@ pub enum NetworkEvent {
     MobSnapshot {
         mobs: Vec<MobSyncEntry>,
     },
-    MobAttack {
-        attacker_id: u32,
-        mob_id: u32,
-        damage: f32,
-        direction: Vec3,
-    },
-    MobSpawn {
-        kind: u8,
-        pos: Vec3,
-    },
-    WorldSnapshot {
-        snapshot: WorldSnapshot,
-    },
     PlayerDataLoaded {
         data: Option<PlayerData>,
     },
@@ -137,6 +124,38 @@ pub enum NetworkEvent {
     WeatherSync {
         weather: WeatherSnapshot,
     },
+    ArrowSync {
+        arrows: Vec<ArrowEntry>,
+    },
+    ArrowHitPlayer {
+        arrow_id: u32,
+        damage: f32,
+        knockback_x: f32,
+        knockback_z: f32,
+    },
+    ItemSync {
+        items: Vec<WorldItemEntry>,
+    },
+    WorldEvent {
+        event_kind: u8,
+        dimension: u8,
+        x: f32,
+        y: f32,
+        z: f32,
+        param: u32,
+    },
+    ContainerSync {
+        dimension: u8,
+        kind: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+        chest: Option<ChestSnapshot>,
+        furnace: Option<FurnaceSnapshot>,
+    },
+    TntSync {
+        tnts: Vec<PrimedTntEntry>,
+    },
 }
 
 pub struct NetworkClient {
@@ -146,7 +165,6 @@ pub struct NetworkClient {
     pub(super) tx_offset: usize,
     pub(super) output_failed: bool,
     pub local_id: Option<u32>,
-    pub mob_authority_id: Option<u32>,
     pub remote_players: HashMap<u32, RemotePlayer>,
     pub player_list: Vec<PlayerInfo>,
     pub is_connected: bool,
@@ -154,9 +172,8 @@ pub struct NetworkClient {
     pub last_move_sent: f64,
     pub ping_ms: u32,
     pub last_sent_view_distance: u8,
-    pub(super) last_mob_snapshot_sent: f64,
-    pub(super) last_world_snapshot_sent: f64,
     pub(super) last_player_data_sent: f64,
+    pub(super) pickup_cooldowns: HashMap<(u8, u32), f64>,
 }
 
 impl NetworkClient {
@@ -171,7 +188,6 @@ impl NetworkClient {
             tx_offset: 0,
             output_failed: false,
             local_id: None,
-            mob_authority_id: None,
             remote_players: HashMap::new(),
             player_list: Vec::new(),
             is_connected: false,
@@ -179,9 +195,8 @@ impl NetworkClient {
             last_move_sent: now,
             ping_ms: 0,
             last_sent_view_distance: 0,
-            last_mob_snapshot_sent: now,
-            last_world_snapshot_sent: now,
             last_player_data_sent: now,
+            pickup_cooldowns: HashMap::new(),
         };
 
         let handshake = ClientPacket::Handshake {
@@ -336,7 +351,7 @@ impl NetworkClient {
     }
 
     pub fn send_attack_mob(&mut self, mob_id: u32, damage: f32) {
-        if !self.is_connected || self.local_id == self.mob_authority_id {
+        if !self.is_connected {
             return;
         }
         if let Err(error) = self.send_packet(&ClientPacket::AttackMob { mob_id, damage }) {
@@ -345,7 +360,7 @@ impl NetworkClient {
     }
 
     pub fn send_spawn_mob(&mut self, kind: MobKind, pos: Vec3) {
-        if !self.is_connected || self.local_id == self.mob_authority_id {
+        if !self.is_connected {
             return;
         }
         let packet = ClientPacket::SpawnMob {
@@ -359,50 +374,104 @@ impl NetworkClient {
         }
     }
 
-    pub fn send_mob_snapshot(&mut self, mob_manager: &MobManager) {
-        self.send_mob_snapshot_with_force(mob_manager, false);
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_shoot_arrow(&mut self, dimension: u8, pos: Vec3, vel: Vec3, damage: f32) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::ShootArrow {
+            dimension,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+            vx: vel.x,
+            vy: vel.y,
+            vz: vel.z,
+            damage,
+        });
     }
 
-    pub fn send_mob_snapshot_now(&mut self, mob_manager: &MobManager) {
-        self.send_mob_snapshot_with_force(mob_manager, true);
+    pub fn send_pickup_arrow(&mut self, arrow_id: u32) {
+        if !self.is_connected || !self.allow_pickup(1, arrow_id) {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::PickupArrow { arrow_id });
     }
 
-    fn send_mob_snapshot_with_force(&mut self, mob_manager: &MobManager, force: bool) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_drop_item(&mut self, dimension: u8, pos: Vec3, vel: Vec3, block: u8, count: u8) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::DropItem {
+            dimension,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+            vx: vel.x,
+            vy: vel.y,
+            vz: vel.z,
+            block,
+            count,
+        });
+    }
+
+    pub fn send_pickup_item(&mut self, item_id: u32) {
+        if !self.is_connected || !self.allow_pickup(0, item_id) {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::PickupItem { item_id });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_container_update(
+        &mut self,
+        dimension: u8,
+        kind: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+        chest: Option<ChestSnapshot>,
+        furnace: Option<FurnaceSnapshot>,
+    ) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::ContainerUpdate {
+            dimension,
+            kind,
+            x,
+            y,
+            z,
+            chest,
+            furnace,
+        });
+    }
+
+    pub fn send_interact_block(&mut self, dimension: u8, x: i32, y: i32, z: i32) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::InteractBlock {
+            dimension,
+            x,
+            y,
+            z,
+        });
+    }
+
+    fn allow_pickup(&mut self, kind: u8, id: u32) -> bool {
         let now = monotonic_seconds();
-        if !self.is_connected
-            || self.local_id != self.mob_authority_id
-            || (!force && (now - self.last_mob_snapshot_sent) < 0.1)
+        self.pickup_cooldowns.retain(|_, ts| now - *ts < 1.0);
+        if self
+            .pickup_cooldowns
+            .get(&(kind, id))
+            .is_some_and(|ts| now - *ts < 0.25)
         {
-            return;
+            return false;
         }
-        let packet = ClientPacket::MobSnapshot {
-            mobs: mob_manager.network_snapshot(),
-        };
-        match self.send_packet(&packet) {
-            Ok(()) => self.last_mob_snapshot_sent = now,
-            Err(error) => {
-                crate::log_warn!("NETWORK", "Failed to send mob snapshot: {}", error);
-            }
-        }
-    }
-
-    pub fn send_world_snapshot(&mut self, snapshot: WorldSnapshot) {
-        if !self.can_send_world_snapshot() {
-            return;
-        }
-        let now = monotonic_seconds();
-        match self.send_packet(&ClientPacket::WorldSnapshot { snapshot }) {
-            Ok(()) => self.last_world_snapshot_sent = now,
-            Err(error) => {
-                crate::log_warn!("NETWORK", "Failed to send world snapshot: {}", error);
-            }
-        }
-    }
-
-    pub fn can_send_world_snapshot(&self) -> bool {
-        self.is_connected
-            && self.local_id == self.mob_authority_id
-            && (monotonic_seconds() - self.last_world_snapshot_sent) >= 0.1
+        self.pickup_cooldowns.insert((kind, id), now);
+        true
     }
 
     pub fn disconnect(&mut self) {

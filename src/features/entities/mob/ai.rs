@@ -6,7 +6,8 @@ use std::f32::consts::PI;
 use crate::audio::SoundId;
 use crate::core::math::Vec3;
 use crate::features::blocks::BlockId;
-use crate::features::world::World;
+
+use super::MobWorldView;
 
 use super::constants::{
     DEATH_DESPAWN_DELAY, HOSTILE_TARGET_RANGE_SQ, HOSTILE_TARGET_Y_RANGE, MOB_GRAVITY,
@@ -34,10 +35,10 @@ pub(super) fn wrap_angle_delta(delta: f32) -> f32 {
 }
 
 impl Mob {
-    pub fn update(
+    pub fn update<W: MobWorldView + ?Sized>(
         &mut self,
         dt: f32,
-        world: &World,
+        world: &W,
         rng: &mut u32,
         player_pos: Option<Vec3>,
         player_held: Option<BlockId>,
@@ -303,10 +304,10 @@ impl Mob {
         }
     }
 
-    fn advance_ground_locomotion(
+    fn advance_ground_locomotion<W: MobWorldView + ?Sized>(
         &mut self,
         dt: f32,
-        world: &World,
+        world: &W,
         in_water: bool,
         pursuing_player: bool,
         skittish_avoiding: bool,

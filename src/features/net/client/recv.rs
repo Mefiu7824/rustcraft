@@ -234,35 +234,8 @@ impl NetworkClient {
                         knockback_z,
                     });
                 }
-                Ok(ServerPacket::MobAuthority { id }) => {
-                    self.mob_authority_id = Some(id);
-                }
                 Ok(ServerPacket::MobSnapshot { mobs }) => {
                     events.push(NetworkEvent::MobSnapshot { mobs });
-                }
-                Ok(ServerPacket::MobAttack {
-                    attacker_id,
-                    mob_id,
-                    damage,
-                    direction_x,
-                    direction_y,
-                    direction_z,
-                }) => {
-                    events.push(NetworkEvent::MobAttack {
-                        attacker_id,
-                        mob_id,
-                        damage,
-                        direction: Vec3::new(direction_x, direction_y, direction_z),
-                    });
-                }
-                Ok(ServerPacket::MobSpawn { kind, x, y, z }) => {
-                    events.push(NetworkEvent::MobSpawn {
-                        kind,
-                        pos: Vec3::new(x, y, z),
-                    });
-                }
-                Ok(ServerPacket::WorldSnapshot { snapshot }) => {
-                    events.push(NetworkEvent::WorldSnapshot { snapshot });
                 }
                 Ok(ServerPacket::PlayerData { data }) => {
                     events.push(NetworkEvent::PlayerDataLoaded { data });
@@ -366,14 +339,64 @@ impl NetworkClient {
                         }
                     }
                 }
-                Ok(
-                    ServerPacket::ArrowSync { .. }
-                    | ServerPacket::ArrowHitPlayer { .. }
-                    | ServerPacket::ItemSync { .. }
-                    | ServerPacket::WorldEvent { .. }
-                    | ServerPacket::ContainerSync { .. }
-                    | ServerPacket::TntSync { .. },
-                ) => {}
+                Ok(ServerPacket::ArrowSync { arrows }) => {
+                    events.push(NetworkEvent::ArrowSync { arrows });
+                }
+                Ok(ServerPacket::ArrowHitPlayer {
+                    arrow_id,
+                    damage,
+                    knockback_x,
+                    knockback_z,
+                }) => {
+                    events.push(NetworkEvent::ArrowHitPlayer {
+                        arrow_id,
+                        damage,
+                        knockback_x,
+                        knockback_z,
+                    });
+                }
+                Ok(ServerPacket::ItemSync { items }) => {
+                    events.push(NetworkEvent::ItemSync { items });
+                }
+                Ok(ServerPacket::WorldEvent {
+                    event_kind,
+                    dimension,
+                    x,
+                    y,
+                    z,
+                    param,
+                }) => {
+                    events.push(NetworkEvent::WorldEvent {
+                        event_kind,
+                        dimension,
+                        x,
+                        y,
+                        z,
+                        param,
+                    });
+                }
+                Ok(ServerPacket::ContainerSync {
+                    dimension,
+                    kind,
+                    x,
+                    y,
+                    z,
+                    chest,
+                    furnace,
+                }) => {
+                    events.push(NetworkEvent::ContainerSync {
+                        dimension,
+                        kind,
+                        x,
+                        y,
+                        z,
+                        chest,
+                        furnace,
+                    });
+                }
+                Ok(ServerPacket::TntSync { tnts }) => {
+                    events.push(NetworkEvent::TntSync { tnts });
+                }
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);

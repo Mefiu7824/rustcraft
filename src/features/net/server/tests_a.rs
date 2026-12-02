@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::core::math::Vec3;
 use crate::features::blocks::BlockId;
-use crate::features::entities::{MobKind, MobManager};
+use crate::features::entities::MobKind;
 use crate::features::net::client::{NetworkClient, NetworkEvent};
 use crate::features::net::protocol::{MobSyncEntry, PlayerData, PlayerItemStack};
 
@@ -142,7 +142,7 @@ fn server_updates_player_list_with_measured_ping() {
 }
 
 #[test]
-fn non_authority_mob_attacks_are_sent_to_the_mob_authority() {
+fn authoritative_mob_attacks_damage_and_replicate_health() {
     let server = EmbeddedServer::start(
         0,
         EmbeddedServerState {
@@ -172,61 +172,43 @@ fn non_authority_mob_attacks_are_sent_to_the_mob_authority() {
     )
     .unwrap();
     let address = format!("127.0.0.1:{}", server.port);
-    let mut authority = NetworkClient::connect(&address, "Authority").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline
-        && (!authority.is_connected || authority.mob_authority_id != authority.local_id)
-    {
-        authority.update(0.05);
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(authority.is_connected);
-    assert_eq!(authority.mob_authority_id, authority.local_id);
-
+    let mut observer = NetworkClient::connect(&address, "Observer").unwrap();
     let mut attacker = NetworkClient::connect(&address, "Attacker").unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline
-        && (!authority.is_connected
-            || !attacker.is_connected
-            || attacker.mob_authority_id != authority.local_id)
-    {
-        authority.update(0.05);
+    while Instant::now() < deadline && (!observer.is_connected || !attacker.is_connected) {
+        observer.update(0.05);
         attacker.update(0.05);
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(authority.is_connected && attacker.is_connected);
-    assert_eq!(attacker.mob_authority_id, authority.local_id);
+    assert!(observer.is_connected && attacker.is_connected);
 
     attacker.send_attack_mob(7, 6.5);
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut replicated = false;
-    while Instant::now() < deadline && !replicated {
-        replicated |= authority.update(0.05).into_iter().any(|event| {
-            matches!(
-                event,
-                NetworkEvent::MobAttack {
-                    attacker_id,
-                    mob_id: 7,
-                    damage: 6.5,
-                    ..
-                } if Some(attacker_id) == attacker.local_id
-            )
-        });
-        attacker.update(0.05);
+    let mut observer_saw_hit = false;
+    let mut attacker_saw_hit = false;
+    while Instant::now() < deadline && (!observer_saw_hit || !attacker_saw_hit) {
+        for event in observer.update(0.05) {
+            if let NetworkEvent::MobSnapshot { mobs } = event {
+                observer_saw_hit |= mobs.iter().any(|m| m.id == 7 && m.health <= 13.6);
+            }
+        }
+        for event in attacker.update(0.05) {
+            if let NetworkEvent::MobSnapshot { mobs } = event {
+                attacker_saw_hit |= mobs.iter().any(|m| m.id == 7 && m.health <= 13.6);
+            }
+        }
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(
-        replicated,
-        "mob authority should receive the remote attack"
-    );
+    assert!(observer_saw_hit, "observer should see server-authoritative mob damage");
+    assert!(attacker_saw_hit, "attacker should see updated mob snapshot from server");
 
-    authority.disconnect();
+    observer.disconnect();
     attacker.disconnect();
     drop(server);
 }
 
 #[test]
-fn non_authority_mob_spawns_are_sent_to_the_mob_authority() {
+fn authoritative_mob_spawns_require_permission_and_replicate() {
     let server = EmbeddedServer::start(
         0,
         EmbeddedServerState {
@@ -239,43 +221,40 @@ fn non_authority_mob_spawns_are_sent_to_the_mob_authority() {
     )
     .unwrap();
     let address = format!("127.0.0.1:{}", server.port);
-    let mut authority = NetworkClient::connect(&address, "SpawnAuthority").unwrap();
+    let mut host = NetworkClient::connect(&address, "SpawnHost").unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline
-        && (!authority.is_connected || authority.mob_authority_id != authority.local_id)
-    {
-        authority.update(0.05);
+    while Instant::now() < deadline && !host.is_connected {
+        host.update(0.05);
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(authority.is_connected);
-    assert_eq!(authority.mob_authority_id, authority.local_id);
+    assert!(host.is_connected);
 
     let mut guest = NetworkClient::connect(&address, "SpawnGuest").unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline
-        && (!authority.is_connected
-            || !guest.is_connected
-            || guest.mob_authority_id != authority.local_id)
-    {
-        authority.update(0.05);
+    while Instant::now() < deadline && !guest.is_connected {
+        host.update(0.05);
         guest.update(0.05);
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(authority.is_connected && guest.is_connected);
-    assert_eq!(guest.mob_authority_id, authority.local_id);
+    assert!(host.is_connected && guest.is_connected);
 
     let spawn_pos = Vec3::new(9.0, 65.0, 8.5);
     guest.send_spawn_mob(MobKind::Zombie, spawn_pos);
     let deny_deadline = Instant::now() + Duration::from_secs(2);
     let mut spawn_denied = false;
     while Instant::now() < deny_deadline && !spawn_denied {
-        assert!(
-            !authority
-                .update(0.05)
-                .into_iter()
-                .any(|e| matches!(e, NetworkEvent::MobSpawn { .. })),
-            "unauthorized survival guest must not trigger authoritative mob spawn"
-        );
+        for event in host.update(0.05) {
+            if let NetworkEvent::MobSnapshot { mobs } = event {
+                assert!(
+                    !mobs.iter().any(|m| {
+                        m.kind == MobKind::Zombie as u8
+                            && (m.x - spawn_pos.x).abs() < 1.0
+                            && (m.z - spawn_pos.z).abs() < 1.0
+                    }),
+                    "unauthorized survival guest must not spawn mob"
+                );
+            }
+        }
         spawn_denied |= guest.update(0.05).into_iter().any(|e| {
             matches!(
                 e,
@@ -287,11 +266,11 @@ fn non_authority_mob_spawns_are_sent_to_the_mob_authority() {
     }
     assert!(spawn_denied, "guest should be notified when spawn is denied");
 
-    authority.send_chat("/op SpawnGuest");
+    host.send_chat("/op SpawnGuest");
     let op_deadline = Instant::now() + Duration::from_secs(2);
     let mut got_op = false;
     while Instant::now() < op_deadline && !got_op {
-        authority.update(0.05);
+        host.update(0.05);
         got_op |= guest.update(0.05).into_iter().any(|e| {
             matches!(e, NetworkEvent::PermissionsChanged { permission_level, .. } if permission_level >= 2)
         });
@@ -301,37 +280,32 @@ fn non_authority_mob_spawns_are_sent_to_the_mob_authority() {
 
     guest.send_spawn_mob(MobKind::Zombie, spawn_pos);
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut received = false;
-    let mut replicated = false;
-    let mut mob_manager = MobManager::new();
-    while Instant::now() < deadline && !replicated {
-        for event in authority.update(0.05) {
-            if let NetworkEvent::MobSpawn { kind, pos } = event {
-                if kind == MobKind::Zombie as u8 && pos == spawn_pos {
-                    mob_manager.spawn_mob(MobKind::Zombie, pos);
-                    received = true;
-                    authority.send_mob_snapshot_now(&mob_manager);
-                }
+    let mut host_saw_spawn = false;
+    let mut guest_saw_spawn = false;
+    while Instant::now() < deadline && (!host_saw_spawn || !guest_saw_spawn) {
+        for event in host.update(0.05) {
+            if let NetworkEvent::MobSnapshot { mobs } = event {
+                host_saw_spawn |= mobs.iter().any(|m| {
+                    m.kind == MobKind::Zombie as u8
+                        && (m.x - spawn_pos.x).abs() < 1.0
+                        && (m.z - spawn_pos.z).abs() < 1.0
+                });
             }
         }
-        replicated |= guest.update(0.05).into_iter().any(|event| {
-            matches!(
-                event,
-                NetworkEvent::MobSnapshot { mobs }
-                    if mobs.iter().any(|mob| {
-                        mob.kind == MobKind::Zombie as u8
-                            && mob.x == spawn_pos.x
-                            && mob.y == spawn_pos.y
-                            && mob.z == spawn_pos.z
-                    })
-            )
-        });
+        for event in guest.update(0.05) {
+            if let NetworkEvent::MobSnapshot { mobs } = event {
+                guest_saw_spawn |= mobs.iter().any(|m| {
+                    m.kind == MobKind::Zombie as u8
+                        && (m.x - spawn_pos.x).abs() < 1.0
+                        && (m.z - spawn_pos.z).abs() < 1.0
+                });
+            }
+        }
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(received, "mob authority should receive the client's spawn request");
-    assert!(replicated, "other clients should receive the authoritative mob snapshot");
+    assert!(host_saw_spawn && guest_saw_spawn, "server-spawned mob should replicate to all clients");
 
-    authority.disconnect();
+    host.disconnect();
     guest.disconnect();
     drop(server);
 }

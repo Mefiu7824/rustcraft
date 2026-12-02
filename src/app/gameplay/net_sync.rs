@@ -1,138 +1,11 @@
-//! Multiplayer world-snapshot serialization and per-frame network event synchronization.
-//! Mutates world blocks, entities, player hurt state, chat log, and mod sync from incoming network events.
-//! Sends throttled position updates, block diffs, mob snapshots, and player persistence data.
+//! Synchronizacja stanu gry z serwerem (pakiety gracza, chunki, portale, pogoda oraz encje autorytatywne).
 
 use crate::core::math::{IVec3, Vec3};
-use crate::gameplay::inventory::ItemStack;
-use crate::gameplay::item::ItemEntity;
 use crate::world::block::BlockId;
 
 use super::super::{AppOutput, RumbleRequest, RustCraftApp};
 
 impl RustCraftApp {
-    pub(super) fn network_world_snapshot(&self) -> crate::net::protocol::WorldSnapshot {
-        use crate::net::protocol::*;
-
-        let network_item = |item: Option<ItemStack>| {
-            item.map(|item| PlayerItemStack {
-                block: item.block.to_u8(),
-                count: item.count,
-                durability: item.durability,
-            })
-        };
-        let weather = &self.world.weather;
-        let lightning = weather
-            .active_lightning
-            .iter()
-            .map(|bolt| LightningEntry {
-                x: bolt.pos.x,
-                y: bolt.pos.y,
-                z: bolt.pos.z,
-                timer: bolt.timer,
-                max_duration: bolt.max_duration,
-                seed: bolt.seed,
-            })
-            .collect();
-
-        let dim = self.world.active_dimension.to_u8();
-        WorldSnapshot {
-            items: self
-                .items
-                .iter()
-                .enumerate()
-                .map(|(idx, item)| WorldItemEntry {
-                    id: idx as u32,
-                    dimension: dim,
-                    x: item.position.x,
-                    y: item.position.y,
-                    z: item.position.z,
-                    velocity_x: item.velocity.x,
-                    velocity_y: item.velocity.y,
-                    velocity_z: item.velocity.z,
-                    block: item.block.to_u8(),
-                    count: item.count,
-                    pickup_delay: item.pickup_delay,
-                    age: item.age,
-                })
-                .collect(),
-            chests: self
-                .world
-                .chests
-                .iter()
-                .map(|(pos, chest)| ChestSnapshot {
-                    x: pos.x,
-                    y: pos.y,
-                    z: pos.z,
-                    items: chest.items.map(network_item),
-                })
-                .collect(),
-            furnaces: self
-                .world
-                .furnaces
-                .iter()
-                .map(|(pos, furnace)| FurnaceSnapshot {
-                    x: pos.x,
-                    y: pos.y,
-                    z: pos.z,
-                    input: network_item(furnace.input),
-                    fuel: network_item(furnace.fuel),
-                    output: network_item(furnace.output),
-                    burn_time_remaining: furnace.burn_time_remaining,
-                    burn_time_total: furnace.burn_time_total,
-                    cook_progress: furnace.cook_progress,
-                })
-                .collect(),
-            primed_tnts: self
-                .world
-                .primed_tnts
-                .iter()
-                .map(|tnt| PrimedTntEntry {
-                    dimension: dim,
-                    x: tnt.pos.x,
-                    y: tnt.pos.y,
-                    z: tnt.pos.z,
-                    velocity_x: tnt.velocity.x,
-                    velocity_y: tnt.velocity.y,
-                    velocity_z: tnt.velocity.z,
-                    fuse: tnt.fuse,
-                })
-                .collect(),
-            arrows: self
-                .arrows
-                .iter()
-                .enumerate()
-                .map(|(idx, arrow)| ArrowEntry {
-                    id: idx as u32,
-                    dimension: dim,
-                    x: arrow.position.x,
-                    y: arrow.position.y,
-                    z: arrow.position.z,
-                    velocity_x: arrow.velocity.x,
-                    velocity_y: arrow.velocity.y,
-                    velocity_z: arrow.velocity.z,
-                    shooter_is_player: arrow.shooter_is_player,
-                    in_ground: arrow.in_ground,
-                    lifetime: arrow.lifetime,
-                    damage: arrow.damage,
-                })
-                .collect(),
-            weather: WeatherSnapshot {
-                current_type: match weather.current_type {
-                    crate::world::WeatherType::Clear => 0,
-                    crate::world::WeatherType::Rain => 1,
-                    crate::world::WeatherType::Thunder => 2,
-                },
-                timer: weather.timer,
-                rain_strength: weather.rain_strength,
-                thunder_strength: weather.thunder_strength,
-                lightning_timer: weather.lightning_timer,
-                lightning_flash: weather.lightning_flash,
-                rng_state: weather.network_rng_state(),
-                active_lightning: lightning,
-            },
-        }
-    }
-
     pub(super) fn apply_weather_snapshot(&mut self, weather: crate::net::protocol::WeatherSnapshot) {
         self.world.weather.set_network_state(
             match weather.current_type {
@@ -162,98 +35,17 @@ impl RustCraftApp {
         );
     }
 
-    pub(super) fn apply_network_world_snapshot(&mut self, snapshot: crate::net::protocol::WorldSnapshot) {
-        use crate::net::protocol::PlayerItemStack;
-
-        let world_item = |item: Option<PlayerItemStack>| {
-            item.map(|item| ItemStack {
-                block: BlockId::from_u8(item.block),
-                count: item.count,
-                durability: item.durability,
-            })
-        };
-        self.items = snapshot
-            .items
-            .into_iter()
-            .map(|item| {
-                let mut entity = ItemEntity::new(
-                    Vec3::new(item.x, item.y, item.z),
-                    Vec3::new(item.velocity_x, item.velocity_y, item.velocity_z),
-                    BlockId::from_u8(item.block),
-                    item.count,
-                );
-                entity.pickup_delay = item.pickup_delay;
-                entity.age = item.age;
-                entity
-            })
-            .collect();
-        self.world.chests = snapshot
-            .chests
-            .into_iter()
-            .map(|chest| {
-                (
-                    IVec3::new(chest.x, chest.y, chest.z),
-                    crate::world::ChestData {
-                        items: chest.items.map(world_item),
-                    },
-                )
-            })
-            .collect();
-        self.world.furnaces = snapshot
-            .furnaces
-            .into_iter()
-            .map(|furnace| {
-                (
-                    IVec3::new(furnace.x, furnace.y, furnace.z),
-                    crate::world::FurnaceData {
-                        input: world_item(furnace.input),
-                        fuel: world_item(furnace.fuel),
-                        output: world_item(furnace.output),
-                        burn_time_remaining: furnace.burn_time_remaining,
-                        burn_time_total: furnace.burn_time_total,
-                        cook_progress: furnace.cook_progress,
-                    },
-                )
-            })
-            .collect();
-        self.world.primed_tnts = snapshot
-            .primed_tnts
-            .into_iter()
-            .map(|tnt| crate::world::PrimedTnt {
-                pos: Vec3::new(tnt.x, tnt.y, tnt.z),
-                velocity: Vec3::new(tnt.velocity_x, tnt.velocity_y, tnt.velocity_z),
-                fuse: tnt.fuse,
-            })
-            .collect();
-        self.arrows = snapshot
-            .arrows
-            .into_iter()
-            .map(|arrow| {
-                let mut entity = crate::gameplay::ArrowEntity::new(
-                    Vec3::new(arrow.x, arrow.y, arrow.z),
-                    Vec3::new(arrow.velocity_x, arrow.velocity_y, arrow.velocity_z),
-                    arrow.shooter_is_player,
-                    arrow.damage,
-                );
-                entity.in_ground = arrow.in_ground;
-                entity.lifetime = arrow.lifetime;
-                entity
-            })
-            .collect();
-        self.apply_weather_snapshot(snapshot.weather);
-    }
-
     pub(super) fn sync_playing_network(&mut self, dt: f32, out: &mut AppOutput) {
         let player_data = self.net_client.is_some().then(|| self.multiplayer_player_data());
         let network_block_changes = self.world.take_network_changes().collect::<Vec<_>>();
         let mut received_player_data = None;
-        let mut received_world_snapshot = None;
         let mut received_weather_sync = None;
-        let outgoing_world_snapshot = self
-            .net_client
-            .as_ref()
-            .filter(|client| client.can_send_world_snapshot())
-            .map(|_| self.network_world_snapshot());
+        let mut received_item_sync = None;
+        let mut received_arrow_sync = None;
+        let mut received_tnt_sync = None;
+        let mut received_container_syncs = Vec::new();
+        let mut received_arrow_hits = Vec::new();
+        let mut received_fx_events = Vec::new();
 
         let desired_vd = self.settings.render_distance.clamp(2, 16) as u8;
         let active_dim = self.world.active_dimension.to_u8();
@@ -282,7 +74,6 @@ impl RustCraftApp {
             events.extend(client.update(dt));
             let mut should_disconnect = None;
             let mut pending_mods = Vec::new();
-            let mut spawned_authoritative_mob = false;
             let mut received_world_events = Vec::new();
             for ev in events {
                 match ev {
@@ -388,49 +179,50 @@ impl RustCraftApp {
                         }
                     }
                     crate::net::NetworkEvent::MobSnapshot { mobs } => {
-                        if let Err(error) = self.mob_manager.apply_network_snapshot(&mobs) {
+                        if let Err(error) = self
+                            .mob_manager
+                            .apply_network_snapshot_for_dim(&mobs, active_dim)
+                        {
                             crate::log_warn!("NETWORK", "Rejected mob snapshot: {}", error);
                         }
                     }
-                    crate::net::NetworkEvent::MobAttack {
-                        attacker_id,
-                        mob_id,
+                    crate::net::NetworkEvent::ArrowSync { arrows } => {
+                        received_arrow_sync = Some(arrows);
+                    }
+                    crate::net::NetworkEvent::ArrowHitPlayer {
                         damage,
-                        direction,
+                        knockback_x,
+                        knockback_z,
+                        ..
                     } => {
-                        if client.local_id == client.mob_authority_id
-                            && client.local_id != Some(attacker_id)
-                        {
-                            if let Some(mob) = self
-                                .mob_manager
-                                .mobs
-                                .iter_mut()
-                                .find(|mob| mob.id == mob_id)
-                            {
-                                let hit_pos = mob.center_pos();
-                                mob.take_damage(damage, direction);
-                                self.particles.spawn_mob_hit(hit_pos);
-                            }
-                        }
+                        received_arrow_hits.push((damage, knockback_x, knockback_z));
                     }
-                    crate::net::NetworkEvent::MobSpawn { kind, pos } => {
-                        if client.local_id == client.mob_authority_id {
-                            if let Some(kind) =
-                                crate::gameplay::mob::MobKind::ALL.get(kind as usize)
-                            {
-                                self.mob_manager.spawn_mob(*kind, pos);
-                                spawned_authoritative_mob = true;
-                            } else {
-                                crate::log_warn!(
-                                    "NETWORK",
-                                    "Rejected mob spawn with unknown kind {}",
-                                    kind
-                                );
-                            }
-                        }
+                    crate::net::NetworkEvent::ItemSync { items } => {
+                        received_item_sync = Some(items);
                     }
-                    crate::net::NetworkEvent::WorldSnapshot { snapshot } => {
-                        received_world_snapshot = Some(snapshot);
+                    crate::net::NetworkEvent::TntSync { tnts } => {
+                        received_tnt_sync = Some(tnts);
+                    }
+                    crate::net::NetworkEvent::ContainerSync {
+                        dimension,
+                        kind,
+                        x,
+                        y,
+                        z,
+                        chest,
+                        furnace,
+                    } => {
+                        received_container_syncs.push((dimension, kind, x, y, z, chest, furnace));
+                    }
+                    crate::net::NetworkEvent::WorldEvent {
+                        event_kind,
+                        dimension,
+                        x,
+                        y,
+                        z,
+                        param,
+                    } => {
+                        received_fx_events.push((event_kind, dimension, x, y, z, param));
                     }
                     crate::net::NetworkEvent::PlayerDataLoaded { data } => {
                         received_player_data = Some(data);
@@ -508,14 +300,6 @@ impl RustCraftApp {
                     _ => {}
                 }
             }
-            if spawned_authoritative_mob {
-                client.send_mob_snapshot_now(&self.mob_manager);
-            } else {
-                client.send_mob_snapshot(&self.mob_manager);
-            }
-            if let Some(snapshot) = outgoing_world_snapshot {
-                client.send_world_snapshot(snapshot);
-            }
             for (pos, block) in network_block_changes {
                 client.send_block_change(pos.x, pos.y, pos.z, block, active_dim);
             }
@@ -554,11 +338,26 @@ impl RustCraftApp {
                 }
             }
         }
-        if let Some(snapshot) = received_world_snapshot {
-            self.apply_network_world_snapshot(snapshot);
-        }
         if let Some(weather) = received_weather_sync {
             self.apply_weather_snapshot(weather);
+        }
+        if let Some(items) = received_item_sync {
+            self.apply_item_sync(items);
+        }
+        if let Some(arrows) = received_arrow_sync {
+            self.apply_arrow_sync(arrows);
+        }
+        if let Some(tnts) = received_tnt_sync {
+            self.apply_tnt_sync(tnts);
+        }
+        for (dim, kind, x, y, z, chest, furnace) in received_container_syncs {
+            self.apply_container_sync(dim, kind, x, y, z, chest, furnace);
+        }
+        for (damage, kbx, kbz) in received_arrow_hits {
+            self.apply_arrow_hit_player(damage, kbx, kbz);
+        }
+        for (kind, dim, x, y, z, param) in received_fx_events {
+            self.apply_world_event(kind, dim, x, y, z, param);
         }
         if let Some((tx, ty, tz, tdim)) = received_teleport {
             let target_dim = crate::world::DimensionId::from_u8(tdim);

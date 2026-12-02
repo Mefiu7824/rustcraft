@@ -9,6 +9,7 @@ use crate::features::rendering::atlas::TextureId;
 
 /// Physical dropped block or item stack resting or magnet-pulling toward nearby players.
 pub struct ItemEntity {
+    pub id: u32,
     pub position: Vec3,
     pub velocity: Vec3,
     pub block: BlockId,
@@ -20,6 +21,7 @@ pub struct ItemEntity {
 impl ItemEntity {
     pub fn new(position: Vec3, velocity: Vec3, block: BlockId, count: u8) -> Self {
         Self {
+            id: 0,
             position,
             velocity,
             block,
@@ -94,6 +96,7 @@ impl ItemEntity {
 /// Dynamic physical projectile entity for arrows shot by the player or skeleton archers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArrowEntity {
+    pub id: u32,
     pub position: Vec3,
     pub velocity: Vec3,
     pub shooter_is_player: bool,
@@ -105,6 +108,7 @@ pub struct ArrowEntity {
 impl ArrowEntity {
     pub fn new(position: Vec3, velocity: Vec3, shooter_is_player: bool, damage: f32) -> Self {
         Self {
+            id: 0,
             position,
             velocity,
             shooter_is_player,

@@ -7,6 +7,11 @@ mod commands;
 mod commands_admin;
 mod commands_effects;
 mod core;
+mod entities;
+mod entities_arrows;
+mod entities_tick;
+#[cfg(test)]
+mod entity_tests;
 mod permissions;
 mod persistence;
 mod player_state;
@@ -14,6 +19,9 @@ mod portal_build;
 #[cfg(test)]
 mod portal_tests;
 mod portals;
+mod sim_blocks;
+mod sim_interact;
+mod simulation;
 mod world_store;
 
 pub use command_parse::parse_time_value;

@@ -215,7 +215,12 @@ pub(super) fn invalidate_portals_touching(core: &mut ServerCore, dim: DimensionI
     core.portals_dirty = true;
 }
 
-fn broadcast_dim_block_change(core: &mut ServerCore, dim: DimensionId, pos: IVec3, block: BlockId) {
+pub(super) fn broadcast_dim_block_change(
+    core: &mut ServerCore,
+    dim: DimensionId,
+    pos: IVec3,
+    block: BlockId,
+) {
     let chunk_key = (dim, pos.x >> 4, pos.z >> 4);
     let targets: Vec<u32> = core
         .players

@@ -189,7 +189,6 @@ fn run_server(
 
     let mut clients: HashMap<u32, ConnectedClient> = HashMap::new();
     let mut next_client_id: u32 = 1;
-    let mut mob_authority_id = None;
     let mut embedded_host_id = None;
     let core_config = config.to_core_config();
     let ops_store = if !embedded {
@@ -210,15 +209,10 @@ fn run_server(
             core.world.set_block(DimensionId::Overworld, IVec3::new(x, y, z), BlockId::from_u8(b));
         }
         core.modified_block_count = state.blocks.len();
+        core.entities.hydrate_initial_mobs(&state.mobs);
     }
     core.world.pregenerate_spawn(core.config.spawn_pos, 2);
-    let mut mob_snapshot = embedded_state
-        .as_ref()
-        .map(|state| state.mobs.clone())
-        .unwrap_or_default();
-    let mut world_snapshot = WorldSnapshot::default();
-    let mut world_snapshot_initialized = false;
-    let mut time_of_day = core.time_of_day;
+    let mut time_of_day;
     let spawn_pos = core.config.spawn_pos;
 
     let mut recipe_book = RecipeBook::new();
@@ -338,89 +332,17 @@ fn run_server(
             );
         }
 
+        let cur_time = core.time_of_day;
         let mut inputs = read_client_packets(
             &mut clients,
             &mut core,
             &config,
             embedded,
             &mut embedded_host_id,
-            &mut mob_authority_id,
             &active_server_mods,
             spawn_pos,
-            time_of_day,
-            &mob_snapshot,
-            world_snapshot_initialized,
-            &world_snapshot,
+            cur_time,
         );
-
-        let mut pending_mob_broadcasts = Vec::new();
-        let mut pending_world_broadcasts = Vec::new();
-
-        for (sender_id, snapshot) in inputs.pending_mob_snapshots {
-            if mob_authority_id == Some(sender_id) {
-                mob_snapshot = snapshot.clone();
-                pending_mob_broadcasts
-                    .push((sender_id, ServerPacket::MobSnapshot { mobs: snapshot }));
-            }
-        }
-        for (attacker_id, mob_id, damage, yaw, pitch) in inputs.pending_mob_attacks {
-            let Some(authority_id) =
-                mob_authority_id.filter(|authority_id| *authority_id != attacker_id)
-            else {
-                continue;
-            };
-            let Some(mob) = mob_snapshot.iter().find(|mob| mob.id == mob_id) else {
-                continue;
-            };
-            let Some(attacker) = clients.get(&attacker_id) else {
-                continue;
-            };
-            let dx = mob.x - attacker.x;
-            let dy = mob.y - attacker.y;
-            let dz = mob.z - attacker.z;
-            if dx * dx + dy * dy + dz * dz > 36.0 {
-                continue;
-            }
-            let (sin_yaw, cos_yaw) = yaw.sin_cos();
-            let (sin_pitch, cos_pitch) = pitch.sin_cos();
-            if let Some(authority) = clients.get_mut(&authority_id) {
-                let _ = authority.send_packet(&ServerPacket::MobAttack {
-                    attacker_id,
-                    mob_id,
-                    damage,
-                    direction_x: sin_yaw * cos_pitch,
-                    direction_y: -sin_pitch,
-                    direction_z: cos_yaw * cos_pitch,
-                });
-            }
-        }
-        for (requester_id, kind, x, y, z) in inputs.pending_mob_spawns {
-            let Some(authority_id) =
-                mob_authority_id.filter(|authority_id| *authority_id != requester_id)
-            else {
-                continue;
-            };
-            let Some(requester) = clients.get(&requester_id) else {
-                continue;
-            };
-            let dx = x - requester.x;
-            let dy = y - requester.y;
-            let dz = z - requester.z;
-            if dx * dx + dy * dy + dz * dz > 144.0 {
-                continue;
-            }
-            if let Some(authority) = clients.get_mut(&authority_id) {
-                let _ = authority.send_packet(&ServerPacket::MobSpawn { kind, x, y, z });
-            }
-        }
-        for (sender_id, snapshot) in inputs.pending_world_snapshots {
-            if mob_authority_id == Some(sender_id) {
-                world_snapshot = snapshot.clone();
-                world_snapshot_initialized = true;
-                pending_world_broadcasts
-                    .push((sender_id, ServerPacket::WorldSnapshot { snapshot }));
-            }
-        }
 
         for (attacker_id, attacker_name, (ax, ay, az), target_id, damage) in inputs.pending_attacks
         {
@@ -463,7 +385,6 @@ fn run_server(
         core.tps = current_tps;
         core.mspt = current_mspt;
         core.uptime_secs = start_time.elapsed().as_secs();
-        core.time_of_day = time_of_day;
 
         for (sender_id, cmd_text) in inputs.in_game_commands {
             core.execute_command(Some(sender_id), &cmd_text);
@@ -477,11 +398,8 @@ fn run_server(
                 if was_authenticated {
                     persist_client_player_data(&mut client);
                 }
-                if mob_authority_id == Some(id) {
-                    mob_authority_id = None;
-                    if embedded {
-                        running.store(false, Ordering::Release);
-                    }
+                if embedded && embedded_host_id == Some(id) {
+                    running.store(false, Ordering::Release);
                 }
                 crate::server_info!(
                     "[SERVER] Player '{}' (ID {}) disconnected: {}",
@@ -504,49 +422,22 @@ fn run_server(
             }
         }
 
-        if mob_authority_id.is_none() {
-            mob_authority_id = clients
-                .values()
-                .filter(|client| client.authenticated)
-                .map(|client| client.id)
-                .min();
-            if let Some(id) = mob_authority_id {
-                inputs
-                    .broadcast_packets
-                    .push(ServerPacket::MobAuthority { id });
-            }
-        }
-
         while let Ok(cmd_line) = cmd_rx.try_recv() {
             core.execute_command(None, &cmd_line);
         }
         core.tick(0.05);
+        time_of_day = core.time_of_day;
         dispatch_core_outgoing(
             &mut core,
             &mut clients,
             &mut inputs.broadcast_packets,
             &mut time_of_day,
-            mob_authority_id,
             &running,
         );
 
         for packet in &inputs.broadcast_packets {
             for client in clients.values_mut() {
                 let _ = client.send_packet(packet);
-            }
-        }
-        for (sender_id, packet) in pending_mob_broadcasts {
-            for client in clients.values_mut() {
-                if client.id != sender_id {
-                    let _ = client.send_packet(&packet);
-                }
-            }
-        }
-        for (sender_id, packet) in pending_world_broadcasts {
-            for client in clients.values_mut() {
-                if client.id != sender_id {
-                    let _ = client.send_packet(&packet);
-                }
             }
         }
 
@@ -581,9 +472,6 @@ fn run_server(
 
         tick_counter += 1;
         if tick_counter % 20 == 0 {
-            time_of_day = (time_of_day + 1.0).rem_euclid(480.0);
-            let time_sync = ServerPacket::TimeSync { time_of_day };
-
             let player_list: Vec<PlayerInfo> = clients
                 .values()
                 .filter(|client| client.authenticated)
@@ -598,7 +486,6 @@ fn run_server(
             };
 
             for client in clients.values_mut().filter(|client| client.authenticated) {
-                let _ = client.send_packet(&time_sync);
                 let _ = client.send_packet(&list_packet);
             }
         }

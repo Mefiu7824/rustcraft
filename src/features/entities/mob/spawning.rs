@@ -5,7 +5,8 @@ use std::f32::consts::PI;
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
-use crate::features::world::World;
+
+use super::MobWorldView;
 
 use super::constants::{DESPAWN_DISTANCE_SQ, MAX_AQUATIC_NEARBY, MAX_HOSTILE_NEARBY};
 use super::kind::MobKind;
@@ -46,7 +47,12 @@ fn pick_aquatic_kind(roll: f32) -> MobKind {
 }
 
 impl MobManager {
-    pub(super) fn try_natural_spawn(&mut self, world: &World, player_pos: Vec3, rng: &mut u32) {
+    pub(super) fn try_natural_spawn<W: MobWorldView + ?Sized>(
+        &mut self,
+        world: &W,
+        player_pos: Vec3,
+        rng: &mut u32,
+    ) {
         let is_night = world.sunlight_factor() < 0.50;
         let hostile_count = self
             .mobs
@@ -124,7 +130,7 @@ impl MobManager {
     }
 }
 
-fn find_night_surface_y(world: &World, x: i32, z: i32) -> Option<i32> {
+fn find_night_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> Option<i32> {
     for y in (1..63).rev() {
         let block = world.get_block(IVec3::new(x, y, z));
         if block.is_solid()
@@ -140,7 +146,12 @@ fn find_night_surface_y(world: &World, x: i32, z: i32) -> Option<i32> {
     None
 }
 
-fn find_cave_spawn_y(world: &World, x: i32, z: i32, player_y: i32) -> Option<i32> {
+fn find_cave_spawn_y<W: MobWorldView + ?Sized>(
+    world: &W,
+    x: i32,
+    z: i32,
+    player_y: i32,
+) -> Option<i32> {
     let y_min = (player_y - 12).clamp(2, 58);
     let y_max = (player_y + 8).clamp(3, 60);
     for y in y_min..=y_max {
@@ -158,7 +169,7 @@ fn find_cave_spawn_y(world: &World, x: i32, z: i32, player_y: i32) -> Option<i32
     None
 }
 
-fn find_water_column(world: &World, x: i32, z: i32) -> Option<(i32, i32)> {
+fn find_water_column<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> Option<(i32, i32)> {
     for y in (2..=21).rev() {
         if world.get_block(IVec3::new(x, y, z)) == BlockId::Water {
             let mut bot_y = y;

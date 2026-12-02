@@ -5,10 +5,10 @@ use std::f32::consts::PI;
 
 use crate::audio::SoundId;
 use crate::core::math::{IVec3, Vec3};
-use crate::features::world::World;
 use crate::features::player::trading::{TradeOffer, VillagerProfession};
 
 use super::kind::MobKind;
+use super::MobWorldView;
 
 #[derive(Clone, Debug)]
 pub struct Mob {
@@ -155,7 +155,11 @@ impl Mob {
         Vec3::new(self.pos.x, self.pos.y + self.kind.height() * 0.5, self.pos.z)
     }
 
-    pub(super) fn navigation_yaw(&self, world: &World, desired_yaw: f32) -> Option<f32> {
+    pub(super) fn navigation_yaw<W: MobWorldView + ?Sized>(
+        &self,
+        world: &W,
+        desired_yaw: f32,
+    ) -> Option<f32> {
         let half_width = self.kind.half_width() * if self.is_baby { 0.5 } else { 1.0 };
         let height = self.kind.height() * if self.is_baby { 0.5 } else { 1.0 };
         let look_ahead = (half_width + 0.55).max(0.9);
@@ -224,7 +228,7 @@ impl Mob {
         }
     }
 
-    pub(super) fn apply_movement(&mut self, dt: f32, world: &World) -> bool {
+    pub(super) fn apply_movement<W: MobWorldView + ?Sized>(&mut self, dt: f32, world: &W) -> bool {
         let hw = self.kind.half_width();
         let h = self.kind.height();
         let aabb_at = |p: Vec3| -> (Vec3, Vec3) {

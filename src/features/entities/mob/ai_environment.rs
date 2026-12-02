@@ -6,15 +6,19 @@ use std::f32::consts::PI;
 use crate::audio::SoundId;
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
-use crate::features::world::World;
 
 use super::ai::{next_rng_f32, wrap_angle_delta};
 use super::constants::MOB_GRAVITY;
 use super::kind::MobKind;
 use super::state::Mob;
+use super::MobWorldView;
 
 impl Mob {
-    pub(super) fn apply_environment_hazards(&mut self, world: &World, rng: &mut u32) -> bool {
+    pub(super) fn apply_environment_hazards<W: MobWorldView + ?Sized>(
+        &mut self,
+        world: &W,
+        rng: &mut u32,
+    ) -> bool {
         let (min, max) = self.aabb();
         let (min_x, max_x) = (min.x.floor() as i32, max.x.floor() as i32);
         let (min_y, max_y) = (min.y.floor() as i32, max.y.floor() as i32);
@@ -66,10 +70,10 @@ impl Mob {
         in_water
     }
 
-    pub(super) fn update_aquatic_in_water(
+    pub(super) fn update_aquatic_in_water<W: MobWorldView + ?Sized>(
         &mut self,
         dt: f32,
-        world: &World,
+        world: &W,
         rng: &mut u32,
         player_pos: Option<Vec3>,
     ) {
@@ -152,7 +156,12 @@ impl Mob {
         self.walk_phase += dt * (self.velocity.x.hypot(self.velocity.z) * 5.0 + 3.0);
     }
 
-    pub(super) fn update_aquatic_on_land(&mut self, dt: f32, world: &World, rng: &mut u32) {
+    pub(super) fn update_aquatic_on_land<W: MobWorldView + ?Sized>(
+        &mut self,
+        dt: f32,
+        world: &W,
+        rng: &mut u32,
+    ) {
         self.out_of_water_timer += dt;
         self.velocity.y -= MOB_GRAVITY * dt;
         self.velocity.x *= (1.0 - 5.0 * dt).max(0.0);

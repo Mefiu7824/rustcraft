@@ -262,19 +262,18 @@ pub(super) fn cmd_spawnmob(core: &mut ServerCore, sender_id: Option<u32>, args: 
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(1)
         .clamp(1, 20);
-    let (px, py, pz, yaw) = {
+    let (px, py, pz, yaw, dim) = {
         let p = &core.players[&sid];
-        (p.x, p.y, p.z, p.yaw)
+        (p.x, p.y, p.z, p.yaw, crate::features::world::DimensionId::from_u8(p.dimension))
     };
     let (fx, fz) = (yaw.sin(), yaw.cos());
     for i in 0..count {
         let dist = 2.0 + i as f32 * 0.8;
-        core.emit(ServerOutgoing::SpawnMob {
-            kind: kind as u8,
-            x: px + fx * dist,
-            y: py,
-            z: pz + fz * dist,
-        });
+        core.entities.spawn_mob(
+            dim,
+            kind,
+            crate::core::math::Vec3::new(px + fx * dist, py, pz + fz * dist),
+        );
     }
     core.send_system(sender_id, format!("Spawned {count} {:?}(s)", kind));
 }

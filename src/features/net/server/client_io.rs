@@ -19,10 +19,6 @@ pub(super) struct TickClientInputs {
     pub(super) player_pos_updates: Vec<PlayerPosUpdate>,
     pub(super) in_game_commands: Vec<(u32, String)>,
     pub(super) pending_attacks: Vec<(u32, String, (f32, f32, f32), u32, f32)>,
-    pub(super) pending_mob_attacks: Vec<(u32, u32, f32, f32, f32)>,
-    pub(super) pending_mob_spawns: Vec<(u32, u8, f32, f32, f32)>,
-    pub(super) pending_mob_snapshots: Vec<(u32, Vec<MobSyncEntry>)>,
-    pub(super) pending_world_snapshots: Vec<(u32, WorldSnapshot)>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -32,13 +28,9 @@ pub(super) fn read_client_packets(
     config: &ServerConfig,
     embedded: bool,
     embedded_host_id: &mut Option<u32>,
-    mob_authority_id: &mut Option<u32>,
     active_server_mods: &[ModSyncEntry],
     spawn_pos: (f32, f32, f32),
     time_of_day: f32,
-    mob_snapshot: &[MobSyncEntry],
-    world_snapshot_initialized: bool,
-    world_snapshot: &WorldSnapshot,
 ) -> TickClientInputs {
     let mut out = TickClientInputs {
         disconnected_clients: Vec::new(),
@@ -46,10 +38,6 @@ pub(super) fn read_client_packets(
         player_pos_updates: Vec::new(),
         in_game_commands: Vec::new(),
         pending_attacks: Vec::new(),
-        pending_mob_attacks: Vec::new(),
-        pending_mob_spawns: Vec::new(),
-        pending_mob_snapshots: Vec::new(),
-        pending_world_snapshots: Vec::new(),
     };
 
     let mut authenticated_client_count = clients
@@ -263,9 +251,6 @@ pub(super) fn read_client_packets(
                                     }
                                 }
                             }
-                            if mob_authority_id.is_none() {
-                                *mob_authority_id = Some(id);
-                            }
                             let is_host = embedded && *embedded_host_id == Some(id);
                             let saved_gm = client.player_data.as_ref().map(|d| d.gamemode);
                             let saved_dim = client.player_data.as_ref().map_or(0, |d| d.dimension);
@@ -337,20 +322,21 @@ pub(super) fn read_client_packets(
                             let _ = client.send_packet(&ServerPacket::PortalSync {
                                 portals: core.portal_sync_entries(),
                             });
-                            if let Some(authority_id) = *mob_authority_id {
-                                let _ = client
-                                    .send_packet(&ServerPacket::MobAuthority { id: authority_id });
-                            }
-                            if *mob_authority_id != Some(id) {
-                                let _ = client.send_packet(&ServerPacket::MobSnapshot {
-                                    mobs: mob_snapshot.to_vec(),
-                                });
-                            }
-                            if world_snapshot_initialized {
-                                let _ = client.send_packet(&ServerPacket::WorldSnapshot {
-                                    snapshot: world_snapshot.clone(),
-                                });
-                            }
+                            let _ = client.send_packet(&ServerPacket::WeatherSync {
+                                weather: core.weather_snapshot(),
+                            });
+                            let _ = client.send_packet(&ServerPacket::MobSnapshot {
+                                mobs: core.mob_snapshot_entries(),
+                            });
+                            let _ = client.send_packet(&ServerPacket::ItemSync {
+                                items: core.item_sync_entries(),
+                            });
+                            let _ = client.send_packet(&ServerPacket::ArrowSync {
+                                arrows: core.arrow_sync_entries(),
+                            });
+                            let _ = client.send_packet(&ServerPacket::TntSync {
+                                tnts: core.tnt_sync_entries(),
+                            });
                             let _ = client.send_packet(&ServerPacket::PlayerData {
                                 data: client.player_data.clone(),
                             });
@@ -536,15 +522,7 @@ pub(super) fn read_client_packets(
                                     .push((id, "Invalid mob attack".to_string()));
                                 break;
                             }
-                            if !core.is_player_dead(id) {
-                                out.pending_mob_attacks.push((
-                                    id,
-                                    mob_id,
-                                    damage,
-                                    client.yaw,
-                                    client.pitch,
-                                ));
-                            }
+                            let _ = core.handle_attack_mob(id, mob_id, damage);
                         }
                         Ok(ClientPacket::SpawnMob { kind, x, y, z }) => {
                             if !client.authenticated
@@ -555,39 +533,18 @@ pub(super) fn read_client_packets(
                                     .push((id, "Invalid mob spawn request".to_string()));
                                 break;
                             }
-                            if core.is_player_dead(id) {
-                                continue;
-                            }
                             let held_block = client.player_data.as_ref().and_then(|d| {
                                 let slot = d.selected_hotbar_slot as usize;
                                 d.hotbar.get(slot).and_then(|s| s.map(|item| item.block))
                             });
-                            if core.can_spawn_mob(id, kind, held_block) {
-                                out.pending_mob_spawns.push((id, kind, x, y, z));
-                            } else {
-                                let _ = client.send_packet(&ServerPacket::ChatMessage {
-                                    sender: "Server".to_string(),
-                                    text: "You do not have permission to spawn mobs.".to_string(),
-                                    is_system: true,
-                                });
-                            }
-                        }
-                        Ok(ClientPacket::MobSnapshot { mobs }) => {
-                            if client.authenticated {
-                                out.pending_mob_snapshots.push((id, mobs));
-                            } else {
-                                out.disconnected_clients
-                                    .push((id, "Login required".to_string()));
-                                break;
-                            }
-                        }
-                        Ok(ClientPacket::WorldSnapshot { snapshot }) => {
-                            if client.authenticated {
-                                out.pending_world_snapshots.push((id, snapshot));
-                            } else {
-                                out.disconnected_clients
-                                    .push((id, "Login required".to_string()));
-                                break;
+                            if let Err(err) = core.handle_spawn_mob(id, kind, x, y, z, held_block) {
+                                if err.contains("permissions") {
+                                    let _ = client.send_packet(&ServerPacket::ChatMessage {
+                                        sender: "Server".to_string(),
+                                        text: "You do not have permission to spawn mobs.".to_string(),
+                                        is_system: true,
+                                    });
+                                }
                             }
                         }
                         Ok(ClientPacket::PlayerDeath) => {
@@ -686,19 +643,85 @@ pub(super) fn read_client_packets(
                                 );
                             }
                         }
-                        Ok(
-                            ClientPacket::ShootArrow { .. }
-                            | ClientPacket::PickupArrow { .. }
-                            | ClientPacket::DropItem { .. }
-                            | ClientPacket::PickupItem { .. }
-                            | ClientPacket::ContainerUpdate { .. }
-                            | ClientPacket::InteractBlock { .. },
-                        ) => {
+                        Ok(ClientPacket::ShootArrow {
+                            dimension,
+                            x,
+                            y,
+                            z,
+                            vx,
+                            vy,
+                            vz,
+                            damage,
+                        }) => {
                             if !client.authenticated {
                                 out.disconnected_clients
                                     .push((id, "Login required".to_string()));
                                 break;
                             }
+                            let _ = core.handle_shoot_arrow(id, dimension, x, y, z, vx, vy, vz, damage);
+                        }
+                        Ok(ClientPacket::PickupArrow { arrow_id }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            core.handle_pickup_arrow(id, arrow_id);
+                        }
+                        Ok(ClientPacket::DropItem {
+                            dimension,
+                            x,
+                            y,
+                            z,
+                            vx,
+                            vy,
+                            vz,
+                            block,
+                            count,
+                        }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            let _ = core.handle_drop_item(id, dimension, x, y, z, vx, vy, vz, block, count);
+                        }
+                        Ok(ClientPacket::PickupItem { item_id }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            core.handle_pickup_item(id, item_id);
+                        }
+                        Ok(ClientPacket::ContainerUpdate {
+                            dimension,
+                            kind,
+                            x,
+                            y,
+                            z,
+                            chest,
+                            furnace,
+                        }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            let _ = core.handle_container_update(id, dimension, kind, x, y, z, chest, furnace);
+                        }
+                        Ok(ClientPacket::InteractBlock {
+                            dimension,
+                            x,
+                            y,
+                            z,
+                        }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            let _ = core.handle_interact_block(id, dimension, x, y, z);
                         }
                         Err(err) => {
                             crate::server_error!(

@@ -1,0 +1,275 @@
+//! Pętla symulacji mobów, dropniętych itemów, strzał i rozgłaszania stanów w `ServerCore`.
+
+use crate::core::math::{IVec3, Vec3};
+use crate::features::blocks::BlockId;
+use crate::features::entities::{MobKind, MobPlayerContext, MobWorldView};
+use crate::features::net::protocol::{
+    ServerPacket, WORLD_EVENT_BOW_SHOOT, WORLD_EVENT_DEATH_POOF, WORLD_EVENT_LAVA_BURN,
+};
+use crate::features::physics::GRAVITY;
+use crate::features::world::DimensionId;
+
+use super::core::{ServerCore, ServerOutgoing};
+use super::entities::{box_collides_server_world, emit_world_event, ServerWorldView};
+use super::entities_arrows::{tick_arrows, ServerArrow};
+use super::portals::broadcast_dim_block_change;
+use super::simulation::explode;
+
+pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
+    tick_mobs_in_dim(core, DimensionId::Overworld, dt);
+    tick_mobs_in_dim(core, DimensionId::Rether, dt);
+    tick_items(core, dt);
+    tick_arrows(core, dt);
+
+    if core.players.is_empty() {
+        return;
+    }
+    core.entities.sync_accum += dt;
+    let periodic = core.entities.sync_accum >= 0.1;
+    if periodic {
+        core.entities.sync_accum = 0.0;
+    }
+
+    if periodic || core.entities.mobs_dirty {
+        core.entities.mobs_dirty = false;
+        let mobs = core.entities.mob_snapshot_entries();
+        if !mobs.is_empty() || periodic {
+            core.emit(ServerOutgoing::Broadcast(ServerPacket::MobSnapshot { mobs }));
+        }
+    }
+    if periodic || core.entities.items_dirty {
+        core.entities.items_dirty = false;
+        let items = core.entities.item_sync_entries();
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::ItemSync { items }));
+    }
+    if periodic || core.entities.arrows_dirty {
+        core.entities.arrows_dirty = false;
+        let arrows = core.entities.arrow_sync_entries();
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::ArrowSync { arrows }));
+    }
+}
+
+fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
+    let dim_u8 = dim.to_u8();
+    let players_ctx: Vec<MobPlayerContext> = core
+        .players
+        .values()
+        .filter(|p| !p.is_dead && p.dimension == dim_u8)
+        .map(|p| MobPlayerContext {
+            position: Vec3::new(p.x, p.y, p.z),
+            held_item: None,
+            is_creative: p.gamemode == 1,
+        })
+        .collect();
+    if players_ctx.is_empty() {
+        return;
+    }
+
+    let (block_changes, explosions, poofs, drops, skel_arrows, melee_hits) = {
+        let mut mgr = match dim {
+            DimensionId::Overworld => std::mem::take(&mut core.entities.overworld_mobs),
+            DimensionId::Rether => std::mem::take(&mut core.entities.rether_mobs),
+        };
+        let view = ServerWorldView {
+            world: &core.world,
+            dim,
+            time_of_day: core.time_of_day,
+            weather: &core.sim.weather,
+        };
+        mgr.update_for_players(dt, &view, &players_ctx);
+
+        let block_changes: Vec<(IVec3, BlockId)> = mgr.pending_block_changes.drain(..).collect();
+        let explosions: Vec<Vec3> = mgr.pending_explosions.drain(..).collect();
+        let poofs: Vec<Vec3> = mgr.dying_poofs.drain(..).collect();
+        let drops: Vec<_> = mgr.dying_drops.drain(..).collect();
+        let skel_arrows: Vec<_> = mgr.pending_arrows.drain(..).collect();
+        let is_day = view.is_daytime();
+
+        let mut melee_hits = Vec::new();
+        for cd in core.entities.mob_melee_cooldowns.values_mut() {
+            *cd = (*cd - dt).max(0.0);
+        }
+        core.entities.mob_melee_cooldowns.retain(|_, cd| *cd > 0.0);
+
+        for mob in &mut mgr.mobs {
+            if mob.is_dead {
+                continue;
+            }
+            let is_angry_golem = mob.kind == MobKind::IronGolem
+                && mob.player_anger_timer > 0.0
+                && mob.attack_cooldown <= 0.0;
+            let is_day_spider =
+                mob.kind == MobKind::Spider && is_day && mob.player_anger_timer <= 0.0;
+            let is_hostile_melee = mob.kind.is_hostile()
+                && mob.kind != MobKind::Reaper
+                && !is_day_spider;
+            if !is_hostile_melee && !is_angry_golem {
+                continue;
+            }
+            if core.entities.mob_melee_cooldowns.get(&mob.id).copied().unwrap_or(0.0) > 0.0 {
+                continue;
+            }
+            let range_sq = if is_angry_golem { 2.2 * 2.2 } else { 1.4 * 1.4 };
+            let target = core.players.values().find(|p| {
+                !p.is_dead
+                    && p.gamemode == 0
+                    && p.dimension == dim_u8
+                    && (p.y - mob.pos.y).abs() < 1.8
+                    && {
+                        let (dx, dz) = (p.x - mob.pos.x, p.z - mob.pos.z);
+                        dx * dx + dz * dz < range_sq
+                    }
+            });
+            if let Some(p) = target {
+                if is_angry_golem {
+                    mob.attack_cooldown = 1.0;
+                }
+                core.entities.mob_melee_cooldowns.insert(mob.id, 0.9);
+                let dx = p.x - mob.pos.x;
+                let dz = p.z - mob.pos.z;
+                let h_len = (dx * dx + dz * dz).sqrt().max(0.001);
+                let dmg = if is_angry_golem { 7.0 } else { 2.0 };
+                melee_hits.push((p.id, dmg, dx / h_len * 0.45, dz / h_len * 0.45));
+            }
+        }
+
+        match dim {
+            DimensionId::Overworld => core.entities.overworld_mobs = mgr,
+            DimensionId::Rether => core.entities.rether_mobs = mgr,
+        }
+        (block_changes, explosions, poofs, drops, skel_arrows, melee_hits)
+    };
+
+    for (bpos, bid) in block_changes {
+        if core.world.set_block(dim, bpos, bid) {
+            broadcast_dim_block_change(core, dim, bpos, bid);
+        }
+    }
+    for exp_pos in explosions {
+        explode(core, dim, exp_pos.floor_to_ivec(), 3.5);
+    }
+    for poof_pos in poofs {
+        emit_world_event(core, WORLD_EVENT_DEATH_POOF, dim, poof_pos, 0);
+    }
+    for (idx, drop) in drops.into_iter().enumerate() {
+        let rx = ((idx as f32 + 1.0) * 17.0).sin() * 1.5;
+        let rz = ((idx as f32 + 1.0) * 23.0).cos() * 1.5;
+        core.entities
+            .spawn_item(dim, drop.pos, Vec3::new(rx, 3.0, rz), drop.block, drop.count);
+    }
+    for arrow in skel_arrows {
+        let id = core.entities.alloc_arrow_id();
+        core.entities.arrows.push(ServerArrow {
+            id,
+            dimension: dim,
+            pos: arrow.position,
+            vel: arrow.velocity,
+            shooter_id: None,
+            shooter_is_player: false,
+            in_ground: false,
+            stuck_block: None,
+            lifetime: 0.0,
+            damage: arrow.damage,
+        });
+        core.entities.arrows_dirty = true;
+        emit_world_event(core, WORLD_EVENT_BOW_SHOOT, dim, arrow.position, 0);
+    }
+    for (victim_id, damage, kb_x, kb_z) in melee_hits {
+        core.emit(ServerOutgoing::ToPlayer(
+            victim_id,
+            ServerPacket::PlayerHurt {
+                victim_id,
+                attacker_id: 0,
+                damage,
+                knockback_x: kb_x,
+                knockback_z: kb_z,
+            },
+        ));
+    }
+}
+
+fn tick_items(core: &mut ServerCore, dt: f32) {
+    let mut items = std::mem::take(&mut core.entities.items);
+    let mut burn_events = Vec::new();
+    let mut i = 0usize;
+
+    while i < items.len() {
+        items[i].age += dt;
+        if items[i].age >= 300.0 {
+            items.remove(i);
+            core.entities.items_dirty = true;
+            continue;
+        }
+        if items[i].pickup_delay > 0.0 {
+            items[i].pickup_delay = (items[i].pickup_delay - dt).max(0.0);
+        }
+
+        let dim = items[i].dimension;
+        let pos = items[i].pos;
+        if items[i].pickup_delay <= 0.0 {
+            let nearest = core
+                .players
+                .values()
+                .filter(|p| !p.is_dead && p.dimension == dim.to_u8())
+                .map(|p| Vec3::new(p.x, p.y - 0.8, p.z))
+                .min_by(|a, b| (*a - pos).length_sq().total_cmp(&(*b - pos).length_sq()));
+            if let Some(target) = nearest {
+                let to_p = target - pos;
+                let dist_sq = to_p.length_sq();
+                if dist_sq < 6.25 && dist_sq > 0.01 {
+                    let dist = dist_sq.sqrt();
+                    let factor = (1.0 - dist / 2.5).clamp(0.0, 1.0);
+                    let pull = to_p.normalized() * (9.0 * factor);
+                    items[i].vel.x += pull.x * dt;
+                    items[i].vel.y += (pull.y + 2.0 * factor) * dt;
+                    items[i].vel.z += pull.z * dt;
+                }
+            }
+        }
+
+        items[i].vel.y -= GRAVITY * dt;
+        let half = 0.14;
+        let mut p = items[i].pos;
+        let box_at = |c: Vec3| (c - Vec3::new(half, half, half), c + Vec3::new(half, half, half));
+
+        p.y += items[i].vel.y * dt;
+        let (min_y, max_y) = box_at(p);
+        if box_collides_server_world(&core.world, dim, min_y, max_y) {
+            p.y -= items[i].vel.y * dt;
+            items[i].vel.y = 0.0;
+            items[i].vel.x *= 0.6;
+            items[i].vel.z *= 0.6;
+        } else {
+            items[i].vel.x *= 0.98;
+            items[i].vel.z *= 0.98;
+        }
+
+        p.x += items[i].vel.x * dt;
+        let (min_x, max_x) = box_at(p);
+        if box_collides_server_world(&core.world, dim, min_x, max_x) {
+            p.x -= items[i].vel.x * dt;
+            items[i].vel.x = 0.0;
+        }
+
+        p.z += items[i].vel.z * dt;
+        let (min_z, max_z) = box_at(p);
+        if box_collides_server_world(&core.world, dim, min_z, max_z) {
+            p.z -= items[i].vel.z * dt;
+            items[i].vel.z = 0.0;
+        }
+
+        items[i].pos = p;
+        if core.world.get_block(dim, p.floor_to_ivec()) == BlockId::Lava {
+            burn_events.push((dim, p));
+            items.remove(i);
+            core.entities.items_dirty = true;
+            continue;
+        }
+        i += 1;
+    }
+
+    core.entities.items = items;
+    for (dim, pos) in burn_events {
+        emit_world_event(core, WORLD_EVENT_LAVA_BURN, dim, pos, 0);
+    }
+}

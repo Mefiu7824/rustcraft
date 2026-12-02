@@ -54,12 +54,18 @@ impl RustCraftApp {
                         let forward = self.camera.forward();
                         let spawn_pos =
                             self.camera.position + forward * 0.4 + Vec3::new(0.0, -0.08, 0.0);
-                        self.arrows.push(crate::gameplay::ArrowEntity::new(
-                            spawn_pos,
-                            forward * speed,
-                            true,
-                            damage,
-                        ));
+                        let vel = forward * speed;
+                        let dim = self.world.active_dimension.to_u8();
+                        if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+                            client.send_shoot_arrow(dim, spawn_pos, vel, damage);
+                        } else {
+                            self.arrows.push(crate::gameplay::ArrowEntity::new(
+                                spawn_pos,
+                                vel,
+                                true,
+                                damage,
+                            ));
+                        }
                         self.audio.play_sound(
                             crate::audio::SoundId::BowShoot,
                             0.9,
@@ -184,12 +190,18 @@ impl RustCraftApp {
 
                 let pull_dir = (self.camera.position - bobber.pos).normalized();
                 let pull_vel = pull_dir * 9.0 + Vec3::new(0.0, 4.5, 0.0);
-                self.items.push(ItemEntity::new(
-                    bobber.pos + Vec3::new(0.0, 0.2, 0.0),
-                    pull_vel,
-                    caught_item,
-                    1,
-                ));
+                let spawn_pos = bobber.pos + Vec3::new(0.0, 0.2, 0.0);
+                let dim = self.world.active_dimension.to_u8();
+                if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+                    client.send_drop_item(dim, spawn_pos, pull_vel, caught_item.to_u8(), 1);
+                } else {
+                    self.items.push(ItemEntity::new(
+                        spawn_pos,
+                        pull_vel,
+                        caught_item,
+                        1,
+                    ));
+                }
                 self.audio
                     .play_sound(crate::audio::SoundId::FishCatch, 1.0, 1.0);
                 self.particles

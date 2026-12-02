@@ -2,7 +2,8 @@
 
 use crate::audio::SoundId;
 use crate::core::math::Vec3;
-use crate::features::world::World;
+
+use super::MobWorldView;
 
 use super::super::item::ArrowEntity;
 use super::constants::{
@@ -163,10 +164,10 @@ impl MobManager {
     }
 }
 
-pub(super) fn try_skeleton_shoot(
+pub(super) fn try_skeleton_shoot<W: MobWorldView + ?Sized>(
     mob: &mut Mob,
     dt: f32,
-    world: &World,
+    world: &W,
     player_pos: Vec3,
 ) -> Option<ArrowEntity> {
     let (dx, dz, dy) = (

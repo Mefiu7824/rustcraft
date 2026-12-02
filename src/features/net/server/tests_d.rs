@@ -303,3 +303,108 @@ fn player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn() {
     client_c.disconnect();
     drop(server);
 }
+
+#[test]
+fn authoritative_arrows_items_and_mobs_sync_without_mob_authority() {
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 133742,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 54.0, 8.5),
+            blocks: vec![
+                (8, 53, 8, BlockId::Stone.to_u8()),
+                (11, 56, 8, BlockId::Stone.to_u8()),
+            ],
+            mobs: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    let mut alice = connect_and_wait_chunk(server.port, "Alice");
+    let mut bob = connect_and_wait_chunk(server.port, "Bob");
+    alice.send_position(Vec3::new(8.5, 54.0, 8.5), 0.0, 0.0, false, false, 0);
+    bob.send_position(Vec3::new(8.5, 54.0, 8.5), 0.0, 0.0, false, false, 0);
+    thread::sleep(Duration::from_millis(80));
+    alice.update(0.05);
+    bob.update(0.05);
+
+    alice.send_shoot_arrow(0, Vec3::new(9.5, 56.5, 8.5), Vec3::new(14.0, 0.2, 0.0), 6.0);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut arrow_id = None;
+    while Instant::now() < deadline && arrow_id.is_none() {
+        alice.update(0.05);
+        for ev in bob.update(0.05) {
+            if let NetworkEvent::ArrowSync { arrows } = ev {
+                if let Some(a) = arrows.into_iter().find(|a| a.in_ground) {
+                    arrow_id = Some(a.id);
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let arrow_id = arrow_id.expect("Bob should observe Alice's arrow stuck in stone block");
+
+    alice.send_block_change(11, 56, 8, BlockId::Air.to_u8(), 0);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut saw_unstuck = false;
+    while Instant::now() < deadline && !saw_unstuck {
+        alice.update(0.05);
+        for ev in bob.update(0.05) {
+            if let NetworkEvent::ArrowSync { arrows } = ev {
+                saw_unstuck |= arrows.into_iter().any(|a| a.id == arrow_id && !a.in_ground);
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(saw_unstuck, "mining supporting stone should unstick arrow across clients");
+
+    alice.send_drop_item(0, Vec3::new(8.5, 54.2, 8.5), Vec3::zero(), BlockId::GoldOre.to_u8(), 1);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut item_id = None;
+    while Instant::now() < deadline && item_id.is_none() {
+        alice.update(0.05);
+        for ev in bob.update(0.05) {
+            if let NetworkEvent::ItemSync { items } = ev {
+                if let Some(it) = items
+                    .into_iter()
+                    .find(|i| i.block == BlockId::GoldOre.to_u8() && i.pickup_delay <= 0.0)
+                {
+                    item_id = Some(it.id);
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let item_id = item_id.expect("dropped GoldOre should become pickable in ItemSync");
+
+    bob.send_pickup_item(item_id);
+    alice.send_pickup_item(item_id);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut total_grants = 0usize;
+    while Instant::now() < deadline && total_grants == 0 {
+        for ev in bob.update(0.05).into_iter().chain(alice.update(0.05)) {
+            if matches!(
+                ev,
+                NetworkEvent::GrantItem { block, count: 1, .. } if block == BlockId::GoldOre.to_u8()
+            ) {
+                total_grants += 1;
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    thread::sleep(Duration::from_millis(120));
+    for ev in bob.update(0.05).into_iter().chain(alice.update(0.05)) {
+        if matches!(
+            ev,
+            NetworkEvent::GrantItem { block, count: 1, .. } if block == BlockId::GoldOre.to_u8()
+        ) {
+            total_grants += 1;
+        }
+    }
+    assert_eq!(total_grants, 1, "atomic item pickup must grant GoldOre to exactly one client");
+
+    alice.disconnect();
+    bob.disconnect();
+    drop(server);
+}

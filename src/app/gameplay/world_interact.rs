@@ -146,6 +146,12 @@ impl RustCraftApp {
         let targeted_block = self.world.get_block(hit.block_pos);
 
         if matches!(targeted_block, BlockId::Door | BlockId::DoorOpen) && !is_crouching {
+            let dim = self.world.active_dimension.to_u8();
+            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+                self.hand_animation = 1.0;
+                return;
+            }
             let new_block = if targeted_block == BlockId::Door {
                 BlockId::DoorOpen
             } else {
@@ -180,6 +186,12 @@ impl RustCraftApp {
                 new_block
             );
         } else if matches!(targeted_block, BlockId::Lever | BlockId::LeverOn) && !is_crouching {
+            let dim = self.world.active_dimension.to_u8();
+            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+                self.hand_animation = 1.0;
+                return;
+            }
             let new_block = if targeted_block == BlockId::Lever {
                 BlockId::LeverOn
             } else {
@@ -203,6 +215,12 @@ impl RustCraftApp {
                 new_block
             );
         } else if targeted_block == BlockId::Button && !is_crouching {
+            let dim = self.world.active_dimension.to_u8();
+            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+                self.hand_animation = 1.0;
+                return;
+            }
             self.world.set_block(hit.block_pos, BlockId::ButtonPressed);
             let sound_pos = Vec3::new(
                 hit.block_pos.x as f32 + 0.5,
@@ -245,6 +263,10 @@ impl RustCraftApp {
             let _ = self.world.get_or_create_chest(hit.block_pos);
             self.world
                 .set_chest_facing_towards(hit.block_pos, self.camera.position);
+            let dim = self.world.active_dimension.to_u8();
+            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+            }
             self.state = GameState::Chest { pos: hit.block_pos };
             self.audio
                 .play_sound(crate::audio::SoundId::ChestOpen, 0.8, 1.0);
@@ -261,6 +283,10 @@ impl RustCraftApp {
         } else if matches!(targeted_block, BlockId::Furnace | BlockId::FurnaceLit) && !is_crouching
         {
             let _ = self.world.get_or_create_furnace(hit.block_pos);
+            let dim = self.world.active_dimension.to_u8();
+            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+                client.send_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+            }
             self.state = GameState::Furnace { pos: hit.block_pos };
             out.request_release_mouse = true;
             self.horiz_velocity = Vec3::zero();
@@ -279,6 +305,16 @@ impl RustCraftApp {
                 .map(|(foot, _)| foot)
                 .unwrap_or(hit.block_pos);
             self.player.spawn_point = Some(spawn_pos);
+            let dim = self.world.active_dimension.to_u8();
+            if let Some(client) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+                client.send_interact_block(dim, spawn_pos.x, spawn_pos.y, spawn_pos.z);
+                self.audio.play_sound(crate::audio::SoundId::UiClick, 0.6, 1.2);
+                self.chat.add_message(
+                    "Punkt odrodzenia ustawiony!".to_string(),
+                    crate::ui::pack_color(0.9, 0.9, 0.3),
+                );
+                return;
+            }
             let is_night = self.world.time_of_day > 260.0 || self.world.time_of_day < 90.0;
             let is_storm_or_rain = self.world.weather.is_raining();
             if is_night || is_storm_or_rain {
@@ -327,15 +363,15 @@ impl RustCraftApp {
                 hit.block_pos.y as f32 + if hit.normal.y > 0 { 1.0 } else { 0.0 },
                 hit.block_pos.z as f32 + 0.5 + hit.normal.z as f32 * 0.5,
             );
-            let delegated_to_authority = self.net_client.as_mut().is_some_and(|client| {
-                if client.is_connected && client.local_id != client.mob_authority_id {
+            let delegated_to_server = self.net_client.as_mut().is_some_and(|client| {
+                if self.is_multiplayer && client.is_connected {
                     client.send_spawn_mob(mob_kind, spawn_pos);
                     true
                 } else {
                     false
                 }
             });
-            if !delegated_to_authority {
+            if !delegated_to_server {
                 self.mob_manager.spawn_mob(mob_kind, spawn_pos);
             }
             self.particles.spawn_mob_hit(spawn_pos);

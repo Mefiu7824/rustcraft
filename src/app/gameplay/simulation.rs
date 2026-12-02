@@ -17,8 +17,15 @@ impl RustCraftApp {
         cur_profiler: &mut FrameProfiler,
         out: &mut AppOutput,
     ) -> f32 {
+        let is_net_mp = self.is_multiplayer
+            && self
+                .net_client
+                .as_ref()
+                .is_some_and(|c| c.is_connected);
         let world_time_start = collect_profiling.then(std::time::Instant::now);
-        self.world.advance_time(dt);
+        if !is_net_mp {
+            self.world.advance_time(dt);
+        }
         let world_update_start = collect_profiling.then(std::time::Instant::now);
 
         let local_mob_player = crate::gameplay::mob::MobPlayerContext {
@@ -29,27 +36,15 @@ impl RustCraftApp {
         };
         let mut mob_players = vec![local_mob_player];
         let mut remote_mob_centers = Vec::new();
-        if let Some(client) = self.net_client.as_ref() {
-            if client.is_connected && client.local_id == client.mob_authority_id {
+        if !self.world.is_remote_world {
+            if let Some(client) = self.net_client.as_ref().filter(|c| c.is_connected) {
                 let active_dim = self.world.active_dimension.to_u8();
-                let mut remote_positions: Vec<_> = client
+                for remote in client
                     .remote_players
                     .values()
-                    .filter(|remote| !remote.is_dead && remote.dimension == active_dim)
-                    .map(|remote| remote.target_pos)
-                    .collect();
-                remote_positions.sort_by(|a, b| {
-                    a.x.total_cmp(&b.x)
-                        .then_with(|| a.z.total_cmp(&b.z))
-                        .then_with(|| a.y.total_cmp(&b.y))
-                });
-                for position in remote_positions {
-                    mob_players.push(crate::gameplay::mob::MobPlayerContext {
-                        position,
-                        held_item: None,
-                        is_creative: false,
-                    });
-                    remote_mob_centers.push(position);
+                    .filter(|r| !r.is_dead && r.dimension == active_dim)
+                {
+                    remote_mob_centers.push(remote.target_pos);
                 }
             }
         }
@@ -79,44 +74,41 @@ impl RustCraftApp {
         if hand_speed > 0.05 {
             self.walk_phase += dt * (5.0 + hand_speed * 0.9);
         }
-        self.material_timer += dt;
-        if self.material_timer >= 0.25 {
-            self.material_timer = 0.0;
-            let fluid_authority = self
-                .net_client
-                .as_ref()
-                .map_or(true, |c| !c.is_connected || c.local_id == c.mob_authority_id);
-            self.world
-                .simulate_materials(self.camera.position, fluid_authority);
-            self.world
-                .tick_farming(self.camera.position, &mut self.mob_manager.rng_state);
-        }
+        if !is_net_mp {
+            self.material_timer += dt;
+            if self.material_timer >= 0.25 {
+                self.material_timer = 0.0;
+                self.world.simulate_materials(self.camera.position, true);
+                self.world
+                    .tick_farming(self.camera.position, &mut self.mob_manager.rng_state);
+            }
 
-        self.world.update_primed_tnts(dt);
-        let mob_positions: Vec<Vec3> = self
-            .mob_manager
-            .mobs
-            .iter()
-            .filter(|m| !m.is_dead)
-            .map(|m| m.pos)
-            .collect();
-        let player_feet = Vec3::new(
-            self.camera.position.x,
-            self.camera.position.y - self.current_eye_offset,
-            self.camera.position.z,
-        );
-        self.world
-            .update_ruststone(dt, player_feet, &mob_positions);
-        self.world.update_chest_animations(dt, None);
-        let sound_events = std::mem::take(&mut self.world.ruststone_sound_events);
-        for (s_pos, _is_on) in sound_events {
-            let sound_pos = Vec3::new(
-                s_pos.x as f32 + 0.5,
-                s_pos.y as f32 + 0.5,
-                s_pos.z as f32 + 0.5,
+            self.world.update_primed_tnts(dt);
+            let mob_positions: Vec<Vec3> = self
+                .mob_manager
+                .mobs
+                .iter()
+                .filter(|m| !m.is_dead)
+                .map(|m| m.pos)
+                .collect();
+            let player_feet = Vec3::new(
+                self.camera.position.x,
+                self.camera.position.y - self.current_eye_offset,
+                self.camera.position.z,
             );
-            self.play_world_sound_varied(crate::audio::SoundId::UiClick, sound_pos, 0.7);
+            self.world
+                .update_ruststone(dt, player_feet, &mob_positions);
+            let sound_events = std::mem::take(&mut self.world.ruststone_sound_events);
+            for (s_pos, _is_on) in sound_events {
+                let sound_pos = Vec3::new(
+                    s_pos.x as f32 + 0.5,
+                    s_pos.y as f32 + 0.5,
+                    s_pos.z as f32 + 0.5,
+                );
+                self.play_world_sound_varied(crate::audio::SoundId::UiClick, sound_pos, 0.7);
+            }
         }
+        self.world.update_chest_animations(dt, None);
         if let Some(w_start) = world_time_start {
             cur_profiler.tick_world_ms =
                 w_start.elapsed().saturating_sub(world_io_dur).as_secs_f32() * 1000.0;
@@ -124,56 +116,54 @@ impl RustCraftApp {
 
         let mobs_start = collect_profiling.then(std::time::Instant::now);
         let is_creative = self.player.gamemode == GameMode::Creative;
-        let simulates_mobs = self.net_client.as_ref().map_or(true, |client| {
-            !client.is_connected || client.local_id == client.mob_authority_id
-        });
-        if simulates_mobs {
+        if !is_net_mp {
             self.mob_manager
                 .update_for_players(dt, &self.world, &mob_players);
-        }
-        let mut discovered_mob = false;
-        for mob in &self.mob_manager.mobs {
-            if !mob.is_dead && (mob.pos - self.camera.position).length_sq() <= 24.0 * 24.0 {
-                discovered_mob |= self.achievements.record_mob_seen(mob.kind);
+            let mut discovered_mob = false;
+            for mob in &self.mob_manager.mobs {
+                if !mob.is_dead && (mob.pos - self.camera.position).length_sq() <= 24.0 * 24.0 {
+                    discovered_mob |= self.achievements.record_mob_seen(mob.kind);
+                }
+            }
+            if discovered_mob {
+                self.persist_achievement_progress();
+            }
+            for (b_pos, b_id) in self.mob_manager.pending_block_changes.drain(..) {
+                self.world.set_block(b_pos, b_id);
+            }
+            for pos in self.mob_manager.breeding_hearts.drain(..) {
+                self.particles.spawn_hearts(pos);
+            }
+            for pos in self.mob_manager.love_hearts.drain(..) {
+                self.particles.spawn_hearts(pos);
+            }
+            self.process_mob_sounds();
+            self.resolve_mob_player_collisions_and_melee(is_creative);
+
+            for exp_pos in self.mob_manager.pending_explosions.drain(..) {
+                self.world.explode(exp_pos.floor_to_ivec(), 3.5);
+            }
+            for poof_pos in self.mob_manager.dying_poofs.drain(..) {
+                self.particles.spawn_mob_death_poof(poof_pos);
+            }
+            for drop in self.mob_manager.dying_drops.drain(..) {
+                crate::log_info!(
+                    "COMBAT",
+                    "Mob killed, dropped {}x {:?}",
+                    drop.count,
+                    drop.block
+                );
+                let rx = ((self.mob_manager.mobs.len() as f32 * 17.0).sin()) * 1.5;
+                let rz = ((self.mob_manager.mobs.len() as f32 * 23.0).cos()) * 1.5;
+                self.items.push(ItemEntity::new(
+                    drop.pos,
+                    Vec3::new(rx, 3.0, rz),
+                    drop.block,
+                    drop.count,
+                ));
             }
         }
-        if discovered_mob {
-            self.persist_achievement_progress();
-        }
-        for (b_pos, b_id) in self.mob_manager.pending_block_changes.drain(..) {
-            self.world.set_block(b_pos, b_id);
-        }
-        for pos in self.mob_manager.breeding_hearts.drain(..) {
-            self.particles.spawn_hearts(pos);
-        }
-        for pos in self.mob_manager.love_hearts.drain(..) {
-            self.particles.spawn_hearts(pos);
-        }
-        self.process_mob_sounds();
-        self.resolve_mob_player_collisions_and_melee(is_creative);
-
-        for exp_pos in self.mob_manager.pending_explosions.drain(..) {
-            self.world.explode(exp_pos.floor_to_ivec(), 3.5);
-        }
-        for poof_pos in self.mob_manager.dying_poofs.drain(..) {
-            self.particles.spawn_mob_death_poof(poof_pos);
-        }
-        for drop in self.mob_manager.dying_drops.drain(..) {
-            crate::log_info!(
-                "COMBAT",
-                "Mob killed, dropped {}x {:?}",
-                drop.count,
-                drop.block
-            );
-            let rx = ((self.mob_manager.mobs.len() as f32 * 17.0).sin()) * 1.5;
-            let rz = ((self.mob_manager.mobs.len() as f32 * 23.0).cos()) * 1.5;
-            self.items.push(ItemEntity::new(
-                drop.pos,
-                Vec3::new(rx, 3.0, rz),
-                drop.block,
-                drop.count,
-            ));
-        }
+        let _ = &mut mob_players;
         if let Some(m_start) = mobs_start {
             cur_profiler.tick_mobs_ms = m_start.elapsed().as_secs_f32() * 1000.0;
         }
@@ -311,6 +301,16 @@ impl RustCraftApp {
     }
 
     fn process_world_explosions_and_weather(&mut self, dt: f32) {
+        let is_net_mp = self.is_multiplayer
+            && self
+                .net_client
+                .as_ref()
+                .is_some_and(|c| c.is_connected);
+        if is_net_mp {
+            self.world.pending_explosions.clear();
+            self.particles.update(dt);
+            return;
+        }
         let pending_explosions: Vec<_> = self.world.pending_explosions.drain(..).collect();
         for exp_pos in pending_explosions {
             self.particles.spawn_explosion(exp_pos);

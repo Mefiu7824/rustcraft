@@ -1,0 +1,381 @@
+//! Autorytatywna symulacja świata w `ServerCore`: czas, pogoda, płyny, piasek, farming, TNT, piece i ruststone.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::core::math::{IVec3, Vec3};
+use crate::features::blocks::BlockId;
+use crate::features::net::protocol::{
+    LightningEntry, PrimedTntEntry, ServerPacket, WeatherSnapshot, WORLD_EVENT_CLICK,
+    WORLD_EVENT_EXPLOSION, WORLD_EVENT_LIGHTNING,
+};
+use crate::features::world::{
+    ChestData, DimensionId, FurnaceData, PrimedTnt, WeatherState, WeatherType, CHUNK_SIZE_Y,
+};
+
+use super::core::{ServerCore, ServerOutgoing};
+use super::portals::broadcast_dim_block_change;
+use super::sim_blocks::{tick_materials_and_farming, update_ruststone_network};
+use super::sim_interact::furnace_to_snapshot;
+
+pub struct ServerSimulation {
+    pub weather: WeatherState,
+    pub primed_tnts: Vec<(DimensionId, PrimedTnt)>,
+    pub chests: HashMap<(DimensionId, IVec3), ChestData>,
+    pub furnaces: HashMap<(DimensionId, IVec3), FurnaceData>,
+    pub button_timers: HashMap<(DimensionId, IVec3), f32>,
+    pub fluid_levels: HashMap<(DimensionId, IVec3), u8>,
+    pub active_sand: HashSet<(DimensionId, IVec3)>,
+    material_timer: f32,
+    time_sync_timer: f32,
+    weather_sync_timer: f32,
+    pub(super) sim_tick: u64,
+    had_tnts: bool,
+}
+
+impl ServerSimulation {
+    pub fn new(seed: u32, weather_type: u8, weather_timer: f32) -> Self {
+        let mut weather = WeatherState::new(seed);
+        let wt = match weather_type {
+            1 => WeatherType::Rain,
+            2 => WeatherType::Thunder,
+            _ => WeatherType::Clear,
+        };
+        weather.set_weather(wt, Some(weather_timer.max(1.0)));
+        Self {
+            weather,
+            primed_tnts: Vec::new(),
+            chests: HashMap::new(),
+            furnaces: HashMap::new(),
+            button_timers: HashMap::new(),
+            fluid_levels: HashMap::new(),
+            active_sand: HashSet::new(),
+            material_timer: 0.0,
+            time_sync_timer: 0.0,
+            weather_sync_timer: 0.0,
+            sim_tick: 0,
+            had_tnts: false,
+        }
+    }
+
+    pub fn weather_snapshot(&self) -> WeatherSnapshot {
+        WeatherSnapshot {
+            current_type: match self.weather.current_type {
+                WeatherType::Clear => 0,
+                WeatherType::Rain => 1,
+                WeatherType::Thunder => 2,
+            },
+            timer: self.weather.timer,
+            rain_strength: self.weather.rain_strength,
+            thunder_strength: self.weather.thunder_strength,
+            lightning_timer: self.weather.lightning_timer,
+            lightning_flash: self.weather.lightning_flash,
+            rng_state: self.weather.network_rng_state(),
+            active_lightning: self
+                .weather
+                .active_lightning
+                .iter()
+                .map(|b| LightningEntry {
+                    x: b.pos.x,
+                    y: b.pos.y,
+                    z: b.pos.z,
+                    timer: b.timer,
+                    max_duration: b.max_duration,
+                    seed: b.seed,
+                })
+                .collect(),
+        }
+    }
+
+    pub fn tnt_sync_entries(&self) -> Vec<PrimedTntEntry> {
+        self.primed_tnts
+            .iter()
+            .map(|(dim, tnt)| PrimedTntEntry {
+                dimension: dim.to_u8(),
+                x: tnt.pos.x,
+                y: tnt.pos.y,
+                z: tnt.pos.z,
+                velocity_x: tnt.velocity.x,
+                velocity_y: tnt.velocity.y,
+                velocity_z: tnt.velocity.z,
+                fuse: tnt.fuse,
+            })
+            .collect()
+    }
+}
+
+pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
+    core.time_of_day = (core.time_of_day + dt).rem_euclid(480.0);
+    core.sim.time_sync_timer += dt;
+    if core.sim.time_sync_timer >= 1.0 && !core.players.is_empty() {
+        core.sim.time_sync_timer = 0.0;
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::TimeSync {
+            time_of_day: core.time_of_day,
+        }));
+    }
+
+    tick_weather(core, dt);
+    tick_primed_tnts(core, dt);
+    tick_furnaces(core, dt);
+    tick_buttons(core, dt);
+
+    core.sim.material_timer += dt;
+    if core.sim.material_timer >= 0.25 {
+        core.sim.material_timer = 0.0;
+        core.sim.sim_tick = core.sim.sim_tick.wrapping_add(1);
+        tick_materials_and_farming(core);
+    }
+}
+
+fn tick_weather(core: &mut ServerCore, dt: f32) {
+    let ow_center = core
+        .players
+        .values()
+        .find(|p| p.dimension == 0)
+        .map(|p| Vec3::new(p.x, p.y, p.z))
+        .unwrap_or_else(|| Vec3::new(core.config.spawn_pos.0, core.config.spawn_pos.1, core.config.spawn_pos.2));
+
+    let strike = {
+        let map = core.world.dim_map(DimensionId::Overworld);
+        let default_y = ow_center.y.max(60.0);
+        core.sim.weather.update(dt, ow_center, |x, z| {
+            let (cx, cz, lx, lz) =
+                crate::features::world::World::world_to_chunk(x.floor() as i32, z.floor() as i32);
+            if let Some(sc) = map.get(&(cx, cz)) {
+                for y in (0..CHUNK_SIZE_Y).rev() {
+                    if sc.chunk.get_local(lx, y, lz) != BlockId::Air {
+                        return y as f32 + 1.0;
+                    }
+                }
+            }
+            default_y
+        })
+    };
+
+    core.weather_type = match core.sim.weather.current_type {
+        WeatherType::Clear => 0,
+        WeatherType::Rain => 1,
+        WeatherType::Thunder => 2,
+    };
+    core.weather_timer = core.sim.weather.timer;
+
+    if let Some(bolt) = strike {
+        let strike_pos = bolt.pos;
+        for mob in &mut core.entities.overworld_mobs.mobs {
+            if !mob.is_dead && (mob.pos - strike_pos).length() < 4.0 {
+                mob.take_damage(15.0, (mob.pos - strike_pos).normalized());
+                core.entities.mobs_dirty = true;
+            }
+        }
+        let victims: Vec<(u32, f32)> = core
+            .players
+            .values()
+            .filter(|p| !p.is_dead && p.gamemode == 0 && p.dimension == 0)
+            .filter_map(|p| {
+                let d = (Vec3::new(p.x, p.y, p.z) - strike_pos).length();
+                (d < 4.0).then(|| (p.id, (1.0 - d / 4.0) * 15.0))
+            })
+            .collect();
+        for (vid, dmg) in victims {
+            core.emit(ServerOutgoing::ToPlayer(
+                vid,
+                ServerPacket::PlayerHurt {
+                    victim_id: vid,
+                    attacker_id: 0,
+                    damage: dmg,
+                    knockback_x: 0.2,
+                    knockback_z: 0.2,
+                },
+            ));
+        }
+        if !core.players.is_empty() {
+            core.emit(ServerOutgoing::Broadcast(ServerPacket::WorldEvent {
+                event_kind: WORLD_EVENT_LIGHTNING,
+                dimension: 0,
+                x: strike_pos.x,
+                y: strike_pos.y,
+                z: strike_pos.z,
+                param: bolt.seed,
+            }));
+            let weather = core.sim.weather_snapshot();
+            core.emit(ServerOutgoing::Broadcast(ServerPacket::WeatherSync { weather }));
+        }
+    }
+
+    core.sim.weather_sync_timer += dt;
+    if core.sim.weather_sync_timer >= 5.0 && !core.players.is_empty() {
+        core.sim.weather_sync_timer = 0.0;
+        let weather = core.sim.weather_snapshot();
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::WeatherSync { weather }));
+    }
+}
+
+pub(super) fn prime_tnt(core: &mut ServerCore, dim: DimensionId, pos: IVec3) {
+    if core.world.get_block(dim, pos) == BlockId::Tnt && core.world.set_block(dim, pos, BlockId::Air) {
+        broadcast_dim_block_change(core, dim, pos, BlockId::Air);
+        core.sim.primed_tnts.push((
+            dim,
+            PrimedTnt {
+                pos: Vec3::new(pos.x as f32 + 0.5, pos.y as f32, pos.z as f32 + 0.5),
+                velocity: Vec3::new(0.0, 2.0, 0.0),
+                fuse: 3.5,
+            },
+        ));
+    }
+}
+
+pub(super) fn explode(core: &mut ServerCore, dim: DimensionId, center: IVec3, radius: f32) {
+    let r_int = radius.ceil() as i32;
+    let r_sq = radius * radius;
+    let mut tnts_to_prime = Vec::new();
+    for dx in -r_int..=r_int {
+        for dy in -r_int..=r_int {
+            for dz in -r_int..=r_int {
+                if (dx * dx + dy * dy + dz * dz) as f32 <= r_sq {
+                    let target_pos = center + IVec3::new(dx, dy, dz);
+                    let b = core.world.get_block(dim, target_pos);
+                    if b != BlockId::Air && !b.is_bedrock() {
+                        if b == BlockId::Tnt {
+                            tnts_to_prime.push(target_pos);
+                        } else if core.world.set_block(dim, target_pos, BlockId::Air) {
+                            broadcast_dim_block_change(core, dim, target_pos, BlockId::Air);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let exp_pos = Vec3::new(
+        center.x as f32 + 0.5,
+        center.y as f32 + 0.5,
+        center.z as f32 + 0.5,
+    );
+    core.entities.mob_manager_mut(dim).apply_explosion(exp_pos, 5.0, 30.0);
+    core.entities.mobs_dirty = true;
+    let victims: Vec<(u32, f32, f32, f32)> = core
+        .players
+        .values()
+        .filter(|p| !p.is_dead && p.gamemode == 0 && p.dimension == dim.to_u8())
+        .filter_map(|p| {
+            let delta = Vec3::new(p.x, p.y, p.z) - exp_pos;
+            let dist = delta.length();
+            (dist < 6.0).then(|| {
+                let d_dir = if dist > 0.01 {
+                    delta * (1.0 / dist)
+                } else {
+                    Vec3::new(0.0, 0.0, 1.0)
+                };
+                (p.id, (1.0 - dist / 6.0) * 18.0, d_dir.x * 0.5, d_dir.z * 0.5)
+            })
+        })
+        .collect();
+    for (vid, dmg, kb_x, kb_z) in victims {
+        core.emit(ServerOutgoing::ToPlayer(
+            vid,
+            ServerPacket::PlayerHurt {
+                victim_id: vid,
+                attacker_id: 0,
+                damage: dmg,
+                knockback_x: kb_x,
+                knockback_z: kb_z,
+            },
+        ));
+    }
+    core.emit(ServerOutgoing::Broadcast(ServerPacket::WorldEvent {
+        event_kind: WORLD_EVENT_EXPLOSION,
+        dimension: dim.to_u8(),
+        x: exp_pos.x,
+        y: exp_pos.y,
+        z: exp_pos.z,
+        param: 0,
+    }));
+    for tpos in tnts_to_prime {
+        prime_tnt(core, dim, tpos);
+    }
+}
+
+fn tick_primed_tnts(core: &mut ServerCore, dt: f32) {
+    let mut exploded = Vec::new();
+    for (dim, tnt) in &mut core.sim.primed_tnts {
+        tnt.fuse -= dt;
+        tnt.velocity.y -= 20.0 * dt;
+        let mut new_pos = tnt.pos;
+        new_pos.y += tnt.velocity.y * dt;
+        if super::entities::box_collides_server_world(
+            &core.world,
+            *dim,
+            Vec3::new(new_pos.x - 0.49, new_pos.y, new_pos.z - 0.49),
+            Vec3::new(new_pos.x + 0.49, new_pos.y + 0.99, new_pos.z + 0.49),
+        ) {
+            tnt.velocity = Vec3::zero();
+            tnt.pos.y = tnt.pos.y.floor();
+        } else {
+            tnt.pos = new_pos;
+        }
+        if tnt.fuse <= 0.0 {
+            exploded.push((*dim, tnt.pos.floor_to_ivec()));
+        }
+    }
+    core.sim.primed_tnts.retain(|(_, t)| t.fuse > 0.0);
+    for (dim, center) in exploded {
+        explode(core, dim, center, 3.5);
+    }
+    let has_tnts = !core.sim.primed_tnts.is_empty();
+    if (has_tnts || core.sim.had_tnts) && !core.players.is_empty() {
+        let tnts = core.sim.tnt_sync_entries();
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::TntSync { tnts }));
+    }
+    core.sim.had_tnts = has_tnts;
+}
+
+fn tick_furnaces(core: &mut ServerCore, dt: f32) {
+    let mut changed = Vec::new();
+    for (&(dim, pos), f) in &mut core.sim.furnaces {
+        if f.tick(dt) {
+            changed.push((dim, pos, furnace_to_snapshot(pos, f), f.is_burning()));
+        }
+    }
+    for (dim, pos, snap, lit) in changed {
+        let new_blk = if lit { BlockId::FurnaceLit } else { BlockId::Furnace };
+        if matches!(core.world.get_block(dim, pos), BlockId::Furnace | BlockId::FurnaceLit)
+            && core.world.set_block(dim, pos, new_blk)
+        {
+            broadcast_dim_block_change(core, dim, pos, new_blk);
+        }
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::ContainerSync {
+            dimension: dim.to_u8(),
+            kind: 2,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+            chest: None,
+            furnace: Some(snap),
+        }));
+    }
+}
+
+fn tick_buttons(core: &mut ServerCore, dt: f32) {
+    let mut expired = Vec::new();
+    for (&key, timer) in &mut core.sim.button_timers {
+        *timer -= dt;
+        if *timer <= 0.0 {
+            expired.push(key);
+        }
+    }
+    for (dim, pos) in expired {
+        core.sim.button_timers.remove(&(dim, pos));
+        if core.world.get_block(dim, pos) == BlockId::ButtonPressed
+            && core.world.set_block(dim, pos, BlockId::Button)
+        {
+            broadcast_dim_block_change(core, dim, pos, BlockId::Button);
+            core.emit(ServerOutgoing::Broadcast(ServerPacket::WorldEvent {
+                event_kind: WORLD_EVENT_CLICK,
+                dimension: dim.to_u8(),
+                x: pos.x as f32 + 0.5,
+                y: pos.y as f32 + 0.5,
+                z: pos.z as f32 + 0.5,
+                param: 0,
+            }));
+            update_ruststone_network(core, dim, pos, 16);
+        }
+    }
+}

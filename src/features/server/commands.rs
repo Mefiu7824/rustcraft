@@ -1,6 +1,6 @@
 //! Ujednolicony dyspozytor komend czatu oraz konsoli dla `ServerCore`.
 
-use crate::features::net::protocol::{ServerPacket, WeatherSnapshot};
+use crate::features::net::protocol::ServerPacket;
 
 use super::command_parse::{format_help_lines, parse_time_value};
 use super::commands_admin::{cmd_fly, cmd_gamemode, cmd_give, cmd_kick, cmd_op_deop, cmd_perms};
@@ -234,18 +234,15 @@ fn cmd_weather(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
         }
     };
     let timer = dur.unwrap_or(default_dur);
-    core.weather_type = wtype;
-    core.weather_timer = timer;
-    let weather = WeatherSnapshot {
-        current_type: wtype,
-        timer,
-        rain_strength: if wtype == 0 { 0.0 } else { 1.0 },
-        thunder_strength: if wtype == 2 { 1.0 } else { 0.0 },
-        lightning_timer: 8.0,
-        lightning_flash: 0.0,
-        rng_state: 0,
-        active_lightning: Vec::new(),
+    let wt = match wtype {
+        1 => crate::features::world::WeatherType::Rain,
+        2 => crate::features::world::WeatherType::Thunder,
+        _ => crate::features::world::WeatherType::Clear,
     };
+    core.sim.weather.set_weather(wt, Some(timer));
+    core.weather_type = wtype;
+    core.weather_timer = core.sim.weather.timer;
+    let weather = core.sim.weather_snapshot();
     core.emit(ServerOutgoing::Broadcast(ServerPacket::WeatherSync { weather }));
     core.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
         sender: "Server".to_string(),

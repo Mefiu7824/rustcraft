@@ -14,6 +14,17 @@ pub const MAX_SYNCED_PROJECTILES: usize = 2048;
 pub const MAX_SYNCED_PORTALS: usize = 256;
 pub const MAX_COMPRESSED_CHUNK_BYTES: usize = 65_536;
 
+pub const WORLD_EVENT_EXPLOSION: u8 = 1;
+pub const WORLD_EVENT_LIGHTNING: u8 = 2;
+pub const WORLD_EVENT_BOW_SHOOT: u8 = 3;
+pub const WORLD_EVENT_BOW_HIT: u8 = 4;
+pub const WORLD_EVENT_ITEM_POP: u8 = 5;
+pub const WORLD_EVENT_DEATH_POOF: u8 = 6;
+pub const WORLD_EVENT_LAVA_BURN: u8 = 7;
+pub const WORLD_EVENT_MOB_HIT: u8 = 8;
+pub const WORLD_EVENT_CLICK: u8 = 9;
+pub const WORLD_EVENT_DOOR_TOGGLE: u8 = 10;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientPacket {
     Handshake {
@@ -50,20 +61,12 @@ pub enum ClientPacket {
         target_id: u32,
         damage: f32,
     },
-    // Temporary until Faza 5 removal.
-    MobSnapshot {
-        mobs: Vec<MobSyncEntry>,
-    },
     PlayerDeath,
     PlayerData {
         data: PlayerData,
     },
     Pong {
         seq: u32,
-    },
-    // Temporary until Faza 5 removal.
-    WorldSnapshot {
-        snapshot: WorldSnapshot,
     },
     AttackMob {
         mob_id: u32,
@@ -195,10 +198,6 @@ pub enum ServerPacket {
     ModSync {
         mods: Vec<ModSyncEntry>,
     },
-    // Temporary until Faza 5 removal.
-    MobAuthority {
-        id: u32,
-    },
     MobSnapshot {
         mobs: Vec<MobSyncEntry>,
     },
@@ -207,26 +206,6 @@ pub enum ServerPacket {
     },
     Ping {
         seq: u32,
-    },
-    // Temporary until Faza 5 removal.
-    WorldSnapshot {
-        snapshot: WorldSnapshot,
-    },
-    // Temporary until Faza 5 removal.
-    MobAttack {
-        attacker_id: u32,
-        mob_id: u32,
-        damage: f32,
-        direction_x: f32,
-        direction_y: f32,
-        direction_z: f32,
-    },
-    // Temporary until Faza 5 removal.
-    MobSpawn {
-        kind: u8,
-        x: f32,
-        y: f32,
-        z: f32,
     },
     PlayerPermissions {
         gamemode: u8,

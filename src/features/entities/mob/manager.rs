@@ -3,9 +3,9 @@
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
-use crate::features::world::World;
 
 use super::super::item::ArrowEntity;
+use super::MobWorldView;
 use super::combat::try_skeleton_shoot;
 use super::constants::{
     DESPAWN_DISTANCE_SQ, HOSTILE_TARGET_RANGE_SQ, HOSTILE_TARGET_Y_RANGE, MOB_SNAPSHOT_CAP,
@@ -31,7 +31,7 @@ pub struct MobDrop {
 
 pub struct MobManager {
     pub mobs: Vec<Mob>,
-    pub(super) next_mob_id: u32,
+    pub next_mob_id: u32,
     spawn_timer: f32,
     spawn_center_cursor: usize,
     pub rng_state: u32,
@@ -76,6 +76,10 @@ impl MobManager {
     }
 
     pub fn network_snapshot(&self) -> Vec<crate::net::protocol::MobSyncEntry> {
+        self.network_snapshot_for_dim(0)
+    }
+
+    pub fn network_snapshot_for_dim(&self, dimension: u8) -> Vec<crate::net::protocol::MobSyncEntry> {
         self.mobs
             .iter()
             .map(|mob| crate::net::protocol::MobSyncEntry {
@@ -94,7 +98,7 @@ impl MobManager {
                 is_puffed: mob.is_puffed,
                 fuse: mob.fuse,
                 is_ignited: mob.is_ignited,
-                dimension: 0,
+                dimension,
             })
             .take(MOB_SNAPSHOT_CAP)
             .collect()
@@ -104,8 +108,19 @@ impl MobManager {
         &mut self,
         snapshot: &[crate::net::protocol::MobSyncEntry],
     ) -> Result<(), String> {
+        self.apply_network_snapshot_for_dim(snapshot, 0)
+    }
+
+    pub fn apply_network_snapshot_for_dim(
+        &mut self,
+        snapshot: &[crate::net::protocol::MobSyncEntry],
+        active_dimension: u8,
+    ) -> Result<(), String> {
         let mut mobs = Vec::with_capacity(snapshot.len());
         for entry in snapshot {
+            if entry.dimension != active_dimension {
+                continue;
+            }
             let kind = MobKind::ALL
                 .get(entry.kind as usize)
                 .copied()
@@ -128,10 +143,10 @@ impl MobManager {
         Ok(())
     }
 
-    pub fn update(
+    pub fn update<W: MobWorldView + ?Sized>(
         &mut self,
         dt: f32,
-        world: &World,
+        world: &W,
         player_pos: Vec3,
         player_held: Option<BlockId>,
         is_creative: bool,
@@ -143,7 +158,12 @@ impl MobManager {
         );
     }
 
-    pub fn update_for_players(&mut self, dt: f32, world: &World, players: &[MobPlayerContext]) {
+    pub fn update_for_players<W: MobWorldView + ?Sized>(
+        &mut self,
+        dt: f32,
+        world: &W,
+        players: &[MobPlayerContext],
+    ) {
         let is_daytime = world.is_daytime();
         let fallback_player =
             MobPlayerContext { position: Vec3::zero(), held_item: None, is_creative: false };
@@ -317,7 +337,7 @@ fn resolve_visible_target(
     }
 }
 
-fn try_sheep_graze(mob: &mut Mob, world: &World, rng: u32) -> bool {
+fn try_sheep_graze<W: MobWorldView + ?Sized>(mob: &mut Mob, world: &W, rng: u32) -> bool {
     if mob.kind != MobKind::Sheep || mob.is_dead || !mob.on_ground || mob.eat_grass_timer > 0.0 {
         return false;
     }

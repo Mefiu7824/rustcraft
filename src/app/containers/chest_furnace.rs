@@ -117,6 +117,7 @@ impl RustCraftApp {
             (left_down && !self.prev_left_down) || input.gp_south_just_pressed || quick_move;
         let click_right = (!self.prev_right_down && right_down) || input.gp_west_just_pressed;
 
+        let mut container_dirty = false;
         for i in 0..10 {
             if input.key_digits[i] && !self.prev_key_digits[i] {
                 if let Some(target) = hovered_target {
@@ -135,6 +136,7 @@ impl RustCraftApp {
                             self.player.inventory.hotbar.swap(i, idx);
                         }
                     }
+                    container_dirty = true;
                 }
             }
         }
@@ -142,6 +144,7 @@ impl RustCraftApp {
         if click_left || click_right {
             let chest = self.world.get_or_create_chest(pos);
             if let Some(target) = hovered_target {
+                container_dirty = true;
                 self.audio
                     .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                 match target {
@@ -191,6 +194,10 @@ impl RustCraftApp {
             }
         }
 
+        if container_dirty {
+            self.send_container_sync_if_mp(1, pos);
+        }
+
         self.render_menu_world_backdrop();
         let chest = self.world.get_or_create_chest(pos);
         draw_chest_ui(
@@ -214,7 +221,11 @@ impl RustCraftApp {
         let left_down = input.mouse_left;
         let right_down = input.mouse_right;
 
-        self.world.update_furnaces(dt);
+        let is_net_mp = self.is_multiplayer
+            && self.net_client.as_ref().is_some_and(|c| c.is_connected);
+        if !is_net_mp {
+            self.world.update_furnaces(dt);
+        }
         self.world.update_chest_animations(dt, None);
         self.cycle_hotbar_scroll(input);
 
@@ -236,6 +247,7 @@ impl RustCraftApp {
             (left_down && !self.prev_left_down) || input.gp_south_just_pressed || quick_move;
         let click_right = (!self.prev_right_down && right_down) || input.gp_west_just_pressed;
 
+        let mut container_dirty = false;
         for i in 0..10 {
             if input.key_digits[i] && !self.prev_key_digits[i] {
                 if let Some(target) = hovered_target {
@@ -268,6 +280,7 @@ impl RustCraftApp {
                             self.player.inventory.hotbar.swap(i, idx);
                         }
                     }
+                    container_dirty = true;
                 }
             }
         }
@@ -276,6 +289,7 @@ impl RustCraftApp {
             let mut furnace_smelted: Option<(BlockId, u8)> = None;
             let furnace = self.world.get_or_create_furnace(pos);
             if let Some(target) = hovered_target {
+                container_dirty = true;
                 self.audio
                     .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                 match target {
@@ -389,6 +403,10 @@ impl RustCraftApp {
             }
         }
 
+        if container_dirty {
+            self.send_container_sync_if_mp(2, pos);
+        }
+
         self.render_menu_world_backdrop();
         let furnace = self.world.get_or_create_furnace(pos);
         draw_furnace_ui(
@@ -399,5 +417,48 @@ impl RustCraftApp {
             &self.player,
             mouse_pos,
         );
+    }
+
+    fn send_container_sync_if_mp(&mut self, kind: u8, pos: IVec3) {
+        if !self.is_multiplayer {
+            return;
+        }
+        let dim = self.world.active_dimension.to_u8();
+        let to_net = |stack: Option<ItemStack>| {
+            stack.map(|s| crate::net::protocol::PlayerItemStack {
+                block: s.block.to_u8(),
+                count: s.count,
+                durability: s.durability,
+            })
+        };
+        let (chest, furnace) = match kind {
+            1 => (
+                self.world.chests.get(&pos).map(|c| crate::net::protocol::ChestSnapshot {
+                    x: pos.x,
+                    y: pos.y,
+                    z: pos.z,
+                    items: c.items.map(to_net),
+                }),
+                None,
+            ),
+            2 => (
+                None,
+                self.world.furnaces.get(&pos).map(|f| crate::net::protocol::FurnaceSnapshot {
+                    x: pos.x,
+                    y: pos.y,
+                    z: pos.z,
+                    input: to_net(f.input),
+                    fuel: to_net(f.fuel),
+                    output: to_net(f.output),
+                    burn_time_remaining: f.burn_time_remaining,
+                    burn_time_total: f.burn_time_total,
+                    cook_progress: f.cook_progress,
+                }),
+            ),
+            _ => return,
+        };
+        if let Some(client) = &mut self.net_client {
+            client.send_container_update(dim, kind, pos.x, pos.y, pos.z, chest, furnace);
+        }
     }
 }

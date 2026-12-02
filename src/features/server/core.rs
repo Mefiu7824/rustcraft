@@ -5,17 +5,27 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::features::blocks::BlockId;
-use crate::features::net::protocol::{PortalLinkEntry, ServerPacket};
+use crate::features::net::protocol::{
+    ArrowEntry, ChestSnapshot, FurnaceSnapshot, MobSyncEntry, PortalLinkEntry, ServerPacket,
+    WeatherSnapshot, WorldItemEntry, PrimedTntEntry,
+};
 use crate::features::world::{DimensionId, PortalLink, WorldGeneratorType};
 
 use super::chunk_stream::{handle_block_change, tick_chunk_streaming};
 use super::commands::execute_command;
+use super::entities::{
+    handle_attack_mob, handle_drop_item, handle_pickup_item, handle_spawn_mob, ServerEntities,
+};
+use super::entities_arrows::{handle_pickup_arrow, handle_shoot_arrow};
+use super::entities_tick::tick_entities;
 use super::permissions::{OpsStore, PermissionLevel};
 use super::persistence::{LevelMeta, WorldPersistence};
 use super::player_state::{handle_player_death, handle_player_respawn};
 use super::portals::{
     handle_portal_ignite_request, portal_link_from_entry, portal_link_to_entry, portal_sync_entries,
 };
+use super::sim_interact::{handle_container_update, handle_interact_block};
+use super::simulation::{tick_simulation, ServerSimulation};
 use super::world_store::ServerWorld;
 
 #[derive(Clone, Debug)]
@@ -69,7 +79,6 @@ pub enum ServerOutgoing {
     ConsoleLog(String),
     RequestSaveAll,
     RequestShutdown,
-    SpawnMob { kind: u8, x: f32, y: f32, z: f32 },
     LocalChunkArc {
         player_id: u32,
         dimension: u8,
@@ -84,6 +93,8 @@ pub struct ServerCore {
     pub config: ServerCoreConfig,
     pub ops: OpsStore,
     pub world: ServerWorld,
+    pub entities: ServerEntities,
+    pub sim: ServerSimulation,
     pub players: HashMap<u32, ServerPlayer>,
     pub time_of_day: f32,
     pub weather_type: u8,
@@ -128,10 +139,13 @@ impl ServerCore {
         };
 
         let world = ServerWorld::new(config.level_seed, generator_type, persistence);
+        let sim = ServerSimulation::new(config.level_seed, weather_type, weather_timer);
         Self {
             config,
             ops,
             world,
+            entities: ServerEntities::new(),
+            sim,
             players: HashMap::new(),
             time_of_day,
             weather_type,
@@ -174,6 +188,8 @@ impl ServerCore {
 
     pub fn tick(&mut self, dt: f32) {
         tick_chunk_streaming(self);
+        tick_simulation(self, dt);
+        tick_entities(self, dt);
         let interval = self.config.auto_save_interval_secs.max(5) as f32;
         self.auto_save_accum += dt;
         if self.auto_save_accum >= interval {
@@ -319,6 +335,47 @@ impl ServerCore {
     pub fn handle_player_respawn(&mut self, id: u32) -> Option<(f32, f32, f32, u8)> {
         handle_player_respawn(self, id)
     }
+
+    pub fn handle_attack_mob(&mut self, pid: u32, mob_id: u32, dmg: f32) -> Result<(), &'static str> {
+        handle_attack_mob(self, pid, mob_id, dmg)
+    }
+
+    pub fn handle_spawn_mob(&mut self, pid: u32, kind: u8, x: f32, y: f32, z: f32, held: Option<u8>) -> Result<u32, &'static str> {
+        handle_spawn_mob(self, pid, kind, x, y, z, held)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn handle_shoot_arrow(&mut self, pid: u32, dim: u8, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, dmg: f32) -> Result<u32, &'static str> {
+        handle_shoot_arrow(self, pid, dim, x, y, z, vx, vy, vz, dmg)
+    }
+
+    pub fn handle_pickup_arrow(&mut self, pid: u32, arrow_id: u32) -> bool {
+        handle_pickup_arrow(self, pid, arrow_id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn handle_drop_item(&mut self, pid: u32, dim: u8, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, blk: u8, cnt: u8) -> Result<u32, &'static str> {
+        handle_drop_item(self, pid, dim, x, y, z, vx, vy, vz, blk, cnt)
+    }
+
+    pub fn handle_pickup_item(&mut self, pid: u32, item_id: u32) -> bool {
+        handle_pickup_item(self, pid, item_id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn handle_container_update(&mut self, pid: u32, dim: u8, kind: u8, x: i32, y: i32, z: i32, chest: Option<ChestSnapshot>, furnace: Option<FurnaceSnapshot>) -> Result<(), &'static str> {
+        handle_container_update(self, pid, dim, kind, x, y, z, chest, furnace)
+    }
+
+    pub fn handle_interact_block(&mut self, pid: u32, dim: u8, x: i32, y: i32, z: i32) -> Result<(), &'static str> {
+        handle_interact_block(self, pid, dim, x, y, z)
+    }
+
+    pub fn weather_snapshot(&self) -> WeatherSnapshot { self.sim.weather_snapshot() }
+    pub fn mob_snapshot_entries(&self) -> Vec<MobSyncEntry> { self.entities.mob_snapshot_entries() }
+    pub fn item_sync_entries(&self) -> Vec<WorldItemEntry> { self.entities.item_sync_entries() }
+    pub fn arrow_sync_entries(&self) -> Vec<ArrowEntry> { self.entities.arrow_sync_entries() }
+    pub fn tnt_sync_entries(&self) -> Vec<PrimedTntEntry> { self.sim.tnt_sync_entries() }
 
     pub fn authoritative_gamemode(&self, id: u32) -> u8 {
         self.players
