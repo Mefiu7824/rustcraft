@@ -2,6 +2,8 @@
 
 This guide is designed for LLMs (and developers) to understand the codebase structure quickly, locate relevant modules, adhere to conventions, and safely add new features.
 
+> **IMPORTANT FOR LLMs — BUGFIX PRIORITY:** Before adding any new features, check [`ROADMAP.md`](ROADMAP.md) and fix the open bugs listed there first (in priority order `P0` -> `P3`). Do not start new feature work while critical/high-priority bugs in `ROADMAP.md` remain unresolved unless explicitly instructed by the user.
+
 ---
 
 ## 1. Fast Directory Reference
