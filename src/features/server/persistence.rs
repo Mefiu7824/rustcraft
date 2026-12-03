@@ -90,17 +90,40 @@ impl WorldPersistence {
     }
 
     pub fn save_chunk(&self, dim: DimensionId, chunk: &Chunk) -> Result<(), String> {
+        self.save_chunk_parts(
+            dim,
+            chunk.cx,
+            chunk.cz,
+            &chunk.blocks,
+            &chunk.biomes,
+            chunk.fluid_meta.as_deref().map(Vec::as_slice),
+            None,
+        )
+    }
+
+    pub fn save_chunk_parts(
+        &self,
+        dim: DimensionId,
+        cx: i32,
+        cz: i32,
+        blocks: &[u8],
+        biomes: &[u8; 256],
+        fluid_meta: Option<&[u8]>,
+        precompressed: Option<&[u8]>,
+    ) -> Result<(), String> {
         match self {
             Self::Directory(root) => {
-                let path = chunk_file_path(root, dim, chunk.cx, chunk.cz);
-                let payload = encode_chunk_payload(
-                    &chunk.blocks,
-                    &chunk.biomes,
-                    chunk.fluid_meta.as_deref().map(Vec::as_slice),
-                )?;
+                let path = chunk_file_path(root, dim, cx, cz);
+                let encoded;
+                let payload = if let Some(cached) = precompressed {
+                    cached
+                } else {
+                    encoded = encode_chunk_payload(blocks, biomes, fluid_meta)?;
+                    &encoded
+                };
                 let mut bytes = Vec::with_capacity(CHUNK_MAGIC.len() + payload.len());
                 bytes.extend_from_slice(CHUNK_MAGIC);
-                bytes.extend_from_slice(&payload);
+                bytes.extend_from_slice(payload);
                 atomic_write(&path, &bytes)
             }
             Self::SaveSlot(_) | Self::Memory => Ok(()),

@@ -41,6 +41,7 @@ mod sim_fluids;
 mod sim_interact;
 mod simulation;
 mod world_store;
+mod world_workers;
 
 pub use command_parse::parse_time_value;
 pub use core::{ServerCore, ServerCoreConfig, ServerOutgoing, ServerPlayer};

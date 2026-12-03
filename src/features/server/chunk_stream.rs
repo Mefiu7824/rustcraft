@@ -151,7 +151,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                     });
                     sent += 1;
                 }
-            } else if let Some(compressed) = core.world.get_or_compress_chunk(dim, cx, cz) {
+            } else if let Some(compressed) = core.world.try_get_or_queue_compressed_chunk(dim, cx, cz) {
                 if let Some(p) = core.players.get_mut(&pid) {
                     p.loaded_chunks.insert((dim, cx, cz));
                 }

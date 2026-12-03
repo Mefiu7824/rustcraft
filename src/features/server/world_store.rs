@@ -1,31 +1,45 @@
 //! Autorytatywny magazyn chunków serwera (`ServerWorld`) dla Overworld i Rether z asynchroniczną generacją oraz cache kompresji TCP.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
 use crate::features::world::{
     encode_chunk_payload, Chunk, DimensionId, World, WorldGeneratorType, CHUNK_SIZE_Y,
 };
-use crate::platform::threading::{configure_worker_thread_affinity, worker_thread_count};
 
 use super::persistence::{LevelMeta, WorldPersistence};
+use super::world_workers::{ChunkWorkerJob, ChunkWorkerResult, SaveWorkerJob, WorldWorkerPool};
+
+const MAX_SYNC_CHUNK_SAVES_PER_TICK: usize = 4;
 
 pub struct ServerChunk {
     pub chunk: Chunk,
     pub dirty_disk: bool,
     pub compressed_cache: Option<Arc<Vec<u8>>>,
+    pub(super) compress_pending: bool,
+    pub(super) edit_seq: u64,
     pub last_used_tick: u64,
 }
 
 impl ServerChunk {
     pub fn from_chunk(chunk: Chunk, dirty_disk: bool, tick: u64) -> Self {
+        Self::from_chunk_with_cache(chunk, dirty_disk, tick, None)
+    }
+
+    pub fn from_chunk_with_cache(
+        chunk: Chunk,
+        dirty_disk: bool,
+        tick: u64,
+        compressed_cache: Option<Arc<Vec<u8>>>,
+    ) -> Self {
         Self {
             chunk,
             dirty_disk,
-            compressed_cache: None,
+            compressed_cache,
+            compress_pending: false,
+            edit_seq: 0,
             last_used_tick: tick,
         }
     }
@@ -38,8 +52,7 @@ pub struct ServerWorld {
     pub overworld: HashMap<(i32, i32), ServerChunk>,
     pub rether: HashMap<(i32, i32), ServerChunk>,
     pending_gen: HashSet<(DimensionId, i32, i32)>,
-    gen_req_tx: Option<Sender<(DimensionId, i32, i32, u32, WorldGeneratorType)>>,
-    gen_res_rx: Option<Mutex<Receiver<(DimensionId, Chunk)>>>,
+    workers: WorldWorkerPool,
     pub tick_counter: u64,
 }
 
@@ -49,33 +62,7 @@ impl ServerWorld {
         generator_type: WorldGeneratorType,
         persistence: WorldPersistence,
     ) -> Self {
-        let num_threads = worker_thread_count(2, 4, 1);
-        let (gen_req_tx, gen_res_rx) = if num_threads > 0 {
-            let (req_tx, req_rx) =
-                std::sync::mpsc::channel::<(DimensionId, i32, i32, u32, WorldGeneratorType)>();
-            let (res_tx, res_rx) = std::sync::mpsc::channel::<(DimensionId, Chunk)>();
-            let req_rx = Arc::new(Mutex::new(req_rx));
-            for i in 0..num_threads {
-                let rx_clone = Arc::clone(&req_rx);
-                let tx_clone = res_tx.clone();
-                let _ = std::thread::Builder::new()
-                    .name(format!("server_chunk_gen_{i}"))
-                    .spawn(move || {
-                        configure_worker_thread_affinity(i, false);
-                        while let Some((dim, cx, cz, s, gen)) =
-                            rx_clone.lock().ok().and_then(|rx| rx.recv().ok())
-                        {
-                            let chunk = Chunk::generate_for_dimension(cx, cz, s, gen, dim);
-                            if tx_clone.send((dim, chunk)).is_err() {
-                                break;
-                            }
-                        }
-                    });
-            }
-            (Some(req_tx), Some(Mutex::new(res_rx)))
-        } else {
-            (None, None)
-        };
+        let workers = WorldWorkerPool::new(persistence.clone());
 
         let mut sw = Self {
             seed,
@@ -84,8 +71,7 @@ impl ServerWorld {
             overworld: HashMap::new(),
             rether: HashMap::new(),
             pending_gen: HashSet::new(),
-            gen_req_tx,
-            gen_res_rx,
+            workers,
             tick_counter: 0,
         };
 
@@ -190,20 +176,28 @@ impl ServerWorld {
             sc.last_used_tick = tick;
             return true;
         }
+        if self.workers.is_threaded() {
+            if self.pending_gen.contains(&(dim, cx, cz)) {
+                return false;
+            }
+            if self.workers.send_chunk_job(ChunkWorkerJob::LoadOrGenerate {
+                dim,
+                cx,
+                cz,
+                seed: self.seed,
+                generator_type: self.generator_type,
+            }) {
+                self.pending_gen.insert((dim, cx, cz));
+            }
+            return false;
+        }
         if let Some(chunk) = self.persistence.load_chunk(dim, cx, cz) {
             self.pending_gen.remove(&(dim, cx, cz));
             self.dim_map_mut(dim)
                 .insert((cx, cz), ServerChunk::from_chunk(chunk, false, tick));
             return true;
         }
-        if self.pending_gen.contains(&(dim, cx, cz)) {
-            return false;
-        }
-        if let Some(tx) = &self.gen_req_tx {
-            self.pending_gen.insert((dim, cx, cz));
-            let _ = tx.send((dim, cx, cz, self.seed, self.generator_type));
-            false
-        } else if *sync_budget > 0 {
+        if *sync_budget > 0 {
             *sync_budget -= 1;
             let chunk =
                 Chunk::generate_for_dimension(cx, cz, self.seed, self.generator_type, dim);
@@ -216,25 +210,37 @@ impl ServerWorld {
     }
 
     pub fn poll_generated_chunks(&mut self, max_per_tick: usize) -> usize {
-        let mut drained = Vec::with_capacity(max_per_tick);
-        if let Some(rx_mutex) = &self.gen_res_rx {
-            if let Ok(rx) = rx_mutex.lock() {
-                while drained.len() < max_per_tick {
-                    match rx.try_recv() {
-                        Ok(item) => drained.push(item),
-                        Err(_) => break,
+        let drained = self.workers.poll_chunk_results(max_per_tick);
+        let count = drained.len();
+        let tick = self.tick_counter;
+        for item in drained {
+            match item {
+                ChunkWorkerResult::Loaded {
+                    dim,
+                    chunk,
+                    compressed,
+                } => {
+                    let key = (chunk.cx, chunk.cz);
+                    self.pending_gen.remove(&(dim, key.0, key.1));
+                    self.dim_map_mut(dim).entry(key).or_insert_with(|| {
+                        ServerChunk::from_chunk_with_cache(chunk, false, tick, compressed)
+                    });
+                }
+                ChunkWorkerResult::Compressed {
+                    dim,
+                    cx,
+                    cz,
+                    edit_seq,
+                    compressed,
+                } => {
+                    if let Some(sc) = self.dim_map_mut(dim).get_mut(&(cx, cz)) {
+                        sc.compress_pending = false;
+                        if sc.edit_seq == edit_seq {
+                            sc.compressed_cache = Some(compressed);
+                        }
                     }
                 }
             }
-        }
-        let count = drained.len();
-        let tick = self.tick_counter;
-        for (dim, chunk) in drained {
-            let key = (chunk.cx, chunk.cz);
-            self.pending_gen.remove(&(dim, key.0, key.1));
-            self.dim_map_mut(dim)
-                .entry(key)
-                .or_insert_with(|| ServerChunk::from_chunk(chunk, false, tick));
         }
         count
     }
@@ -261,6 +267,8 @@ impl ServerWorld {
         sc.chunk.set_local(lx, pos.y, lz, block);
         sc.dirty_disk = true;
         sc.compressed_cache = None;
+        sc.compress_pending = false;
+        sc.edit_seq = sc.edit_seq.wrapping_add(1);
         sc.last_used_tick = tick;
         true
     }
@@ -287,8 +295,45 @@ impl ServerWorld {
         sc.chunk.set_fluid_meta(lx, pos.y, lz, meta);
         sc.dirty_disk = true;
         sc.compressed_cache = None;
+        sc.compress_pending = false;
+        sc.edit_seq = sc.edit_seq.wrapping_add(1);
         sc.last_used_tick = tick;
         true
+    }
+
+    pub fn try_get_or_queue_compressed_chunk(
+        &mut self,
+        dim: DimensionId,
+        cx: i32,
+        cz: i32,
+    ) -> Option<Arc<Vec<u8>>> {
+        if !self.workers.is_threaded() {
+            return self.get_or_compress_chunk(dim, cx, cz);
+        }
+        let tick = self.tick_counter;
+        let map = match dim {
+            DimensionId::Overworld => &mut self.overworld,
+            DimensionId::Rether => &mut self.rether,
+        };
+        let sc = map.get_mut(&(cx, cz))?;
+        sc.last_used_tick = tick;
+        if let Some(cached) = &sc.compressed_cache {
+            return Some(Arc::clone(cached));
+        }
+        if !sc.compress_pending
+            && self.workers.send_chunk_job(ChunkWorkerJob::Recompress {
+                dim,
+                cx,
+                cz,
+                edit_seq: sc.edit_seq,
+                blocks: Arc::clone(&sc.chunk.blocks),
+                biomes: Arc::clone(&sc.chunk.biomes),
+                fluid_meta: sc.chunk.fluid_meta.as_ref().map(Arc::clone),
+            })
+        {
+            sc.compress_pending = true;
+        }
+        None
     }
 
     pub fn get_or_compress_chunk(
@@ -312,6 +357,7 @@ impl ServerWorld {
             .ok()?,
         );
         sc.compressed_cache = Some(Arc::clone(&encoded));
+        sc.compress_pending = false;
         Some(encoded)
     }
 
@@ -333,7 +379,51 @@ impl ServerWorld {
         ))
     }
 
+    pub fn save_dirty_async(&mut self, meta: &LevelMeta) -> Result<usize, String> {
+        self.save_dirty_inner(meta, false)
+    }
+
     pub fn save_dirty(&mut self, meta: &LevelMeta) -> Result<usize, String> {
+        self.save_dirty_inner(meta, true)
+    }
+
+    fn save_dirty_inner(&mut self, meta: &LevelMeta, flush_all: bool) -> Result<usize, String> {
+        if self.workers.is_threaded() {
+            let meta_job = SaveWorkerJob::LevelMeta(meta.clone());
+            if flush_all {
+                if !self.workers.enqueue_save_blocking(meta_job) {
+                    self.persistence.save_level_meta(meta)?;
+                }
+            } else {
+                let _ = self.workers.try_enqueue_save(meta_job);
+            }
+            let mut queued = 0usize;
+            for (dim, map) in [
+                (DimensionId::Overworld, &mut self.overworld),
+                (DimensionId::Rether, &mut self.rether),
+            ] {
+                for (&(cx, cz), sc) in map.iter_mut() {
+                    if !sc.dirty_disk {
+                        continue;
+                    }
+                    let job = Self::chunk_save_job(dim, cx, cz, sc);
+                    if flush_all {
+                        if !self.workers.enqueue_save_blocking(job) {
+                            self.persistence.save_chunk(dim, &sc.chunk)?;
+                        }
+                    } else if self.workers.try_enqueue_save(job).is_err() {
+                        return Ok(queued);
+                    }
+                    sc.dirty_disk = false;
+                    queued += 1;
+                }
+            }
+            if flush_all {
+                self.workers.flush_saves()?;
+            }
+            return Ok(queued);
+        }
+
         self.persistence.save_level_meta(meta)?;
         let mut saved = 0usize;
         for (dim, map) in [
@@ -345,10 +435,29 @@ impl ServerWorld {
                     self.persistence.save_chunk(dim, &sc.chunk)?;
                     sc.dirty_disk = false;
                     saved += 1;
+                    if !flush_all && saved >= MAX_SYNC_CHUNK_SAVES_PER_TICK {
+                        return Ok(saved);
+                    }
                 }
             }
         }
         Ok(saved)
+    }
+
+    fn chunk_save_job(dim: DimensionId, cx: i32, cz: i32, sc: &ServerChunk) -> SaveWorkerJob {
+        SaveWorkerJob::Chunk {
+            dim,
+            cx,
+            cz,
+            blocks: Arc::clone(&sc.chunk.blocks),
+            biomes: Arc::clone(&sc.chunk.biomes),
+            fluid_meta: sc.chunk.fluid_meta.as_ref().map(Arc::clone),
+            precompressed: sc.compressed_cache.as_ref().map(Arc::clone),
+        }
+    }
+
+    pub fn flush_pending_saves(&self) -> Result<(), String> {
+        self.workers.flush_saves()
     }
 
     pub fn unload_unused_chunks(
@@ -358,6 +467,7 @@ impl ServerWorld {
     ) -> usize {
         let cutoff = self.tick_counter.saturating_sub(idle_ticks);
         let persistence = self.persistence.clone();
+        let workers = &self.workers;
         let mut unloaded = 0usize;
         for (dim, map) in [
             (DimensionId::Overworld, &mut self.overworld),
@@ -368,7 +478,18 @@ impl ServerWorld {
                     return true;
                 }
                 if sc.dirty_disk {
-                    let _ = persistence.save_chunk(dim, &sc.chunk);
+                    let job = SaveWorkerJob::Chunk {
+                        dim,
+                        cx,
+                        cz,
+                        blocks: Arc::clone(&sc.chunk.blocks),
+                        biomes: Arc::clone(&sc.chunk.biomes),
+                        fluid_meta: sc.chunk.fluid_meta.as_ref().map(Arc::clone),
+                        precompressed: sc.compressed_cache.as_ref().map(Arc::clone),
+                    };
+                    if workers.try_enqueue_save(job).is_err() {
+                        let _ = persistence.save_chunk(dim, &sc.chunk);
+                    }
                 }
                 unloaded += 1;
                 false
@@ -394,5 +515,105 @@ impl ServerWorld {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::world::decode_chunk_payload;
+
+    #[test]
+    fn chunk_load_and_compress_populates_cache_and_invalidates_on_edit() {
+        let root = std::env::temp_dir().join(format!("rustcraft_ws_cache_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let persistence = WorldPersistence::Directory(root.clone());
+
+        let mut disk_chunk = Chunk::generate_for_dimension(
+            2,
+            -1,
+            424242,
+            WorldGeneratorType::Default,
+            DimensionId::Overworld,
+        );
+        disk_chunk.set_local(3, 25, 4, BlockId::DiamondBlock);
+        persistence.save_chunk(DimensionId::Overworld, &disk_chunk).unwrap();
+
+        let mut sw = ServerWorld::new(424242, WorldGeneratorType::Default, persistence);
+        let mut budget = 0usize;
+        assert!(!sw.request_chunk(DimensionId::Overworld, 2, -1, &mut budget));
+
+        for _ in 0..200 {
+            sw.poll_generated_chunks(16);
+            if sw.has_chunk(DimensionId::Overworld, 2, -1) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(sw.has_chunk(DimensionId::Overworld, 2, -1));
+        assert_eq!(
+            sw.get_block(DimensionId::Overworld, IVec3::new(32 + 3, 25, -16 + 4)),
+            BlockId::DiamondBlock
+        );
+        assert!(sw.dim_map(DimensionId::Overworld)[&(2, -1)].compressed_cache.is_some());
+
+        assert!(sw.set_block(
+            DimensionId::Overworld,
+            IVec3::new(32 + 3, 25, -16 + 4),
+            BlockId::GoldBlock
+        ));
+        assert!(sw.dim_map(DimensionId::Overworld)[&(2, -1)].compressed_cache.is_none());
+
+        assert!(sw.try_get_or_queue_compressed_chunk(DimensionId::Overworld, 2, -1).is_none());
+        let mut recompressed = None;
+        for _ in 0..200 {
+            sw.poll_generated_chunks(16);
+            if let Some(bytes) = sw.try_get_or_queue_compressed_chunk(DimensionId::Overworld, 2, -1) {
+                recompressed = Some(bytes);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let encoded = recompressed.expect("background worker should repopulate compressed_cache");
+        let (blocks, _, _) = decode_chunk_payload(&encoded).unwrap();
+        let idx = Chunk::index(3, 25, 4);
+        assert_eq!(BlockId::from_u8(blocks[idx]), BlockId::GoldBlock);
+
+        drop(sw);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn server_shutdown_flushes_pending_dirty_chunk_saves() {
+        let root = std::env::temp_dir().join(format!("rustcraft_ws_flush_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let persistence = WorldPersistence::Directory(root.clone());
+
+        let meta = LevelMeta {
+            seed: 556677,
+            generator_type: WorldGeneratorType::Default,
+            spawn_pos: (0.5, 40.0, 0.5),
+            time_of_day: 100.0,
+            weather_type: 0,
+            weather_timer: 600.0,
+        };
+        {
+            let mut sw = ServerWorld::new(556677, WorldGeneratorType::Default, persistence.clone());
+            sw.ensure_chunk_sync(DimensionId::Overworld, 1, 1);
+            assert!(sw.set_block(
+                DimensionId::Overworld,
+                IVec3::new(16 + 4, 30, 16 + 5),
+                BlockId::EmeraldBlock
+            ));
+            let queued = sw.save_dirty_async(&meta).unwrap();
+            assert_eq!(queued, 1);
+        }
+
+        let reloaded = persistence
+            .load_chunk(DimensionId::Overworld, 1, 1)
+            .expect("shutdown drop must flush queued dirty chunks to disk");
+        assert_eq!(reloaded.get_local(4, 30, 5), BlockId::EmeraldBlock);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

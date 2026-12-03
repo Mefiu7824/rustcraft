@@ -251,6 +251,22 @@ impl ServerCore {
         }
     }
 
+    pub fn save_world_async(&mut self) -> Result<usize, String> {
+        let meta = self.level_meta();
+        if self.portals_dirty {
+            let entries: Vec<PortalLinkEntry> =
+                self.portals.iter().map(portal_link_to_entry).collect();
+            self.world
+                .persistence
+                .save_portals(self.next_portal_id, &entries)?;
+            self.portals_dirty = false;
+        }
+        self.world
+            .persistence
+            .save_containers(&self.sim.chests, &self.sim.furnaces)?;
+        self.world.save_dirty_async(&meta)
+    }
+
     pub fn save_world(&mut self) -> Result<usize, String> {
         let meta = self.level_meta();
         if self.portals_dirty {
@@ -264,7 +280,9 @@ impl ServerCore {
         self.world
             .persistence
             .save_containers(&self.sim.chests, &self.sim.furnaces)?;
-        self.world.save_dirty(&meta)
+        let saved = self.world.save_dirty(&meta)?;
+        self.world.flush_pending_saves()?;
+        Ok(saved)
     }
 
     pub fn tick(&mut self, dt: f32) {
@@ -277,7 +295,7 @@ impl ServerCore {
         self.auto_save_accum += dt;
         if self.auto_save_accum >= interval {
             self.auto_save_accum = 0.0;
-            let _ = self.save_world();
+            let _ = self.save_world_async();
             self.emit(ServerOutgoing::RequestSaveAll);
         }
         flush_replication(self);
