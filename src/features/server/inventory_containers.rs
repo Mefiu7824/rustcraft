@@ -194,17 +194,8 @@ impl ServerCore {
                     p.inventory.offhand = new_offhand;
                     p.cursor_item = new_cursor;
                 }
-                let out_snap = chest_to_snapshot(pos, &new_chest);
                 self.sim.chests.insert((dim, pos), new_chest);
-                self.emit(ServerOutgoing::Broadcast(ServerPacket::ContainerSync {
-                    dimension,
-                    kind: 1,
-                    x,
-                    y,
-                    z,
-                    chest: Some(out_snap),
-                    furnace: None,
-                }));
+                self.mark_container_dirty(dim, pos);
             }
             2 if matches!(
                 self.world.get_block(dim, pos),
@@ -265,17 +256,8 @@ impl ServerCore {
                     burn_time_total: existing.burn_time_total,
                     cook_progress: existing.cook_progress,
                 };
-                let out_snap = furnace_to_snapshot(pos, &updated);
                 self.sim.furnaces.insert((dim, pos), updated);
-                self.emit(ServerOutgoing::Broadcast(ServerPacket::ContainerSync {
-                    dimension,
-                    kind: 2,
-                    x,
-                    y,
-                    z,
-                    chest: None,
-                    furnace: Some(out_snap),
-                }));
+                self.mark_container_dirty(dim, pos);
             }
             _ => return Err("Container block mismatch"),
         }

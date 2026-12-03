@@ -15,7 +15,6 @@ use crate::features::world::{
 use super::core::{ServerCore, ServerOutgoing};
 use super::portals::broadcast_dim_block_change;
 use super::sim_blocks::{tick_materials_and_farming, update_ruststone_network};
-use super::sim_interact::furnace_to_snapshot;
 
 pub struct ServerSimulation {
     pub weather: WeatherState,
@@ -108,9 +107,7 @@ pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
     core.sim.time_sync_timer += dt;
     if core.sim.time_sync_timer >= 1.0 && !core.players.is_empty() {
         core.sim.time_sync_timer = 0.0;
-        core.emit(ServerOutgoing::Broadcast(ServerPacket::TimeSync {
-            time_of_day: core.time_of_day,
-        }));
+        core.replication.mark_world(super::replication::WorldDirty::TIME);
     }
 
     tick_weather(core, dt);
@@ -195,16 +192,14 @@ fn tick_weather(core: &mut ServerCore, dt: f32) {
                 z: strike_pos.z,
                 param: bolt.seed,
             }));
-            let weather = core.sim.weather_snapshot();
-            core.emit(ServerOutgoing::Broadcast(ServerPacket::WeatherSync { weather }));
+            core.replication.mark_world(super::replication::WorldDirty::WEATHER);
         }
     }
 
     core.sim.weather_sync_timer += dt;
     if core.sim.weather_sync_timer >= 5.0 && !core.players.is_empty() {
         core.sim.weather_sync_timer = 0.0;
-        let weather = core.sim.weather_snapshot();
-        core.emit(ServerOutgoing::Broadcast(ServerPacket::WeatherSync { weather }));
+        core.replication.mark_world(super::replication::WorldDirty::WEATHER);
     }
 }
 
@@ -329,25 +324,17 @@ fn tick_furnaces(core: &mut ServerCore, dt: f32) {
     let mut changed = Vec::new();
     for (&(dim, pos), f) in &mut core.sim.furnaces {
         if f.tick(dt) {
-            changed.push((dim, pos, furnace_to_snapshot(pos, f), f.is_burning()));
+            changed.push((dim, pos, f.is_burning()));
         }
     }
-    for (dim, pos, snap, lit) in changed {
+    for (dim, pos, lit) in changed {
         let new_blk = if lit { BlockId::FurnaceLit } else { BlockId::Furnace };
         if matches!(core.world.get_block(dim, pos), BlockId::Furnace | BlockId::FurnaceLit)
             && core.world.set_block(dim, pos, new_blk)
         {
             broadcast_dim_block_change(core, dim, pos, new_blk);
         }
-        core.emit(ServerOutgoing::Broadcast(ServerPacket::ContainerSync {
-            dimension: dim.to_u8(),
-            kind: 2,
-            x: pos.x,
-            y: pos.y,
-            z: pos.z,
-            chest: None,
-            furnace: Some(snap),
-        }));
+        core.mark_container_dirty(dim, pos);
     }
 }
 

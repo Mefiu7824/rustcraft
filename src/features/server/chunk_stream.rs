@@ -212,24 +212,7 @@ pub(super) fn handle_block_change(
         return Err("Target chunk not loaded on server");
     }
     core.modified_block_count += 1;
-
-    let chunk_key = (dim, x >> 4, z >> 4);
-    let targets: Vec<u32> = core
-        .players
-        .values()
-        .filter(|pl| pl.loaded_chunks.contains(&chunk_key))
-        .map(|pl| pl.id)
-        .collect();
-    let pkt = ServerPacket::BlockChange {
-        x,
-        y,
-        z,
-        block,
-        dimension,
-    };
-    for pid in targets {
-        core.emit(ServerOutgoing::ToPlayer(pid, pkt.clone()));
-    }
+    core.mark_block_dirty(dim, pos, new_block, 0);
     if prev_block == BlockId::Obsidian && new_block != BlockId::Obsidian {
         super::portals::invalidate_portals_touching(core, dim, pos);
     }

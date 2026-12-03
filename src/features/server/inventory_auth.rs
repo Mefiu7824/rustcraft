@@ -3,10 +3,10 @@
 use std::collections::HashMap;
 
 use crate::features::blocks::BlockId;
-use crate::features::net::protocol::{InventorySnapshot, PlayerData, PlayerItemStack, ServerPacket};
+use crate::features::net::protocol::{InventorySnapshot, PlayerData, PlayerItemStack};
 use crate::features::player::{Inventory, ItemStack, SavedPlayerData};
 
-use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
+use super::core::{ServerCore, ServerPlayer};
 
 fn finite_clamp(value: f32, min: f32, max: f32, fallback: f32) -> f32 {
     if value.is_finite() {
@@ -52,10 +52,7 @@ pub(super) fn snapshot_from_server_player(p: &ServerPlayer) -> InventorySnapshot
 }
 
 pub(super) fn emit_inventory_sync(core: &mut ServerCore, id: u32) {
-    if let Some(p) = core.players.get(&id) {
-        let inv = snapshot_from_server_player(p);
-        core.emit(ServerOutgoing::ToPlayer(id, ServerPacket::InventorySync { inv }));
-    }
+    core.mark_player_dirty(id, super::replication::PlayerDirty::INVENTORY);
 }
 
 /// Dodaje przedmioty do serwerowego ekwipunku z poszanowaniem limitu 1/slot dla narzędzi/zbroi.

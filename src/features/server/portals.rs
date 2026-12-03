@@ -276,26 +276,7 @@ pub(super) fn broadcast_dim_block_change(
     pos: IVec3,
     block: BlockId,
 ) {
-    let chunk_key = (dim, pos.x >> 4, pos.z >> 4);
-    let targets: Vec<u32> = core
-        .players
-        .values()
-        .filter(|pl| pl.loaded_chunks.contains(&chunk_key))
-        .map(|pl| pl.id)
-        .collect();
-    if targets.is_empty() {
-        return;
-    }
-    let pkt = ServerPacket::BlockChange {
-        x: pos.x,
-        y: pos.y,
-        z: pos.z,
-        block: block.to_u8(),
-        dimension: dim.to_u8(),
-    };
-    for pid in targets {
-        core.emit(ServerOutgoing::ToPlayer(pid, pkt.clone()));
-    }
+    core.mark_block_dirty(dim, pos, block, 0);
 }
 
 fn ensure_dim_chunks_sync(

@@ -27,8 +27,8 @@
 
 | Phase | Scope | Status | Commit |
 |---|---|---|---|
-| **Phase 0** | Immediate Network Latency, TCP Flush & Tick-Loop I/O Fixes | `DONE` | (pending commit) |
-| **Phase 1** | Generic Authoritative Replication Helper (`src/features/server/replication.rs`) | `PENDING` | — |
+| **Phase 0** | Immediate Network Latency, TCP Flush & Tick-Loop I/O Fixes | `DONE` | `be75fc5` |
+| **Phase 1** | Generic Authoritative Replication Helper (`src/features/server/replication.rs`) | `DONE` | (pending commit) |
 | **Phase 2A** | Move `movement_auth` & Packet Dispatch into `ServerCore`, Slim `client_io.rs` (<= 350 LOC) | `PENDING` | — |
 | **Phase 2B** | Align `LocalServerSession` (20 Hz) & Unify Client `apply_server_packet` | `PENDING` | — |
 | **Phase 3** | Protocol v8 (Sequence/Revision IDs, Block Meta, Remove Legacy Split-Authority Packets) | `PENDING` | — |
@@ -375,7 +375,7 @@ cargo test --bin rustcraft-server
 - **Modify:** `src/features/server/mod.rs`, `src/features/server/core.rs`, `src/features/server/inventory_auth.rs`, `src/features/server/inventory_containers.rs`, `src/features/server/inventory_actions.rs`, `src/features/server/inventory_use.rs`, `src/features/server/chunk_stream.rs`, `src/features/server/portals.rs`, `src/features/server/player_state.rs`, `src/features/server/simulation.rs`, `src/features/server/sim_blocks.rs`, `src/features/server/sim_interact.rs`, `src/features/server/entities.rs`, `src/features/server/entities_tick.rs`, `src/features/server/entities_arrows.rs`, `src/features/server/commands*.rs`, `AGENTS.md`
 
 **Checklist:**
-- [ ] **1.1 Create `src/features/server/replication.rs`:**
+- [x] **1.1 Create `src/features/server/replication.rs`:**
   - Implement `Replicated<T>`, `PlayerDirty`, `WorldDirty`, and `ReplicationHub` as designed in Section 2.
   - Implement `pub(super) fn flush_replication(core: &mut ServerCore)` (or split helpers if >300 LOC):
     1. **Per-player dirty flush:** For each `player` in `core.players`:
@@ -385,18 +385,18 @@ cargo test --bin rustcraft-server
     2. **Chunk-scoped block flush:** Drain `core.replication.dirty_blocks`. For each `((dim, pos), (block, _meta))`, compute `chunk_key = (dim, pos.x >> 4, pos.z >> 4)`. Emit `ToPlayer(pid, ServerPacket::BlockChange { x, y, z, block: block.to_u8(), dimension: dim.to_u8() })` ONLY to players whose `loaded_chunks.contains(&chunk_key)`.
     3. **Chunk-scoped container flush:** Drain `core.replication.dirty_containers`. For each `(dim, pos)`, compute `chunk_key = (dim, pos.x >> 4, pos.z >> 4)`. Look up `core.sim.chests` or `core.sim.furnaces` (or build empty snapshot if removed) and emit `ContainerSync` ONLY to players whose `loaded_chunks.contains(&chunk_key)` (fixes global container broadcast bug!).
     4. **World snapshots:** Flush `TimeSync`, `WeatherSync`, `MobSnapshot`, `ItemSync`, `ArrowSync`, `TntSync` when their `WorldDirty` bits are set.
-- [ ] **1.2 Integrate into `ServerPlayer` and `ServerCore` (`core.rs`):**
+- [x] **1.2 Integrate into `ServerPlayer` and `ServerCore` (`core.rs`):**
   - Add `pub dirty: PlayerDirty`, `pub inv_rev: u32`, `pub vitals_rev: u32` to `ServerPlayer`.
   - Add `pub replication: ReplicationHub` to `ServerCore`.
   - Add convenience methods on `ServerCore`: `mark_player_dirty(&mut self, id: u32, flag: u32)`, `mark_block_dirty(&mut self, dim: DimensionId, pos: IVec3, block: BlockId, meta: u8)`, `mark_container_dirty(&mut self, dim: DimensionId, pos: IVec3)`.
   - Call `flush_replication(self);` at the very end of `ServerCore::tick(&mut self, dt: f32)` (after `tick_entities` and autosave).
   - IMPORTANT: Also provide `core.flush_replication_now()` for callers outside `tick()` (such as unit tests or immediate synchronous packet dispatch if needed) so existing tests calling handlers without `core.tick()` still see outgoing packets, OR ensure tests / `runner.rs` drain after `flush_replication`. **Check existing tests carefully!** If existing unit tests call `core.handle_block_change(...)` and immediately call `core.drain_outgoing()` without calling `core.tick()`, either call `flush_replication` in a test helper or keep a wrapper in `ServerCore` until tests call `core.tick(0.05)` / `core.flush_replication()`.
-- [ ] **1.3 Replace scattered emit calls across `src/features/server/`:**
+- [x] **1.3 Replace scattered emit calls across `src/features/server/`:**
   - Replace all 30 `emit_inventory_sync` calls with `mark_player_dirty(id, PlayerDirty::INVENTORY)` (or have `emit_inventory_sync` simply call `mark_player_dirty(id, PlayerDirty::INVENTORY)` during transition, then remove the redundant calls).
   - Replace all 31 `broadcast_dim_block_change` calls and the duplicate loop in `chunk_stream.rs:216-232` with `core.mark_block_dirty(dim, pos, block, 0)`.
   - Replace all 7 manual `ContainerSync` builds in `inventory_containers.rs`, `sim_interact.rs`, `simulation.rs` with `core.mark_container_dirty(dim, pos)` (except explicit error resyncs sent to a single rejecting player if needed immediately, or mark container dirty + player dirty).
   - Replace `send_vitals` and `send_permissions` bodies to mark `PlayerDirty::VITALS` / `PlayerDirty::PERMISSIONS`.
-- [ ] **1.4 Update `AGENTS.md`:** Add `replication.rs` under `src/features/server/` in Section 5.
+- [x] **1.4 Update `AGENTS.md`:** Add `replication.rs` under `src/features/server/` in Section 5.
 
 **Pitfalls to Avoid:**
 - **Existing unit tests!** Many tests in `inventory_tests.rs`, `entity_tests.rs`, `portal_tests.rs`, and `tests_a..d.rs` call `core.handle_*()` and immediately call `core.drain_outgoing()` without calling `core.tick()`. If `flush_replication` only runs in `tick()`, those tests will fail unless either (a) `drain_outgoing()` calls `flush_replication(self)` automatically before draining, OR (b) you update those tests. **Recommended safe pattern:** Call `flush_replication(self)` inside `ServerCore::tick()` AND at the top of `ServerCore::drain_outgoing(&mut self)`! Because `flush_replication` clears dirty flags, calling it in both places is idempotent, coalesces within a tick, and guarantees zero broken tests!
@@ -876,4 +876,5 @@ cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation
 > **Template:**
 > `- **YYYY-MM-DD (Phase N, commit `<hash>`):** Short summary of what was implemented and verified. Files: `...`. Tests: `cargo test --lib` (X passed), `cargo test --bin rustcraft-server` (Y passed), cross-target checks: `...`.`
 
-- **2026-12-03 (Phase 0, commit `(pending)`):** Enabled `TCP_NODELAY` on accepted sockets, added end-of-tick TCP `flush_outgoing()` with unified `disconnect_client`, drained `read()` until `WouldBlock` (256 KB/tick cap), deduplicated `PlayerPosUpdate` per player per tick, removed duplicate `save_world()` in `RequestSaveAll` dispatch (keeping `/save-all` world save), and stopped synchronous `playerdata/*.dat` disk writes on `ClientPacket::PlayerData`. Files: `src/features/net/server/runner.rs`, `src/features/net/server/client_io.rs`, `src/features/net/server/dispatch.rs`, `src/features/server/commands.rs`, `src/features/net/server/tests_c.rs`, `SERVER_STABILIZATION_PLAN.md`. Tests: `cargo check --all-targets` (ok), `cargo test --lib` (367 passed), `cargo test --bin rustcraft-server` (3 passed).
+- **2026-12-03 (Phase 1, commit `(pending)`):** Created `src/features/server/replication.rs` (`Replicated<T>`, `PlayerDirty`, `WorldDirty`, `ReplicationHub`, `flush_replication`), wired dirty-flag coalescing into `ServerCore::tick` and `ServerCore::drain_outgoing`, replaced scattered inventory/vitals/permissions/block/container/time/weather emits with dirty marks (scoping `ContainerSync` and `BlockChange` to players with the chunk loaded), and added 3 replication unit tests. Files: `src/features/server/replication.rs`, `src/features/server/mod.rs`, `src/features/server/core.rs`, `src/features/server/inventory_auth.rs`, `src/features/server/inventory_containers.rs`, `src/features/server/chunk_stream.rs`, `src/features/server/portals.rs`, `src/features/server/simulation.rs`, `src/features/server/sim_interact.rs`, `AGENTS.md`, `SERVER_STABILIZATION_PLAN.md`. Tests: `cargo check --all-targets` (ok, 0 warnings), `cargo test --lib` (370 passed), `cargo test --bin rustcraft-server` (3 passed).
+- **2026-12-03 (Phase 0, commit `be75fc5`):** Enabled `TCP_NODELAY` on accepted sockets, added end-of-tick TCP `flush_outgoing()` with unified `disconnect_client`, drained `read()` until `WouldBlock` (256 KB/tick cap), deduplicated `PlayerPosUpdate` per player per tick, removed duplicate `save_world()` in `RequestSaveAll` dispatch (keeping `/save-all` world save), and stopped synchronous `playerdata/*.dat` disk writes on `ClientPacket::PlayerData`. Files: `src/features/net/server/runner.rs`, `src/features/net/server/client_io.rs`, `src/features/net/server/dispatch.rs`, `src/features/server/commands.rs`, `src/features/net/server/tests_c.rs`, `SERVER_STABILIZATION_PLAN.md`. Tests: `cargo check --all-targets` (ok), `cargo test --lib` (367 passed), `cargo test --bin rustcraft-server` (3 passed).

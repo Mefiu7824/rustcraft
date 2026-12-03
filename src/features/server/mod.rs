@@ -30,6 +30,7 @@ mod portal_build;
 #[cfg(test)]
 mod portal_tests;
 mod portals;
+mod replication;
 mod sim_blocks;
 mod sim_interact;
 mod simulation;
@@ -41,4 +42,5 @@ pub use local_session::{LocalServerSession, LocalSessionEvent};
 pub use permissions::{gamemode_name, parse_gamemode, OpsStore, PermissionLevel};
 pub use persistence::{LevelMeta, WorldPersistence};
 pub use portals::{portal_link_from_entry, portal_link_to_entry};
+pub use replication::{PlayerDirty, Replicated, ReplicationHub, WorldDirty};
 pub use world_store::{ServerChunk, ServerWorld};

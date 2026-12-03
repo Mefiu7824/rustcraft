@@ -224,11 +224,8 @@ pub(super) fn handle_interact_block(
                 core.sim.weather.set_weather(WeatherType::Clear, None);
                 core.weather_type = 0;
                 core.weather_timer = core.sim.weather.timer;
-                core.emit(ServerOutgoing::Broadcast(ServerPacket::TimeSync {
-                    time_of_day: core.time_of_day,
-                }));
-                let weather = core.sim.weather_snapshot();
-                core.emit(ServerOutgoing::Broadcast(ServerPacket::WeatherSync { weather }));
+                core.replication.mark_world(super::replication::WorldDirty::TIME);
+                core.replication.mark_world(super::replication::WorldDirty::WEATHER);
             }
         }
         BlockId::Tnt => {

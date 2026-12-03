@@ -29,6 +29,7 @@ use super::player_state::{
 use super::portals::{
     handle_portal_ignite_request, portal_link_from_entry, portal_link_to_entry, portal_sync_entries,
 };
+use super::replication::{flush_replication, PlayerDirty, ReplicationHub};
 use super::sim_interact::handle_interact_block;
 use super::simulation::{tick_simulation, ServerSimulation};
 use super::world_store::ServerWorld;
@@ -105,6 +106,9 @@ pub struct ServerPlayer {
     pub fishing_cast_time: Option<f64>,
     pub last_bow_shot_time: f64,
     pub loaded_chunks: HashSet<(DimensionId, i32, i32)>,
+    pub dirty: PlayerDirty,
+    pub inv_rev: u32,
+    pub vitals_rev: u32,
 }
 
 impl ServerPlayer {
@@ -158,6 +162,7 @@ pub struct ServerCore {
     pub(super) retired_portals: Vec<PortalLink>,
     pub next_portal_id: u32,
     pub recipe_book: RecipeBook,
+    pub replication: ReplicationHub,
     pub(super) portals_dirty: bool,
     auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
@@ -209,6 +214,7 @@ impl ServerCore {
             retired_portals: Vec::new(),
             next_portal_id,
             recipe_book,
+            replication: ReplicationHub::default(),
             portals_dirty: false,
             auto_save_accum: 0.0,
             outgoing: Vec::new(),
@@ -251,6 +257,7 @@ impl ServerCore {
             let _ = self.save_world();
             self.emit(ServerOutgoing::RequestSaveAll);
         }
+        flush_replication(self);
     }
 
     pub fn add_player(
@@ -326,6 +333,9 @@ impl ServerCore {
             fishing_cast_time: None,
             last_bow_shot_time: -10.0,
             loaded_chunks: HashSet::new(),
+            dirty: PlayerDirty::default(),
+            inv_rev: 0,
+            vitals_rev: 0,
         };
         self.players.insert(id, player.clone());
         player
@@ -541,35 +551,30 @@ impl ServerCore {
         }
     }
 
-    pub fn send_permissions(&mut self, player_id: u32) {
-        if let Some(p) = self.players.get(&player_id) {
-            self.outgoing.push(ServerOutgoing::ToPlayer(
-                player_id,
-                ServerPacket::PlayerPermissions {
-                    gamemode: p.gamemode,
-                    permission_level: p.permission_level.to_u8(),
-                    allow_fly: p.allow_fly,
-                },
-            ));
+    pub fn mark_player_dirty(&mut self, id: u32, flag: u32) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.dirty.mark(flag);
         }
     }
 
+    pub fn mark_block_dirty(&mut self, dim: DimensionId, pos: IVec3, block: BlockId, meta: u8) {
+        self.replication.mark_block(dim, pos, block, meta);
+    }
+
+    pub fn mark_container_dirty(&mut self, dim: DimensionId, pos: IVec3) {
+        self.replication.mark_container(dim, pos);
+    }
+
+    pub fn flush_replication_now(&mut self) {
+        flush_replication(self);
+    }
+
+    pub fn send_permissions(&mut self, player_id: u32) {
+        self.mark_player_dirty(player_id, PlayerDirty::PERMISSIONS);
+    }
+
     pub fn send_vitals(&mut self, player_id: u32) {
-        let Some(p) = self.players.get(&player_id) else {
-            return;
-        };
-        let packet = ServerPacket::PlayerVitalsSync {
-            health: p.health,
-            max_health: p.max_health,
-            hunger: p.hunger,
-            max_hunger: p.max_hunger,
-            saturation: p.saturation,
-            exhaustion: p.exhaustion,
-            air: p.air,
-            max_air: p.max_air,
-            death_cause: p.death_cause as u8,
-        };
-        self.emit(ServerOutgoing::ToPlayer(player_id, packet));
+        self.mark_player_dirty(player_id, PlayerDirty::VITALS);
     }
 
     pub fn set_player_jump_boost(
@@ -592,6 +597,7 @@ impl ServerCore {
     }
 
     pub fn drain_outgoing(&mut self) -> Vec<ServerOutgoing> {
+        flush_replication(self);
         std::mem::take(&mut self.outgoing)
     }
 
