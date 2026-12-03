@@ -3,6 +3,7 @@
 
 mod overlay;
 mod runner;
+mod stages_gameplay;
 #[cfg(test)]
 mod tests;
 

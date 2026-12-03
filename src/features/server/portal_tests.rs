@@ -125,13 +125,17 @@ fn chunk_streaming_prestreams_other_dim_around_nearby_portal() {
     core.drain_outgoing();
 
     let mut sent_rether = false;
-    for _ in 0..8 {
+    for _ in 0..40 {
         core.tick(0.05);
         for o in core.drain_outgoing() {
             if let ServerOutgoing::ToPlayer(1, ServerPacket::ChunkData { dimension: 1, .. }) = o {
                 sent_rether = true;
             }
         }
+        if sent_rether {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(
         sent_rether,

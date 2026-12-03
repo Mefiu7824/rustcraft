@@ -62,7 +62,7 @@ pub(super) fn handle_shoot_arrow(
     if ![x, y, z, vx, vy, vz].iter().all(|v| v.is_finite()) {
         return Err("Non-finite arrow parameters");
     }
-    let now = crate::platform::system::monotonic_seconds();
+    let now = core.sim_time;
     let (gm, dist_sq, held, offhand, last_shot) = {
         let Some(p) = core.players.get(&player_id) else {
             return Err("Unknown player");

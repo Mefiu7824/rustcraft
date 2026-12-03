@@ -379,9 +379,10 @@ mod tests {
     #[test]
     fn dpad_snaps_between_slots_and_rt_quick_moves_stack() {
         let mut app = RustCraftApp::new(960, 540, "software", 42);
-        app.state = GameState::Playing;
+        app.enter_superflat_local_session(42, crate::features::player::GameMode::Survival);
         app.player.inventory.hotbar[0] = Some(ItemStack::new(BlockId::Dirt, 16));
         app.player.selected_hotbar_slot = 0;
+        app.sync_authoritative_local_inventory();
 
         // Press Y (North) on gamepad to open inventory -> cursor snaps to Hotbar(0)
         let open_inv = InputState {
@@ -423,7 +424,7 @@ mod tests {
     #[test]
     fn gamepad_dpad_up_cycles_camera_and_select_toggles_worldmap() {
         let mut app = RustCraftApp::new(960, 540, "software", 99);
-        app.state = GameState::Playing;
+        app.enter_superflat_local_session(99, crate::features::player::GameMode::Survival);
         assert_eq!(app.camera_perspective, CameraPerspective::FirstPerson);
 
         let dpad_up = InputState {

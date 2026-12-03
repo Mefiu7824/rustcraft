@@ -36,7 +36,7 @@ fn block_placement_is_blocked_by_live_mobs_but_not_dead_ones() {
 #[test]
 fn opening_chat_releases_mouse_and_closing_it_recaptures() {
     let mut app = RustCraftApp::new(160, 120, "software", 12345);
-    app.state = GameState::Playing;
+    app.enter_superflat_local_session(12345, GameMode::Survival);
     let mut input = InputState {
         key_t: true,
         is_mouse_captured: true,
@@ -61,7 +61,7 @@ fn opening_chat_releases_mouse_and_closing_it_recaptures() {
 #[test]
 fn test_f11_toggles_fullscreen() {
     let mut app = RustCraftApp::new(160, 120, "software", 12345);
-    app.state = GameState::Playing;
+    app.enter_superflat_local_session(12345, GameMode::Survival);
     assert!(!app.settings.fullscreen);
 
     let mut keys = std::collections::HashSet::new();
@@ -97,8 +97,7 @@ fn test_f11_toggles_fullscreen() {
 #[test]
 fn test_creative_flight_double_tap_space() {
     let mut app = RustCraftApp::new(160, 120, "software", 12345);
-    app.state = GameState::Playing;
-    app.player.gamemode = GameMode::Creative;
+    app.enter_superflat_local_session(12345, GameMode::Creative);
     app.fly_mode = false;
     app.jump_double_tap_timer = 0.0;
 
@@ -153,8 +152,7 @@ fn test_creative_flight_double_tap_space() {
     );
     assert_eq!(app.jump_double_tap_timer, 0.0);
 
-    app.player.gamemode = GameMode::Survival;
-    app.fly_mode = false;
+    app.sync_local_player_test_state(app.camera.position, GameMode::Survival, false);
     app.jump_double_tap_timer = 0.0;
 
     input.key_space = false;
@@ -177,8 +175,7 @@ fn test_sprint_double_tap_forward() {
     use crate::core::controls::KeyCode;
 
     let mut app = RustCraftApp::new(160, 120, "software", 12345);
-    app.state = GameState::Playing;
-    app.player.gamemode = GameMode::Creative;
+    app.enter_superflat_local_session(12345, GameMode::Creative);
     app.fly_mode = false;
     app.sprint_double_tap_timer = 0.0;
     app.sprint_double_tap_active = false;
@@ -219,17 +216,15 @@ fn test_creative_break_cooldown_holding_mouse() {
     use crate::world::BlockId;
 
     let mut app = RustCraftApp::new(160, 120, "software", 12345);
-    app.state = GameState::Playing;
-    app.player.gamemode = GameMode::Creative;
-    app.fly_mode = true;
-    app.camera.position = Vec3::new(0.5, 60.0, 0.5);
+    app.enter_superflat_local_session(12345, GameMode::Creative);
+    app.sync_local_player_test_state(Vec3::new(0.5, 60.0, 0.5), GameMode::Creative, true);
     app.camera.yaw = 0.0;
     app.camera.pitch = 0.0;
 
     let block1_pos = IVec3::new(2, 60, 0);
     let block2_pos = IVec3::new(3, 60, 0);
-    app.world.set_block(block1_pos, BlockId::Stone);
-    app.world.set_block(block2_pos, BlockId::Stone);
+    app.set_authoritative_local_block(block1_pos, BlockId::Stone);
+    app.set_authoritative_local_block(block2_pos, BlockId::Stone);
 
     let mut input = InputState::default();
     input.is_mouse_captured = true;
@@ -308,15 +303,13 @@ fn test_creative_pick_block_middle_click() {
     use crate::world::BlockId;
 
     let mut app = RustCraftApp::new(160, 120, "software", 12345);
-    app.state = GameState::Playing;
-    app.player.gamemode = GameMode::Creative;
-    app.fly_mode = true;
-    app.camera.position = Vec3::new(0.5, 60.0, 0.5);
+    app.enter_superflat_local_session(12345, GameMode::Creative);
+    app.sync_local_player_test_state(Vec3::new(0.5, 60.0, 0.5), GameMode::Creative, true);
     app.camera.yaw = 0.0;
     app.camera.pitch = 0.0;
 
     let target_pos = IVec3::new(3, 60, 0);
-    app.world.set_block(target_pos, BlockId::RustStoneBlock);
+    app.set_authoritative_local_block(target_pos, BlockId::RustStoneBlock);
 
     app.player.selected_hotbar_slot = 0;
     app.player.inventory.hotbar[0] = None;
@@ -333,7 +326,7 @@ fn test_creative_pick_block_middle_click() {
     );
     assert_eq!(app.player.selected_hotbar_slot, 0);
 
-    app.world.set_block(target_pos, BlockId::DiamondBlock);
+    app.set_authoritative_local_block(target_pos, BlockId::DiamondBlock);
     input.mouse_middle = false;
     let _ = app.update_and_render(0.016, &input);
 
@@ -351,7 +344,7 @@ fn test_creative_pick_block_middle_click() {
         "Selected slot should switch to the free slot where item was placed"
     );
 
-    app.world.set_block(target_pos, BlockId::RustStoneBlock);
+    app.set_authoritative_local_block(target_pos, BlockId::RustStoneBlock);
     input.mouse_middle = false;
     let _ = app.update_and_render(0.016, &input);
     input.mouse_middle = true;
@@ -361,7 +354,7 @@ fn test_creative_pick_block_middle_click() {
         "Middle click should select existing hotbar slot if already in hotbar"
     );
 
-    app.world.set_block(target_pos, BlockId::RustStoneWireLit);
+    app.set_authoritative_local_block(target_pos, BlockId::RustStoneWireLit);
     input.mouse_middle = false;
     let _ = app.update_and_render(0.016, &input);
     app.player.inventory.hotbar[2] = None;
@@ -380,21 +373,20 @@ fn test_break_ruststone_wire() {
     use crate::world::BlockId;
 
     let mut app = RustCraftApp::new(160, 120, "software", 12345);
-    app.state = GameState::Playing;
-    app.player.gamemode = GameMode::Survival;
-    app.fly_mode = true;
-    app.camera.position = Vec3::new(0.5, 60.0, 0.5);
+    app.enter_superflat_local_session(12345, GameMode::Survival);
+    app.sync_local_player_test_state(Vec3::new(0.5, 60.0, 0.5), GameMode::Survival, true);
     app.camera.yaw = 0.0;
     app.camera.pitch = 0.0;
 
     let target_pos = IVec3::new(3, 60, 0);
-    app.world.set_block(target_pos, BlockId::RustStoneWireLit);
+    app.set_authoritative_local_block(target_pos, BlockId::RustStoneWireLit);
 
     let mut input = InputState::default();
     input.is_mouse_captured = true;
     input.mouse_left = true;
 
     let _ = app.update_and_render(0.1, &input);
+    let _ = app.update_and_render(0.05, &InputState::default());
     assert_eq!(
         app.world.get_block(target_pos),
         BlockId::Air,
@@ -402,7 +394,7 @@ fn test_break_ruststone_wire() {
     );
     assert!(
         app.items.iter().any(|item| item.block == BlockId::RustStone),
-        "Breaking wire should drop RustStone item"
+        "Breaking wire should drop RustStone item from ServerCore"
     );
 }
 
@@ -412,15 +404,13 @@ fn test_aquatic_update_mechanics() {
     use crate::world::BlockId;
 
     let mut app = RustCraftApp::new(160, 120, "software", 12345);
-    app.state = GameState::Playing;
-    app.player.gamemode = GameMode::Survival;
-    app.fly_mode = false;
-    app.camera.position = Vec3::new(10.5, 15.0, 10.5);
+    app.enter_superflat_local_session(12345, GameMode::Survival);
+    app.sync_local_player_test_state(Vec3::new(10.5, 15.0, 10.5), GameMode::Survival, false);
 
-    app.world.set_block(IVec3::new(10, 15, 10), BlockId::Water);
-    app.world.set_block(IVec3::new(10, 14, 10), BlockId::Water);
-    app.mob_manager
-        .spawn_mob(MobKind::Dolphin, Vec3::new(11.0, 15.0, 11.0));
+    app.set_authoritative_local_block(IVec3::new(10, 15, 10), BlockId::Water);
+    app.set_authoritative_local_block(IVec3::new(10, 14, 10), BlockId::Water);
+    app.send_session_spawn_mob(MobKind::Dolphin, Vec3::new(11.0, 15.0, 11.0));
+    app.step_local_session(0.1);
 
     let feet_pos = Vec3::new(
         app.camera.position.x,
@@ -453,10 +443,10 @@ fn test_aquatic_update_mechanics() {
         "Eating pufferfish should deal damage"
     );
 
-    app.world.set_block(IVec3::new(20, 10, 20), BlockId::Sand);
-    app.world.set_block(IVec3::new(20, 11, 20), BlockId::Kelp);
-    app.world.set_block(IVec3::new(20, 12, 20), BlockId::Kelp);
-    app.world.set_block(IVec3::new(20, 13, 20), BlockId::Kelp);
+    app.set_authoritative_local_block(IVec3::new(20, 10, 20), BlockId::Sand);
+    app.set_authoritative_local_block(IVec3::new(20, 11, 20), BlockId::Kelp);
+    app.set_authoritative_local_block(IVec3::new(20, 12, 20), BlockId::Kelp);
+    app.set_authoritative_local_block(IVec3::new(20, 13, 20), BlockId::Kelp);
     assert_eq!(app.world.get_block(IVec3::new(20, 11, 20)), BlockId::Kelp);
     assert_eq!(app.world.get_block(IVec3::new(20, 12, 20)), BlockId::Kelp);
     assert_eq!(app.world.get_block(IVec3::new(20, 13, 20)), BlockId::Kelp);

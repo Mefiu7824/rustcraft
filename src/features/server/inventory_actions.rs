@@ -6,7 +6,6 @@ use crate::features::entities::MobKind;
 use crate::features::net::protocol::WORLD_EVENT_MOB_HIT;
 use crate::features::player::ItemStack;
 use crate::features::world::DimensionId;
-use crate::platform::system::monotonic_seconds;
 
 use super::core::ServerCore;
 use super::inventory_auth::{
@@ -176,7 +175,7 @@ impl ServerCore {
         if ![x, y, z].iter().all(|v| v.is_finite()) {
             return Err("Invalid fishing coordinates");
         }
-        let now = monotonic_seconds();
+        let now = self.sim_time;
         let (pdim, ppos, gm, cast_ts) = {
             let p = self.players.get(&id).ok_or("Unknown player")?;
             if p.is_dead || p.dimension != dimension {

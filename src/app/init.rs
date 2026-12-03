@@ -21,7 +21,9 @@ use crate::features::ui::chat::ChatState;
 use crate::features::ui::dev_logo::DevLogo;
 use crate::features::ui::minimap::{MinimapState, WorldMapState};
 use crate::features::ui::splashes::SPLASH_TEXTS;
-use crate::features::world::{get_biome_at, get_save_metadata, World, WorldGeneratorType};
+use crate::features::world::{
+    get_biome_at, get_save_metadata, DimensionId, World, WorldGeneratorType,
+};
 use crate::platform::{capabilities, storage::soundtracks_dir, system::vita_debug_log};
 
 use super::{CameraPerspective, GameState, RustCraftApp};
@@ -76,16 +78,18 @@ impl RustCraftApp {
         }
 
         vita_debug_log(&format!(
-            "[App::new 3/6] Initializing World::new_with_seed({})...",
+            "[App::new 3/6] Initializing client world shell (seed: {})...",
             seed
         ));
         crate::log_info!(
             "APP",
-            "[Step 3/5] Initializing world instance (seed: {})...",
+            "[Step 3/5] Initializing world shell (seed: {})...",
             seed
         );
-        let world = World::new_with_seed(seed);
-        let start_player_pos = world.player_position;
+        let start_player_pos = World::find_spawn_position(seed);
+        let mut world = World::new_client(DimensionId::Overworld);
+        world.seed = seed;
+        world.player_position = start_player_pos;
         let (initial_biome, _) = get_biome_at(
             start_player_pos.x.floor() as i32,
             start_player_pos.z.floor() as i32,
@@ -181,7 +185,7 @@ impl RustCraftApp {
             soundtrack.show_current_toast();
         }
 
-        let app = Self {
+        let mut app = Self {
             width,
             height,
             renderer,
@@ -399,6 +403,11 @@ impl RustCraftApp {
             direct_gpu_3d: caps.uses_hardware_gxm,
             pending_gxm_profiler: None,
         };
+        if autotest_enabled {
+            let autotest_world = World::new_with_seed(seed);
+            let autotest_spawn = autotest_world.player_position;
+            app.enter_local_server_world(autotest_world, autotest_spawn);
+        }
         vita_debug_log("[App::new DONE] RustCraftApp constructed successfully.");
         crate::log_info!(
             "INIT",

@@ -11,6 +11,8 @@ pub mod multiplayer;
 pub mod profiler;
 mod progress;
 mod session_bridge;
+#[cfg(test)]
+mod session_bridge_tests;
 mod text_input;
 pub mod types;
 

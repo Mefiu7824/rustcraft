@@ -4,7 +4,6 @@ use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::ServerPacket;
 use crate::features::world::{DimensionId, CARDINAL_OFFSETS, CHUNK_SIZE_Y};
-use crate::platform::system::monotonic_seconds;
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::inventory_auth::{consume_prefer_selected, damage_held_tool, emit_inventory_sync};
@@ -119,7 +118,7 @@ pub(super) fn validate_block_change(
             let valid_timer = mining_state.is_some_and(|(m_dim, m_pos, started)| {
                 m_dim == dim
                     && m_pos == pos
-                    && (monotonic_seconds() - started) >= (expected as f64) * 0.65
+                    && (core.sim_time - started) >= (expected as f64) * 0.65
             });
             if !valid_timer {
                 revert_client_block(core, player_id, dim, pos, prev_block);
@@ -215,12 +214,13 @@ pub(super) fn cascade_broken_blocks(
 
 impl ServerCore {
     pub fn handle_start_mining(&mut self, id: u32, dimension: u8, x: i32, y: i32, z: i32) {
+        let now = self.sim_time;
         if let Some(p) = self.players.get_mut(&id) {
             if !p.is_dead && p.dimension == dimension {
                 p.mining_state = Some((
                     DimensionId::from_u8(dimension),
                     IVec3::new(x, y, z),
-                    monotonic_seconds(),
+                    now,
                 ));
             }
         }

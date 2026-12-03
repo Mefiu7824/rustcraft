@@ -10,7 +10,6 @@ use crate::features::net::protocol::{
     ChestSnapshot, ClientPacket, FurnaceSnapshot, InventorySnapshot, PlayerData, ServerPacket,
 };
 use crate::features::world::{WeatherType, World};
-use crate::platform::system::monotonic_seconds;
 
 use super::core::{ServerCore, ServerCoreConfig, ServerOutgoing};
 use super::permissions::{OpsStore, PermissionLevel};
@@ -410,7 +409,7 @@ impl LocalServerSession {
     }
 
     fn allow_pickup(&mut self, kind: u8, id: u32) -> bool {
-        let now = monotonic_seconds();
+        let now = self.core.sim_time;
         self.pickup_cooldowns.retain(|_, ts| now - *ts < 1.0);
         if self
             .pickup_cooldowns

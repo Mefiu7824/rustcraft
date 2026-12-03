@@ -1,20 +1,22 @@
 //! Zunifikowana fasada sesji (`ActiveSessionMode`): kieruje akcje klienta do `LocalServerSession` (SP) albo `NetworkClient` (MP).
 
+use std::sync::Arc;
+
 use crate::core::math::{IVec3, Vec3};
 use crate::features::entities::{MobKind, MobManager};
 use crate::features::net::protocol::{
     ChestSnapshot, FurnaceSnapshot, InventorySnapshot, PlayerItemStack,
 };
 use crate::features::player::{Camera, GameMode, ItemStack};
-use crate::features::server::{LocalServerSession, LocalSessionEvent};
-use crate::features::world::{DimensionId, World};
+use crate::features::server::{LocalServerSession, LocalSessionEvent, PlayerDirty};
+use crate::features::world::{DimensionId, World, WorldGeneratorType};
 use crate::world::block::BlockId;
 
-use super::{ActiveSessionMode, AppOutput, RustCraftApp};
+use super::{ActiveSessionMode, AppOutput, GameState, RustCraftApp};
 
 impl RustCraftApp {
     #[allow(dead_code)]
-    pub(crate) fn active_session_mode(&self) -> ActiveSessionMode {
+    pub fn active_session_mode(&self) -> ActiveSessionMode {
         if self.is_multiplayer && self.net_client.as_ref().is_some_and(|c| c.is_connected) {
             if self.is_hosting_multiplayer {
                 ActiveSessionMode::HostedLocal
@@ -29,7 +31,7 @@ impl RustCraftApp {
     }
 
     #[inline]
-    pub(crate) fn has_server_session(&self) -> bool {
+    pub fn has_server_session(&self) -> bool {
         self.local_session.is_some()
             || (self.is_multiplayer && self.net_client.as_ref().is_some_and(|c| c.is_connected))
     }
@@ -68,7 +70,7 @@ impl RustCraftApp {
         self.player.inventory.held_item = from_net(inv.cursor);
     }
 
-    pub(crate) fn enter_local_server_world(&mut self, loaded_world: World, start_pos: Vec3) {
+    pub fn enter_local_server_world(&mut self, loaded_world: World, start_pos: Vec3) {
         let view_distance = self.settings.render_distance.clamp(2, 16) as u8;
         let initial_inv = self.inventory_snapshot_from_player();
         let (mut session, thin_world) = LocalServerSession::from_world(
@@ -98,6 +100,108 @@ impl RustCraftApp {
         self.local_session = Some(Box::new(session));
         let mut init_out = AppOutput::default();
         self.apply_local_session_events(initial_events, &mut init_out);
+    }
+
+    /// Initializes a fast superflat `LocalServerSession` and transitions into `GameState::Playing`.
+    pub fn enter_superflat_local_session(&mut self, seed: u32, gamemode: GameMode) {
+        let mut world = World::new_with_generator(seed, WorldGeneratorType::Superflat);
+        world.gamemode = gamemode;
+        self.player.reset(gamemode);
+        let start_pos = world.player_position;
+        self.enter_local_server_world(world, start_pos);
+        self.state = GameState::Playing;
+    }
+
+    /// Synchronizes local player position, gamemode, and flight flags into both client and `LocalServerSession`.
+    pub fn sync_local_player_test_state(&mut self, pos: Vec3, gamemode: GameMode, fly_mode: bool) {
+        self.player.gamemode = gamemode;
+        self.allow_fly = gamemode == GameMode::Creative || fly_mode;
+        self.fly_mode = fly_mode;
+        self.camera.position = pos;
+        self.prev_camera_pos = pos;
+        self.world.player_position = pos;
+        let dim = self.world.active_dimension;
+        if let Some(sess) = &mut self.local_session {
+            let pid = sess.local_player_id;
+            sess.core
+                .world
+                .ensure_chunk_sync(dim, pos.x.floor() as i32 >> 4, pos.z.floor() as i32 >> 4);
+            if let Some(sc) = sess
+                .core
+                .world
+                .dim_map(dim)
+                .get(&(pos.x.floor() as i32 >> 4, pos.z.floor() as i32 >> 4))
+            {
+                self.world.apply_local_chunk_arc(
+                    dim,
+                    sc.chunk.cx,
+                    sc.chunk.cz,
+                    Arc::clone(&sc.chunk.blocks),
+                    Arc::clone(&sc.chunk.biomes),
+                    sc.chunk.fluid_meta.as_ref().map(Arc::clone),
+                );
+            }
+            if let Some(p) = sess.core.players.get_mut(&pid) {
+                p.x = pos.x;
+                p.y = pos.y;
+                p.z = pos.z;
+                p.dimension = dim.to_u8();
+                p.gamemode = gamemode as u8;
+                p.allow_fly = self.allow_fly;
+            }
+            sess.core.reset_player_movement_state(pid, (pos.x, pos.y, pos.z));
+        }
+    }
+
+    /// Places a block authoritatively in `LocalServerSession` and mirrors its chunk/block on the client.
+    pub fn set_authoritative_local_block(&mut self, pos: IVec3, block: BlockId) {
+        let dim = self.world.active_dimension;
+        let (cx, cz) = (pos.x >> 4, pos.z >> 4);
+        if let Some(sess) = &mut self.local_session {
+            sess.core.world.ensure_chunk_sync(dim, cx, cz);
+            sess.core.world.set_block(dim, pos, block);
+            if let Some(sc) = sess.core.world.dim_map(dim).get(&(cx, cz)) {
+                self.world.apply_local_chunk_arc(
+                    dim,
+                    cx,
+                    cz,
+                    Arc::clone(&sc.chunk.blocks),
+                    Arc::clone(&sc.chunk.biomes),
+                    sc.chunk.fluid_meta.as_ref().map(Arc::clone),
+                );
+            }
+        }
+        self.world.set_network_block(pos, block);
+    }
+
+    /// Synchronizes client inventory snapshot directly into `LocalServerSession` (for test/autotest setup).
+    pub fn sync_authoritative_local_inventory(&mut self) {
+        if let Some(sess) = &mut self.local_session {
+            let pid = sess.local_player_id;
+            if let Some(p) = sess.core.players.get_mut(&pid) {
+                p.selected_hotbar_slot = self.player.selected_hotbar_slot.min(9);
+                p.inventory.hotbar = self.player.inventory.hotbar;
+                p.inventory.main = self.player.inventory.main;
+                p.inventory.armor = self.player.inventory.armor;
+                p.inventory.offhand = self.player.inventory.offhand;
+                p.cursor_item = self.player.inventory.held_item;
+            }
+            sess.core.mark_player_dirty(pid, PlayerDirty::INVENTORY);
+        }
+        let mut out = AppOutput::default();
+        if let Some(sess) = &mut self.local_session {
+            let ev = sess.drain_pending();
+            self.apply_local_session_events(ev, &mut out);
+        }
+    }
+
+    /// Steps `LocalServerSession` immediately by `dt` and applies outgoing packets to the client.
+    pub fn step_local_session(&mut self, dt: f32) {
+        let mut out = AppOutput::default();
+        if let Some(sess) = &mut self.local_session {
+            let ev = sess.tick(dt);
+            self.apply_local_session_events(ev, &mut out);
+        }
     }
 
     pub(crate) fn apply_local_session_events(
@@ -130,7 +234,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_attack_mob(&mut self, mob_id: u32, damage: f32) {
+    pub fn send_session_attack_mob(&mut self, mob_id: u32, damage: f32) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_attack_mob(mob_id, damage);
         } else if let Some(s) = &mut self.local_session {
@@ -138,7 +242,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_spawn_mob(&mut self, kind: MobKind, pos: Vec3) {
+    pub fn send_session_spawn_mob(&mut self, kind: MobKind, pos: Vec3) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_spawn_mob(kind, pos);
         } else if let Some(s) = &mut self.local_session {
@@ -146,7 +250,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_shoot_arrow(&mut self, dim: u8, pos: Vec3, vel: Vec3, dmg: f32) {
+    pub fn send_session_shoot_arrow(&mut self, dim: u8, pos: Vec3, vel: Vec3, dmg: f32) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_shoot_arrow(dim, pos, vel, dmg);
         } else if let Some(s) = &mut self.local_session {
@@ -154,7 +258,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_pickup_arrow(&mut self, arrow_id: u32) {
+    pub fn send_session_pickup_arrow(&mut self, arrow_id: u32) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_pickup_arrow(arrow_id);
         } else if let Some(s) = &mut self.local_session {
@@ -162,7 +266,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_drop_item(&mut self, dim: u8, pos: Vec3, vel: Vec3, blk: u8, cnt: u8) {
+    pub fn send_session_drop_item(&mut self, dim: u8, pos: Vec3, vel: Vec3, blk: u8, cnt: u8) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_drop_item(dim, pos, vel, blk, cnt);
         } else if let Some(s) = &mut self.local_session {
@@ -170,7 +274,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_pickup_item(&mut self, item_id: u32) {
+    pub fn send_session_pickup_item(&mut self, item_id: u32) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_pickup_item(item_id);
         } else if let Some(s) = &mut self.local_session {
@@ -178,7 +282,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_interact_block(&mut self, dim: u8, x: i32, y: i32, z: i32) {
+    pub fn send_session_interact_block(&mut self, dim: u8, x: i32, y: i32, z: i32) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_interact_block(dim, x, y, z);
         } else if let Some(s) = &mut self.local_session {
@@ -207,7 +311,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_inventory_layout(&mut self) {
+    pub fn send_session_inventory_layout(&mut self) {
         let inv = self.inventory_snapshot_from_player();
         let rev = self.inventory_rev;
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
@@ -217,7 +321,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_start_mining(&mut self, dim: u8, x: i32, y: i32, z: i32) {
+    pub fn send_session_start_mining(&mut self, dim: u8, x: i32, y: i32, z: i32) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_start_mining(dim, x, y, z);
         } else if let Some(s) = &mut self.local_session {
@@ -225,7 +329,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_craft_recipe(&mut self, grid_size: u8, pattern: &[u8], times: u8) {
+    pub fn send_session_craft_recipe(&mut self, grid_size: u8, pattern: &[u8], times: u8) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_craft_recipe(grid_size, pattern.to_vec(), times);
         } else if let Some(s) = &mut self.local_session {
@@ -233,7 +337,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_interact_mob(&mut self, mob_id: u32) {
+    pub fn send_session_interact_mob(&mut self, mob_id: u32) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_interact_mob(mob_id);
         } else if let Some(s) = &mut self.local_session {
@@ -241,7 +345,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_villager_trade(&mut self, mob_id: u32, trade_idx: u8) {
+    pub fn send_session_villager_trade(&mut self, mob_id: u32, trade_idx: u8) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_villager_trade(mob_id, trade_idx);
         } else if let Some(s) = &mut self.local_session {
@@ -249,7 +353,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_fishing_action(&mut self, action: u8, dim: u8, pos: Vec3) {
+    pub fn send_session_fishing_action(&mut self, action: u8, dim: u8, pos: Vec3) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_fishing_action(action, dim, pos);
         } else if let Some(s) = &mut self.local_session {
@@ -257,7 +361,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_consume_held_item(&mut self) {
+    pub fn send_session_consume_held_item(&mut self) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_consume_held_item();
         } else if let Some(s) = &mut self.local_session {
@@ -265,7 +369,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_portal_ignite(&mut self, dim: u8, x: i32, y: i32, z: i32) {
+    pub fn send_session_portal_ignite(&mut self, dim: u8, x: i32, y: i32, z: i32) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_portal_ignite(dim, IVec3::new(x, y, z));
         } else if let Some(s) = &mut self.local_session {
@@ -273,7 +377,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_chat(&mut self, text: &str) {
+    pub fn send_session_chat(&mut self, text: &str) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_chat(text);
         } else if let Some(s) = &mut self.local_session {
@@ -281,7 +385,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_player_death(&mut self) {
+    pub fn send_session_player_death(&mut self) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_player_death(self.death_cause);
         } else if let Some(s) = &mut self.local_session {
@@ -289,133 +393,11 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn send_session_player_respawn(&mut self) {
+    pub fn send_session_player_respawn(&mut self) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_player_respawn();
         } else if let Some(s) = &mut self.local_session {
             s.send_player_respawn();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::features::world::WorldGeneratorType;
-
-    #[test]
-    fn enter_local_server_world_switches_mode_to_local_and_streams_spawn_chunks() {
-        let mut app = RustCraftApp::new(320, 180, "software", 777);
-        assert_eq!(app.active_session_mode(), ActiveSessionMode::None);
-        let world = World::new_with_generator(777, WorldGeneratorType::Superflat);
-        let pos = world.player_position;
-        app.enter_local_server_world(world, pos);
-        assert_eq!(app.active_session_mode(), ActiveSessionMode::Local);
-        assert!(app.has_server_session());
-        assert!(app.world.is_remote_world);
-        assert!(!app.world.chunks.is_empty());
-    }
-
-    #[test]
-    fn chest_open_edit_close_reopen_preserves_items_survival_and_creative() {
-        let mut app = RustCraftApp::new(320, 180, "software", 778);
-        let world = World::new_with_generator(778, WorldGeneratorType::Superflat);
-        let pos = world.player_position;
-        app.enter_local_server_world(world, pos);
-
-        let chest_pos = IVec3::new(8, 4, 8);
-        {
-            let sess = app.local_session.as_mut().unwrap();
-            sess.core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
-            sess.core.world.set_block(DimensionId::Overworld, chest_pos, BlockId::Chest);
-            let p = sess.core.players.get_mut(&1).unwrap();
-            p.inventory.hotbar[0] = Some(ItemStack::new(BlockId::Diamond, 5));
-            sess.core.mark_player_dirty(1, crate::features::server::PlayerDirty::INVENTORY);
-        }
-        let mut out = AppOutput::default();
-        let ev = app.local_session.as_mut().unwrap().tick(0.05);
-        app.apply_local_session_events(ev, &mut out);
-
-        // Open chest in Survival -> place 5 diamonds -> close -> clear client cache -> reopen.
-        app.waiting_initial_container_sync = Some((0, chest_pos));
-        app.send_session_interact_block(0, chest_pos.x, chest_pos.y, chest_pos.z);
-        let ev = app.local_session.as_mut().unwrap().drain_pending();
-        app.apply_local_session_events(ev, &mut out);
-        assert!(app.waiting_initial_container_sync.is_none());
-
-        app.world.get_or_create_chest(chest_pos).items[0] =
-            Some(ItemStack::new(BlockId::Diamond, 5));
-        app.player.inventory.hotbar[0] = None;
-        app.container_dirty = true;
-        app.finalize_container_close(1, chest_pos, &mut out);
-        let ev = app.local_session.as_mut().unwrap().tick(0.05);
-        app.apply_local_session_events(ev, &mut out);
-
-        // Clear client cache and re-open in Creative without editing -> must keep all 5 diamonds!
-        app.world.chests.clear();
-        app.player.gamemode = GameMode::Creative;
-        app.local_session.as_mut().unwrap().core.players.get_mut(&1).unwrap().gamemode = 1;
-        app.waiting_initial_container_sync = Some((0, chest_pos));
-        app.send_session_interact_block(0, chest_pos.x, chest_pos.y, chest_pos.z);
-        let ev = app.local_session.as_mut().unwrap().drain_pending();
-        app.apply_local_session_events(ev, &mut out);
-        assert_eq!(
-            app.world.chests[&chest_pos].items[0],
-            Some(ItemStack::new(BlockId::Diamond, 5))
-        );
-        app.container_dirty = false;
-        app.finalize_container_close(1, chest_pos, &mut out);
-        let ev = app.local_session.as_mut().unwrap().tick(0.05);
-        app.apply_local_session_events(ev, &mut out);
-        assert_eq!(
-            app.local_session.as_ref().unwrap().core.sim.chests[&(DimensionId::Overworld, chest_pos)].items[0],
-            Some(ItemStack::new(BlockId::Diamond, 5))
-        );
-    }
-
-    #[test]
-    fn chest_close_with_full_inventory_returns_or_drops_cursor_item() {
-        let mut app = RustCraftApp::new(320, 180, "software", 779);
-        let world = World::new_with_generator(779, WorldGeneratorType::Superflat);
-        let pos = world.player_position;
-        app.enter_local_server_world(world, pos);
-
-        let chest_pos = IVec3::new(8, 4, 8);
-        {
-            let sess = app.local_session.as_mut().unwrap();
-            sess.core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
-            sess.core.world.set_block(DimensionId::Overworld, chest_pos, BlockId::Chest);
-            let mut full_chest = crate::features::world::ChestData::new();
-            for s in &mut full_chest.items {
-                *s = Some(ItemStack::new(BlockId::Dirt, 64));
-            }
-            sess.core.sim.chests.insert((DimensionId::Overworld, chest_pos), full_chest);
-            let p = sess.core.players.get_mut(&1).unwrap();
-            for s in &mut p.inventory.hotbar {
-                *s = Some(ItemStack::new(BlockId::Stone, 64));
-            }
-            for s in &mut p.inventory.main {
-                *s = Some(ItemStack::new(BlockId::Cobblestone, 64));
-            }
-            p.cursor_item = Some(ItemStack::new(BlockId::GoldIngot, 3));
-        }
-        let mut out = AppOutput::default();
-        app.waiting_initial_container_sync = Some((0, chest_pos));
-        app.send_session_interact_block(0, chest_pos.x, chest_pos.y, chest_pos.z);
-        let ev = app.local_session.as_mut().unwrap().drain_pending();
-        app.apply_local_session_events(ev, &mut out);
-        for s in &mut app.player.inventory.hotbar {
-            *s = Some(ItemStack::new(BlockId::Stone, 64));
-        }
-        for s in &mut app.player.inventory.main {
-            *s = Some(ItemStack::new(BlockId::Cobblestone, 64));
-        }
-        app.player.inventory.held_item = Some(ItemStack::new(BlockId::GoldIngot, 3));
-
-        app.finalize_container_close(1, chest_pos, &mut out);
-        assert!(app.player.inventory.held_item.is_none());
-        let ev = app.local_session.as_mut().unwrap().tick(0.05);
-        app.apply_local_session_events(ev, &mut out);
-        assert!(app.items.iter().any(|it| it.block == BlockId::GoldIngot && it.count == 3));
     }
 }
