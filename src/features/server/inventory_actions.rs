@@ -212,9 +212,12 @@ impl ServerCore {
             return Err("Bobber out of range");
         }
         let bp = bobber.floor_to_ivec();
-        let in_water = [0, -1, 1]
-            .into_iter()
-            .any(|dy| self.world.get_block(pdim, bp + IVec3::new(0, dy, 0)) == BlockId::Water);
+        let in_water = [0, -1, 1].into_iter().any(|dy| {
+            matches!(
+                self.world.get_block(pdim, bp + IVec3::new(0, dy, 0)),
+                BlockId::Water | BlockId::Kelp | BlockId::Seagrass
+            )
+        });
         if !in_water {
             return Err("Bobber not in water");
         }

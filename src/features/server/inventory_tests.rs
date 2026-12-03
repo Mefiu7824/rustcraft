@@ -294,6 +294,41 @@ fn crafting_rejects_cursor_overflow_without_consuming_ingredients() {
 }
 
 #[test]
+fn fishing_accepts_water_kelp_and_seagrass() {
+    for water_block in [BlockId::Water, BlockId::Kelp, BlockId::Seagrass] {
+        let mut core = test_core();
+        core.add_player(1, "Fisher".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+        core.set_player_held_item(1, Some(BlockId::FishingRod.to_u8()));
+        core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+        let bobber = IVec3::new(9, 50, 8);
+        core.world
+            .set_block(DimensionId::Overworld, bobber, water_block);
+
+        core.handle_fishing_action(
+            1,
+            0,
+            0,
+            bobber.x as f32 + 0.5,
+            bobber.y as f32 + 0.5,
+            bobber.z as f32 + 0.5,
+        )
+        .unwrap();
+        core.sim_time = 3.0;
+
+        assert!(core
+            .handle_fishing_action(
+                1,
+                1,
+                0,
+                bobber.x as f32 + 0.5,
+                bobber.y as f32 + 0.5,
+                bobber.z as f32 + 0.5,
+            )
+            .is_ok(), "fishing should succeed in {water_block:?}");
+    }
+}
+
+#[test]
 fn food_consumption_updates_server_hunger_and_rejects_full_hunger() {
     let mut core = test_core();
     core.add_player(1, "Surv".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
