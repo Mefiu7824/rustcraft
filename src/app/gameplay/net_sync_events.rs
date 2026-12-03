@@ -257,20 +257,24 @@ impl RustCraftApp {
             }
             ServerPacket::PlayerHurt { victim_id, attacker_id, damage, knockback_x, knockback_z } => {
                 if local_player_id == Some(victim_id) && !self.player.is_dead() && damage > 0.0 {
-                    self.death_cause = crate::features::player::DeathCause::Player;
+                    let has_knockback = knockback_x.abs() > 1e-4 || knockback_z.abs() > 1e-4;
+                    if attacker_id != 0 {
+                        self.death_cause = crate::features::player::DeathCause::Player;
+                    }
                     self.damage_tilt_timer = 0.4;
                     self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
-                    self.horiz_velocity.x += knockback_x * 8.0;
-                    self.horiz_velocity.z += knockback_z * 8.0;
-                    self.vertical_velocity = 3.5;
-                    self.particles.spawn_mob_hit(self.camera.position);
+                    if has_knockback {
+                        self.horiz_velocity.x += knockback_x * 8.0;
+                        self.horiz_velocity.z += knockback_z * 8.0;
+                        self.vertical_velocity = 3.5;
+                        self.particles.spawn_mob_hit(self.camera.position);
+                    }
                     self.audio.play_sound(crate::audio::SoundId::PlayerHurt, 0.9, 1.0);
                     if self.settings.vibration {
                         let req = RumbleRequest { strong: 0.85, weak: 0.6, duration_ms: 220 };
                         self.pending_rumble = Some(req.clone());
                         out.rumble_request = Some(req);
                     }
-                    crate::log_info!("PVP", "Player took {:.1} damage from player ID {}", damage, attacker_id);
                 }
             }
             ServerPacket::PlayerVitalsSync {

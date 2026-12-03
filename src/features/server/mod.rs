@@ -31,6 +31,8 @@ mod permissions;
 mod persistence;
 mod persistence_containers;
 mod player_state;
+#[cfg(test)]
+mod player_state_tests;
 mod portal_build;
 #[cfg(test)]
 mod portal_tests;

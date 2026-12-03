@@ -34,41 +34,14 @@ impl RustCraftApp {
         );
     }
 
-    pub(super) fn sync_playing_network(&mut self, dt: f32, out: &mut AppOutput) {
-        let network_block_changes = self.world.take_network_changes().collect::<Vec<_>>();
-        let desired_vd = self.settings.render_distance.clamp(2, 16) as u8;
+    pub(super) fn poll_playing_network_incoming(&mut self, dt: f32, out: &mut AppOutput) {
         let active_dim = self.world.active_dimension.to_u8();
-
         if self.net_client.is_some() {
             let mut events = std::mem::take(&mut self.pending_network_events);
             let mut local_id = None;
             let mut remote_hurt_positions = Vec::new();
             if let Some(client) = &mut self.net_client {
-                if client.is_connected && client.last_sent_view_distance != desired_vd {
-                    client.send_view_distance(desired_vd);
-                }
-                let now = crate::platform::system::monotonic_seconds();
-                if (now - client.last_move_sent) >= 0.05 {
-                    client.send_position(
-                        self.camera.position,
-                        self.camera.yaw,
-                        self.camera.pitch,
-                        self.crouch_toggled,
-                        self.sprint_toggled,
-                        self.player.is_blocking,
-                        active_dim,
-                    );
-                    client.last_move_sent = now;
-                }
                 events.extend(client.update(dt));
-                if client.is_connected
-                    && client.last_sent_hotbar_slot != self.player.selected_hotbar_slot
-                {
-                    client.send_select_hotbar_slot(self.player.selected_hotbar_slot);
-                }
-                for &(pos, block) in &network_block_changes {
-                    client.send_block_change(pos.x, pos.y, pos.z, block, active_dim);
-                }
                 local_id = client.local_id;
                 for ev in &events {
                     if let crate::net::NetworkEvent::PlayerHurt { victim_id, .. } = ev {
@@ -82,13 +55,46 @@ impl RustCraftApp {
                     }
                 }
             }
-
             for pos in remote_hurt_positions {
                 self.particles.spawn_mob_hit(pos);
             }
             let mut pending = std::mem::take(&mut self.pending_network_events);
             pending.extend(events);
             self.process_network_events(pending, local_id, out);
+        } else if let Some(session) = &mut self.local_session {
+            let local_events = session.drain_pending();
+            if !local_events.is_empty() {
+                self.apply_local_session_events(local_events, out);
+            }
+        }
+    }
+
+    pub(super) fn sync_playing_player_pre_actions(&mut self) {
+        let desired_vd = self.settings.render_distance.clamp(2, 16) as u8;
+        let active_dim = self.world.active_dimension.to_u8();
+
+        if let Some(client) = &mut self.net_client {
+            if client.is_connected && client.last_sent_view_distance != desired_vd {
+                client.send_view_distance(desired_vd);
+            }
+            let now = crate::platform::system::monotonic_seconds();
+            if (now - client.last_move_sent) >= 0.05 {
+                client.send_position(
+                    self.camera.position,
+                    self.camera.yaw,
+                    self.camera.pitch,
+                    self.crouch_toggled,
+                    self.sprint_toggled,
+                    self.player.is_blocking,
+                    active_dim,
+                );
+                client.last_move_sent = now;
+            }
+            if client.is_connected
+                && client.last_sent_hotbar_slot != self.player.selected_hotbar_slot
+            {
+                client.send_select_hotbar_slot(self.player.selected_hotbar_slot);
+            }
         } else if let Some(session) = &mut self.local_session {
             if session.last_view_distance != desired_vd {
                 session.send_view_distance(desired_vd);
@@ -110,8 +116,18 @@ impl RustCraftApp {
             {
                 session.send_select_hotbar_slot(self.player.selected_hotbar_slot);
             }
-            for (pos, block) in network_block_changes {
-                session.send_block_change(pos.x, pos.y, pos.z, block, active_dim);
+        }
+    }
+
+    pub(super) fn flush_playing_actions_and_tick_session(&mut self, dt: f32, out: &mut AppOutput) {
+        let network_block_changes: Vec<_> = self.world.take_network_changes().collect();
+        if let Some(client) = &mut self.net_client {
+            for (dim, pos, block) in network_block_changes {
+                client.send_block_change(pos.x, pos.y, pos.z, block, dim.to_u8());
+            }
+        } else if let Some(session) = &mut self.local_session {
+            for (dim, pos, block) in network_block_changes {
+                session.send_block_change(pos.x, pos.y, pos.z, block, dim.to_u8());
             }
             let local_events = session.tick(dt);
             self.apply_local_session_events(local_events, out);

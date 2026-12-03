@@ -329,6 +329,11 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             }
         }
         if player.gamemode != 0 {
+            let eye_offset = if player.is_sneaking {
+                crate::features::physics::CROUCH_EYE_OFFSET
+            } else {
+                STANDING_EYE_OFFSET
+            };
             player.health = player.max_health;
             player.hunger = player.max_hunger;
             player.saturation = 5.0f32.min(player.max_hunger);
@@ -341,7 +346,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             player.void_timer = 0.0;
             player.fall_distance = 0.0;
             player.last_tick_x = player.x;
-            player.last_tick_y = player.y;
+            player.last_tick_y = player.y - eye_offset;
             player.last_tick_z = player.z;
             if before != (
                 player.health,
@@ -363,16 +368,22 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
         } else {
             STANDING_EYE_OFFSET
         };
-        let feet_pos = Vec3::new(
-            player.x,
-            player.y - eye_offset,
-            player.z,
-        );
+        let height = if player.is_sneaking {
+            crate::features::physics::CROUCH_HEIGHT
+        } else {
+            crate::features::physics::STANDING_HEIGHT
+        };
+        let feet_now = player.y - eye_offset;
+        let feet_pos = Vec3::new(player.x, feet_now, player.z);
         let feet_block = core.world.get_block(dimension, feet_pos.floor_to_ivec());
-        let supported = core.world.get_block(
+        let supported = super::movement_auth::is_player_supported(&core.world, dimension, eye_pos, feet_now);
+        let in_safe_medium = super::movement_auth::aabb_touches_safe_medium(
+            &core.world,
             dimension,
-            (feet_pos - Vec3::new(0.0, 0.06, 0.0)).floor_to_ivec(),
-        ).is_solid();
+            eye_pos,
+            feet_now - 0.35,
+            height + 0.35,
+        );
 
         let moved = (player.x - player.last_tick_x).abs() > 0.001
             || (player.z - player.last_tick_z).abs() > 0.001;
@@ -459,23 +470,29 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             player.void_timer = 0.0;
         }
 
-        if player.y < player.last_tick_y {
-            player.fall_distance += player.last_tick_y - player.y;
-        }
-        if supported {
-            let safe_fall_distance = 3.0
-                + player
-                    .jump_boost_amplifier
-                    .map_or(0.0, |amplifier| amplifier as f32 + 1.0);
-            if player.fall_distance > safe_fall_distance {
-                damage_events.push((
-                    player.id,
-                    player.fall_distance - safe_fall_distance,
-                    crate::features::player::DeathCause::Fall,
-                    None,
-                ));
-            }
+        if player.allow_fly || in_safe_medium {
             player.fall_distance = 0.0;
+        } else {
+            if feet_now < player.last_tick_y {
+                player.fall_distance += player.last_tick_y - feet_now;
+            } else if feet_now > player.last_tick_y + 1e-3 && !supported {
+                player.fall_distance = 0.0;
+            }
+            if supported {
+                let safe_fall_distance = 3.0
+                    + player
+                        .jump_boost_amplifier
+                        .map_or(0.0, |amplifier| amplifier as f32 + 1.0);
+                if player.fall_distance > safe_fall_distance {
+                    damage_events.push((
+                        player.id,
+                        player.fall_distance - safe_fall_distance,
+                        crate::features::player::DeathCause::Fall,
+                        None,
+                    ));
+                }
+                player.fall_distance = 0.0;
+            }
         }
 
         if player.hunger >= 18.0 && player.health < player.max_health {
@@ -504,7 +521,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
         }
 
         player.last_tick_x = player.x;
-        player.last_tick_y = player.y;
+        player.last_tick_y = feet_now;
         player.last_tick_z = player.z;
         if before != (
             player.health,
@@ -578,7 +595,7 @@ pub(super) fn handle_player_respawn(
         p.lava_timer = 0.0;
         p.void_timer = 0.0;
         p.fall_distance = 0.0;
-        p.last_tick_y = ry;
+        p.last_tick_y = ry - STANDING_EYE_OFFSET;
         p.dimension = 0;
         p.x = rx;
         p.y = ry;

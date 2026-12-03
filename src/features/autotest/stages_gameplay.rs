@@ -45,8 +45,8 @@ impl AutoTestRunner {
                         0,
                     );
                     sess.send_select_hotbar_slot(0);
-                    for (pos, blk) in app.world.take_network_changes() {
-                        sess.send_block_change(pos.x, pos.y, pos.z, blk, 0);
+                    for (dim, pos, blk) in app.world.take_network_changes() {
+                        sess.send_block_change(pos.x, pos.y, pos.z, blk, dim.to_u8());
                     }
                 }
                 app.step_local_session(0.05);
@@ -86,8 +86,8 @@ impl AutoTestRunner {
                         .spawn_block_break(target_v, BlockId::Stone.face_color(Face::Top));
                     app.world.set_block(target, BlockId::Air);
                     if let Some(sess) = &mut app.local_session {
-                        for (pos, blk) in app.world.take_network_changes() {
-                            sess.send_block_change(pos.x, pos.y, pos.z, blk, 0);
+                        for (dim, pos, blk) in app.world.take_network_changes() {
+                            sess.send_block_change(pos.x, pos.y, pos.z, blk, dim.to_u8());
                         }
                     }
                     app.step_local_session(0.05);

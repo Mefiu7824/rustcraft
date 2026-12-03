@@ -256,7 +256,7 @@ use super::*;
         world.set_block(pos, BlockId::Stone);
         assert_eq!(
             world.take_network_changes().collect::<Vec<_>>(),
-                   vec![(pos, BlockId::Stone.to_u8())]
+            vec![(DimensionId::Overworld, pos, BlockId::Stone.to_u8())]
         );
 
         world.set_block(pos, BlockId::Stone);
@@ -268,7 +268,7 @@ use super::*;
         world.set_block(pos, BlockId::Air);
         assert_eq!(
             world.take_network_changes().collect::<Vec<_>>(),
-                   vec![(pos, BlockId::Air.to_u8())]
+            vec![(DimensionId::Overworld, pos, BlockId::Air.to_u8())]
         );
     }
 

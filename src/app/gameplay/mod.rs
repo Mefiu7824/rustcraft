@@ -62,9 +62,15 @@ impl RustCraftApp {
         let mut cur_profiler = FrameProfiler::default();
 
         self.chat.update(dt);
-        self.sync_playing_network(dt, out);
+        self.poll_playing_network_incoming(dt, out);
         self.log_playing_telemetry(dt);
         self.handle_chat_and_shortcuts(input, out);
+        if let Some(session) = &mut self.local_session {
+            let cmd_events = session.drain_pending();
+            if !cmd_events.is_empty() {
+                self.apply_local_session_events(cmd_events, out);
+            }
+        }
 
         let phys_start = collect_profiling.then(std::time::Instant::now);
         let (wish_dir, is_crouching, is_sprinting) = self.update_camera_and_stance(dt, input, out);
@@ -75,10 +81,12 @@ impl RustCraftApp {
             .map(|stack| stack.block.to_u8())
             .unwrap_or(0);
         self.renderer.set_selected_block(selected_block_id);
+        self.sync_playing_player_pre_actions();
 
         self.handle_mining_and_combat(dt, input);
         self.handle_creative_pick_block(input);
         self.handle_right_click_interactions(dt, is_crouching, selected_block_id, out);
+        self.flush_playing_actions_and_tick_session(dt, out);
         if let Some(p_start) = phys_start {
             cur_profiler.tick_physics_ms = p_start.elapsed().as_secs_f32() * 1000.0;
         }

@@ -359,7 +359,7 @@ impl ServerCore {
             void_timer: 0.0,
             fall_distance: 0.0,
             last_tick_x: pos.0,
-            last_tick_y: pos.1,
+            last_tick_y: pos.1 - crate::features::physics::STANDING_EYE_OFFSET,
             last_tick_z: pos.2,
             ping_ms: 0,
             gamemode,
@@ -398,12 +398,21 @@ impl ServerCore {
     pub fn reset_player_movement_state(&mut self, player_id: u32, pos: (f32, f32, f32)) {
         let sim_time = self.sim_time;
         if let Some(p) = self.players.get_mut(&player_id) {
+            let eye_offset = if p.is_sneaking {
+                crate::features::physics::CROUCH_EYE_OFFSET
+            } else {
+                crate::features::physics::STANDING_EYE_OFFSET
+            };
             p.last_move_sim_time = sim_time;
             p.horizontal_move_budget = 1.5;
             p.vertical_move_budget = 1.5;
             p.last_safe_pos = pos;
             p.airborne_since_sim_time = None;
             p.airborne_start_y = pos.1;
+            p.fall_distance = 0.0;
+            p.last_tick_x = pos.0;
+            p.last_tick_y = pos.1 - eye_offset;
+            p.last_tick_z = pos.2;
         }
     }
 

@@ -11,6 +11,7 @@ use crate::features::world::{DimensionId, World, CHUNK_SIZE_Y};
 
 use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
 use super::entities_tick::box_collides_server_world;
+use super::world_store::ServerWorld;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn validate_player_move(
@@ -183,20 +184,7 @@ pub(super) fn validate_player_move(
     } else {
         STANDING_HEIGHT
     };
-    let supported = box_collides_server_world(
-        &core.world,
-        target_dim,
-        Vec3::new(
-            target_pos.x - PLAYER_HALF_WIDTH,
-            feet - 0.08,
-            target_pos.z - PLAYER_HALF_WIDTH,
-        ),
-        Vec3::new(
-            target_pos.x + PLAYER_HALF_WIDTH,
-            feet + 0.01,
-            target_pos.z + PLAYER_HALF_WIDTH,
-        ),
-    );
+    let supported = is_player_supported(&core.world, target_dim, target_pos, feet);
     let near_ground = supported
         || box_collides_server_world(
             &core.world,
@@ -213,12 +201,37 @@ pub(super) fn validate_player_move(
             ),
         );
     let in_safe_medium = aabb_touches_safe_medium(
-        core,
+        &core.world,
         target_dim,
         target_pos,
         feet - 0.35,
         height + 0.35,
     );
+
+    let feet_before = player.last_tick_y;
+    let source_feet = source_end.y - eye_offset;
+    let mut next_fall_distance = player.fall_distance;
+    let mut pending_fall_damage = None;
+    if player.gamemode != 0 || can_fly || !chunk_loaded || in_safe_medium {
+        next_fall_distance = 0.0;
+    } else {
+        if source_feet < feet_before {
+            next_fall_distance += feet_before - source_feet;
+        }
+        let safe_fall = 3.0
+            + player
+                .jump_boost_amplifier
+                .map_or(0.0, |amplifier| amplifier as f32 + 1.0);
+        let bounced_on_ground = near_ground && source_feet > feet_before + 1e-3;
+        if supported || bounced_on_ground {
+            if next_fall_distance > safe_fall {
+                pending_fall_damage = Some(next_fall_distance - safe_fall);
+            }
+            next_fall_distance = 0.0;
+        } else if source_feet > feet_before + 1e-3 {
+            next_fall_distance = 0.0;
+        }
+    }
 
     let mut next_last_safe_pos = player.last_safe_pos;
     let mut next_airborne_since = player.airborne_since_sim_time;
@@ -273,6 +286,19 @@ pub(super) fn validate_player_move(
         p.last_safe_pos = next_last_safe_pos;
         p.airborne_since_sim_time = next_airborne_since;
         p.airborne_start_y = next_airborne_start_y;
+        p.fall_distance = next_fall_distance;
+        p.last_tick_y = feet;
+    }
+    if let Some(dmg) = pending_fall_damage {
+        core.apply_player_damage(
+            player_id,
+            0,
+            dmg,
+            0.0,
+            0.0,
+            crate::features::player::DeathCause::Fall,
+            None,
+        );
     }
     core.push_player_pos_update(PlayerPosUpdate {
         id: player_id,
@@ -291,6 +317,28 @@ pub(super) fn validate_player_move(
     }
 }
 
+pub(super) fn is_player_supported(
+    world: &ServerWorld,
+    dim: DimensionId,
+    pos: Vec3,
+    feet: f32,
+) -> bool {
+    box_collides_server_world(
+        world,
+        dim,
+        Vec3::new(
+            pos.x - PLAYER_HALF_WIDTH,
+            feet - 0.08,
+            pos.z - PLAYER_HALF_WIDTH,
+        ),
+        Vec3::new(
+            pos.x + PLAYER_HALF_WIDTH,
+            feet + 0.01,
+            pos.z + PLAYER_HALF_WIDTH,
+        ),
+    )
+}
+
 fn is_safe_fluid_or_climbable(block: BlockId) -> bool {
     matches!(
         block,
@@ -298,8 +346,8 @@ fn is_safe_fluid_or_climbable(block: BlockId) -> bool {
     )
 }
 
-fn aabb_touches_safe_medium(
-    core: &ServerCore,
+pub(super) fn aabb_touches_safe_medium(
+    world: &ServerWorld,
     dim: DimensionId,
     pos: Vec3,
     feet: f32,
@@ -315,7 +363,7 @@ fn aabb_touches_safe_medium(
     (x0..=x1).any(|bx| {
         (y0..=y1).any(|by| {
             (z0..=z1).any(|bz| {
-                is_safe_fluid_or_climbable(core.world.get_block(dim, IVec3::new(bx, by, bz)))
+                is_safe_fluid_or_climbable(world.get_block(dim, IVec3::new(bx, by, bz)))
             })
         })
     })
@@ -389,8 +437,13 @@ fn correct_movement(
             player.dimension,
         );
         if let Some(p) = core.players.get_mut(&player.id) {
+            let eye_offset = if p.is_sneaking {
+                CROUCH_EYE_OFFSET
+            } else {
+                STANDING_EYE_OFFSET
+            };
             p.last_tick_x = destination.x;
-            p.last_tick_y = destination.y;
+            p.last_tick_y = destination.y - eye_offset;
             p.last_tick_z = destination.z;
             p.fall_distance = 0.0;
         }

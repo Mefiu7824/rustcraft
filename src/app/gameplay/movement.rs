@@ -530,6 +530,16 @@ impl RustCraftApp {
                     new_dim,
                 );
                 client.last_move_sent = crate::platform::system::monotonic_seconds();
+            } else if let Some(session) = &mut self.local_session {
+                session.send_position(
+                    self.camera.position,
+                    self.camera.yaw,
+                    self.camera.pitch,
+                    self.crouch_toggled,
+                    self.sprint_toggled,
+                    self.player.is_blocking,
+                    new_dim,
+                );
             }
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.55, 0.55);

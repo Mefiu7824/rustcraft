@@ -208,7 +208,8 @@ impl World {
             .or_default()
             .insert(pos, block.to_u8());
             if changed && track_network_change {
-                self.pending_network_changes.insert(pos, block.to_u8());
+                self.pending_network_changes
+                    .push((self.active_dimension, pos, block.to_u8()));
             }
 
             if !self.is_remote_world
@@ -407,7 +408,7 @@ impl World {
 
     pub fn take_network_changes(
         &mut self,
-    ) -> std::collections::hash_map::IntoIter<IVec3, u8> {
+    ) -> std::vec::IntoIter<(DimensionId, IVec3, u8)> {
         std::mem::take(&mut self.pending_network_changes).into_iter()
     }
 
