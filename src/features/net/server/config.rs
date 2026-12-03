@@ -6,6 +6,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::Instant;
 
 use crate::features::net::protocol::*;
+use crate::features::server::ServerCore;
 
 pub(super) struct ConnectedClient {
     pub(super) id: u32,
@@ -17,23 +18,7 @@ pub(super) struct ConnectedClient {
     pub(super) accepted_at: Instant,
     pub(super) nickname: String,
     pub(super) authenticated: bool,
-    pub(super) op_authenticated: bool,
-    pub(super) player_data: Option<PlayerData>,
     pub(super) ping_ms: u32,
-    pub(super) x: f32,
-    pub(super) y: f32,
-    pub(super) z: f32,
-    pub(super) yaw: f32,
-    pub(super) pitch: f32,
-    pub(super) is_sneaking: bool,
-    pub(super) is_sprinting: bool,
-    pub(super) dimension: u8,
-    pub(super) last_move_at: Instant,
-    pub(super) horizontal_move_budget: f32,
-    pub(super) vertical_move_budget: f32,
-    pub(super) last_safe_pos: (f32, f32, f32),
-    pub(super) airborne_since: Option<Instant>,
-    pub(super) airborne_start_y: f32,
     pub(super) packet_window_started: Instant,
     pub(super) packets_in_window: u16,
     pub(super) last_chat_at: Option<Instant>,
@@ -438,11 +423,13 @@ pub(super) fn save_player_data(
     .map_err(|error| format!("Could not write '{}': {error}", path.display()))
 }
 
-pub(super) fn persist_client_player_data(client: &mut ConnectedClient) {
-    if let Some(mut data) = client.player_data.take() {
-        data.x = client.x;
-        data.y = client.y;
-        data.z = client.z;
+pub(super) fn persist_client_player_data(client: &ConnectedClient, core: &ServerCore) {
+    if !client.authenticated
+        || core.players.get(&client.id).is_some_and(|p| p.is_host)
+    {
+        return;
+    }
+    if let Some(data) = core.build_player_data(client.id) {
         if let Err(error) =
             save_player_data(std::path::Path::new("playerdata"), &client.nickname, &data)
         {
@@ -458,6 +445,7 @@ pub(super) fn persist_client_player_data(client: &mut ConnectedClient) {
 
 pub(super) fn kick_client(
     clients: &mut HashMap<u32, ConnectedClient>,
+    core: &mut ServerCore,
     id: u32,
     reason: &str,
 ) -> Option<String> {
@@ -466,7 +454,8 @@ pub(super) fn kick_client(
         reason: reason.to_string(),
     });
     let _ = client.flush_outgoing();
-    persist_client_player_data(&mut client);
+    persist_client_player_data(&client, core);
+    core.remove_player(id);
     let nickname = client.nickname.clone();
     crate::server_info!("[SERVER] Kicked '{}' (ID {}): {}", nickname, id, reason);
 

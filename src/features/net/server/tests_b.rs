@@ -176,3 +176,185 @@ fn embedded_server_hydrates_initial_state_and_syncs_late_joiners() {
     client.disconnect();
     drop(server);
 }
+
+fn io_test_core() -> crate::features::server::ServerCore {
+    use crate::features::server::{OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, WorldPersistence};
+    ServerCore::new(
+        ServerCoreConfig {
+            level_seed: 133742, motd: String::new(), max_players: 8, pvp: true,
+            default_gamemode: 0, force_gamemode: false,
+            op_permission_level: PermissionLevel::Owner, allow_spawn_command: false,
+            difficulty: "normal".to_string(), view_distance: 4,
+            spawn_pos: (8.5, 60.0, 8.5), level_name: "test".to_string(),
+            auto_save_interval_secs: 60, skeleton_arrows_pickup: true,
+            arrow_despawn_seconds: 30.0,
+        },
+        OpsStore::memory(PermissionLevel::Owner),
+        WorldPersistence::Memory,
+    )
+}
+
+fn io_test_client_pair(id: u32) -> (super::config::ConnectedClient, std::net::TcpStream) {
+    use std::net::{TcpListener, TcpStream};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let sender = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (stream, addr) = listener.accept().unwrap();
+    stream.set_nonblocking(true).unwrap();
+    let now = Instant::now();
+    let client = super::config::ConnectedClient {
+        id, stream, tx_buffer: Vec::new(), tx_offset: 0, output_failed: false,
+        addr, accepted_at: now, nickname: "Test".to_string(), authenticated: true,
+        ping_ms: 0, packet_window_started: now, packets_in_window: 0,
+        last_chat_at: None, rx_buffer: Vec::new(), last_ping_sent: now,
+        pending_ping_seq: None, next_ping_seq: 0,
+    };
+    (client, sender)
+}
+
+#[test]
+fn packet_rate_limit_allows_120_packets_and_rejects_the_next() {
+    let (mut client, _s) = io_test_client_pair(1);
+    for _ in 0..120 {
+        assert!(client.record_packet());
+    }
+    assert!(!client.record_packet());
+}
+
+#[test]
+fn unauthenticated_handshake_times_out_after_five_seconds() {
+    use std::collections::HashMap;
+    let mut core = io_test_core();
+    let (mut client, _s) = io_test_client_pair(1);
+    client.authenticated = false;
+    client.accepted_at = Instant::now() - Duration::from_secs(6);
+    let mut clients = HashMap::from([(1, client)]);
+    let mut host = None;
+    let inputs = super::client_io::read_client_packets(
+        &mut clients, &mut core, &super::config::ServerConfig::default(), false, &mut host, &[],
+    );
+    assert_eq!(inputs.disconnected_clients, vec![(1, "Handshake timeout".to_string())]);
+}
+
+#[test]
+fn chat_rejects_oversized_and_control_character_messages() {
+    use crate::features::net::protocol::{ClientPacket, ServerPacket};
+    use crate::features::server::ServerOutgoing;
+    use std::collections::HashMap;
+    use std::io::Write;
+    let mut core = io_test_core();
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+    let (client, mut sender) = io_test_client_pair(1);
+    let mut clients = HashMap::from([(1, client)]);
+    let mut host = None;
+    for text in ["x".repeat(257), "bad\nmessage".to_string(), "/help".to_string()] {
+        sender.write_all(&ClientPacket::ChatMessage { text }.serialize()).unwrap();
+    }
+    let inputs = super::client_io::read_client_packets(
+        &mut clients, &mut core, &super::config::ServerConfig::default(), false, &mut host, &[],
+    );
+    assert!(inputs.broadcast_packets.is_empty());
+    assert!(core.drain_outgoing().iter().any(|e| matches!(
+        e, ServerOutgoing::ToPlayer(1, ServerPacket::ChatMessage { text, .. }) if text.contains("Commands")
+    )));
+}
+
+#[test]
+fn client_combat_and_death_packets_cannot_override_server_authority() {
+    use crate::features::net::protocol::ClientPacket;
+    use std::collections::HashMap;
+    use std::io::Write;
+    let mut core = io_test_core();
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+    core.add_player(2, "Bob".to_string(), Some(0), false, (10.5, 60.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(crate::features::player::ItemStack::new(BlockId::WoodenSword, 1));
+    let (client, mut sender) = io_test_client_pair(1);
+    let mut clients = HashMap::from([(1, client)]);
+    let mut host = None;
+    sender.write_all(&ClientPacket::AttackPlayer { target_id: 2, damage: 9999.0 }.serialize()).unwrap();
+    let _ = super::client_io::read_client_packets(
+        &mut clients, &mut core, &super::config::ServerConfig::default(), false, &mut host, &[],
+    );
+    assert_eq!(core.players[&2].health, 14.0);
+    assert!(!core.is_player_dead(2));
+    sender.write_all(&ClientPacket::PlayerDeath { cause: crate::features::player::DeathCause::Unknown }.serialize()).unwrap();
+    let _ = super::client_io::read_client_packets(
+        &mut clients, &mut core, &super::config::ServerConfig::default(), false, &mut host, &[],
+    );
+    assert!(!core.is_player_dead(1));
+    assert_eq!(core.players[&1].health, 20.0);
+}
+
+#[test]
+fn remote_ops_require_the_configured_password() {
+    use crate::features::net::protocol::ClientPacket;
+    use crate::features::server::PermissionLevel;
+    use std::collections::HashMap;
+    use std::io::Write;
+    let mut core = io_test_core();
+    core.ops.set_level("Admin", PermissionLevel::Admin);
+    core.add_player(1, "Admin".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+    {
+        let p = core.players.get_mut(&1).unwrap();
+        p.permission_level = PermissionLevel::Player;
+        p.op_authenticated = false;
+    }
+    let (mut client, mut sender) = io_test_client_pair(1);
+    client.addr = "192.0.2.1:12345".parse().unwrap();
+    client.nickname = "Admin".to_string();
+    let mut clients = HashMap::from([(1, client)]);
+    let mut config = super::config::ServerConfig::default();
+    config.op_password = Some("correcthorse".to_string());
+    let mut host = None;
+    sender.write_all(&ClientPacket::ChatMessage { text: "/auth wrong".to_string() }.serialize()).unwrap();
+    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert_eq!(core.players[&1].permission_level, PermissionLevel::Player);
+    clients.get_mut(&1).unwrap().last_chat_at = None;
+    sender.write_all(&ClientPacket::ChatMessage { text: "/auth correcthorse".to_string() }.serialize()).unwrap();
+    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert_eq!(core.players[&1].permission_level, PermissionLevel::Admin);
+}
+
+#[test]
+fn read_loop_drains_multiple_coalesced_packets_in_one_tick() {
+    use crate::features::net::protocol::{extract_packets, ClientPacket, PlayerData, PlayerItemStack, ServerPacket};
+    use std::collections::HashMap;
+    use std::io::Write;
+    let mut core = io_test_core();
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+    let (mut client, mut sender) = io_test_client_pair(1);
+    client.nickname = "Alice".to_string();
+    let sample_data = PlayerData {
+        x: 8.5, y: 60.0, z: 8.5, health: 20.0, max_health: 20.0,
+        hunger: 20.0, max_hunger: 20.0, saturation: 5.0, exhaustion: 0.0, air: 20.0,
+        selected_hotbar_slot: 0,
+        hotbar: std::array::from_fn(|_| Some(PlayerItemStack { block: 1, count: 1, durability: 0 })),
+        main: std::array::from_fn(|_| Some(PlayerItemStack { block: 2, count: 1, durability: 0 })),
+        armor: std::array::from_fn(|_| None), offhand: None, spawn_point: None, dimension: 0, gamemode: 0,
+    };
+    let mut wire = Vec::new();
+    for _ in 0..60 {
+        wire.extend_from_slice(&ClientPacket::PlayerData { data: sample_data.clone() }.serialize());
+    }
+    for step in [8.51_f32, 8.52, 8.53] {
+        wire.extend_from_slice(&ClientPacket::PlayerMove {
+            x: step, y: 60.0, z: 8.5, yaw: 0.0, pitch: 0.0,
+            is_sneaking: false, is_sprinting: false, is_blocking: false, dimension: 0,
+        }.serialize());
+    }
+    wire.extend_from_slice(&ClientPacket::Ping { seq: 999 }.serialize());
+    assert!(wire.len() > 8192);
+    sender.write_all(&wire).unwrap();
+    let mut clients = HashMap::from([(1, client)]);
+    let mut host = None;
+    let _ = super::client_io::read_client_packets(
+        &mut clients, &mut core, &super::config::ServerConfig::default(), false, &mut host, &[],
+    );
+    let client = clients.get_mut(&1).unwrap();
+    assert!(client.rx_buffer.is_empty());
+    let pos_updates = core.take_pending_pos_updates();
+    assert_eq!(pos_updates.len(), 1);
+    assert!((pos_updates[0].x - 8.53).abs() < 1e-4);
+    let outgoing = extract_packets(&mut client.tx_buffer).unwrap();
+    assert!(outgoing.iter().any(|raw| matches!(ServerPacket::deserialize(raw), Ok(ServerPacket::Pong { seq: 999 }))));
+}

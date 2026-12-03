@@ -583,6 +583,7 @@ pub(super) fn handle_player_respawn(
             p.spawn_point = None;
         }
     }
+    core.reset_player_movement_state(player_id, (rx, ry, rz));
 
     core.emit(ServerOutgoing::ToPlayer(
         player_id,

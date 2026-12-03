@@ -7,8 +7,8 @@ use std::sync::Arc;
 use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{
-    ArrowEntry, MobSyncEntry, PortalLinkEntry, PrimedTntEntry, ServerPacket, WeatherSnapshot,
-    WorldItemEntry,
+    ArrowEntry, MobSyncEntry, PlayerData, PlayerPosUpdate, PortalLinkEntry, PrimedTntEntry,
+    ServerPacket, WeatherSnapshot, WorldItemEntry,
 };
 use crate::features::player::{DeathCause, Inventory, ItemStack, RecipeBook};
 use crate::features::world::{DimensionId, PortalLink, WorldGeneratorType};
@@ -109,6 +109,13 @@ pub struct ServerPlayer {
     pub dirty: PlayerDirty,
     pub inv_rev: u32,
     pub vitals_rev: u32,
+    pub last_move_sim_time: f64,
+    pub horizontal_move_budget: f32,
+    pub vertical_move_budget: f32,
+    pub last_safe_pos: (f32, f32, f32),
+    pub airborne_since_sim_time: Option<f64>,
+    pub airborne_start_y: f32,
+    pub op_authenticated: bool,
 }
 
 impl ServerPlayer {
@@ -163,6 +170,8 @@ pub struct ServerCore {
     pub next_portal_id: u32,
     pub recipe_book: RecipeBook,
     pub replication: ReplicationHub,
+    pub sim_time: f64,
+    pub pending_pos_updates: Vec<PlayerPosUpdate>,
     pub(super) portals_dirty: bool,
     auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
@@ -215,6 +224,8 @@ impl ServerCore {
             next_portal_id,
             recipe_book,
             replication: ReplicationHub::default(),
+            sim_time: 0.0,
+            pending_pos_updates: Vec::new(),
             portals_dirty: false,
             auto_save_accum: 0.0,
             outgoing: Vec::new(),
@@ -246,6 +257,7 @@ impl ServerCore {
     }
 
     pub fn tick(&mut self, dt: f32) {
+        self.sim_time += dt.max(0.0) as f64;
         tick_chunk_streaming(self);
         tick_player_vitals(self, dt);
         tick_simulation(self, dt);
@@ -336,9 +348,70 @@ impl ServerCore {
             dirty: PlayerDirty::default(),
             inv_rev: 0,
             vitals_rev: 0,
+            last_move_sim_time: self.sim_time,
+            horizontal_move_budget: 1.0,
+            vertical_move_budget: 1.0,
+            last_safe_pos: pos,
+            airborne_since_sim_time: None,
+            airborne_start_y: pos.1,
+            op_authenticated: true,
         };
         self.players.insert(id, player.clone());
         player
+    }
+
+    pub fn reset_player_movement_state(&mut self, player_id: u32, pos: (f32, f32, f32)) {
+        let sim_time = self.sim_time;
+        if let Some(p) = self.players.get_mut(&player_id) {
+            p.last_move_sim_time = sim_time;
+            p.horizontal_move_budget = 1.0;
+            p.vertical_move_budget = 1.0;
+            p.last_safe_pos = pos;
+            p.airborne_since_sim_time = None;
+            p.airborne_start_y = pos.1;
+        }
+    }
+
+    pub fn push_player_pos_update(&mut self, update: PlayerPosUpdate) {
+        if let Some(existing) = self
+            .pending_pos_updates
+            .iter_mut()
+            .find(|u| u.id == update.id)
+        {
+            *existing = update;
+        } else {
+            self.pending_pos_updates.push(update);
+        }
+    }
+
+    pub fn take_pending_pos_updates(&mut self) -> Vec<PlayerPosUpdate> {
+        std::mem::take(&mut self.pending_pos_updates)
+    }
+
+    pub fn build_player_data(&self, id: u32) -> Option<PlayerData> {
+        let p = self.players.get(&id)?;
+        let mut data = PlayerData {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            health: p.health,
+            max_health: p.max_health,
+            hunger: p.hunger,
+            max_hunger: p.max_hunger,
+            saturation: p.saturation,
+            exhaustion: p.exhaustion,
+            air: p.air,
+            selected_hotbar_slot: p.selected_hotbar_slot.min(9),
+            hotbar: [None; 10],
+            main: [None; 27],
+            armor: [None; 4],
+            offhand: None,
+            spawn_point: p.spawn_point,
+            dimension: p.dimension,
+            gamemode: p.gamemode,
+        };
+        self.write_server_inventory_into_player_data(id, &mut data);
+        Some(data)
     }
 
     pub fn remove_player(&mut self, id: u32) -> Option<ServerPlayer> {

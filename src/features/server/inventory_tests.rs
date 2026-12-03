@@ -263,3 +263,41 @@ fn food_consumption_updates_server_hunger_and_rejects_full_hunger() {
     assert!(core.handle_consume_held_item(1).is_err());
     assert_eq!(core.players[&1].inventory.hotbar[0].unwrap().block, BlockId::Bread);
 }
+
+#[test]
+fn spawn_mob_uses_server_inventory_not_stale_player_data() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "Surv".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(ItemStack::new(BlockId::PigSpawnEgg, 1));
+    core.drain_outgoing();
+
+    core.handle_client_packet(
+        1,
+        crate::features::net::protocol::ClientPacket::SpawnMob {
+            kind: crate::features::entities::MobKind::Pig as u8,
+            x: 9.0,
+            y: 50.0,
+            z: 9.0,
+        },
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(core.entities.overworld_mobs.mobs.len(), 1);
+    assert!(core.players[&1].inventory.hotbar[0].is_none());
+}
+
+#[test]
+fn server_core_on_player_join_emits_full_initial_sync() {
+    let mut core = test_core();
+    core.on_player_join(1, "Joiner".into(), None, false, true, false, &[]);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::LoginSuccess { .. }))));
+    assert!(out.iter().any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::PlayerVitalsSync { .. }))));
+    assert!(out.iter().any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::PlayerPermissions { .. }))));
+    assert!(out.iter().any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::InventorySync { .. }))));
+    assert!(out.iter().any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::MobSnapshot { .. }))));
+    assert!(out.iter().any(|o| matches!(o, ServerOutgoing::Broadcast(ServerPacket::PlayerJoined { id: 1, .. }))));
+}

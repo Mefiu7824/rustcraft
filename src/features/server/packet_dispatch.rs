@@ -1,0 +1,336 @@
+//! Centralna dyspozytornia pakietów klienta (`on_player_join`, `handle_client_packet`) w `ServerCore`.
+//! Współdzielona przez serwer TCP i `LocalServerSession` — zero `Instant` i zero zależności gniazdowych.
+
+use crate::core::math::IVec3;
+use crate::features::blocks::BlockId;
+use crate::features::entities::MobKind;
+use crate::features::net::protocol::{
+    ClientPacket, ModSyncEntry, PlayerData, PlayerInfo, PlayerPosUpdate, ServerPacket,
+};
+use crate::features::physics::STANDING_EYE_OFFSET;
+use crate::features::world::DimensionId;
+
+use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
+use super::movement_auth::validate_player_move;
+use super::permissions::PermissionLevel;
+use super::replication::PlayerDirty;
+
+impl ServerCore {
+    #[allow(clippy::too_many_arguments)]
+    pub fn on_player_join(
+        &mut self,
+        id: u32,
+        nickname: String,
+        mut saved_data: Option<PlayerData>,
+        is_host: bool,
+        is_loopback: bool,
+        is_local: bool,
+        active_mods: &[ModSyncEntry],
+    ) -> ServerPlayer {
+        let spawn_pos = self.config.spawn_pos;
+        if let Some(data) = &mut saved_data {
+            if !data.health.is_finite() || data.health <= 0.0 {
+                data.health = data.max_health.max(20.0);
+                data.hunger = data.max_hunger.max(20.0);
+                data.saturation = 5.0;
+                data.exhaustion = 0.0;
+                data.air = 10.0;
+                data.dimension = 0;
+                data.x = spawn_pos.0;
+                data.y = spawn_pos.1;
+                data.z = spawn_pos.2;
+                if let Some((bx, by, bz)) = data.spawn_point {
+                    self.world.ensure_chunk_sync(DimensionId::Overworld, bx >> 4, bz >> 4);
+                    if self
+                        .world
+                        .get_block(DimensionId::Overworld, IVec3::new(bx, by, bz))
+                        == BlockId::Bed
+                    {
+                        data.x = bx as f32 + 0.5;
+                        data.y = by as f32 + 1.0 + STANDING_EYE_OFFSET;
+                        data.z = bz as f32 + 0.5;
+                    } else {
+                        data.spawn_point = None;
+                    }
+                }
+            }
+        }
+
+        let pos = saved_data
+            .as_ref()
+            .map_or(spawn_pos, |d| (d.x, d.y, d.z));
+        let saved_gm = saved_data.as_ref().map(|d| d.gamemode);
+        let saved_dim = saved_data.as_ref().map_or(0, |d| d.dimension.min(1));
+        let mut sp = self.add_player(id, nickname.clone(), saved_gm, is_host, pos, saved_dim);
+
+        if let Some(p) = self.players.get_mut(&id) {
+            p.is_local = is_local;
+        }
+        let needs_op_auth = !is_host
+            && !is_local
+            && !is_loopback
+            && sp.permission_level >= PermissionLevel::Moderator;
+        if needs_op_auth {
+            if let Some(p) = self.players.get_mut(&id) {
+                p.permission_level = PermissionLevel::Player;
+                p.allow_fly = p.gamemode == 1;
+                p.op_authenticated = false;
+            }
+            sp = self.players[&id].clone();
+        }
+        self.set_player_spawn_point(id, saved_data.as_ref().and_then(|d| d.spawn_point));
+        if let Some(ref mut data) = saved_data {
+            data.gamemode = sp.gamemode;
+            data.dimension = sp.dimension;
+            self.hydrate_player_inventory_from_data(id, data);
+            self.hydrate_player_vitals_from_data(id, data);
+        }
+        sp = self.players[&id].clone();
+
+        let players: Vec<PlayerInfo> = self
+            .players
+            .values()
+            .map(|p| PlayerInfo { id: p.id, nickname: p.nickname.clone(), ping_ms: p.ping_ms })
+            .collect();
+        let positions: Vec<PlayerPosUpdate> = self
+            .players
+            .values()
+            .map(|p| PlayerPosUpdate {
+                id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch,
+                is_sneaking: p.is_sneaking, is_sprinting: p.is_sprinting,
+                dimension: p.dimension, is_dead: p.is_dead,
+            })
+            .collect();
+
+        for pkt in [
+            ServerPacket::ModSync { mods: active_mods.to_vec() },
+            ServerPacket::LoginSuccess {
+                player_id: id,
+                spawn_x: spawn_pos.0, spawn_y: spawn_pos.1, spawn_z: spawn_pos.2,
+                time_of_day: self.time_of_day,
+                gamemode: sp.gamemode,
+                permission_level: sp.permission_level.to_u8(),
+                allow_fly: sp.allow_fly,
+                view_distance: self.config.view_distance.clamp(2, 32),
+                dimension: sp.dimension,
+            },
+            ServerPacket::PlayerList { players },
+            ServerPacket::PlayerPositions { updates: positions },
+            ServerPacket::PortalSync { portals: self.portal_sync_entries() },
+            ServerPacket::WeatherSync { weather: self.weather_snapshot() },
+            ServerPacket::MobSnapshot { mobs: self.mob_snapshot_entries() },
+            ServerPacket::ItemSync { items: self.item_sync_entries() },
+            ServerPacket::ArrowSync { arrows: self.arrow_sync_entries() },
+            ServerPacket::TntSync { tnts: self.tnt_sync_entries() },
+            ServerPacket::PlayerData { data: saved_data },
+        ] {
+            self.emit(ServerOutgoing::ToPlayer(id, pkt));
+        }
+        self.mark_player_dirty(
+            id,
+            PlayerDirty::PERMISSIONS | PlayerDirty::VITALS | PlayerDirty::INVENTORY,
+        );
+        if !self.config.motd.is_empty() {
+            let motd = self.config.motd.clone();
+            self.send_system(Some(id), motd);
+        }
+        if !is_local {
+            self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerJoined {
+                id,
+                nickname: nickname.clone(),
+            }));
+            self.send_system(None, format!("{nickname} joined the game"));
+        }
+        sp
+    }
+
+    pub fn handle_client_packet(
+        &mut self,
+        player_id: u32,
+        packet: ClientPacket,
+        op_password: Option<&str>,
+        is_loopback: bool,
+    ) -> Result<(), &'static str> {
+        match packet {
+            ClientPacket::PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension } => {
+                if ![x, y, z, yaw, pitch].iter().all(|v| v.is_finite()) {
+                    return Err("Invalid player movement");
+                }
+                validate_player_move(
+                    self, player_id, x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking,
+                    dimension,
+                );
+            }
+            ClientPacket::BlockChange { x, y, z, block, dimension } => {
+                let _ = self.handle_block_change(player_id, dimension, x, y, z, block);
+            }
+            ClientPacket::ViewDistance { chunks } => {
+                self.set_player_view_distance(player_id, chunks);
+            }
+            ClientPacket::ChatMessage { text } => {
+                self.handle_chat_message(player_id, text, op_password, is_loopback);
+            }
+            ClientPacket::AttackPlayer { target_id, damage: _ } => {
+                if !self.is_player_dead(player_id) && self.config.pvp {
+                    let _ = self.handle_attack_player(player_id, target_id);
+                }
+            }
+            ClientPacket::AttackMob { mob_id, damage: _ } => {
+                let _ = self.handle_attack_mob(player_id, mob_id, 0.0);
+            }
+            ClientPacket::SpawnMob { kind, x, y, z } => {
+                if MobKind::ALL.get(kind as usize).is_none()
+                    || ![x, y, z].iter().all(|c| c.is_finite())
+                {
+                    return Err("Invalid mob spawn request");
+                }
+                let held_block = self
+                    .players
+                    .get(&player_id)
+                    .and_then(|p| p.held_block())
+                    .map(|b| b.to_u8());
+                if let Err(err) = self.handle_spawn_mob(player_id, kind, x, y, z, held_block) {
+                    if err.contains("permissions") {
+                        self.send_system(
+                            Some(player_id),
+                            "You do not have permission to spawn mobs.",
+                        );
+                    }
+                }
+            }
+            ClientPacket::PlayerDeath { cause: _ } => {
+                self.send_vitals(player_id);
+            }
+            ClientPacket::PlayerRespawn => {
+                let _ = self.handle_player_respawn(player_id);
+            }
+            ClientPacket::PlayerData { data } => {
+                if ![data.x, data.y, data.z].iter().all(|v| v.is_finite()) {
+                    return Err("Invalid player data");
+                }
+                self.apply_client_inventory_layout(player_id, &data);
+            }
+            ClientPacket::PortalIgniteRequest { dimension, x, y, z } => {
+                let _ = self.handle_portal_ignite_request(player_id, dimension, x, y, z);
+            }
+            ClientPacket::ShootArrow { dimension, x, y, z, vx, vy, vz, damage } => {
+                let _ = self.handle_shoot_arrow(player_id, dimension, x, y, z, vx, vy, vz, damage);
+            }
+            ClientPacket::PickupArrow { arrow_id } => {
+                self.handle_pickup_arrow(player_id, arrow_id);
+            }
+            ClientPacket::DropItem { dimension, x, y, z, vx, vy, vz, block, count } => {
+                let _ = self.handle_drop_item(player_id, dimension, x, y, z, vx, vy, vz, block, count);
+            }
+            ClientPacket::PickupItem { item_id } => {
+                self.handle_pickup_item(player_id, item_id);
+            }
+            ClientPacket::ContainerAction { dimension, kind, x, y, z, inv, chest, furnace } => {
+                let _ = self.handle_container_action(
+                    player_id, dimension, kind, x, y, z, inv, chest, furnace,
+                );
+            }
+            ClientPacket::InteractBlock { dimension, x, y, z } => {
+                let _ = self.handle_interact_block(player_id, dimension, x, y, z);
+            }
+            ClientPacket::SelectHotbarSlot { slot } => {
+                self.handle_select_hotbar_slot(player_id, slot);
+            }
+            ClientPacket::StartMining { dimension, x, y, z } => {
+                self.handle_start_mining(player_id, dimension, x, y, z);
+            }
+            ClientPacket::CraftRecipe { grid_size, pattern, times } => {
+                let _ = self.handle_craft_recipe(player_id, grid_size, &pattern, times);
+            }
+            ClientPacket::InteractMob { mob_id } => {
+                let _ = self.handle_interact_mob(player_id, mob_id);
+            }
+            ClientPacket::VillagerTrade { mob_id, trade_idx } => {
+                let _ = self.handle_villager_trade(player_id, mob_id, trade_idx);
+            }
+            ClientPacket::FishingAction { action, dimension, x, y, z } => {
+                let _ = self.handle_fishing_action(player_id, action, dimension, x, y, z);
+            }
+            ClientPacket::ConsumeHeldItem => {
+                let _ = self.handle_consume_held_item(player_id);
+            }
+            ClientPacket::Handshake { .. }
+            | ClientPacket::Ping { .. }
+            | ClientPacket::Pong { .. }
+            | ClientPacket::Disconnect { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn handle_chat_message(
+        &mut self,
+        player_id: u32,
+        text: String,
+        op_password: Option<&str>,
+        is_loopback: bool,
+    ) {
+        if text.chars().count() > 256 || text.chars().any(char::is_control) {
+            self.send_system(
+                Some(player_id),
+                "Chat messages must be at most 256 characters and contain no control characters.",
+            );
+            return;
+        }
+        let mut parts = text.split_whitespace();
+        if parts.next().is_some_and(|c| c.eq_ignore_ascii_case("/auth")) {
+            let Some((nickname, is_host, is_local, op_auth)) = self
+                .players
+                .get(&player_id)
+                .map(|p| (p.nickname.clone(), p.is_host, p.is_local, p.op_authenticated))
+            else {
+                return;
+            };
+            let password = parts.next();
+            let has_extra = parts.next().is_some();
+            let required_level = self.ops.level_for(&nickname);
+            let is_remote_op =
+                required_level >= PermissionLevel::Moderator && !is_loopback && !is_host && !is_local;
+            let auth_ok = op_password
+                .zip(password)
+                .is_some_and(|(exp, sup)| constant_time_eq(sup.as_bytes(), exp.as_bytes()));
+            let response = if !is_remote_op {
+                "This account does not require remote operator authentication."
+            } else if op_auth {
+                "Operator authentication is already active."
+            } else if has_extra || password.is_none() {
+                "Usage: /auth <password>"
+            } else if op_password.is_none() {
+                "Remote operator authentication is disabled; set op-password in server.properties."
+            } else if auth_ok {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.permission_level = required_level;
+                    p.op_authenticated = true;
+                }
+                self.send_permissions(player_id);
+                "Operator authentication successful."
+            } else {
+                "Invalid operator password."
+            };
+            self.send_system(Some(player_id), response);
+            return;
+        }
+        if text.starts_with('/') {
+            self.execute_command(Some(player_id), &text);
+        } else if let Some(nick) = self.players.get(&player_id).map(|p| p.nickname.clone()) {
+            crate::server_info!("[CHAT] <{}> {}", nick, text);
+            self.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
+                sender: nick,
+                text,
+                is_system: false,
+            }));
+        }
+    }
+}
+
+pub(crate) fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    let mut diff = left.len() ^ right.len();
+    for i in 0..left.len().max(right.len()) {
+        diff |= (left.get(i).copied().unwrap_or(0) ^ right.get(i).copied().unwrap_or(0)) as usize;
+    }
+    diff == 0
+}

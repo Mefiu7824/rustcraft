@@ -219,7 +219,6 @@ fn run_server(
     }
     core.world.pregenerate_spawn(core.config.spawn_pos, 2);
     let mut time_of_day;
-    let spawn_pos = core.config.spawn_pos;
 
     let mut recipe_book = RecipeBook::new();
     crate::engine::modding::ModManager::load_mods(&mut recipe_book);
@@ -338,23 +337,7 @@ fn run_server(
                     accepted_at,
                     nickname: format!("Player{}", id),
                     authenticated: false,
-                    op_authenticated: false,
-                    player_data: None,
                     ping_ms: 0,
-                    x: spawn_pos.0,
-                    y: spawn_pos.1,
-                    z: spawn_pos.2,
-                    yaw: 0.0,
-                    pitch: 0.0,
-                    is_sneaking: false,
-                    is_sprinting: false,
-                    dimension: 0,
-                    last_move_at: accepted_at,
-                    horizontal_move_budget: 1.0,
-                    vertical_move_budget: 1.0,
-                    last_safe_pos: spawn_pos,
-                    airborne_since: None,
-                    airborne_start_y: spawn_pos.1,
                     packet_window_started: accepted_at,
                     packets_in_window: 0,
                     last_chat_at: None,
@@ -366,7 +349,6 @@ fn run_server(
             );
         }
 
-        let cur_time = core.time_of_day;
         let mut inputs = read_client_packets(
             &mut clients,
             &mut core,
@@ -374,39 +356,11 @@ fn run_server(
             embedded,
             &mut embedded_host_id,
             &active_server_mods,
-            spawn_pos,
-            cur_time,
         );
-
-        for (attacker_id, target_id) in inputs.pending_attacks {
-            let attacker_name = core
-                .players
-                .get(&attacker_id)
-                .map(|player| player.nickname.clone());
-            let target_name = core
-                .players
-                .get(&target_id)
-                .map(|player| player.nickname.clone());
-            if core.handle_attack_player(attacker_id, target_id) {
-                if let (Some(attacker_name), Some(target_name)) = (attacker_name, target_name) {
-                    crate::server_info!(
-                        "[SERVER PVP] Player '{}' (ID {}) hit '{}' (ID {})",
-                        attacker_name,
-                        attacker_id,
-                        target_name,
-                        target_id
-                    );
-                }
-            }
-        }
 
         core.tps = current_tps;
         core.mspt = current_mspt;
         core.uptime_secs = start_time.elapsed().as_secs();
-
-        for (sender_id, cmd_text) in inputs.in_game_commands {
-            core.execute_command(Some(sender_id), &cmd_text);
-        }
 
         for (id, reason) in inputs.disconnected_clients {
             disconnect_client(
@@ -440,9 +394,10 @@ fn run_server(
             }
         }
 
-        if !inputs.player_pos_updates.is_empty() && clients.len() > 1 {
+        let pos_updates = core.take_pending_pos_updates();
+        if !pos_updates.is_empty() && clients.len() > 1 {
             let pos_packet = ServerPacket::PlayerPositions {
-                updates: inputs.player_pos_updates,
+                updates: pos_updates,
             };
             for client in clients.values_mut() {
                 let _ = client.send_packet(&pos_packet);
@@ -543,12 +498,7 @@ fn run_server(
     crate::server_info!("[SERVER] Server shutting down... Disconnecting all active players.");
     let _ = core.save_world();
     for client in clients.values_mut() {
-        if client.authenticated {
-            if let Some(ref mut data) = client.player_data {
-                core.write_server_inventory_into_player_data(client.id, data);
-            }
-            persist_client_player_data(client);
-        }
+        persist_client_player_data(client, &core);
         let _ = client.send_packet(&ServerPacket::LoginDisconnect {
             reason: "Server shut down by host console".to_string(),
         });
@@ -571,20 +521,11 @@ fn disconnect_client(
     running: &AtomicBool,
     broadcast_packets: &mut Vec<ServerPacket>,
 ) {
-    if let Some(client) = clients.get_mut(&id) {
-        if client.authenticated {
-            if let Some(ref mut data) = client.player_data {
-                core.write_server_inventory_into_player_data(id, data);
-            }
-        }
-    }
-    core.remove_player(id);
     if let Some(mut client) = clients.remove(&id) {
         let _ = client.flush_outgoing();
         let was_authenticated = client.authenticated;
-        if was_authenticated {
-            persist_client_player_data(&mut client);
-        }
+        persist_client_player_data(&client, core);
+        core.remove_player(id);
         if embedded && embedded_host_id == Some(id) {
             running.store(false, Ordering::Release);
         }

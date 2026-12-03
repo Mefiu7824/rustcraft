@@ -23,6 +23,8 @@ mod local_session;
 mod local_session_save;
 #[cfg(test)]
 mod local_session_tests;
+mod movement_auth;
+mod packet_dispatch;
 mod permissions;
 mod persistence;
 mod player_state;

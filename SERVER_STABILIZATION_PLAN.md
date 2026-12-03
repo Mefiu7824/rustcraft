@@ -28,8 +28,8 @@
 | Phase | Scope | Status | Commit |
 |---|---|---|---|
 | **Phase 0** | Immediate Network Latency, TCP Flush & Tick-Loop I/O Fixes | `DONE` | `be75fc5` |
-| **Phase 1** | Generic Authoritative Replication Helper (`src/features/server/replication.rs`) | `DONE` | (pending commit) |
-| **Phase 2A** | Move `movement_auth` & Packet Dispatch into `ServerCore`, Slim `client_io.rs` (<= 350 LOC) | `PENDING` | — |
+| **Phase 1** | Generic Authoritative Replication Helper (`src/features/server/replication.rs`) | `DONE` | `505678a` |
+| **Phase 2A** | Move `movement_auth` & Packet Dispatch into `ServerCore`, Slim `client_io.rs` (<= 350 LOC) | `DONE` | (pending commit) |
 | **Phase 2B** | Align `LocalServerSession` (20 Hz) & Unify Client `apply_server_packet` | `PENDING` | — |
 | **Phase 3** | Protocol v8 (Sequence/Revision IDs, Block Meta, Remove Legacy Split-Authority Packets) | `PENDING` | — |
 | **Phase 4** | Fix Movement Validation, Crouch AABB, Gravity/Knockback & Teleport Ack Loop | `PENDING` | — |
@@ -429,20 +429,20 @@ cargo test --bin rustcraft-server
 - **Modify:** `src/features/server/mod.rs`, `src/features/server/core.rs`, `src/features/net/server/client_io.rs`, `src/features/net/server/config.rs`, `src/features/net/server/runner.rs`, `src/features/net/server/dispatch.rs`, `AGENTS.md`
 
 **Checklist:**
-- [ ] **2A.1 Move movement validation & portal crossing into `src/features/server/movement_auth.rs`:**
+- [x] **2A.1 Move movement validation & portal crossing into `src/features/server/movement_auth.rs`:**
   - Move `validate_player_move`, `find_portal_translation`, and `correct_movement` from `client_io.rs:905-1187` into `src/features/server/movement_auth.rs` operating on `ServerPlayer` (NOT `ConnectedClient`).
   - Move `last_move_sim_time` / `horizontal_move_budget` / `vertical_move_budget` / `last_safe_pos` / `airborne_secs` / `airborne_start_y` onto `ServerPlayer` using `f32`/`f64` tick-accumulated simulation time (`core.sim_time`).
   - **CRITICAL WASM RULE:** `std::time::Instant::now()` panics on `wasm32-unknown-unknown`! Track server simulation time as `core.sim_time: f64` incremented by `dt as f64` inside `ServerCore::tick(dt)`. Never use `std::time::Instant` inside `src/features/server/`.
-- [ ] **2A.2 Create `ServerCore::on_player_join(...)` and `ServerCore::handle_client_packet(player_id, ClientPacket)`:**
+- [x] **2A.2 Create `ServerCore::on_player_join(...)` and `ServerCore::handle_client_packet(player_id, ClientPacket)`:**
   - Move dead-player bed-respawn validation (`client_io.rs:220-250`), `/auth` handling (`client_io.rs:500-557`), `SpawnMob` held-block lookup (reading `player.held_block()`, NOT `client.player_data`!), PvP gating (`client_io.rs:600-619`), and initial 13-packet join sync (`client_io.rs:318-395`) into `ServerCore`.
-- [ ] **2A.3 Remove shadowed fields from `ConnectedClient` (`config.rs`, `client_io.rs`, `dispatch.rs`):**
+- [x] **2A.3 Remove shadowed fields from `ConnectedClient` (`config.rs`, `client_io.rs`, `dispatch.rs`):**
   - Remove duplicated `x, y, z, yaw, pitch, is_sneaking, is_sprinting, dimension, last_safe_pos, airborne_since, horizontal_move_budget, vertical_move_budget` from `ConnectedClient`.
   - Keep `ConnectedClient` strictly as a transport struct: `id`, `addr`, `stream`, `rx_buffer`, `tx_buffer`, `authenticated`, `nickname`, `ping_ms`, `rate_limiter`, `handshake_started_at`.
   - Read player positions/data for `PlayerPositions`, `PlayerList`, and `save_player_data` directly from `core.players`.
-- [ ] **2A.4 Slim `client_io.rs` to <= 350 LOC and enforce queue discipline:**
+- [x] **2A.4 Slim `client_io.rs` to <= 350 LOC and enforce queue discipline:**
   - After moving game logic to `ServerCore`, `client_io.rs` must only handle TCP framing, HTTP health check, rate limiting, handshake auth validation, and forwarding `ClientPacket` to `core.handle_client_packet`.
   - Never call `client.send_packet(...)` directly for gameplay packets that bypass `core.outgoing` (only `LoginDisconnect` / `Pong` / pre-auth errors may send directly before a player enters `ServerCore`).
-- [ ] **2A.5 Update `AGENTS.md`:** Add `movement_auth.rs` (and `packet_dispatch.rs` if created) and note the slimmed `client_io.rs`.
+- [x] **2A.5 Update `AGENTS.md`:** Add `movement_auth.rs` (and `packet_dispatch.rs` if created) and note the slimmed `client_io.rs`.
 
 **Pitfalls to Avoid:**
 - **WASM build breakage:** Do NOT put `std::time::Instant` in `src/features/server/movement_auth.rs`! Run the WASM `cargo check` command in this phase to verify.
@@ -876,5 +876,6 @@ cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation
 > **Template:**
 > `- **YYYY-MM-DD (Phase N, commit `<hash>`):** Short summary of what was implemented and verified. Files: `...`. Tests: `cargo test --lib` (X passed), `cargo test --bin rustcraft-server` (Y passed), cross-target checks: `...`.`
 
-- **2026-12-03 (Phase 1, commit `(pending)`):** Created `src/features/server/replication.rs` (`Replicated<T>`, `PlayerDirty`, `WorldDirty`, `ReplicationHub`, `flush_replication`), wired dirty-flag coalescing into `ServerCore::tick` and `ServerCore::drain_outgoing`, replaced scattered inventory/vitals/permissions/block/container/time/weather emits with dirty marks (scoping `ContainerSync` and `BlockChange` to players with the chunk loaded), and added 3 replication unit tests. Files: `src/features/server/replication.rs`, `src/features/server/mod.rs`, `src/features/server/core.rs`, `src/features/server/inventory_auth.rs`, `src/features/server/inventory_containers.rs`, `src/features/server/chunk_stream.rs`, `src/features/server/portals.rs`, `src/features/server/simulation.rs`, `src/features/server/sim_interact.rs`, `AGENTS.md`, `SERVER_STABILIZATION_PLAN.md`. Tests: `cargo check --all-targets` (ok, 0 warnings), `cargo test --lib` (370 passed), `cargo test --bin rustcraft-server` (3 passed).
+- **2026-12-03 (Phase 2A, commit `(pending)`):** Created `src/features/server/movement_auth.rs` (345 LOC) and `src/features/server/packet_dispatch.rs` (336 LOC) using `core.sim_time` (`f64`, zero `Instant` for WASM safety), moved `on_player_join` and `handle_client_packet` into `ServerCore`, removed shadowed state from `ConnectedClient` in `config.rs`/`dispatch.rs`/`runner.rs`, slimmed `client_io.rs` to 291 LOC, added unit tests in `inventory_tests.rs`, and updated `AGENTS.md`. Files: `src/features/server/{mod.rs, core.rs, movement_auth.rs, packet_dispatch.rs, commands_effects.rs, player_state.rs, inventory_tests.rs}`, `src/features/net/server/{client_io.rs, config.rs, dispatch.rs, runner.rs, tests_b.rs}`, `AGENTS.md`, `SERVER_STABILIZATION_PLAN.md`. Tests: `cargo check --all-targets` (ok), `cargo test --lib` (371 passed), `cargo test --bin rustcraft-server` (3 passed), `cargo check --target wasm32-unknown-unknown --lib` (ok).
+- **2026-12-03 (Phase 1, commit `505678a`):** Created `src/features/server/replication.rs` (`Replicated<T>`, `PlayerDirty`, `WorldDirty`, `ReplicationHub`, `flush_replication`), wired dirty-flag coalescing into `ServerCore::tick` and `ServerCore::drain_outgoing`, replaced scattered inventory/vitals/permissions/block/container/time/weather emits with dirty marks (scoping `ContainerSync` and `BlockChange` to players with the chunk loaded), and added 3 replication unit tests. Files: `src/features/server/replication.rs`, `src/features/server/mod.rs`, `src/features/server/core.rs`, `src/features/server/inventory_auth.rs`, `src/features/server/inventory_containers.rs`, `src/features/server/chunk_stream.rs`, `src/features/server/portals.rs`, `src/features/server/simulation.rs`, `src/features/server/sim_interact.rs`, `AGENTS.md`, `SERVER_STABILIZATION_PLAN.md`. Tests: `cargo check --all-targets` (ok, 0 warnings), `cargo test --lib` (370 passed), `cargo test --bin rustcraft-server` (3 passed).
 - **2026-12-03 (Phase 0, commit `be75fc5`):** Enabled `TCP_NODELAY` on accepted sockets, added end-of-tick TCP `flush_outgoing()` with unified `disconnect_client`, drained `read()` until `WouldBlock` (256 KB/tick cap), deduplicated `PlayerPosUpdate` per player per tick, removed duplicate `save_world()` in `RequestSaveAll` dispatch (keeping `/save-all` world save), and stopped synchronous `playerdata/*.dat` disk writes on `ClientPacket::PlayerData`. Files: `src/features/net/server/runner.rs`, `src/features/net/server/client_io.rs`, `src/features/net/server/dispatch.rs`, `src/features/server/commands.rs`, `src/features/net/server/tests_c.rs`, `SERVER_STABILIZATION_PLAN.md`. Tests: `cargo check --all-targets` (ok), `cargo test --lib` (367 passed), `cargo test --bin rustcraft-server` (3 passed).

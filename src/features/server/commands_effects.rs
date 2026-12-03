@@ -94,6 +94,7 @@ pub(super) fn teleport_player(
         p.z = z;
         p.dimension = dimension;
     }
+    core.reset_player_movement_state(player_id, (x, y, z));
     core.emit(ServerOutgoing::ToPlayer(
         player_id,
         ServerPacket::Teleport { x, y, z, dimension },
