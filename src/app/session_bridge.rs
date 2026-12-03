@@ -114,6 +114,7 @@ impl RustCraftApp {
                     cz,
                     blocks,
                     biomes,
+                    fluid_meta,
                 } => {
                     self.world.apply_local_chunk_arc(
                         DimensionId::from_u8(dimension),
@@ -121,6 +122,7 @@ impl RustCraftApp {
                         cz,
                         blocks,
                         biomes,
+                        fluid_meta,
                     );
                 }
                 LocalSessionEvent::Packet(pkt) => self.apply_server_packet(pkt, local_id, out),

@@ -217,11 +217,12 @@ impl RustCraftApp {
     ) {
         let current_dim = self.world.active_dimension.to_u8();
         match pkt {
-            ServerPacket::BlockChange { x, y, z, block, meta: _, dimension } => {
-                self.world.set_network_block_in_dimension(
+            ServerPacket::BlockChange { x, y, z, block, meta, dimension } => {
+                self.world.set_network_block_in_dimension_with_meta(
                     DimensionId::from_u8(dimension),
                     IVec3::new(x, y, z),
                     BlockId::from_u8(block),
+                    meta,
                 );
             }
             ServerPacket::ChunkUnload { dimension, cx, cz } => {

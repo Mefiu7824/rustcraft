@@ -68,7 +68,7 @@ fn embedded_server_hydrates_initial_state_and_syncs_late_joiners() {
                     cz: -1,
                     compressed,
                 } => {
-                    let (blocks, _) = crate::features::world::decode_chunk_payload(&compressed).unwrap();
+                    let (blocks, _, _) = crate::features::world::decode_chunk_payload(&compressed).unwrap();
                     let chunk = crate::features::world::Chunk::new(0, -1, blocks, false);
                     spawn_chunk_has_stone = chunk.get_local(3, 10, 14) == BlockId::Stone;
                 }
@@ -160,7 +160,7 @@ fn embedded_server_hydrates_initial_state_and_syncs_late_joiners() {
                 compressed,
             } = event
             {
-                let (blocks, _) = crate::features::world::decode_chunk_payload(&compressed).unwrap();
+                let (blocks, _, _) = crate::features::world::decode_chunk_payload(&compressed).unwrap();
                 let chunk = crate::features::world::Chunk::new(1, -1, blocks, false);
                 late_joiner_has_dirt = chunk.get_local(14, 58, 8) == BlockId::Dirt;
             }

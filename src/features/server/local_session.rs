@@ -25,6 +25,7 @@ pub enum LocalSessionEvent {
         cz: i32,
         blocks: Arc<Vec<u8>>,
         biomes: Arc<[u8; 256]>,
+        fluid_meta: Option<Arc<Vec<u8>>>,
     },
 }
 
@@ -434,6 +435,7 @@ fn drain_core_to_local(core: &mut ServerCore, local_id: u32) -> Vec<LocalSession
                 cz,
                 blocks,
                 biomes,
+                fluid_meta,
             } if player_id == local_id => {
                 out.push(LocalSessionEvent::ChunkArc {
                     dimension,
@@ -441,6 +443,7 @@ fn drain_core_to_local(core: &mut ServerCore, local_id: u32) -> Vec<LocalSession
                     cz,
                     blocks,
                     biomes,
+                    fluid_meta,
                 });
             }
             ServerOutgoing::ToPlayer(pid, pkt) if pid == local_id => {

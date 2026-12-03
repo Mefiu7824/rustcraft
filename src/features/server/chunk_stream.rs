@@ -136,7 +136,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                 continue;
             }
             if is_local {
-                if let Some((blocks, biomes)) = core.world.get_chunk_arcs(dim, cx, cz) {
+                if let Some((blocks, biomes, fluid_meta)) = core.world.get_chunk_arcs(dim, cx, cz) {
                     if let Some(p) = core.players.get_mut(&pid) {
                         p.loaded_chunks.insert((dim, cx, cz));
                     }
@@ -147,6 +147,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                         cz,
                         blocks,
                         biomes,
+                        fluid_meta,
                     });
                     sent += 1;
                 }

@@ -61,10 +61,15 @@ pub struct ChunkMeshJob {
     pub key: (i32, i32),
     pub center_blocks: Arc<Vec<u8>>,
     pub center_biomes: Arc<[u8; 256]>,
+    pub center_fluid_meta: Option<Arc<Vec<u8>>>,
     pub east_blocks: Option<Arc<Vec<u8>>>,
     pub west_blocks: Option<Arc<Vec<u8>>>,
     pub south_blocks: Option<Arc<Vec<u8>>>,
     pub north_blocks: Option<Arc<Vec<u8>>>,
+    pub east_fluid_meta: Option<Arc<Vec<u8>>>,
+    pub west_fluid_meta: Option<Arc<Vec<u8>>>,
+    pub south_fluid_meta: Option<Arc<Vec<u8>>>,
+    pub north_fluid_meta: Option<Arc<Vec<u8>>>,
     pub se_blocks: Option<Arc<Vec<u8>>>,
     pub sw_blocks: Option<Arc<Vec<u8>>>,
     pub ne_blocks: Option<Arc<Vec<u8>>>,
@@ -83,6 +88,9 @@ impl ChunkMeshJob {
         let (cx, cz) = (chunk.cx, chunk.cz);
         let copy_blocks = |x: i32, z: i32| {
             world.chunks.get(&(x, z)).map(|neighbor| Arc::clone(&neighbor.blocks))
+        };
+        let copy_fm = |x: i32, z: i32| {
+            world.chunks.get(&(x, z)).and_then(|n| n.fluid_meta.as_ref().map(Arc::clone))
         };
         let base_x = cx * CHUNK_SIZE_X;
         let base_z = cz * CHUNK_SIZE_Z;
@@ -107,10 +115,15 @@ impl ChunkMeshJob {
             key: (cx, cz),
             center_blocks: Arc::clone(&chunk.blocks),
             center_biomes: Arc::clone(&chunk.biomes),
+            center_fluid_meta: chunk.fluid_meta.as_ref().map(Arc::clone),
             east_blocks: copy_blocks(cx + 1, cz),
             west_blocks: copy_blocks(cx - 1, cz),
             south_blocks: copy_blocks(cx, cz + 1),
             north_blocks: copy_blocks(cx, cz - 1),
+            east_fluid_meta: copy_fm(cx + 1, cz),
+            west_fluid_meta: copy_fm(cx - 1, cz),
+            south_fluid_meta: copy_fm(cx, cz + 1),
+            north_fluid_meta: copy_fm(cx, cz - 1),
             se_blocks: copy_blocks(cx + 1, cz + 1),
             sw_blocks: copy_blocks(cx - 1, cz + 1),
             ne_blocks: copy_blocks(cx + 1, cz - 1),

@@ -16,12 +16,14 @@ use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 pub const CHUNK_BLOCKS_LEN: usize = (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize;
 pub const CHUNK_BIOMES_LEN: usize = 256;
 pub const CHUNK_RAW_PAYLOAD_LEN: usize = CHUNK_BLOCKS_LEN + CHUNK_BIOMES_LEN;
+pub const FLUID_META_FALLING_BIT: u8 = 0x10;
 
 pub struct Chunk {
     pub cx: i32,
     pub cz: i32,
     pub blocks: Arc<Vec<u8>>,
     pub biomes: Arc<[u8; 256]>,
+    pub fluid_meta: Option<Arc<Vec<u8>>>,
     pub dirty: bool,
 }
 
@@ -44,6 +46,7 @@ impl Chunk {
             cz,
             blocks: Arc::new(blocks),
             biomes: Arc::new(biomes),
+            fluid_meta: None,
             dirty,
         }
     }
@@ -61,7 +64,46 @@ impl Chunk {
             cz,
             blocks,
             biomes,
+            fluid_meta: None,
             dirty,
+        }
+    }
+
+    #[inline]
+    pub fn from_arcs_with_fluid_meta(
+        cx: i32,
+        cz: i32,
+        blocks: Arc<Vec<u8>>,
+        biomes: Arc<[u8; 256]>,
+        fluid_meta: Option<Arc<Vec<u8>>>,
+        dirty: bool,
+    ) -> Self {
+        Self {
+            cx,
+            cz,
+            blocks,
+            biomes,
+            fluid_meta,
+            dirty,
+        }
+    }
+
+    #[inline]
+    pub fn pack_fluid_meta(level: u8, falling: bool) -> u8 {
+        let lvl = level.clamp(1, 8);
+        if lvl == 8 && !falling {
+            0
+        } else {
+            (lvl & 0x0F) | if falling { FLUID_META_FALLING_BIT } else { 0 }
+        }
+    }
+
+    #[inline]
+    pub fn unpack_fluid_meta(meta: u8) -> (u8, bool) {
+        if meta == 0 {
+            (8, false)
+        } else {
+            ((meta & 0x0F).clamp(1, 8), (meta & FLUID_META_FALLING_BIT) != 0)
         }
     }
 
@@ -95,19 +137,83 @@ impl Chunk {
     #[inline(always)]
     pub fn set_local(&mut self, x: i32, y: i32, z: i32, b: BlockId) {
         if (x as u32) < CHUNK_SIZE_X as u32 && (y as u32) < CHUNK_SIZE_Y as u32 && (z as u32) < CHUNK_SIZE_Z as u32 {
-            Arc::make_mut(&mut self.blocks)[Chunk::index(x, y, z)] = b.to_u8();
+            let idx = Chunk::index(x, y, z);
+            Arc::make_mut(&mut self.blocks)[idx] = b.to_u8();
+            if !matches!(b, BlockId::Water | BlockId::Lava) {
+                if let Some(fm) = &mut self.fluid_meta {
+                    if fm[idx] != 0 {
+                        Arc::make_mut(fm)[idx] = 0;
+                    }
+                }
+            }
+            self.dirty = true;
+        }
+    }
+
+    #[inline(always)]
+    pub fn get_fluid_meta(&self, x: i32, y: i32, z: i32) -> u8 {
+        if (x as u32) >= CHUNK_SIZE_X as u32
+            || (y as u32) >= CHUNK_SIZE_Y as u32
+            || (z as u32) >= CHUNK_SIZE_Z as u32
+        {
+            return 0;
+        }
+        self.fluid_meta
+            .as_ref()
+            .map_or(0, |fm| fm[Chunk::index(x, y, z)])
+    }
+
+    #[inline(always)]
+    pub fn fluid_level_at(&self, x: i32, y: i32, z: i32) -> u8 {
+        Self::unpack_fluid_meta(self.get_fluid_meta(x, y, z)).0
+    }
+
+    #[inline(always)]
+    pub fn is_falling_fluid_at(&self, x: i32, y: i32, z: i32) -> bool {
+        Self::unpack_fluid_meta(self.get_fluid_meta(x, y, z)).1
+    }
+
+    pub fn set_fluid_meta(&mut self, x: i32, y: i32, z: i32, meta: u8) {
+        if (x as u32) >= CHUNK_SIZE_X as u32
+            || (y as u32) >= CHUNK_SIZE_Y as u32
+            || (z as u32) >= CHUNK_SIZE_Z as u32
+        {
+            return;
+        }
+        if meta == 0 && self.fluid_meta.is_none() {
+            return;
+        }
+        let fm = self
+            .fluid_meta
+            .get_or_insert_with(|| Arc::new(vec![0u8; CHUNK_BLOCKS_LEN]));
+        let idx = Chunk::index(x, y, z);
+        if fm[idx] != meta {
+            Arc::make_mut(fm)[idx] = meta;
             self.dirty = true;
         }
     }
 }
 
-pub fn encode_chunk_payload(blocks: &[u8], biomes: &[u8; 256]) -> Result<Vec<u8>, String> {
+pub fn encode_chunk_payload(
+    blocks: &[u8],
+    biomes: &[u8; 256],
+    fluid_meta: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
     if blocks.len() != CHUNK_BLOCKS_LEN {
         return Err(format!(
             "Invalid chunk block length: expected {}, got {}",
             CHUNK_BLOCKS_LEN,
             blocks.len()
         ));
+    }
+    if let Some(fm) = fluid_meta {
+        if fm.len() != CHUNK_BLOCKS_LEN {
+            return Err(format!(
+                "Invalid chunk fluid_meta length: expected {}, got {}",
+                CHUNK_BLOCKS_LEN,
+                fm.len()
+            ));
+        }
     }
     let mut encoder = ZlibEncoder::new(Vec::with_capacity(1024), Compression::fast());
     encoder
@@ -116,29 +222,47 @@ pub fn encode_chunk_payload(blocks: &[u8], biomes: &[u8; 256]) -> Result<Vec<u8>
     encoder
         .write_all(biomes)
         .map_err(|e| format!("Failed to compress chunk biomes: {e}"))?;
+    if let Some(fm) = fluid_meta {
+        encoder
+            .write_all(&[1u8])
+            .and_then(|_| encoder.write_all(fm))
+            .map_err(|e| format!("Failed to compress chunk fluid_meta: {e}"))?;
+    } else {
+        encoder
+            .write_all(&[0u8])
+            .map_err(|e| format!("Failed to compress chunk fluid flag: {e}"))?;
+    }
     encoder
         .finish()
         .map_err(|e| format!("Failed to finish chunk compression: {e}"))
 }
 
-pub fn decode_chunk_payload(compressed: &[u8]) -> Result<(Vec<u8>, [u8; 256]), String> {
+pub fn decode_chunk_payload(
+    compressed: &[u8],
+) -> Result<(Vec<u8>, [u8; 256], Option<Vec<u8>>), String> {
+    let max_len = CHUNK_RAW_PAYLOAD_LEN + 1 + CHUNK_BLOCKS_LEN;
     let decoder = ZlibDecoder::new(compressed);
-    let mut raw = Vec::with_capacity(CHUNK_RAW_PAYLOAD_LEN);
+    let mut raw = Vec::with_capacity(CHUNK_RAW_PAYLOAD_LEN + 1);
     decoder
-        .take((CHUNK_RAW_PAYLOAD_LEN + 1) as u64)
+        .take((max_len + 1) as u64)
         .read_to_end(&mut raw)
         .map_err(|e| format!("Failed to decompress chunk payload: {e}"))?;
-    if raw.len() != CHUNK_RAW_PAYLOAD_LEN {
+    let fluid_meta = if raw.len() == CHUNK_RAW_PAYLOAD_LEN {
+        None
+    } else if raw.len() == CHUNK_RAW_PAYLOAD_LEN + 1 && raw[CHUNK_RAW_PAYLOAD_LEN] == 0 {
+        None
+    } else if raw.len() == max_len && raw[CHUNK_RAW_PAYLOAD_LEN] == 1 {
+        Some(raw[CHUNK_RAW_PAYLOAD_LEN + 1..max_len].to_vec())
+    } else {
         return Err(format!(
-            "Unexpected decompressed chunk payload size: expected {}, got {}",
-            CHUNK_RAW_PAYLOAD_LEN,
+            "Unexpected decompressed chunk payload size: got {}",
             raw.len()
         ));
-    }
+    };
     let mut biomes = [0u8; CHUNK_BIOMES_LEN];
     biomes.copy_from_slice(&raw[CHUNK_BLOCKS_LEN..CHUNK_RAW_PAYLOAD_LEN]);
     raw.truncate(CHUNK_BLOCKS_LEN);
-    Ok((raw, biomes))
+    Ok((raw, biomes, fluid_meta))
 }
 
 #[cfg(test)]
@@ -153,13 +277,24 @@ mod tests {
         let mut biomes = [7u8; CHUNK_BIOMES_LEN];
         biomes[17] = 10;
 
-        let encoded = encode_chunk_payload(&blocks, &biomes).unwrap();
-        let (dec_blocks, dec_biomes) = decode_chunk_payload(&encoded).unwrap();
+        let encoded = encode_chunk_payload(&blocks, &biomes, None).unwrap();
+        let (dec_blocks, dec_biomes, dec_fm) = decode_chunk_payload(&encoded).unwrap();
         assert_eq!(dec_blocks, blocks);
         assert_eq!(dec_biomes, biomes);
+        assert!(dec_fm.is_none());
+
+        let mut fm = vec![0u8; CHUNK_BLOCKS_LEN];
+        fm[Chunk::index(3, 20, 4)] = Chunk::pack_fluid_meta(4, true);
+        let encoded_fm = encode_chunk_payload(&blocks, &biomes, Some(&fm)).unwrap();
+        let (_, _, dec_fm2) = decode_chunk_payload(&encoded_fm).unwrap();
+        let dec_fm2 = dec_fm2.expect("fluid_meta should roundtrip");
+        assert_eq!(
+            Chunk::unpack_fluid_meta(dec_fm2[Chunk::index(3, 20, 4)]),
+            (4, true)
+        );
 
         assert!(decode_chunk_payload(&[1, 2, 3]).is_err());
-        let short = encode_chunk_payload(&vec![0u8; 10], &biomes);
+        let short = encode_chunk_payload(&vec![0u8; 10], &biomes, None);
         assert!(short.is_err());
     }
 }

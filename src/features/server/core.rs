@@ -152,6 +152,7 @@ pub enum ServerOutgoing {
         cz: i32,
         blocks: Arc<Vec<u8>>,
         biomes: Arc<[u8; 256]>,
+        fluid_meta: Option<Arc<Vec<u8>>>,
     },
 }
 

@@ -24,11 +24,12 @@ impl LocalServerSession {
         let other_dim = world.other_dim.dimension;
         for (&key, sc) in self.core.world.dim_map(active_dim) {
             if sc.dirty_disk || sc.chunk.dirty || !world.chunks.contains_key(&key) {
-                let copy = Chunk::from_arcs(
+                let copy = Chunk::from_arcs_with_fluid_meta(
                     sc.chunk.cx,
                     sc.chunk.cz,
                     Arc::clone(&sc.chunk.blocks),
                     Arc::clone(&sc.chunk.biomes),
+                    sc.chunk.fluid_meta.as_ref().map(Arc::clone),
                     sc.chunk.dirty,
                 );
                 world.chunks.insert(key, copy);
@@ -36,11 +37,12 @@ impl LocalServerSession {
         }
         for (&key, sc) in self.core.world.dim_map(other_dim) {
             if sc.dirty_disk || sc.chunk.dirty || !world.other_dim.chunks.contains_key(&key) {
-                let copy = Chunk::from_arcs(
+                let copy = Chunk::from_arcs_with_fluid_meta(
                     sc.chunk.cx,
                     sc.chunk.cz,
                     Arc::clone(&sc.chunk.blocks),
                     Arc::clone(&sc.chunk.biomes),
+                    sc.chunk.fluid_meta.as_ref().map(Arc::clone),
                     sc.chunk.dirty,
                 );
                 world.other_dim.chunks.insert(key, copy);

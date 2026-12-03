@@ -14,7 +14,8 @@ use super::persistence_containers::{load_dir_containers, save_dir_containers};
 use super::portals::portal_link_to_entry;
 
 const LEVEL_MAGIC: &[u8; 8] = b"RCWORLD1";
-const CHUNK_MAGIC: &[u8; 6] = b"RCCHK1";
+const CHUNK_MAGIC_V1: &[u8; 6] = b"RCCHK1";
+const CHUNK_MAGIC: &[u8; 6] = b"RCCHK2";
 const PORTALS_MAGIC: &[u8; 6] = b"RCPRT1";
 const PORTAL_FRAME_BYTES: usize = 1 + 5 * 4 + 1;
 const PORTAL_LINK_BYTES: usize = 4 + 2 * PORTAL_FRAME_BYTES;
@@ -72,11 +73,17 @@ impl WorldPersistence {
             Self::Directory(root) => {
                 let path = chunk_file_path(root, dim, cx, cz);
                 let bytes = std::fs::read(path).ok()?;
-                if bytes.len() <= CHUNK_MAGIC.len() || &bytes[..CHUNK_MAGIC.len()] != CHUNK_MAGIC {
+                if bytes.len() <= CHUNK_MAGIC.len()
+                    || (&bytes[..CHUNK_MAGIC.len()] != CHUNK_MAGIC
+                        && &bytes[..CHUNK_MAGIC_V1.len()] != CHUNK_MAGIC_V1)
+                {
                     return None;
                 }
-                let (blocks, biomes) = decode_chunk_payload(&bytes[CHUNK_MAGIC.len()..]).ok()?;
-                Some(Chunk::new_with_biomes(cx, cz, blocks, biomes, true))
+                let (blocks, biomes, fluid_meta) =
+                    decode_chunk_payload(&bytes[CHUNK_MAGIC.len()..]).ok()?;
+                let mut chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
+                chunk.fluid_meta = fluid_meta.map(std::sync::Arc::new);
+                Some(chunk)
             }
             Self::SaveSlot(_) | Self::Memory => None,
         }
@@ -86,7 +93,11 @@ impl WorldPersistence {
         match self {
             Self::Directory(root) => {
                 let path = chunk_file_path(root, dim, chunk.cx, chunk.cz);
-                let payload = encode_chunk_payload(&chunk.blocks, &chunk.biomes)?;
+                let payload = encode_chunk_payload(
+                    &chunk.blocks,
+                    &chunk.biomes,
+                    chunk.fluid_meta.as_deref().map(Vec::as_slice),
+                )?;
                 let mut bytes = Vec::with_capacity(CHUNK_MAGIC.len() + payload.len());
                 bytes.extend_from_slice(CHUNK_MAGIC);
                 bytes.extend_from_slice(&payload);
@@ -380,6 +391,41 @@ mod tests {
         let (next_id, loaded_portals) = p.load_portals().unwrap();
         assert_eq!(next_id, 4);
         assert_eq!(loaded_portals, vec![entry]);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn fluid_levels_survive_chunk_serialization_and_disk_persistence() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "rustcraft_fluid_persist_{}_{}",
+            std::process::id(),
+            unique
+        ));
+        let p = WorldPersistence::Directory(root.clone());
+
+        let mut chunk = Chunk::generate_for_dimension(
+            0,
+            0,
+            1234,
+            WorldGeneratorType::Default,
+            DimensionId::Overworld,
+        );
+        chunk.set_local(4, 30, 5, BlockId::Water);
+        chunk.set_fluid_meta(4, 30, 5, Chunk::pack_fluid_meta(4, true));
+        chunk.set_local(4, 29, 5, BlockId::Water);
+        chunk.set_fluid_meta(4, 29, 5, Chunk::pack_fluid_meta(8, false));
+        p.save_chunk(DimensionId::Overworld, &chunk).unwrap();
+
+        let reloaded = p.load_chunk(DimensionId::Overworld, 0, 0).unwrap();
+        assert_eq!(reloaded.fluid_level_at(4, 30, 5), 4);
+        assert!(reloaded.is_falling_fluid_at(4, 30, 5));
+        assert_eq!(reloaded.fluid_level_at(4, 29, 5), 8);
+        assert!(!reloaded.is_falling_fluid_at(4, 29, 5));
 
         let _ = std::fs::remove_dir_all(&root);
     }

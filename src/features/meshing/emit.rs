@@ -163,10 +163,18 @@ pub(super) fn emit_face(
 
     let top_y = if is_fluid {
         let above = cache.sample_block(lx, wy + 1, lz);
+        let pos = IVec3::new(wx, wy, wz);
         if above == block || matches!(above, BlockId::Water | BlockId::Kelp | BlockId::Seagrass) {
             y + 1.0
+        } else if cache.is_falling_fluid(pos) {
+            if above == BlockId::Air && face == Face::Top {
+                let lvl = cache.fluid_level(pos);
+                y + (lvl as f32 / 8.0) * 0.85 + 0.05
+            } else {
+                y + 1.0
+            }
         } else {
-            let lvl = cache.fluid_level(IVec3::new(wx, wy, wz));
+            let lvl = cache.fluid_level(pos);
             if lvl >= 8 {
                 y + 1.0
             } else {

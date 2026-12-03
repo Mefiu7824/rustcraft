@@ -34,6 +34,7 @@ fn local_session_streams_zero_copy_chunk_arcs_and_pauses_when_not_ticked() {
             cz,
             blocks,
             biomes,
+            fluid_meta,
         } = ev
         {
             client_world.apply_local_chunk_arc(
@@ -42,6 +43,7 @@ fn local_session_streams_zero_copy_chunk_arcs_and_pauses_when_not_ticked() {
                 cz,
                 blocks,
                 biomes,
+                fluid_meta,
             );
         }
     }

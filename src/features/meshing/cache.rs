@@ -15,10 +15,15 @@ const BLOCK_LIGHT_CACHE_LEN: usize =
 pub struct ChunkNeighborCache<'a> {
     pub center_blocks: &'a [u8],
     pub center_biomes: &'a [u8; 256],
+    pub center_fluid_meta: Option<&'a [u8]>,
     pub east_blocks: Option<&'a [u8]>,   // +X
     pub west_blocks: Option<&'a [u8]>,   // -X
     pub south_blocks: Option<&'a [u8]>,  // +Z
     pub north_blocks: Option<&'a [u8]>,  // -Z
+    pub east_fluid_meta: Option<&'a [u8]>,
+    pub west_fluid_meta: Option<&'a [u8]>,
+    pub south_fluid_meta: Option<&'a [u8]>,
+    pub north_fluid_meta: Option<&'a [u8]>,
     pub se_blocks: Option<&'a [u8]>,     // +X, +Z
     pub sw_blocks: Option<&'a [u8]>,     // -X, +Z
     pub ne_blocks: Option<&'a [u8]>,     // +X, -Z
@@ -83,13 +88,21 @@ impl<'a> ChunkNeighborCache<'a> {
             vec![-1.0; BLOCK_LIGHT_CACHE_LEN]
         };
 
+        let nb_fm = |dx: i32, dz: i32| {
+            world.chunks.get(&(cx + dx, cz + dz)).and_then(|c| c.fluid_meta.as_deref().map(Vec::as_slice))
+        };
         let mut cache = Self {
             center_blocks: chunk.blocks.as_slice(),
             center_biomes: &chunk.biomes,
+            center_fluid_meta: chunk.fluid_meta.as_deref().map(Vec::as_slice),
             east_blocks,
             west_blocks,
             south_blocks,
             north_blocks,
+            east_fluid_meta: nb_fm(1, 0),
+            west_fluid_meta: nb_fm(-1, 0),
+            south_fluid_meta: nb_fm(0, 1),
+            north_fluid_meta: nb_fm(0, -1),
             se_blocks,
             sw_blocks,
             ne_blocks,
@@ -124,10 +137,15 @@ impl<'a> ChunkNeighborCache<'a> {
         let mut cache = Self {
             center_blocks: job.center_blocks.as_slice(),
             center_biomes: &job.center_biomes,
+            center_fluid_meta: job.center_fluid_meta.as_deref().map(Vec::as_slice),
             east_blocks: job.east_blocks.as_deref().map(Vec::as_slice),
             west_blocks: job.west_blocks.as_deref().map(Vec::as_slice),
             south_blocks: job.south_blocks.as_deref().map(Vec::as_slice),
             north_blocks: job.north_blocks.as_deref().map(Vec::as_slice),
+            east_fluid_meta: job.east_fluid_meta.as_deref().map(Vec::as_slice),
+            west_fluid_meta: job.west_fluid_meta.as_deref().map(Vec::as_slice),
+            south_fluid_meta: job.south_fluid_meta.as_deref().map(Vec::as_slice),
+            north_fluid_meta: job.north_fluid_meta.as_deref().map(Vec::as_slice),
             se_blocks: job.se_blocks.as_deref().map(Vec::as_slice),
             sw_blocks: job.sw_blocks.as_deref().map(Vec::as_slice),
             ne_blocks: job.ne_blocks.as_deref().map(Vec::as_slice),
@@ -192,12 +210,39 @@ impl<'a> ChunkNeighborCache<'a> {
     }
 
     #[inline(always)]
-    pub fn fluid_level(&self, pos: IVec3) -> u8 {
-        if let Some(fm) = self.fluid_map {
-            fm.get(&pos).copied().unwrap_or(8)
-        } else {
-            8
+    pub fn fluid_meta_at(&self, lx: i32, ly: i32, lz: i32) -> u8 {
+        if (ly as u32) >= CHUNK_SIZE_Y as u32 {
+            return 0;
         }
+        if (lx as u32) < CHUNK_SIZE_X as u32 && (lz as u32) < CHUNK_SIZE_Z as u32 {
+            return self.center_fluid_meta.map_or(0, |fm| fm[((lx << 10) | (ly << 4) | lz) as usize]);
+        }
+        if lx >= CHUNK_SIZE_X && (lz as u32) < CHUNK_SIZE_Z as u32 {
+            self.east_fluid_meta.map_or(0, |fm| fm[(((lx - CHUNK_SIZE_X) << 10) | (ly << 4) | lz) as usize])
+        } else if lx < 0 && (lz as u32) < CHUNK_SIZE_Z as u32 {
+            self.west_fluid_meta.map_or(0, |fm| fm[(((lx + CHUNK_SIZE_X) << 10) | (ly << 4) | lz) as usize])
+        } else if lz >= CHUNK_SIZE_Z && (lx as u32) < CHUNK_SIZE_X as u32 {
+            self.south_fluid_meta.map_or(0, |fm| fm[((lx << 10) | (ly << 4) | (lz - CHUNK_SIZE_Z)) as usize])
+        } else if lz < 0 && (lx as u32) < CHUNK_SIZE_X as u32 {
+            self.north_fluid_meta.map_or(0, |fm| fm[((lx << 10) | (ly << 4) | (lz + CHUNK_SIZE_Z)) as usize])
+        } else {
+            0
+        }
+    }
+
+    #[inline(always)]
+    pub fn fluid_level(&self, pos: IVec3) -> u8 {
+        let meta = self.fluid_meta_at(pos.x - self.base_x, pos.y, pos.z - self.base_z);
+        if meta != 0 {
+            return Chunk::unpack_fluid_meta(meta).0;
+        }
+        self.fluid_map.and_then(|fm| fm.get(&pos).copied()).unwrap_or(8)
+    }
+
+    #[inline(always)]
+    pub fn is_falling_fluid(&self, pos: IVec3) -> bool {
+        let meta = self.fluid_meta_at(pos.x - self.base_x, pos.y, pos.z - self.base_z);
+        Chunk::unpack_fluid_meta(meta).1
     }
 
     #[inline(always)]

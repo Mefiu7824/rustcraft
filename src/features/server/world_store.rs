@@ -265,6 +265,32 @@ impl ServerWorld {
         true
     }
 
+    pub fn get_fluid_meta(&self, dim: DimensionId, pos: IVec3) -> u8 {
+        if (pos.y as u32) >= CHUNK_SIZE_Y as u32 {
+            return 0;
+        }
+        let (cx, cz, lx, lz) = World::world_to_chunk(pos.x, pos.z);
+        self.dim_map(dim)
+            .get(&(cx, cz))
+            .map_or(0, |sc| sc.chunk.get_fluid_meta(lx, pos.y, lz))
+    }
+
+    pub fn set_fluid_meta(&mut self, dim: DimensionId, pos: IVec3, meta: u8) -> bool {
+        if (pos.y as u32) >= CHUNK_SIZE_Y as u32 {
+            return false;
+        }
+        let (cx, cz, lx, lz) = World::world_to_chunk(pos.x, pos.z);
+        let tick = self.tick_counter;
+        let Some(sc) = self.dim_map_mut(dim).get_mut(&(cx, cz)) else {
+            return false;
+        };
+        sc.chunk.set_fluid_meta(lx, pos.y, lz, meta);
+        sc.dirty_disk = true;
+        sc.compressed_cache = None;
+        sc.last_used_tick = tick;
+        true
+    }
+
     pub fn get_or_compress_chunk(
         &mut self,
         dim: DimensionId,
@@ -277,7 +303,14 @@ impl ServerWorld {
         if let Some(cached) = &sc.compressed_cache {
             return Some(Arc::clone(cached));
         }
-        let encoded = Arc::new(encode_chunk_payload(&sc.chunk.blocks, &sc.chunk.biomes).ok()?);
+        let encoded = Arc::new(
+            encode_chunk_payload(
+                &sc.chunk.blocks,
+                &sc.chunk.biomes,
+                sc.chunk.fluid_meta.as_deref().map(Vec::as_slice),
+            )
+            .ok()?,
+        );
         sc.compressed_cache = Some(Arc::clone(&encoded));
         Some(encoded)
     }
@@ -291,9 +324,13 @@ impl ServerWorld {
         dim: DimensionId,
         cx: i32,
         cz: i32,
-    ) -> Option<(Arc<Vec<u8>>, Arc<[u8; 256]>)> {
+    ) -> Option<(Arc<Vec<u8>>, Arc<[u8; 256]>, Option<Arc<Vec<u8>>>)> {
         let sc = self.dim_map(dim).get(&(cx, cz))?;
-        Some((Arc::clone(&sc.chunk.blocks), Arc::clone(&sc.chunk.biomes)))
+        Some((
+            Arc::clone(&sc.chunk.blocks),
+            Arc::clone(&sc.chunk.biomes),
+            sc.chunk.fluid_meta.as_ref().map(Arc::clone),
+        ))
     }
 
     pub fn save_dirty(&mut self, meta: &LevelMeta) -> Result<usize, String> {

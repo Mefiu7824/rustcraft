@@ -272,6 +272,11 @@ impl World {
         }
 
         let get_nb = |dx: i32, dz: i32| chunks.get(&(cx + dx, cz + dz)).map(|c| Arc::clone(&c.blocks));
+        let get_nb_fm = |dx: i32, dz: i32| {
+            chunks
+                .get(&(cx + dx, cz + dz))
+                .and_then(|c| c.fluid_meta.as_ref().map(Arc::clone))
+        };
         let fluid_map: HashMap<_, _> = if fluid_levels.is_empty() {
             HashMap::new()
         } else {
@@ -286,10 +291,15 @@ impl World {
             key,
             center_blocks: Arc::clone(&chunk.blocks),
             center_biomes: Arc::clone(&chunk.biomes),
+            center_fluid_meta: chunk.fluid_meta.as_ref().map(Arc::clone),
             east_blocks: get_nb(1, 0),
             west_blocks: get_nb(-1, 0),
             south_blocks: get_nb(0, 1),
             north_blocks: get_nb(0, -1),
+            east_fluid_meta: get_nb_fm(1, 0),
+            west_fluid_meta: get_nb_fm(-1, 0),
+            south_fluid_meta: get_nb_fm(0, 1),
+            north_fluid_meta: get_nb_fm(0, -1),
             se_blocks: get_nb(1, 1),
             sw_blocks: get_nb(-1, 1),
             ne_blocks: get_nb(1, -1),

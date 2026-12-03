@@ -360,3 +360,23 @@ use super::*;
         assert_eq!(world.ruststone_lights.get(&expected_lamp), Some(&(14.0, 1.0)));
     }
 
+    #[test]
+    fn network_block_change_applies_fluid_meta_instead_of_forcing_source_level() {
+        let mut world = World::new_client(DimensionId::Overworld);
+        let chunk = Chunk::new(0, 0, vec![0u8; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false);
+        world.chunks.insert((0, 0), chunk);
+
+        let pos = IVec3::new(5, 32, 6);
+        let meta = Chunk::pack_fluid_meta(4, true);
+        world.set_network_block_in_dimension_with_meta(DimensionId::Overworld, pos, BlockId::Water, meta);
+
+        assert_eq!(world.get_block(pos), BlockId::Water);
+        assert_eq!(world.fluid_level(pos), 4);
+        assert!(world.is_falling_fluid(pos));
+
+        let next_meta = Chunk::pack_fluid_meta(2, false);
+        world.set_network_block_in_dimension_with_meta(DimensionId::Overworld, pos, BlockId::Water, next_meta);
+        assert_eq!(world.fluid_level(pos), 2);
+        assert!(!world.is_falling_fluid(pos));
+    }
+

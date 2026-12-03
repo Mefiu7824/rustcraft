@@ -161,11 +161,37 @@ impl World {
     #[inline]
 
     pub fn fluid_level(&self, pos: IVec3) -> u8 {
+        if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
+            let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
+            if let Some(chunk) = self.chunks.get(&(cx, cz)) {
+                let meta = chunk.get_fluid_meta(lx, pos.y, lz);
+                if meta != 0 {
+                    return Chunk::unpack_fluid_meta(meta).0;
+                }
+            }
+        }
         self.fluid_levels.get(&pos).copied().unwrap_or(8)
     }
 
+    pub fn is_falling_fluid(&self, pos: IVec3) -> bool {
+        if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
+            let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
+            if let Some(chunk) = self.chunks.get(&(cx, cz)) {
+                return chunk.is_falling_fluid_at(lx, pos.y, lz);
+            }
+        }
+        false
+    }
+
     pub(super) fn set_fluid_level(&mut self, pos: IVec3, level: u8) {
-        self.fluid_levels.insert(pos, level.clamp(1, 8));
+        let clamped = level.clamp(1, 8);
+        self.fluid_levels.insert(pos, clamped);
+        if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
+            let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
+            if let Some(chunk) = self.chunks.get_mut(&(cx, cz)) {
+                chunk.set_fluid_meta(lx, pos.y, lz, Chunk::pack_fluid_meta(clamped, false));
+            }
+        }
     }
 
     pub fn set_block(&mut self, pos: IVec3, block: BlockId) {
@@ -241,10 +267,14 @@ impl World {
 
     /// Applies a server-provided block; never generates chunks locally when `is_remote_world`.
     pub fn set_network_block(&mut self, pos: IVec3, block: BlockId) {
+        self.set_network_block_with_meta(pos, block, 0);
+    }
+
+    pub fn set_network_block_with_meta(&mut self, pos: IVec3, block: BlockId, meta: u8) {
         if (pos.y as u32) >= CHUNK_SIZE_Y as u32 {
             return;
         }
-        let (cx, cz, _, _) = Self::world_to_chunk(pos.x, pos.z);
+        let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
         if !self.chunks.contains_key(&(cx, cz)) {
             if self.is_remote_world {
                 return;
@@ -260,11 +290,24 @@ impl World {
             self.index_chunk_lights(&chunk);
             self.chunks.insert((cx, cz), chunk);
         }
-        // DLACZEGO: serwer odsyła zmianę także do nadawcy; ponowne ustawienie płynu zresetowałoby jego poziom do 8 (źródło) i rozlewałby się w nieskończoność.
         if self.get_block(pos) == block && matches!(block, BlockId::Water | BlockId::Lava) {
+            if let Some(chunk) = self.chunks.get_mut(&(cx, cz)) {
+                if chunk.get_fluid_meta(lx, pos.y, lz) != meta {
+                    chunk.set_fluid_meta(lx, pos.y, lz, meta);
+                    self.fluid_levels
+                        .insert(pos, Chunk::unpack_fluid_meta(meta).0);
+                }
+            }
             return;
         }
         self.set_block_inner(pos, block, false);
+        if matches!(block, BlockId::Water | BlockId::Lava) {
+            if let Some(chunk) = self.chunks.get_mut(&(cx, cz)) {
+                chunk.set_fluid_meta(lx, pos.y, lz, meta);
+            }
+            self.fluid_levels
+                .insert(pos, Chunk::unpack_fluid_meta(meta).0);
+        }
     }
 
     pub fn set_network_block_in_dimension(
@@ -273,8 +316,18 @@ impl World {
         pos: IVec3,
         block: BlockId,
     ) {
+        self.set_network_block_in_dimension_with_meta(dimension, pos, block, 0);
+    }
+
+    pub fn set_network_block_in_dimension_with_meta(
+        &mut self,
+        dimension: DimensionId,
+        pos: IVec3,
+        block: BlockId,
+        meta: u8,
+    ) {
         if dimension == self.active_dimension {
-            self.set_network_block(pos, block);
+            self.set_network_block_with_meta(pos, block, meta);
             return;
         }
         if dimension != self.other_dim.dimension || (pos.y as u32) >= CHUNK_SIZE_Y as u32 {
@@ -283,6 +336,9 @@ impl World {
         let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
         if let Some(chunk) = self.other_dim.chunks.get_mut(&(cx, cz)) {
             chunk.set_local(lx, pos.y, lz, block);
+            if matches!(block, BlockId::Water | BlockId::Lava) {
+                chunk.set_fluid_meta(lx, pos.y, lz, meta);
+            }
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 if let Some(nb) = self.other_dim.chunks.get_mut(&(cx + dx, cz + dz)) {
                     nb.dirty = true;
@@ -303,8 +359,9 @@ impl World {
         cz: i32,
         compressed: &[u8],
     ) -> Result<(), String> {
-        let (blocks, biomes) = decode_chunk_payload(compressed)?;
-        let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
+        let (blocks, biomes, fluid_meta) = decode_chunk_payload(compressed)?;
+        let mut chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
+        chunk.fluid_meta = fluid_meta.map(Arc::new);
         self.insert_streamed_chunk(dimension, cx, cz, chunk);
         Ok(())
     }
@@ -316,8 +373,9 @@ impl World {
         cz: i32,
         blocks: Arc<Vec<u8>>,
         biomes: Arc<[u8; 256]>,
+        fluid_meta: Option<Arc<Vec<u8>>>,
     ) {
-        let chunk = Chunk::from_arcs(cx, cz, blocks, biomes, true);
+        let chunk = Chunk::from_arcs_with_fluid_meta(cx, cz, blocks, biomes, fluid_meta, true);
         self.insert_streamed_chunk(dimension, cx, cz, chunk);
     }
 
