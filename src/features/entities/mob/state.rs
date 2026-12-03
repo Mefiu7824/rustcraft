@@ -56,6 +56,10 @@ pub struct Mob {
     pub network_start_pos: Option<Vec3>,
     pub network_target_pos: Option<Vec3>,
     pub network_interp_elapsed: f32,
+    pub network_start_yaw: f32,
+    pub network_target_yaw: f32,
+    pub network_start_walk_phase: f32,
+    pub network_target_walk_phase: f32,
 }
 
 impl Mob {
@@ -134,6 +138,10 @@ impl Mob {
             network_start_pos: None,
             network_target_pos: None,
             network_interp_elapsed: 0.0,
+            network_start_yaw: 0.0,
+            network_target_yaw: 0.0,
+            network_start_walk_phase: 0.0,
+            network_target_walk_phase: 0.0,
         }
     }
 

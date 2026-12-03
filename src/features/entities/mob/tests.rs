@@ -473,3 +473,48 @@ fn test_spider_neutral_in_daylight_unless_provoked() {
     assert!((spider.target_yaw - std::f32::consts::FRAC_PI_2).abs() < 0.01);
     assert!(spider.ai_state_is_moving);
 }
+
+#[test]
+fn network_mob_interpolates_yaw_walk_phase_and_advances_hurt_and_death_timers() {
+    let mut manager = MobManager::new();
+    let id = manager.spawn_mob(MobKind::Cow, Vec3::zero());
+    manager.mobs[0].yaw = 3.0;
+    manager.mobs[0].walk_phase = 1.0;
+
+    // Crosses the +-pi boundary from 3.0 rad to -3.0 rad (shortest delta = +0.283 rad), plus damage + walk phase.
+    let damaged = vec![crate::net::protocol::MobSyncEntry {
+        id,
+        kind: MobKind::Cow as u8,
+        x: 2.0,
+        y: 0.0,
+        z: 0.0,
+        yaw: -3.0,
+        health: 6.0,
+        is_dead: false,
+        walk_phase: 3.0,
+        is_baby: false,
+        wool_color: 0,
+        is_sheared: false,
+        is_puffed: false,
+        fuse: 0.0,
+        is_ignited: false,
+        dimension: 0,
+    }];
+    manager.apply_network_snapshot(&damaged).unwrap();
+    assert!(manager.mobs[0].hurt_timer > 0.3);
+
+    manager.tick_network_interpolation(0.05);
+    assert!((manager.mobs[0].walk_phase - 2.0).abs() < 0.01);
+    assert!(manager.mobs[0].yaw > 3.0 && manager.mobs[0].yaw < 3.2);
+    assert!(manager.mobs[0].hurt_timer < 0.4);
+
+    // Dying snapshot must start and advance death_timer across ticks.
+    let died = vec![crate::net::protocol::MobSyncEntry {
+        health: 0.0,
+        is_dead: true,
+        ..damaged[0]
+    }];
+    manager.apply_network_snapshot(&died).unwrap();
+    manager.tick_network_interpolation(0.25);
+    assert!((manager.mobs[0].death_timer - 0.25).abs() < 0.001);
+}

@@ -48,6 +48,10 @@ pub(super) fn box_collides_server_world(
                         return true;
                     }
                 }
+            } else {
+                // DLACZEGO: Niezaładowany chunk na serwerze traktujemy jako nieprzekraczalną barierę,
+                // aby moby nie spadały w próżnię ani nie wychodziły poza granicę wczytanego świata.
+                return true;
             }
         }
     }
@@ -79,6 +83,11 @@ pub(super) fn raycast_server_world_dist(
 }
 
 pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
+    for cd in core.entities.mob_melee_cooldowns.values_mut() {
+        *cd = (*cd - dt).max(0.0);
+    }
+    core.entities.mob_melee_cooldowns.retain(|_, cd| *cd > 0.0);
+
     tick_mobs_in_dim(core, DimensionId::Overworld, dt);
     tick_mobs_in_dim(core, DimensionId::Rether, dt);
     tick_items(core, dt);
@@ -97,6 +106,7 @@ pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
         core.entities.mobs_dirty = false;
         let mobs = core.entities.mob_snapshot_entries();
         if !mobs.is_empty() || periodic {
+            core.entities.sync_accum = 0.0;
             core.emit(ServerOutgoing::Broadcast(ServerPacket::MobSnapshot { mobs }));
         }
     }
@@ -120,7 +130,7 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
         .filter(|p| !p.is_dead && p.dimension == dim_u8)
         .map(|p| MobPlayerContext {
             position: Vec3::new(p.x, p.y, p.z),
-            held_item: None,
+            held_item: p.held_block(),
             is_creative: p.gamemode == 1,
         })
         .collect();
@@ -149,11 +159,6 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
         let is_day = view.is_daytime();
 
         let mut melee_hits = Vec::new();
-        for cd in core.entities.mob_melee_cooldowns.values_mut() {
-            *cd = (*cd - dt).max(0.0);
-        }
-        core.entities.mob_melee_cooldowns.retain(|_, cd| *cd > 0.0);
-
         for mob in &mut mgr.mobs {
             if mob.is_dead {
                 continue;

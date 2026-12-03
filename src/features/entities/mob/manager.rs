@@ -131,19 +131,46 @@ impl MobManager {
                 .copied()
                 .ok_or_else(|| format!("Unknown mob kind {} in server snapshot", entry.kind))?;
             let target = Vec3::new(entry.x, entry.y, entry.z);
-            let mut mob = self
-                .mobs
-                .iter()
-                .find(|existing| existing.id == entry.id)
-                .cloned()
-                .unwrap_or_else(|| Mob::new(entry.id, kind, target));
-            mob.network_start_pos = Some(mob.pos);
-            mob.network_target_pos = Some(target);
-            mob.network_interp_elapsed = 0.0;
-            mob.yaw = entry.yaw;
+            let existing = self.mobs.iter().find(|m| m.id == entry.id);
+            let mut mob = match existing {
+                Some(prev) => {
+                    let mut m = prev.clone();
+                    if entry.health < prev.health {
+                        m.hurt_timer = 0.4;
+                    }
+                    if !entry.is_dead {
+                        m.death_timer = 0.0;
+                    }
+                    if (target - prev.pos).length_sq() > 256.0 {
+                        m.pos = target;
+                        m.network_start_pos = None;
+                        m.network_target_pos = None;
+                        m.yaw = entry.yaw;
+                        m.walk_phase = entry.walk_phase;
+                    } else {
+                        m.network_start_pos = Some(prev.pos);
+                        m.network_target_pos = Some(target);
+                        m.network_interp_elapsed = 0.0;
+                        m.network_start_yaw = prev.yaw;
+                        m.network_target_yaw = entry.yaw;
+                        m.network_start_walk_phase = prev.walk_phase;
+                        m.network_target_walk_phase = entry.walk_phase;
+                    }
+                    m
+                }
+                None => {
+                    let mut m = Mob::new(entry.id, kind, target);
+                    m.yaw = entry.yaw;
+                    m.walk_phase = entry.walk_phase;
+                    m.network_start_yaw = entry.yaw;
+                    m.network_target_yaw = entry.yaw;
+                    m.network_start_walk_phase = entry.walk_phase;
+                    m.network_target_walk_phase = entry.walk_phase;
+                    m
+                }
+            };
             mob.health = entry.health;
             mob.is_dead = entry.is_dead;
-            mob.walk_phase = entry.walk_phase;
             mob.is_baby = entry.is_baby;
             mob.wool_color = entry.wool_color;
             mob.is_sheared = entry.is_sheared;
@@ -164,15 +191,30 @@ impl MobManager {
     }
 
     pub fn tick_network_interpolation(&mut self, dt: f32) {
+        let dt = dt.max(0.0);
         for mob in &mut self.mobs {
+            if mob.hurt_timer > 0.0 {
+                mob.hurt_timer = (mob.hurt_timer - dt).max(0.0);
+            }
+            if mob.is_dead {
+                mob.death_timer += dt;
+            }
             let (Some(start), Some(target)) = (mob.network_start_pos, mob.network_target_pos)
             else {
                 continue;
             };
             mob.network_interp_elapsed =
-                (mob.network_interp_elapsed + dt.max(0.0)).min(NETWORK_MOB_INTERPOLATION_SECONDS);
+                (mob.network_interp_elapsed + dt).min(NETWORK_MOB_INTERPOLATION_SECONDS);
             let alpha = mob.network_interp_elapsed / NETWORK_MOB_INTERPOLATION_SECONDS;
             mob.pos = start + (target - start) * alpha;
+
+            let yaw_delta = (mob.network_target_yaw - mob.network_start_yaw + std::f32::consts::PI)
+                .rem_euclid(std::f32::consts::TAU)
+                - std::f32::consts::PI;
+            mob.yaw = mob.network_start_yaw + yaw_delta * alpha;
+            mob.walk_phase = mob.network_start_walk_phase
+                + (mob.network_target_walk_phase - mob.network_start_walk_phase) * alpha;
+
             if alpha >= 1.0 {
                 mob.network_start_pos = None;
                 mob.network_target_pos = None;

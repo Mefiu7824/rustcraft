@@ -290,3 +290,58 @@ fn server_decides_block_break_drops_from_held_tool_not_from_client() {
     assert_eq!(dropped.count, 1);
     assert_eq!(core.players[&1].inventory.hotbar[0].unwrap().count, 63);
 }
+
+#[test]
+fn server_mobs_do_not_fall_in_unloaded_chunks_and_react_to_held_wheat() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "Herder".into(), Some(0), true, (8.5, 51.0, 8.5), 0);
+
+    // Mob w niezaładowanym chunku (3, 0) (poza view_distance=2, w zasięgu < 75m) nie spada w próżnię.
+    core.set_player_view_distance(1, 2);
+    let far_id = core
+        .entities
+        .spawn_mob(DimensionId::Overworld, MobKind::Pig, Vec3::new(55.0, 50.0, 8.5));
+    // Owca w załadowanym chunku reaguje na pszenicę trzymaną przez gracza.
+    let sheep_id = core
+        .entities
+        .spawn_mob(DimensionId::Overworld, MobKind::Sheep, Vec3::new(12.5, 50.0, 8.5));
+    for x in 6..=14 {
+        for z in 6..=10 {
+            core.world.set_block(DimensionId::Overworld, IVec3::new(x, 49, z), BlockId::Grass);
+        }
+    }
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(crate::features::player::ItemStack::new(BlockId::Wheat, 1));
+    core.handle_select_hotbar_slot(1, 0);
+
+    for _ in 0..10 {
+        core.tick(0.05);
+    }
+
+    let far_pig = core
+        .entities
+        .overworld_mobs
+        .mobs
+        .iter()
+        .find(|m| m.id == far_id)
+        .unwrap();
+    assert!(
+        far_pig.pos.y >= 49.9,
+        "mob in unloaded chunk must not fall into the void: y={}",
+        far_pig.pos.y
+    );
+
+    let sheep = core
+        .entities
+        .overworld_mobs
+        .mobs
+        .iter()
+        .find(|m| m.id == sheep_id)
+        .unwrap();
+    assert!(
+        sheep.pos.x < 12.5,
+        "sheep on server should walk toward player holding wheat (x={})",
+        sheep.pos.x
+    );
+}
