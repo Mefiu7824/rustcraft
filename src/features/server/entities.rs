@@ -422,14 +422,7 @@ pub(super) fn handle_pickup_item(core: &mut ServerCore, player_id: u32, item_id:
         core.entities.items[idx].count = rem;
     }
     core.entities.items_dirty = true;
-    core.emit(ServerOutgoing::ToPlayer(
-        player_id,
-        ServerPacket::GrantItem {
-            block: block.to_u8(),
-            count: picked,
-            durability: block.max_durability(),
-        },
-    ));
+    super::inventory_auth::emit_inventory_sync(core, player_id);
     emit_world_event(core, WORLD_EVENT_ITEM_POP, pdim, ipos, 0);
     true
 }

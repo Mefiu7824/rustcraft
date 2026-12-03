@@ -389,12 +389,8 @@ pub(super) fn load_player_data(
     if !bytes.is_empty() || packets.len() != 1 {
         return Err(format!("Invalid player data file '{}'", path.display()));
     }
-    match ClientPacket::deserialize(&packets[0]) {
-        Ok(ClientPacket::PlayerData { data }) => Ok(Some(data)),
-        Ok(_) => Err(format!(
-            "Unexpected packet in player data file '{}'",
-            path.display()
-        )),
+    match decode_player_data_record(&packets[0]) {
+        Ok(data) => Ok(Some(data)),
         Err(v5_error) => match decode_legacy_v4_player_data(&packets[0]) {
             Ok(data) => {
                 crate::server_info!(
@@ -416,11 +412,8 @@ pub(super) fn save_player_data(
     std::fs::create_dir_all(data_dir)
         .map_err(|error| format!("Could not create '{}': {error}", data_dir.display()))?;
     let path = player_data_path(data_dir, nickname);
-    std::fs::write(
-        &path,
-        ClientPacket::PlayerData { data: data.clone() }.serialize(),
-    )
-    .map_err(|error| format!("Could not write '{}': {error}", path.display()))
+    std::fs::write(&path, encode_player_data_record(data))
+        .map_err(|error| format!("Could not write '{}': {error}", path.display()))
 }
 
 pub(super) fn persist_client_player_data(client: &ConnectedClient, core: &ServerCore) {

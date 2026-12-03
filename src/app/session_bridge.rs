@@ -204,11 +204,11 @@ impl RustCraftApp {
     }
 
     pub(crate) fn send_session_inventory_layout(&mut self) {
-        let data = self.multiplayer_player_data();
+        let inv = self.inventory_snapshot_from_player();
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-            c.send_player_data(data, true);
+            c.send_inventory_rearrange(0, inv);
         } else if let Some(s) = &mut self.local_session {
-            s.apply_inventory_layout(&data);
+            s.send_inventory_rearrange(0, inv);
         }
     }
 

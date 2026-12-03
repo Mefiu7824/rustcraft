@@ -318,13 +318,7 @@ impl RustCraftApp {
                 }
                 match player_data_result {
                     Some(Some(data)) => self.apply_multiplayer_player_data(data),
-                    Some(None) => {
-                        let data = self.multiplayer_player_data();
-                        if let Some(client) = &mut self.net_client {
-                            client.send_player_data(data, true);
-                        }
-                    }
-                    None => {}
+                    Some(None) | None => {}
                 }
                 self.death_message_sent = false;
                 self.is_multiplayer = true;

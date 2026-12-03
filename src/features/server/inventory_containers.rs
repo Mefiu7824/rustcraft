@@ -174,6 +174,7 @@ impl ServerCore {
                         self.emit(ServerOutgoing::ToPlayer(
                             id,
                             ServerPacket::ContainerSync {
+                                rev: 0,
                                 dimension,
                                 kind: 1,
                                 x,
@@ -228,6 +229,7 @@ impl ServerCore {
                         self.emit(ServerOutgoing::ToPlayer(
                             id,
                             ServerPacket::ContainerSync {
+                                rev: 0,
                                 dimension,
                                 kind: 2,
                                 x,

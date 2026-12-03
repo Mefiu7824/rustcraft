@@ -264,7 +264,7 @@ fn player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn() {
     let mut c_revived = false;
     while Instant::now() < deadline && (a_teleported.is_none() || !b_revived || !c_revived) {
         for ev in client_a.update(0.05) {
-            if let NetworkEvent::Teleport { x, y, z, dimension } = ev {
+            if let NetworkEvent::Teleport { x, y, z, dimension, .. } = ev {
                 a_teleported = Some((x, y, z, dimension));
             }
         }
@@ -390,7 +390,8 @@ fn authoritative_arrows_items_and_mobs_sync_without_mob_authority() {
         for ev in bob.update(0.05).into_iter().chain(alice.update(0.05)) {
             if matches!(
                 ev,
-                NetworkEvent::GrantItem { block, count: 1, .. } if block == BlockId::GoldOre.to_u8()
+                NetworkEvent::InventorySync { inv, .. }
+                    if inv.hotbar.iter().flatten().any(|s| s.block == BlockId::GoldOre.to_u8() && s.count >= 1)
             ) {
                 total_grants += 1;
             }
@@ -401,7 +402,8 @@ fn authoritative_arrows_items_and_mobs_sync_without_mob_authority() {
     for ev in bob.update(0.05).into_iter().chain(alice.update(0.05)) {
         if matches!(
             ev,
-            NetworkEvent::GrantItem { block, count: 1, .. } if block == BlockId::GoldOre.to_u8()
+            NetworkEvent::InventorySync { inv, .. }
+                if inv.hotbar.iter().flatten().any(|s| s.block == BlockId::GoldOre.to_u8() && s.count >= 1)
         ) {
             total_grants += 1;
         }

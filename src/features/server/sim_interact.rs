@@ -183,6 +183,7 @@ pub(super) fn handle_interact_block(
             core.emit(ServerOutgoing::ToPlayer(
                 player_id,
                 ServerPacket::ContainerSync {
+                    rev: 0,
                     dimension,
                     kind: 1,
                     x,
@@ -205,6 +206,7 @@ pub(super) fn handle_interact_block(
             core.emit(ServerOutgoing::ToPlayer(
                 player_id,
                 ServerPacket::ContainerSync {
+                    rev: 0,
                     dimension,
                     kind: 2,
                     x,

@@ -149,8 +149,8 @@ fn skeleton_arrow_pickup_and_despawn_config_respected() {
         ev,
         ServerOutgoing::ToPlayer(
             1,
-            ServerPacket::GrantItem { block, count: 1, .. }
-        ) if block == BlockId::Arrow.to_u8()
+            ServerPacket::InventorySync { inv, .. }
+        ) if inv.hotbar.iter().flatten().any(|s| s.block == BlockId::Arrow.to_u8() && s.count == 1)
     )));
 
     let despawn_id = core.entities.alloc_arrow_id();
@@ -199,16 +199,16 @@ fn atomic_item_pickup_prevents_duplication() {
     assert!(core.handle_pickup_item(1, item_id), "first pickup must succeed");
     assert!(!core.handle_pickup_item(2, item_id), "second pickup must fail atomically");
 
-    let grants: Vec<_> = core
+    let syncs: Vec<_> = core
         .drain_outgoing()
         .into_iter()
-        .filter(|ev| matches!(ev, ServerOutgoing::ToPlayer(_, ServerPacket::GrantItem { .. })))
+        .filter(|ev| matches!(ev, ServerOutgoing::ToPlayer(_, ServerPacket::InventorySync { .. })))
         .collect();
-    assert_eq!(grants.len(), 1);
+    assert_eq!(syncs.len(), 1);
     assert!(matches!(
-        grants[0],
-        ServerOutgoing::ToPlayer(1, ServerPacket::GrantItem { block, count: 1, .. })
-            if block == BlockId::Diamond.to_u8()
+        &syncs[0],
+        ServerOutgoing::ToPlayer(1, ServerPacket::InventorySync { inv, .. })
+            if inv.hotbar.iter().flatten().any(|s| s.block == BlockId::Diamond.to_u8() && s.count == 1)
     ));
 }
 

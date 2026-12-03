@@ -161,14 +161,7 @@ pub(super) fn handle_pickup_arrow(
     }
     let arrow = core.entities.arrows.remove(idx);
     core.entities.arrows_dirty = true;
-    core.emit(ServerOutgoing::ToPlayer(
-        player_id,
-        ServerPacket::GrantItem {
-            block: BlockId::Arrow.to_u8(),
-            count: 1,
-            durability: 0,
-        },
-    ));
+    super::inventory_auth::emit_inventory_sync(core, player_id);
     emit_world_event(core, WORLD_EVENT_ITEM_POP, pdim, arrow.pos, 0);
     true
 }

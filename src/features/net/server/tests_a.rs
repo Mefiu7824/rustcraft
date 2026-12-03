@@ -94,11 +94,8 @@ fn legacy_v4_player_data_migrates_cleanly_to_v5() {
         gamemode: 0,
     };
 
-    // Strip the 2 trailing v5 bytes (dimension, gamemode) from a serialized PlayerData packet.
-    let mut v5_bytes = crate::features::net::protocol::ClientPacket::PlayerData {
-        data: expected.clone(),
-    }
-    .serialize();
+    // Strip the 2 trailing v5 bytes (dimension, gamemode) from a serialized PlayerData record.
+    let mut v5_bytes = crate::features::net::protocol::encode_player_data_record(&expected);
     let legacy_payload_len = (v5_bytes.len() - 4 - 2) as u32;
     let mut v4_bytes = Vec::with_capacity(v5_bytes.len() - 2);
     v4_bytes.extend_from_slice(&legacy_payload_len.to_le_bytes());

@@ -210,6 +210,7 @@ impl LocalServerSession {
             is_sprinting,
             is_blocking,
             dimension,
+            last_teleport_id: 0,
         });
     }
 
@@ -312,6 +313,8 @@ impl LocalServerSession {
         furnace: Option<FurnaceSnapshot>,
     ) {
         self.dispatch_local_packet(ClientPacket::ContainerAction {
+            base_rev: 0,
+            inv_rev: 0,
             dimension,
             kind,
             x,
@@ -327,8 +330,12 @@ impl LocalServerSession {
         self.dispatch_local_packet(ClientPacket::SelectHotbarSlot { slot });
     }
 
+    pub fn send_inventory_rearrange(&mut self, base_rev: u32, inv: InventorySnapshot) {
+        self.dispatch_local_packet(ClientPacket::InventoryRearrange { base_rev, inv });
+    }
+
     pub fn apply_inventory_layout(&mut self, data: &PlayerData) {
-        self.dispatch_local_packet(ClientPacket::PlayerData { data: data.clone() });
+        let _ = self.core.apply_client_inventory_layout(self.local_player_id, data);
     }
 
     pub fn send_start_mining(&mut self, dimension: u8, x: i32, y: i32, z: i32) {

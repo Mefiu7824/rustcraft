@@ -25,6 +25,7 @@ fn revert_client_block(
             y: pos.y,
             z: pos.z,
             block: prev_block.to_u8(),
+            meta: 0,
             dimension: dim.to_u8(),
         },
     ));

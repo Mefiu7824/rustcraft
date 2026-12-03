@@ -189,6 +189,7 @@ impl NetworkClient {
                     y,
                     z,
                     block,
+                    meta,
                     dimension,
                 }) => {
                     events.push(NetworkEvent::BlockChanged {
@@ -196,6 +197,7 @@ impl NetworkClient {
                         y,
                         z,
                         block,
+                        meta,
                         dimension,
                     });
                 }
@@ -213,8 +215,8 @@ impl NetworkClient {
                 Ok(ServerPacket::TimeSync { time_of_day }) => {
                     events.push(NetworkEvent::TimeSync { time_of_day });
                 }
-                Ok(ServerPacket::Teleport { x, y, z, dimension }) => {
-                    events.push(NetworkEvent::Teleport { x, y, z, dimension });
+                Ok(ServerPacket::Teleport { x, y, z, dimension, teleport_id }) => {
+                    events.push(NetworkEvent::Teleport { x, y, z, dimension, teleport_id });
                 }
                 Ok(ServerPacket::PlayerHurt {
                     victim_id,
@@ -281,17 +283,6 @@ impl NetworkClient {
                         gamemode,
                         permission_level,
                         allow_fly,
-                    });
-                }
-                Ok(ServerPacket::GrantItem {
-                    block,
-                    count,
-                    durability,
-                }) => {
-                    events.push(NetworkEvent::GrantItem {
-                        block,
-                        count,
-                        durability,
                     });
                 }
                 Ok(ServerPacket::PlayerCommandEffect {
@@ -399,6 +390,7 @@ impl NetworkClient {
                     });
                 }
                 Ok(ServerPacket::ContainerSync {
+                    rev,
                     dimension,
                     kind,
                     x,
@@ -408,6 +400,7 @@ impl NetworkClient {
                     furnace,
                 }) => {
                     events.push(NetworkEvent::ContainerSync {
+                        rev,
                         dimension,
                         kind,
                         x,
@@ -420,8 +413,8 @@ impl NetworkClient {
                 Ok(ServerPacket::TntSync { tnts }) => {
                     events.push(NetworkEvent::TntSync { tnts });
                 }
-                Ok(ServerPacket::InventorySync { inv }) => {
-                    events.push(NetworkEvent::InventorySync { inv });
+                Ok(ServerPacket::InventorySync { rev, inv }) => {
+                    events.push(NetworkEvent::InventorySync { rev, inv });
                 }
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");

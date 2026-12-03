@@ -8,7 +8,7 @@ mod tests;
 mod types;
 mod wire;
 
-pub use codec::extract_packets;
+pub use codec::{decode_player_data_record, encode_player_data_record, extract_packets};
 pub use snapshot_codec::decode_legacy_v4_player_data;
 pub use entries::{
     ArrowEntry, ChestSnapshot, FurnaceSnapshot, InventorySnapshot, LightningEntry, MobSyncEntry,

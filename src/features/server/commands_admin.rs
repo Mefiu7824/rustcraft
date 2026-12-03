@@ -1,6 +1,5 @@
 //! Komendy administracyjne i rozgrywki `ServerCore` (`gamemode`, `fly`, `give`, `op`, `deop`, `kick`, `perms`).
 
-use crate::features::net::protocol::ServerPacket;
 use crate::features::ui::chat::parse_block_id;
 
 use super::core::{ServerCore, ServerOutgoing};
@@ -178,17 +177,7 @@ pub(super) fn cmd_give(core: &mut ServerCore, sender_id: Option<u32>, args: &[&s
     } else {
         count
     };
-    let granted = count.saturating_sub(rem);
-    if granted > 0 {
-        core.emit(ServerOutgoing::ToPlayer(
-            target_id,
-            ServerPacket::GrantItem {
-                block: block.to_u8(),
-                count: granted,
-                durability: block.max_durability(),
-            },
-        ));
-    }
+    let _granted = count.saturating_sub(rem);
     super::inventory_auth::emit_inventory_sync(core, target_id);
     core.send_system(
         sender_id,

@@ -152,7 +152,7 @@ impl ServerCore {
         is_loopback: bool,
     ) -> Result<(), &'static str> {
         match packet {
-            ClientPacket::PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension } => {
+            ClientPacket::PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension, last_teleport_id: _ } => {
                 if ![x, y, z, yaw, pitch].iter().all(|v| v.is_finite()) {
                     return Err("Invalid player movement");
                 }
@@ -204,11 +204,8 @@ impl ServerCore {
             ClientPacket::PlayerRespawn => {
                 let _ = self.handle_player_respawn(player_id);
             }
-            ClientPacket::PlayerData { data } => {
-                if ![data.x, data.y, data.z].iter().all(|v| v.is_finite()) {
-                    return Err("Invalid player data");
-                }
-                self.apply_client_inventory_layout(player_id, &data);
+            ClientPacket::InventoryRearrange { base_rev: _, inv } => {
+                self.apply_client_inventory_rearrange(player_id, &inv);
             }
             ClientPacket::PortalIgniteRequest { dimension, x, y, z } => {
                 let _ = self.handle_portal_ignite_request(player_id, dimension, x, y, z);
@@ -225,7 +222,7 @@ impl ServerCore {
             ClientPacket::PickupItem { item_id } => {
                 self.handle_pickup_item(player_id, item_id);
             }
-            ClientPacket::ContainerAction { dimension, kind, x, y, z, inv, chest, furnace } => {
+            ClientPacket::ContainerAction { base_rev: _, inv_rev: _, dimension, kind, x, y, z, inv, chest, furnace } => {
                 let _ = self.handle_container_action(
                     player_id, dimension, kind, x, y, z, inv, chest, furnace,
                 );

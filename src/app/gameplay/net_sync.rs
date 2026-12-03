@@ -2,7 +2,7 @@
 
 use crate::core::math::Vec3;
 
-use super::super::{AppOutput, GameState, RustCraftApp};
+use super::super::{AppOutput, RustCraftApp};
 
 impl RustCraftApp {
     pub(crate) fn apply_weather_snapshot(&mut self, weather: crate::net::protocol::WeatherSnapshot) {
@@ -91,8 +91,8 @@ impl RustCraftApp {
                 use crate::features::net::protocol::ServerPacket;
                 use crate::net::NetworkEvent;
                 let pkt = match ev {
-                    NetworkEvent::BlockChanged { x, y, z, block, dimension } => {
-                        Some(ServerPacket::BlockChange { x, y, z, block, dimension })
+                    NetworkEvent::BlockChanged { x, y, z, block, meta, dimension } => {
+                        Some(ServerPacket::BlockChange { x, y, z, block, meta, dimension })
                     }
                     NetworkEvent::ChunkData { dimension, cx, cz, compressed } => {
                         if self.world.is_remote_world {
@@ -129,8 +129,8 @@ impl RustCraftApp {
                     NetworkEvent::TimeSync { time_of_day } => {
                         Some(ServerPacket::TimeSync { time_of_day })
                     }
-                    NetworkEvent::Teleport { x, y, z, dimension } => {
-                        Some(ServerPacket::Teleport { x, y, z, dimension })
+                    NetworkEvent::Teleport { x, y, z, dimension, teleport_id } => {
+                        Some(ServerPacket::Teleport { x, y, z, dimension, teleport_id })
                     }
                     NetworkEvent::PlayerVitalsSync {
                         health, max_health, hunger, max_hunger, saturation, exhaustion, air,
@@ -152,9 +152,9 @@ impl RustCraftApp {
                     NetworkEvent::ItemSync { items } => Some(ServerPacket::ItemSync { items }),
                     NetworkEvent::TntSync { tnts } => Some(ServerPacket::TntSync { tnts }),
                     NetworkEvent::ContainerSync {
-                        dimension, kind, x, y, z, chest, furnace,
+                        rev, dimension, kind, x, y, z, chest, furnace,
                     } => Some(ServerPacket::ContainerSync {
-                        dimension, kind, x, y, z, chest, furnace,
+                        rev, dimension, kind, x, y, z, chest, furnace,
                     }),
                     NetworkEvent::WorldEvent { event_kind, dimension, x, y, z, param } => {
                         Some(ServerPacket::WorldEvent { event_kind, dimension, x, y, z, param })
@@ -174,10 +174,7 @@ impl RustCraftApp {
                     NetworkEvent::PermissionsChanged { gamemode, permission_level, allow_fly } => {
                         Some(ServerPacket::PlayerPermissions { gamemode, permission_level, allow_fly })
                     }
-                    NetworkEvent::GrantItem { block, count, durability } => {
-                        Some(ServerPacket::GrantItem { block, count, durability })
-                    }
-                    NetworkEvent::InventorySync { inv } => {
+                    NetworkEvent::InventorySync { rev: _, inv } => {
                         received_inventory_sync = Some(inv);
                         None
                     }
@@ -204,16 +201,8 @@ impl RustCraftApp {
                 out.request_release_mouse = true;
             }
             if self.is_multiplayer {
-                if let Some(data) = received_player_data {
-                    match data {
-                        Some(data) => self.apply_multiplayer_player_data(data),
-                        None => {
-                            let data = self.multiplayer_player_data();
-                            if let Some(client) = &mut self.net_client {
-                                client.send_player_data(data, true);
-                            }
-                        }
-                    }
+                if let Some(Some(data)) = received_player_data {
+                    self.apply_multiplayer_player_data(data);
                 }
             }
             if let Some(inv) = received_inventory_sync {
@@ -245,13 +234,6 @@ impl RustCraftApp {
             }
             let local_events = session.tick(dt);
             self.apply_local_session_events(local_events, out);
-        }
-
-        if matches!(self.state, GameState::Playing) && self.net_client.is_some() {
-            let data = self.multiplayer_player_data();
-            if let Some(client) = &mut self.net_client {
-                client.send_player_data(data, false);
-            }
         }
     }
 }

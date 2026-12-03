@@ -77,6 +77,7 @@ pub enum NetworkEvent {
         y: i32,
         z: i32,
         block: u8,
+        meta: u8,
         dimension: u8,
     },
     ChatMessage {
@@ -92,6 +93,7 @@ pub enum NetworkEvent {
         y: f32,
         z: f32,
         dimension: u8,
+        teleport_id: u32,
     },
     PlayerHurt {
         victim_id: u32,
@@ -122,11 +124,6 @@ pub enum NetworkEvent {
         permission_level: u8,
         allow_fly: bool,
     },
-    GrantItem {
-        block: u8,
-        count: u8,
-        durability: u16,
-    },
     CommandEffect {
         effect: u8,
         amplifier: u8,
@@ -156,6 +153,7 @@ pub enum NetworkEvent {
         param: u32,
     },
     ContainerSync {
+        rev: u32,
         dimension: u8,
         kind: u8,
         x: i32,
@@ -168,6 +166,7 @@ pub enum NetworkEvent {
         tnts: Vec<PrimedTntEntry>,
     },
     InventorySync {
+        rev: u32,
         inv: InventorySnapshot,
     },
 }
@@ -187,7 +186,6 @@ pub struct NetworkClient {
     pub ping_ms: u32,
     pub last_sent_view_distance: u8,
     pub last_sent_hotbar_slot: u8,
-    pub(super) last_player_data_sent: f64,
     pub(super) pickup_cooldowns: HashMap<(u8, u32), f64>,
 }
 
@@ -211,7 +209,6 @@ impl NetworkClient {
             ping_ms: 0,
             last_sent_view_distance: 0,
             last_sent_hotbar_slot: 255,
-            last_player_data_sent: now,
             pickup_cooldowns: HashMap::new(),
         };
 
@@ -281,6 +278,7 @@ impl NetworkClient {
             is_sprinting,
             is_blocking,
             dimension,
+            last_teleport_id: 0,
         };
         let _ = self.send_packet(&packet);
     }
@@ -348,16 +346,12 @@ impl NetworkClient {
         }
     }
 
-    pub fn send_player_data(&mut self, data: PlayerData, force: bool) {
-        let now = monotonic_seconds();
-        if !self.is_connected || (!force && (now - self.last_player_data_sent) < 1.0) {
+    pub fn send_inventory_rearrange(&mut self, base_rev: u32, inv: InventorySnapshot) {
+        if !self.is_connected {
             return;
         }
-        match self.send_packet(&ClientPacket::PlayerData { data }) {
-            Ok(()) => self.last_player_data_sent = now,
-            Err(error) => {
-                crate::log_warn!("NETWORK", "Failed to send player data: {}", error);
-            }
+        if let Err(error) = self.send_packet(&ClientPacket::InventoryRearrange { base_rev, inv }) {
+            crate::log_warn!("NETWORK", "Failed to send inventory rearrange: {}", error);
         }
     }
 
@@ -457,6 +451,8 @@ impl NetworkClient {
             return;
         }
         let _ = self.send_packet(&ClientPacket::ContainerAction {
+            base_rev: 0,
+            inv_rev: 0,
             dimension,
             kind,
             x,

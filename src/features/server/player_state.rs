@@ -592,6 +592,7 @@ pub(super) fn handle_player_respawn(
             y: ry,
             z: rz,
             dimension: 0,
+            teleport_id: 0,
         },
     ));
     core.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerState {

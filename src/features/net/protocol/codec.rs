@@ -217,14 +217,13 @@ macro_rules! impl_packet_codec {
 impl_packet_codec! {
     ClientPacket, "Unknown client packet ID",
     0x01 => Handshake { protocol_version, nickname },
-    0x02 => PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension },
+    0x02 => PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension, last_teleport_id },
     0x03 => BlockChange { x, y, z, block, dimension },
     0x04 => ChatMessage { text },
     0x05 => Ping { seq },
     0x06 => Disconnect { reason },
     0x07 => AttackPlayer { target_id, damage },
     0x09 => PlayerDeath { cause },
-    0x0A => PlayerData { data },
     0x0B => Pong { seq },
     0x0D => AttackMob { mob_id, damage },
     0x0E => SpawnMob { kind, x, y, z },
@@ -235,7 +234,7 @@ impl_packet_codec! {
     0x13 => PickupArrow { arrow_id },
     0x14 => DropItem { dimension, x, y, z, vx, vy, vz, block, count },
     0x15 => PickupItem { item_id },
-    0x16 => ContainerAction { dimension, kind, x, y, z, inv, chest, furnace },
+    0x16 => ContainerAction { base_rev, inv_rev, dimension, kind, x, y, z, inv, chest, furnace },
     0x17 => InteractBlock { dimension, x, y, z },
     0x18 => SelectHotbarSlot { slot },
     0x19 => StartMining { dimension, x, y, z },
@@ -244,6 +243,7 @@ impl_packet_codec! {
     0x1C => VillagerTrade { mob_id, trade_idx },
     0x1D => FishingAction { action, dimension, x, y, z },
     0x1E => ConsumeHeldItem,
+    0x1F => InventoryRearrange { base_rev, inv },
 }
 
 impl_packet_codec! {
@@ -254,18 +254,17 @@ impl_packet_codec! {
     0x84 => PlayerJoined { id, nickname },
     0x85 => PlayerLeft { id, nickname, reason },
     0x86 => PlayerPositions { updates },
-    0x87 => BlockChange { x, y, z, block, dimension },
+    0x87 => BlockChange { x, y, z, block, meta, dimension },
     0x88 => ChatMessage { sender, text, is_system },
     0x89 => TimeSync { time_of_day },
     0x8A => Pong { seq },
-    0x8B => Teleport { x, y, z, dimension },
+    0x8B => Teleport { x, y, z, dimension, teleport_id },
     0x8C => PlayerHurt { victim_id, attacker_id, damage, knockback_x, knockback_z },
     0x8D => ModSync { mods },
     0x8F => MobSnapshot { mobs },
     0x90 => PlayerData { data },
     0x91 => Ping { seq },
     0x95 => PlayerPermissions { gamemode, permission_level, allow_fly },
-    0x96 => GrantItem { block, count, durability },
     0x97 => PlayerCommandEffect { effect, amplifier, duration },
     0x98 => ChunkData { dimension, cx, cz, compressed },
     0x99 => ChunkUnload { dimension, cx, cz },
@@ -277,11 +276,25 @@ impl_packet_codec! {
     0x9F => ArrowHitPlayer { arrow_id, damage, knockback_x, knockback_z },
     0xA0 => ItemSync { items },
     0xA1 => WorldEvent { event_kind, dimension, x, y, z, param },
-    0xA2 => ContainerSync { dimension, kind, x, y, z, chest, furnace },
+    0xA2 => ContainerSync { rev, dimension, kind, x, y, z, chest, furnace },
     0xA3 => WeatherSync { weather },
     0xA4 => TntSync { tnts },
-    0xA5 => InventorySync { inv },
+    0xA5 => InventorySync { rev, inv },
     0xA6 => PlayerVitalsSync { health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause },
+}
+
+pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {
+    let mut pw = PacketWriter::new(0x0A);
+    data.encode(&mut pw);
+    pw.finish()
+}
+
+pub fn decode_player_data_record(raw: &[u8]) -> Result<PlayerData, &'static str> {
+    let mut pr = PacketReader::new(raw);
+    if pr.read_u8()? != 0x0A {
+        return Err("Unexpected packet tag in player data file");
+    }
+    PlayerData::decode(&mut pr)
 }
 
 pub fn extract_packets(buffer: &mut Vec<u8>) -> Result<Vec<Vec<u8>>, &'static str> {

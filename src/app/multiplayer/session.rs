@@ -19,39 +19,6 @@ use crate::app::{GameState, RustCraftApp};
 const DEFAULT_RELAY_ADDRESS: &str = "relay.rustcraft.dsh.yt:26657";
 
 impl RustCraftApp {
-    pub(crate) fn multiplayer_player_data(&self) -> PlayerData {
-        let to_network_item = |stack: Option<ItemStack>| {
-            stack.map(|stack| PlayerItemStack {
-                block: stack.block.to_u8(),
-                count: stack.count,
-                durability: stack.durability,
-            })
-        };
-        PlayerData {
-            x: self.camera.position.x,
-            y: self.camera.position.y,
-            z: self.camera.position.z,
-            health: self.player.health,
-            max_health: self.player.max_health,
-            hunger: self.player.hunger,
-            max_hunger: self.player.max_hunger,
-            saturation: self.player.saturation,
-            exhaustion: self.player.exhaustion,
-            air: self.player.air,
-            selected_hotbar_slot: self.player.selected_hotbar_slot,
-            hotbar: self.player.inventory.hotbar.map(to_network_item),
-            main: self.player.inventory.main.map(to_network_item),
-            armor: self.player.inventory.armor.map(to_network_item),
-            offhand: to_network_item(self.player.inventory.offhand),
-            spawn_point: self.player.spawn_point.map(|pos| (pos.x, pos.y, pos.z)),
-            dimension: self.world.active_dimension.to_u8(),
-            gamemode: match self.player.gamemode {
-                GameMode::Survival => 0,
-                GameMode::Creative => 1,
-            },
-        }
-    }
-
     pub(crate) fn apply_multiplayer_player_data(&mut self, data: PlayerData) {
         let from_network_item = |item: Option<PlayerItemStack>| {
             item.map(|item| {

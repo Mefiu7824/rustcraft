@@ -175,6 +175,7 @@ fn flush_player_dirty(core: &mut ServerCore) {
             death_cause: p.death_cause as u8,
         });
         let inv_pkt = emit_inv.then(|| ServerPacket::InventorySync {
+            rev: p.inv_rev,
             inv: snapshot_from_server_player(p),
         });
         for pkt in [perms_pkt, vitals_pkt, inv_pkt].into_iter().flatten() {
@@ -188,7 +189,7 @@ fn flush_dirty_blocks(core: &mut ServerCore) {
         return;
     }
     let dirty = std::mem::take(&mut core.replication.dirty_blocks);
-    for ((dim, pos), (block, _meta)) in dirty {
+    for ((dim, pos), (block, meta)) in dirty {
         let chunk_key = (dim, pos.x >> 4, pos.z >> 4);
         let targets: Vec<u32> = core
             .players
@@ -204,6 +205,7 @@ fn flush_dirty_blocks(core: &mut ServerCore) {
             y: pos.y,
             z: pos.z,
             block: block.to_u8(),
+            meta,
             dimension: dim.to_u8(),
         };
         for pid in targets {
@@ -241,6 +243,7 @@ fn flush_dirty_containers(core: &mut ServerCore) {
             (1, Some(chest_to_snapshot(pos, &ChestData::new())), None)
         };
         let pkt = ServerPacket::ContainerSync {
+            rev: 0,
             dimension: dim.to_u8(),
             kind,
             x: pos.x,

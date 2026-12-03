@@ -217,7 +217,7 @@ impl RustCraftApp {
     ) {
         let current_dim = self.world.active_dimension.to_u8();
         match pkt {
-            ServerPacket::BlockChange { x, y, z, block, dimension } => {
+            ServerPacket::BlockChange { x, y, z, block, meta: _, dimension } => {
                 self.world.set_network_block_in_dimension(
                     DimensionId::from_u8(dimension),
                     IVec3::new(x, y, z),
@@ -235,7 +235,7 @@ impl RustCraftApp {
                 }
             }
             ServerPacket::TimeSync { time_of_day } => self.world.time_of_day = time_of_day,
-            ServerPacket::Teleport { x, y, z, dimension } => {
+            ServerPacket::Teleport { x, y, z, dimension, teleport_id: _ } => {
                 let target_dim = DimensionId::from_u8(dimension);
                 if target_dim != self.world.active_dimension {
                     self.world.swap_active_dimension();
@@ -297,7 +297,7 @@ impl RustCraftApp {
             ServerPacket::ArrowSync { arrows } => self.apply_arrow_sync(arrows),
             ServerPacket::TntSync { tnts } => self.apply_tnt_sync(tnts),
             ServerPacket::WeatherSync { weather } => self.apply_weather_snapshot(weather),
-            ServerPacket::ContainerSync { dimension, kind, x, y, z, chest, furnace } => {
+            ServerPacket::ContainerSync { rev: _, dimension, kind, x, y, z, chest, furnace } => {
                 self.apply_container_sync(dimension, kind, x, y, z, chest, furnace);
             }
             ServerPacket::ArrowHitPlayer { damage, knockback_x, knockback_z, .. } => {
@@ -335,19 +335,7 @@ impl RustCraftApp {
                     self.fly_velocity = Vec3::zero();
                 }
             }
-            ServerPacket::GrantItem { block, count, durability } => {
-                let block_id = BlockId::from_u8(block);
-                if block_id != BlockId::Air && count > 0 {
-                    let leftover = self.player.inventory.add_stack(ItemStack::with_durability(block_id, count, durability));
-                    if count > leftover {
-                        self.record_collected_item(block_id);
-                    }
-                    if leftover > 0 {
-                        self.chat.add_error(format!("Inventory full! Could not receive {leftover} items."));
-                    }
-                }
-            }
-            ServerPacket::InventorySync { inv } => self.apply_inventory_sync(inv),
+            ServerPacket::InventorySync { rev: _, inv } => self.apply_inventory_sync(inv),
             ServerPacket::PlayerCommandEffect { effect, amplifier, duration } => {
                 self.apply_command_effect(effect, amplifier, duration);
             }

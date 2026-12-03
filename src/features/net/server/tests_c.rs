@@ -443,8 +443,6 @@ arrow-despawn-seconds=45.0
 
 #[test]
 fn survival_guest_cannot_use_gamemode_fly_or_forged_playerdata() {
-    use crate::features::net::protocol::PlayerData;
-
     let server = EmbeddedServer::start(
         0,
         EmbeddedServerState {
@@ -492,29 +490,21 @@ fn survival_guest_cannot_use_gamemode_fly_or_forged_playerdata() {
     }
     assert_eq!(denied_count, 2);
 
-    // Forged PlayerData claiming gamemode=1 must be overwritten to 0 by ServerCore.
-    guest.send_player_data(
-        PlayerData {
-            x: 8.5,
-            y: 65.0,
-            z: 8.5,
-            health: 20.0,
-            max_health: 20.0,
-            hunger: 20.0,
-            max_hunger: 20.0,
-            saturation: 5.0,
-            exhaustion: 0.0,
-            air: 20.0,
+    // Forged InventoryRearrange claiming unowned Diamond must be rejected by ServerCore.
+    guest.send_inventory_rearrange(
+        0,
+        crate::features::net::protocol::InventorySnapshot {
             selected_hotbar_slot: 0,
-            hotbar: [None; 10],
+            hotbar: [Some(crate::features::net::protocol::PlayerItemStack {
+                block: BlockId::Diamond.to_u8(),
+                count: 64,
+                durability: 0,
+            }), None, None, None, None, None, None, None, None, None],
             main: [None; 27],
             armor: [None; 4],
             offhand: None,
-            spawn_point: None,
-            dimension: 0,
-            gamemode: 1,
+            cursor: None,
         },
-        true,
     );
     thread::sleep(Duration::from_millis(100));
 
@@ -627,8 +617,10 @@ fn op_level_hierarchy_enforces_command_permissions() {
                 NetworkEvent::PermissionsChanged {
                     allow_fly: true, ..
                 } => got_fly = true,
-                NetworkEvent::GrantItem { block, count: 4, .. }
-                    if block == BlockId::Diamond.to_u8() =>
+                NetworkEvent::InventorySync { inv, .. }
+                    if inv.hotbar.iter().flatten().any(|s| {
+                        s.block == BlockId::Diamond.to_u8() && s.count >= 4
+                    }) =>
                 {
                     got_diamond = true
                 }

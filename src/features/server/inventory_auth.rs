@@ -275,22 +275,23 @@ impl ServerCore {
     }
 
     /// Przyjmuje przesunięcie slotów przez klienta wyłącznie jeśli wielozbiór przedmiotów się nie zmienił.
-    pub fn apply_client_inventory_layout(&mut self, id: u32, data: &PlayerData) -> bool {
+    pub fn apply_client_inventory_rearrange(&mut self, id: u32, inv: &InventorySnapshot) -> bool {
         let Some(p) = self.players.get_mut(&id) else {
             return false;
         };
-        p.selected_hotbar_slot = data.selected_hotbar_slot.min(9);
-        let new_hotbar = data.hotbar.map(stack_from_net);
-        let new_main = data.main.map(stack_from_net);
-        let new_armor = data.armor.map(stack_from_net);
-        let new_offhand = stack_from_net(data.offhand);
+        p.selected_hotbar_slot = inv.selected_hotbar_slot.min(9);
+        let new_hotbar = inv.hotbar.map(stack_from_net);
+        let new_main = inv.main.map(stack_from_net);
+        let new_armor = inv.armor.map(stack_from_net);
+        let new_offhand = stack_from_net(inv.offhand);
+        let new_cursor = stack_from_net(inv.cursor);
 
         if p.gamemode == 1 {
             p.inventory.hotbar = new_hotbar;
             p.inventory.main = new_main;
             p.inventory.armor = new_armor;
             p.inventory.offhand = new_offhand;
-            p.cursor_item = None;
+            p.cursor_item = new_cursor;
             return true;
         }
 
@@ -312,18 +313,31 @@ impl ServerCore {
                 .iter()
                 .chain(new_main.iter())
                 .chain(new_armor.iter())
-                .chain(std::iter::once(&new_offhand)),
+                .chain(std::iter::once(&new_offhand))
+                .chain(std::iter::once(&new_cursor)),
         );
         if before == after {
             p.inventory.hotbar = new_hotbar;
             p.inventory.main = new_main;
             p.inventory.armor = new_armor;
             p.inventory.offhand = new_offhand;
-            p.cursor_item = None;
+            p.cursor_item = new_cursor;
             true
         } else {
             emit_inventory_sync(self, id);
             false
         }
+    }
+
+    pub fn apply_client_inventory_layout(&mut self, id: u32, data: &PlayerData) -> bool {
+        let inv = InventorySnapshot {
+            selected_hotbar_slot: data.selected_hotbar_slot,
+            hotbar: data.hotbar,
+            main: data.main,
+            armor: data.armor,
+            offhand: data.offhand,
+            cursor: None,
+        };
+        self.apply_client_inventory_rearrange(id, &inv)
     }
 }

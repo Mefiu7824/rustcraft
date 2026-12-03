@@ -317,29 +317,27 @@ fn remote_ops_require_the_configured_password() {
 
 #[test]
 fn read_loop_drains_multiple_coalesced_packets_in_one_tick() {
-    use crate::features::net::protocol::{extract_packets, ClientPacket, PlayerData, PlayerItemStack, ServerPacket};
+    use crate::features::net::protocol::{extract_packets, ClientPacket, InventorySnapshot, PlayerItemStack, ServerPacket};
     use std::collections::HashMap;
     use std::io::Write;
     let mut core = io_test_core();
     core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
     let (mut client, mut sender) = io_test_client_pair(1);
     client.nickname = "Alice".to_string();
-    let sample_data = PlayerData {
-        x: 8.5, y: 60.0, z: 8.5, health: 20.0, max_health: 20.0,
-        hunger: 20.0, max_hunger: 20.0, saturation: 5.0, exhaustion: 0.0, air: 20.0,
+    let sample_inv = InventorySnapshot {
         selected_hotbar_slot: 0,
         hotbar: std::array::from_fn(|_| Some(PlayerItemStack { block: 1, count: 1, durability: 0 })),
         main: std::array::from_fn(|_| Some(PlayerItemStack { block: 2, count: 1, durability: 0 })),
-        armor: std::array::from_fn(|_| None), offhand: None, spawn_point: None, dimension: 0, gamemode: 0,
+        armor: std::array::from_fn(|_| None), offhand: None, cursor: None,
     };
     let mut wire = Vec::new();
-    for _ in 0..60 {
-        wire.extend_from_slice(&ClientPacket::PlayerData { data: sample_data.clone() }.serialize());
+    for _ in 0..80 {
+        wire.extend_from_slice(&ClientPacket::InventoryRearrange { base_rev: 0, inv: sample_inv.clone() }.serialize());
     }
     for step in [8.51_f32, 8.52, 8.53] {
         wire.extend_from_slice(&ClientPacket::PlayerMove {
             x: step, y: 60.0, z: 8.5, yaw: 0.0, pitch: 0.0,
-            is_sneaking: false, is_sprinting: false, is_blocking: false, dimension: 0,
+            is_sneaking: false, is_sprinting: false, is_blocking: false, dimension: 0, last_teleport_id: 0,
         }.serialize());
     }
     wire.extend_from_slice(&ClientPacket::Ping { seq: 999 }.serialize());

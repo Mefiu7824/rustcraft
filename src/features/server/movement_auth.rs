@@ -172,6 +172,7 @@ pub(super) fn validate_player_move(
                 y,
                 z,
                 dimension,
+                teleport_id: 0,
             },
         ));
     }
@@ -259,6 +260,7 @@ fn correct_movement(core: &mut ServerCore, player: &ServerPlayer, correction: Op
             y: destination.y,
             z: destination.z,
             dimension: player.dimension,
+            teleport_id: 0,
         },
     ));
 }

@@ -3,7 +3,7 @@
 use super::entries::*;
 use crate::features::player::DeathCause;
 
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 pub const DEFAULT_SERVER_PORT: u16 = 26656;
 pub const MAX_PACKET_SIZE: usize = 16 * 1024 * 1024;
 pub const MAX_QUEUED_BYTES: usize = 32 * 1024 * 1024;
@@ -42,6 +42,7 @@ pub enum ClientPacket {
         is_sprinting: bool,
         is_blocking: bool,
         dimension: u8,
+        last_teleport_id: u32,
     },
     BlockChange {
         x: i32,
@@ -65,9 +66,6 @@ pub enum ClientPacket {
     },
     PlayerDeath {
         cause: DeathCause,
-    },
-    PlayerData {
-        data: PlayerData,
     },
     Pong {
         seq: u32,
@@ -120,6 +118,8 @@ pub enum ClientPacket {
         item_id: u32,
     },
     ContainerAction {
+        base_rev: u32,
+        inv_rev: u32,
         dimension: u8,
         kind: u8,
         x: i32,
@@ -128,6 +128,10 @@ pub enum ClientPacket {
         inv: InventorySnapshot,
         chest: Option<ChestSnapshot>,
         furnace: Option<FurnaceSnapshot>,
+    },
+    InventoryRearrange {
+        base_rev: u32,
+        inv: InventorySnapshot,
     },
     InteractBlock {
         dimension: u8,
@@ -203,6 +207,7 @@ pub enum ServerPacket {
         y: i32,
         z: i32,
         block: u8,
+        meta: u8,
         dimension: u8,
     },
     ChatMessage {
@@ -221,6 +226,7 @@ pub enum ServerPacket {
         y: f32,
         z: f32,
         dimension: u8,
+        teleport_id: u32,
     },
     PlayerHurt {
         victim_id: u32,
@@ -256,11 +262,6 @@ pub enum ServerPacket {
         gamemode: u8,
         permission_level: u8,
         allow_fly: bool,
-    },
-    GrantItem {
-        block: u8,
-        count: u8,
-        durability: u16,
     },
     PlayerCommandEffect {
         effect: u8,
@@ -313,6 +314,7 @@ pub enum ServerPacket {
         param: u32,
     },
     ContainerSync {
+        rev: u32,
         dimension: u8,
         kind: u8,
         x: i32,
@@ -328,6 +330,7 @@ pub enum ServerPacket {
         tnts: Vec<PrimedTntEntry>,
     },
     InventorySync {
+        rev: u32,
         inv: InventorySnapshot,
     },
 }

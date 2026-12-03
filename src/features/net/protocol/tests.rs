@@ -31,6 +31,7 @@ fn test_client_packets_roundtrip() {
         is_sprinting: false,
         is_blocking: false,
         dimension: 1,
+        last_teleport_id: 77,
     });
     assert_client_roundtrip(ClientPacket::BlockChange {
         x: -4,
@@ -57,18 +58,9 @@ fn test_client_packets_roundtrip() {
         cause: crate::features::player::DeathCause::Fall,
     });
     assert_client_roundtrip(ClientPacket::Pong { seq: 42 });
-    assert_client_roundtrip(ClientPacket::PlayerData {
-        data: PlayerData {
-            x: 2.0,
-            y: 70.0,
-            z: -4.0,
-            health: 17.0,
-            max_health: 20.0,
-            hunger: 13.0,
-            max_hunger: 20.0,
-            saturation: 2.5,
-            exhaustion: 0.5,
-            air: 20.0,
+    assert_client_roundtrip(ClientPacket::InventoryRearrange {
+        base_rev: 9,
+        inv: InventorySnapshot {
             selected_hotbar_slot: 3,
             hotbar: [Some(PlayerItemStack {
                 block: 1,
@@ -78,9 +70,7 @@ fn test_client_packets_roundtrip() {
             main: [None; 27],
             armor: [None; 4],
             offhand: None,
-            spawn_point: Some((10, 64, -8)),
-            dimension: 1,
-            gamemode: 1,
+            cursor: None,
         },
     });
     assert_client_roundtrip(ClientPacket::ViewDistance { chunks: 10 });
@@ -115,6 +105,8 @@ fn test_client_packets_roundtrip() {
     });
     assert_client_roundtrip(ClientPacket::PickupItem { item_id: 99 });
     assert_client_roundtrip(ClientPacket::ContainerAction {
+        base_rev: 12,
+        inv_rev: 34,
         dimension: 0,
         kind: 1,
         x: 1,
@@ -201,11 +193,20 @@ fn test_server_packets_roundtrip() {
             is_dead: true,
         }],
     });
+    assert_server_roundtrip(ServerPacket::BlockChange {
+        x: 1,
+        y: 64,
+        z: -2,
+        block: 8,
+        meta: 5,
+        dimension: 0,
+    });
     assert_server_roundtrip(ServerPacket::Teleport {
         x: 10.0,
         y: 70.0,
         z: -5.0,
         dimension: 1,
+        teleport_id: 99,
     });
     assert_server_roundtrip(ServerPacket::PlayerHurt {
         victim_id: 7,
@@ -288,11 +289,6 @@ fn test_server_packets_roundtrip() {
         permission_level: 3,
         allow_fly: true,
     });
-    assert_server_roundtrip(ServerPacket::GrantItem {
-        block: 12,
-        count: 64,
-        durability: 0,
-    });
     assert_server_roundtrip(ServerPacket::PlayerCommandEffect {
         effect: 2,
         amplifier: 1,
@@ -361,6 +357,7 @@ fn test_server_packets_roundtrip() {
         knockback_z: -0.2,
     });
     assert_server_roundtrip(ServerPacket::InventorySync {
+        rev: 42,
         inv: InventorySnapshot {
             selected_hotbar_slot: 1,
             hotbar: [None; 10],
@@ -395,6 +392,7 @@ fn test_server_packets_roundtrip() {
         param: 42,
     });
     assert_server_roundtrip(ServerPacket::ContainerSync {
+        rev: 15,
         dimension: 0,
         kind: 2,
         x: 7,
