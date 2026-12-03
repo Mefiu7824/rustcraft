@@ -11,6 +11,20 @@ use super::gen::hash_coords;
 use super::*;
 
     #[test]
+    fn remote_world_only_uses_precipitation_where_biome_data_is_loaded() {
+        let mut world = World::new_client(DimensionId::Overworld);
+        assert!(!world.has_biome_data_at(0, 0));
+        assert!(!world.has_biome_data_at(-1, -1));
+
+        world.chunks.insert((0, 0), Chunk::generate(0, 0, 123));
+        world.chunks.insert((-1, -1), Chunk::generate(-1, -1, 123));
+
+        assert!(world.has_biome_data_at(0, 0));
+        assert!(world.has_biome_data_at(-1, -1));
+    }
+
+
+    #[test]
     fn test_biome_name_at_all_biomes() {
         assert!(!World::new_with_seed(123).biome_name_at(0, 0).is_empty());
     }

@@ -91,6 +91,9 @@ impl Renderer {
 
                 let wx = cx + dx;
                 let wz = cz + dz;
+                if !world.has_biome_data_at(wx, wz) {
+                    continue;
+                }
                 let biome = world.get_biome_at(wx, wz);
                 let precip = world.weather.precipitation_at(biome);
                 if precip == PrecipitationKind::None {

@@ -139,6 +139,11 @@ impl World {
         self.chunks.contains_key(&(cx, cz))
     }
 
+    #[inline]
+    pub fn has_biome_data_at(&self, wx: i32, wz: i32) -> bool {
+        !self.is_remote_world || self.is_chunk_loaded_at(wx, wz)
+    }
+
 
     pub fn world_to_chunk(wx: i32, wz: i32) -> (i32, i32, i32, i32) {
         (wx >> 4, wz >> 4, wx & 15, wz & 15)
