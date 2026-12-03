@@ -59,14 +59,7 @@ pub(super) fn resume_audio(ctx: &mut AndroidGameContext) {
 
 pub(super) fn compute_render_dimensions(width: i32, height: i32) -> (usize, usize) {
     if width > 0 && height > 0 {
-        let phys_w = width.max(height) as f32;
-        let phys_h = width.min(height) as f32;
-        let aspect = phys_w / phys_h;
-        let target_h = 540.0f32.min(phys_h);
-        let target_w = (target_h * aspect).round() as usize;
-        let aligned_w = ((target_w + 3) & !3).max(640);
-        let aligned_h = (((target_h as usize) + 3) & !3).max(360);
-        (aligned_w, aligned_h)
+        (width as usize, height as usize)
     } else {
         (WIDTH, HEIGHT)
     }
@@ -79,17 +72,6 @@ pub(super) unsafe fn bind_or_resize_surface(
     phys_w: i32,
     phys_h: i32,
 ) {
-    if phys_w > 0 && phys_h > 0 {
-        ctx.physical_width = phys_w;
-        ctx.physical_height = phys_h;
-        let (new_w, new_h) = compute_render_dimensions(phys_w, phys_h);
-        if new_w != ctx.width || new_h != ctx.height {
-            ctx.width = new_w;
-            ctx.height = new_h;
-            ctx.app.resize(new_w, new_h);
-        }
-    }
-
     if !ctx.native_window.is_null() {
         ANativeWindow_release(ctx.native_window);
         ctx.native_window = std::ptr::null_mut();
@@ -98,14 +80,39 @@ pub(super) unsafe fn bind_or_resize_surface(
     if !surface.is_null() {
         let window = ANativeWindow_fromSurface(env, surface);
         if !window.is_null() {
-            ANativeWindow_acquire(window);
-            ANativeWindow_setBuffersGeometry(
-                window,
-                ctx.width as i32,
-                ctx.height as i32,
-                WINDOW_FORMAT_RGBA_8888,
-            );
+            let native_w = ANativeWindow_getWidth(window);
+            let native_h = ANativeWindow_getHeight(window);
+            let (surface_w, surface_h) = if native_w > 0 && native_h > 0 {
+                (native_w, native_h)
+            } else {
+                (phys_w, phys_h)
+            };
+            if surface_w > 0 && surface_h > 0 {
+                ctx.physical_width = surface_w;
+                ctx.physical_height = surface_h;
+                let (new_w, new_h) = compute_render_dimensions(surface_w, surface_h);
+                if new_w != ctx.width || new_h != ctx.height {
+                    ctx.width = new_w;
+                    ctx.height = new_h;
+                    ctx.app.resize(new_w, new_h);
+                }
+                ANativeWindow_setBuffersGeometry(
+                    window,
+                    surface_w,
+                    surface_h,
+                    WINDOW_FORMAT_RGBA_8888,
+                );
+            }
             ctx.native_window = window;
+        }
+    } else if phys_w > 0 && phys_h > 0 {
+        ctx.physical_width = phys_w;
+        ctx.physical_height = phys_h;
+        let (new_w, new_h) = compute_render_dimensions(phys_w, phys_h);
+        if new_w != ctx.width || new_h != ctx.height {
+            ctx.width = new_w;
+            ctx.height = new_h;
+            ctx.app.resize(new_w, new_h);
         }
     }
 }
@@ -300,4 +307,16 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
     }
 
     flags
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_render_dimensions;
+    use crate::app::{HEIGHT, WIDTH};
+
+    #[test]
+    fn render_dimensions_match_native_surface_without_downscaling() {
+        assert_eq!(compute_render_dimensions(2340, 1080), (2340, 1080));
+        assert_eq!(compute_render_dimensions(0, 1080), (WIDTH, HEIGHT));
+    }
 }
