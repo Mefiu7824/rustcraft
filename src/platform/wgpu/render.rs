@@ -1,6 +1,8 @@
 //! WGPU frame rendering: chunk sorting, 4-pass render, compute post-process, and async readback.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use crate::core::math::{Mat4, Vec3};
 use crate::features::meshing::Triangle;
@@ -149,12 +151,24 @@ impl VulkanContext {
             let clip_z = m[2] * x + m[6] * y + m[10] * z + m[14];
             let clip_w = m[3] * x + m[7] * y + m[11] * z + m[15];
 
-            if clip_x >= -clip_w { out_left = false; }
-            if clip_x <= clip_w { out_right = false; }
-            if clip_y >= -clip_w { out_bottom = false; }
-            if clip_y <= clip_w { out_top = false; }
-            if clip_z >= -clip_w { out_near = false; }
-            if clip_z <= clip_w { out_far = false; }
+            if clip_x >= -clip_w {
+                out_left = false;
+            }
+            if clip_x <= clip_w {
+                out_right = false;
+            }
+            if clip_y >= -clip_w {
+                out_bottom = false;
+            }
+            if clip_y <= clip_w {
+                out_top = false;
+            }
+            if clip_z >= -clip_w {
+                out_near = false;
+            }
+            if clip_z <= clip_w {
+                out_far = false;
+            }
         }
 
         !(out_left || out_right || out_bottom || out_top || out_near || out_far)
@@ -200,21 +214,31 @@ impl VulkanContext {
 
             self.device.poll(::wgpu::Maintain::Wait);
 
-            let mapped_color = slice_prev.get_mapped_range();
-            let mapped_depth = depth_slice_prev.get_mapped_range();
+            if self.readback_ready[prev_slot].load(Ordering::Acquire)
+                && self.depth_readback_ready[prev_slot].load(Ordering::Acquire)
+            {
+                let mapped_color = slice_prev.get_mapped_range();
+                let mapped_depth = depth_slice_prev.get_mapped_range();
 
-            out_pixels.copy_from_slice(bytemuck::cast_slice(&mapped_color));
-            out_depths.copy_from_slice(bytemuck::cast_slice(&mapped_depth));
+                out_pixels.copy_from_slice(bytemuck::cast_slice(&mapped_color));
+                out_depths.copy_from_slice(bytemuck::cast_slice(&mapped_depth));
 
-            drop(mapped_color);
-            drop(mapped_depth);
-            self.readback[prev_slot].unmap();
-            self.depth_readback[prev_slot].unmap();
+                drop(mapped_color);
+                drop(mapped_depth);
+                self.readback[prev_slot].unmap();
+                self.depth_readback[prev_slot].unmap();
+                self.readback_ready[prev_slot].store(false, Ordering::Release);
+                self.depth_readback_ready[prev_slot].store(false, Ordering::Release);
+            }
         }
 
         self.upload_dirty_chunks(mesh_cache, loaded_keys, dirty_keys);
         if !portal_views.is_empty() {
-            self.upload_portal_dirty_chunks(portal_mesh_cache, portal_loaded_keys, portal_dirty_keys);
+            self.upload_portal_dirty_chunks(
+                portal_mesh_cache,
+                portal_loaded_keys,
+                portal_dirty_keys,
+            );
         }
 
         let max_fog_dist = if fog_enabled {
@@ -230,15 +254,36 @@ impl VulkanContext {
             view_proj: mat4_cols(view_proj),
             inv_view_proj: mat4_cols(&inv_view_proj_mat),
             camera_position: [camera.x, camera.y, camera.z, 1.0],
-            camera_pitch: [pitch, if fog_enabled { 1.0 } else { 0.0 }, max_fog_dist, daylight],
-            sky_top: [sky_colors.0[0], sky_colors.0[1], sky_colors.0[2], day_fraction],
-            sky_bot: [sky_colors.1[0], sky_colors.1[1], sky_colors.1[2], if is_rether { 1.0 } else { 0.0 }],
-            fog_color: [sky_colors.2[0], sky_colors.2[1], sky_colors.2[2], brightness],
+            camera_pitch: [
+                pitch,
+                if fog_enabled { 1.0 } else { 0.0 },
+                max_fog_dist,
+                daylight,
+            ],
+            sky_top: [
+                sky_colors.0[0],
+                sky_colors.0[1],
+                sky_colors.0[2],
+                day_fraction,
+            ],
+            sky_bot: [
+                sky_colors.1[0],
+                sky_colors.1[1],
+                sky_colors.1[2],
+                if is_rether { 1.0 } else { 0.0 },
+            ],
+            fog_color: [
+                sky_colors.2[0],
+                sky_colors.2[1],
+                sky_colors.2[2],
+                brightness,
+            ],
             sun_dir: [sun_dir.x, sun_dir.y, sun_dir.z, 0.0],
             moon_dir: [moon_dir.x, moon_dir.y, moon_dir.z, 0.0],
             clip_plane: [0.0, 0.0, 0.0, 1.0],
         };
-        self.queue.write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+        self.queue
+            .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
         let active_portals = portal_views.len().min(2);
         let mut all_offsets = Vec::with_capacity(visible_keys.len() * 3 + 128);
@@ -256,26 +301,67 @@ impl VulkanContext {
         for (p_idx, pv) in portal_views.iter().take(2).enumerate() {
             let vp_mat = Mat4 {
                 m: [
-                    pv.virtual_view_proj[0][0], pv.virtual_view_proj[0][1], pv.virtual_view_proj[0][2], pv.virtual_view_proj[0][3],
-                    pv.virtual_view_proj[1][0], pv.virtual_view_proj[1][1], pv.virtual_view_proj[1][2], pv.virtual_view_proj[1][3],
-                    pv.virtual_view_proj[2][0], pv.virtual_view_proj[2][1], pv.virtual_view_proj[2][2], pv.virtual_view_proj[2][3],
-                    pv.virtual_view_proj[3][0], pv.virtual_view_proj[3][1], pv.virtual_view_proj[3][2], pv.virtual_view_proj[3][3],
+                    pv.virtual_view_proj[0][0],
+                    pv.virtual_view_proj[0][1],
+                    pv.virtual_view_proj[0][2],
+                    pv.virtual_view_proj[0][3],
+                    pv.virtual_view_proj[1][0],
+                    pv.virtual_view_proj[1][1],
+                    pv.virtual_view_proj[1][2],
+                    pv.virtual_view_proj[1][3],
+                    pv.virtual_view_proj[2][0],
+                    pv.virtual_view_proj[2][1],
+                    pv.virtual_view_proj[2][2],
+                    pv.virtual_view_proj[2][3],
+                    pv.virtual_view_proj[3][0],
+                    pv.virtual_view_proj[3][1],
+                    pv.virtual_view_proj[3][2],
+                    pv.virtual_view_proj[3][3],
                 ],
             };
             let inv_vp = vp_mat.inverse().unwrap_or_else(Mat4::identity);
             let p_globals = Globals {
                 view_proj: pv.virtual_view_proj,
                 inv_view_proj: mat4_cols(&inv_vp),
-                camera_position: [pv.virtual_camera_pos.x, pv.virtual_camera_pos.y, pv.virtual_camera_pos.z, 1.0],
-                camera_pitch: [pitch, if fog_enabled { 1.0 } else { 0.0 }, max_fog_dist, pv.dst_daylight],
-                sky_top: [pv.dst_sky_colors.0[0], pv.dst_sky_colors.0[1], pv.dst_sky_colors.0[2], day_fraction],
-                sky_bot: [pv.dst_sky_colors.1[0], pv.dst_sky_colors.1[1], pv.dst_sky_colors.1[2], if pv.dst_is_rether { 1.0 } else { 0.0 }],
-                fog_color: [pv.dst_sky_colors.2[0], pv.dst_sky_colors.2[1], pv.dst_sky_colors.2[2], brightness],
+                camera_position: [
+                    pv.virtual_camera_pos.x,
+                    pv.virtual_camera_pos.y,
+                    pv.virtual_camera_pos.z,
+                    1.0,
+                ],
+                camera_pitch: [
+                    pitch,
+                    if fog_enabled { 1.0 } else { 0.0 },
+                    max_fog_dist,
+                    pv.dst_daylight,
+                ],
+                sky_top: [
+                    pv.dst_sky_colors.0[0],
+                    pv.dst_sky_colors.0[1],
+                    pv.dst_sky_colors.0[2],
+                    day_fraction,
+                ],
+                sky_bot: [
+                    pv.dst_sky_colors.1[0],
+                    pv.dst_sky_colors.1[1],
+                    pv.dst_sky_colors.1[2],
+                    if pv.dst_is_rether { 1.0 } else { 0.0 },
+                ],
+                fog_color: [
+                    pv.dst_sky_colors.2[0],
+                    pv.dst_sky_colors.2[1],
+                    pv.dst_sky_colors.2[2],
+                    brightness,
+                ],
                 sun_dir: [sun_dir.x, sun_dir.y, sun_dir.z, 0.0],
                 moon_dir: [moon_dir.x, moon_dir.y, moon_dir.z, 0.0],
                 clip_plane: pv.clip_plane,
             };
-            self.queue.write_buffer(&self.portal_globals_buffers[p_idx], 0, bytemuck::bytes_of(&p_globals));
+            self.queue.write_buffer(
+                &self.portal_globals_buffers[p_idx],
+                0,
+                bytemuck::bytes_of(&p_globals),
+            );
 
             let q = pv.quad_verts;
             let quad_verts: [[f32; 3]; 6] = [
@@ -286,7 +372,11 @@ impl VulkanContext {
                 [q[2].x, q[2].y, q[2].z],
                 [q[3].x, q[3].y, q[3].z],
             ];
-            self.queue.write_buffer(&self.portal_quad_buffers[p_idx], 0, bytemuck::cast_slice(&quad_verts));
+            self.queue.write_buffer(
+                &self.portal_quad_buffers[p_idx],
+                0,
+                bytemuck::cast_slice(&quad_verts),
+            );
 
             let draws = collect_draw_lists(
                 &self.portal_chunk_buffers,
@@ -311,11 +401,8 @@ impl VulkanContext {
                 });
                 self.instance_capacity = new_capacity;
             }
-            self.queue.write_buffer(
-                &self.instance_buffer,
-                0,
-                bytemuck::cast_slice(&all_offsets),
-            );
+            self.queue
+                .write_buffer(&self.instance_buffer, 0, bytemuck::cast_slice(&all_offsets));
         }
 
         let mut encoder = self
@@ -478,10 +565,28 @@ impl VulkanContext {
 
         let slice_curr = self.readback[current_slot].slice(..);
         let depth_slice_curr = self.depth_readback[current_slot].slice(..);
-        slice_curr.map_async(::wgpu::MapMode::Read, |_| {});
-        depth_slice_curr.map_async(::wgpu::MapMode::Read, |_| {});
+        self.readback_ready[current_slot].store(false, Ordering::Release);
+        self.depth_readback_ready[current_slot].store(false, Ordering::Release);
+        let color_ready = Arc::clone(&self.readback_ready[current_slot]);
+        slice_curr.map_async(::wgpu::MapMode::Read, move |result| {
+            if result.is_ok() {
+                color_ready.store(true, Ordering::Release);
+            }
+        });
+        let depth_ready = Arc::clone(&self.depth_readback_ready[current_slot]);
+        depth_slice_curr.map_async(::wgpu::MapMode::Read, move |result| {
+            if result.is_ok() {
+                depth_ready.store(true, Ordering::Release);
+            }
+        });
 
         if self.frame_index == 0 {
+            self.device.poll(::wgpu::Maintain::Wait);
+        }
+        if self.frame_index == 0
+            && self.readback_ready[current_slot].load(Ordering::Acquire)
+            && self.depth_readback_ready[current_slot].load(Ordering::Acquire)
+        {
             self.device.poll(::wgpu::Maintain::Wait);
             let mapped_color = slice_curr.get_mapped_range();
             let mapped_depth = depth_slice_curr.get_mapped_range();
@@ -493,6 +598,8 @@ impl VulkanContext {
             drop(mapped_depth);
             self.readback[current_slot].unmap();
             self.depth_readback[current_slot].unmap();
+            self.readback_ready[current_slot].store(false, Ordering::Release);
+            self.depth_readback_ready[current_slot].store(false, Ordering::Release);
         }
 
         self.frame_index += 1;

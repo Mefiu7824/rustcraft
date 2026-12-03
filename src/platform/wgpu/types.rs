@@ -2,6 +2,8 @@
 //! Declares `TEXTURE_LAYER_COUNT` synchronized with `features::rendering::atlas`.
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 
@@ -80,6 +82,8 @@ pub struct VulkanContext {
     pub(super) depth_ssbo: [::wgpu::Buffer; 2],
     pub(super) readback: [::wgpu::Buffer; 2],
     pub(super) depth_readback: [::wgpu::Buffer; 2],
+    pub(super) readback_ready: [Arc<AtomicBool>; 2],
+    pub(super) depth_readback_ready: [Arc<AtomicBool>; 2],
     pub(super) frame_index: usize,
     pub width: u32,
     pub height: u32,

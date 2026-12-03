@@ -1,10 +1,12 @@
 //! WGPU adapter probing, device initialization, and texture array limit verification.
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use crate::features::rendering::atlas::TextureAtlas;
 
-use super::types::{TEXTURE_LAYER_COUNT, VulkanContext};
+use super::types::{VulkanContext, TEXTURE_LAYER_COUNT};
 
 impl VulkanContext {
     /// Creates a WGPU offscreen renderer using `WGPU_BACKEND` or primary + GL auto-selection.
@@ -45,11 +47,12 @@ impl VulkanContext {
         };
 
         let instance = create_instance(requested_backends);
-        let mut adapter = pollster::block_on(instance.request_adapter(&::wgpu::RequestAdapterOptions {
-            power_preference: ::wgpu::PowerPreference::HighPerformance,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-        }));
+        let mut adapter =
+            pollster::block_on(instance.request_adapter(&::wgpu::RequestAdapterOptions {
+                power_preference: ::wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            }));
 
         // DLACZEGO: Older Intel iGPUs may expose a CPU Vulkan fallback (Lavapipe/LLVMpipe)
         // while supporting hardware OpenGL; upgrade to GL unless a backend was pinned.
@@ -72,21 +75,25 @@ impl VulkanContext {
 
         if adapter.is_none() && requested_backends != ::wgpu::Backends::all() {
             let all_instance = create_instance(::wgpu::Backends::all());
-            adapter = pollster::block_on(all_instance.request_adapter(&::wgpu::RequestAdapterOptions {
-                power_preference: ::wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-            }));
+            adapter = pollster::block_on(all_instance.request_adapter(
+                &::wgpu::RequestAdapterOptions {
+                    power_preference: ::wgpu::PowerPreference::HighPerformance,
+                    compatible_surface: None,
+                    force_fallback_adapter: false,
+                },
+            ));
         }
 
-        let adapter =
-            adapter.ok_or_else(|| "no compatible GPU adapter found supporting rendering".to_owned())?;
+        let adapter = adapter
+            .ok_or_else(|| "no compatible GPU adapter found supporting rendering".to_owned())?;
 
         let adapter_info = adapter.get_info();
         let backend = adapter_info.backend;
         let gpu_name = adapter_info.name.clone();
         let driver_info = if !adapter_info.driver_info.is_empty() {
-            if !adapter_info.driver.is_empty() && !adapter_info.driver_info.contains(&adapter_info.driver) {
+            if !adapter_info.driver.is_empty()
+                && !adapter_info.driver_info.contains(&adapter_info.driver)
+            {
                 format!("{} {}", adapter_info.driver, adapter_info.driver_info)
             } else {
                 adapter_info.driver_info.clone()
@@ -145,7 +152,12 @@ impl VulkanContext {
             depth_ssbo,
             readback,
             depth_readback,
-        ) = Self::create_targets(&device, &built.post_bind_layout, width as u32, height as u32);
+        ) = Self::create_targets(
+            &device,
+            &built.post_bind_layout,
+            width as u32,
+            height as u32,
+        );
 
         Ok(Self {
             device,
@@ -180,6 +192,14 @@ impl VulkanContext {
             depth_ssbo,
             readback,
             depth_readback,
+            readback_ready: [
+                Arc::new(AtomicBool::new(false)),
+                Arc::new(AtomicBool::new(false)),
+            ],
+            depth_readback_ready: [
+                Arc::new(AtomicBool::new(false)),
+                Arc::new(AtomicBool::new(false)),
+            ],
             frame_index: 0,
             width: width as u32,
             height: height as u32,
