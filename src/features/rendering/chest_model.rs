@@ -152,4 +152,25 @@ mod tests {
         });
         assert_eq!(visible, 1);
     }
+
+    #[test]
+    fn chest_lid_vertical_transform_is_anchored_to_its_world_block() {
+        let chest = IVec3::new(-4, 20, 7);
+        let elevated_chest = IVec3::new(-4, 21, 7);
+        let mut chest_boxes = Vec::new();
+        let mut elevated_boxes = Vec::new();
+
+        emit_chest_lid_boxes(chest, 0.35, 0.7, |b| chest_boxes.push(b));
+        emit_chest_lid_boxes(elevated_chest, 0.35, 0.7, |b| elevated_boxes.push(b));
+
+        for (box_at_chest, box_above) in chest_boxes.iter().zip(&elevated_boxes) {
+            let corners = box_at_chest.world_corners();
+            let elevated_corners = box_above.world_corners();
+            for (corner, elevated_corner) in corners.iter().zip(elevated_corners) {
+                assert!((elevated_corner.y - corner.y - 1.0).abs() < 1e-5);
+                assert!((elevated_corner.x - corner.x).abs() < 1e-5);
+                assert!((elevated_corner.z - corner.z).abs() < 1e-5);
+            }
+        }
+    }
 }
