@@ -4,7 +4,7 @@ use crate::core::math::Vec3;
 use crate::core::BlockFace;
 use crate::features::entities::item::{
     emit_arrow_boxes, emit_feather_boxes, emit_meat_boxes, emit_procedural_tool_boxes,
-    emit_torch_boxes,
+    emit_torch_boxes, orthonormal_held_basis,
 };
 use crate::features::physics::STANDING_EYE_OFFSET;
 use crate::features::player::ItemStack;
@@ -214,42 +214,45 @@ pub fn append_hand_3d(
 
     let Some(id) = block_id else {
         let arm_pos = hand_pos - right * 0.08 - up * 0.10 + forward * 0.03;
-        append_cube_half(batch, arm_pos, right, up, forward, [0.085, 0.085, 0.12], TextureId::PlayerSkin, TextureId::PlayerSkin, TextureId::PlayerSkin, daylight, brightness, [0; 4]);
+        let (a_right, a_up, a_fwd) = orthonormal_held_basis(up, right);
+        append_cube_half(batch, arm_pos, a_right, a_up, a_fwd, [0.085, 0.085, 0.12], TextureId::PlayerSkin, TextureId::PlayerSkin, TextureId::PlayerSkin, daylight, brightness, [0; 4]);
         return;
     };
 
     let block = BlockId::from_u8(id);
     if block == BlockId::Torch {
         let sp = attack * 0.45;
-        let t_up = (up * (1.0 - sp * 0.3) + forward * (0.3 + sp)).normalized();
-        let t_fwd = t_up.cross(right).normalized();
+        let (t_right, t_up, t_fwd) = orthonormal_held_basis(up * (1.0 - sp * 0.3) + forward * (0.3 + sp), right);
         let origin = hand_pos + forward * 0.12 + up * 0.10;
         emit_torch_boxes(origin, t_up, 1.0, |p, half, tex| {
-            append_cube_half(batch, p, right, t_up, t_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
+            append_cube_half(batch, p, t_right, t_up, t_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
         });
     } else if block.is_tool() {
         let sp = attack * 0.85;
-        let t_up = (up * (1.0 - sp * 0.5) + forward * (0.85 + sp) - right * 0.20).normalized();
-        let t_right = (right * 0.95 + up * 0.15).normalized();
-        let t_fwd = t_up.cross(t_right).normalized();
-        let origin = hand_pos + forward * (0.10 + attack * 0.15) + up * (0.12 - attack * 0.12) - right * 0.02;
+        let (t_right, t_up, t_fwd) = orthonormal_held_basis(
+            up * (0.94 - sp * 0.60) + forward * (0.34 + sp * 0.85) - right * 0.12,
+            forward * 0.90 - right * 0.38,
+        );
+        let origin = hand_pos + forward * (0.08 + attack * 0.14) + up * (0.10 - attack * 0.12) - right * 0.03;
         emit_procedural_tool_boxes(block, origin, t_right, t_up, 1.0, |p, half, tex| {
             append_cube_half(batch, p, t_right, t_up, t_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
         });
     } else if block.is_meat() {
         let sp = attack * 0.65;
-        let m_up = (up * (1.0 - sp * 0.4) + forward * (0.5 + sp) - right * 0.15).normalized();
-        let m_right = (right * 0.95 + up * 0.15).normalized();
-        let m_fwd = m_up.cross(m_right).normalized();
+        let (m_right, m_up, m_fwd) = orthonormal_held_basis(
+            up * (1.0 - sp * 0.4) + forward * (0.5 + sp) - right * 0.15,
+            right * 0.95 + up * 0.15,
+        );
         let origin = hand_pos + forward * (0.08 + attack * 0.10) + up * (0.08 - attack * 0.08);
         emit_meat_boxes(block, origin, m_right, m_up, 1.0, |p, half, tex| {
             append_cube_half(batch, p, m_right, m_up, m_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
         });
     } else if block == BlockId::Feather {
         let sp = attack * 0.55;
-        let f_up = (up * (1.0 - sp * 0.3) + forward * (0.6 + sp) - right * 0.15).normalized();
-        let f_right = (right * 0.95 + up * 0.15).normalized();
-        let f_fwd = f_up.cross(f_right).normalized();
+        let (f_right, f_up, f_fwd) = orthonormal_held_basis(
+            up * (1.0 - sp * 0.3) + forward * (0.6 + sp) - right * 0.15,
+            right * 0.95 + up * 0.15,
+        );
         let origin = hand_pos + forward * (0.10 + attack * 0.10) + up * (0.10 - attack * 0.08);
         emit_feather_boxes(origin, f_right, f_up, 1.0, |p, half, tex| {
             append_cube_half(batch, p, f_right, f_up, f_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);

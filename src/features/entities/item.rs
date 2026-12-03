@@ -147,6 +147,15 @@ impl ArrowEntity {
     }
 }
 
+/// Zwraca prawoskrętną ortonormalną bazę `(right, up, forward)` spełniającą `right × up == forward`.
+#[inline]
+pub fn orthonormal_held_basis(raw_up: Vec3, raw_right: Vec3) -> (Vec3, Vec3, Vec3) {
+    let up = raw_up.normalized();
+    let ortho_right = (raw_right - up * raw_right.dot(up)).normalized();
+    let forward = ortho_right.cross(up).normalized();
+    (ortho_right, up, forward)
+}
+
 /// Emits 3D box parts `(offset, half_extents, texture)` for procedural tools and sticks.
 pub fn emit_procedural_tool_boxes<F>(
     block: BlockId,
@@ -173,7 +182,7 @@ pub fn emit_procedural_tool_boxes<F>(
         | BlockId::IronAxe
         | BlockId::IronShovel
         | BlockId::IronSword
-        | BlockId::IronHoe => TextureId::IronOre,
+        | BlockId::IronHoe => TextureId::IronBlock,
         BlockId::GoldPickaxe
         | BlockId::GoldAxe
         | BlockId::GoldShovel
@@ -327,4 +336,39 @@ where
 {
     emit(pos, [0.025 * scale, 0.20 * scale, 0.025 * scale], TextureId::Torch);
     emit(pos + up * (0.16 * scale), [0.038 * scale, 0.05 * scale, 0.038 * scale], TextureId::Torch);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iron_tools_use_iron_block_texture_not_iron_ore() {
+        let mut textures = Vec::new();
+        emit_procedural_tool_boxes(
+            BlockId::IronPickaxe,
+            Vec3::zero(),
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            1.0,
+            |_, _, tex| textures.push(tex),
+        );
+        assert!(textures.contains(&TextureId::IronBlock));
+        assert!(!textures.contains(&TextureId::IronOre));
+    }
+
+    #[test]
+    fn held_basis_is_orthonormal_and_right_handed() {
+        let (r, u, f) = orthonormal_held_basis(
+            Vec3::new(-0.12, 0.94, -0.34),
+            Vec3::new(-0.38, 0.0, -0.90),
+        );
+        assert!((r.length() - 1.0).abs() < 1e-4);
+        assert!((u.length() - 1.0).abs() < 1e-4);
+        assert!((f.length() - 1.0).abs() < 1e-4);
+        assert!(r.dot(u).abs() < 1e-4);
+        assert!(u.dot(f).abs() < 1e-4);
+        assert!(r.dot(f).abs() < 1e-4);
+        assert!((r.cross(u) - f).length() < 1e-4);
+    }
 }

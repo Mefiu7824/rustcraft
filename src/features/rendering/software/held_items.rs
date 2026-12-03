@@ -4,6 +4,7 @@
 use crate::core::BlockFace;
 use crate::core::math::{Mat4, Vec3};
 use crate::features::blocks::BlockId;
+use crate::features::entities::item::orthonormal_held_basis;
 use crate::features::player::Camera;
 use crate::features::rendering::atlas::TextureId;
 
@@ -36,11 +37,12 @@ impl Renderer {
 
         if block_id.is_none() {
             let arm_pos = hand_pos - right * 0.08 - up * 0.10 + forward * 0.03;
+            let (arm_right, arm_up, arm_fwd) = orthonormal_held_basis(up, right);
             self.draw_cube_3d(
                 arm_pos,
-                right,
-                up,
-                forward,
+                arm_right,
+                arm_up,
+                arm_fwd,
                 [0.085, 0.085, 0.12],
                 TextureId::PlayerSkin,
                 view_proj,
@@ -49,10 +51,10 @@ impl Renderer {
             let block = BlockId::from_u8(id);
             if block == BlockId::Torch {
                 let swing_pitch = attack * 0.45;
-                let torch_up =
-                    (up * (1.0 - swing_pitch * 0.3) + forward * (0.3 + swing_pitch)).normalized();
-                let torch_right = right;
-                let torch_forward = torch_up.cross(torch_right).normalized();
+                let (torch_right, torch_up, torch_forward) = orthonormal_held_basis(
+                    up * (1.0 - swing_pitch * 0.3) + forward * (0.3 + swing_pitch),
+                    right,
+                );
                 let torch_origin = hand_pos + forward * 0.12 + up * 0.10;
                 self.draw_torch_3d(
                     torch_origin,
@@ -64,16 +66,16 @@ impl Renderer {
                 );
             } else if block.is_tool() {
                 let swing_pitch = attack * 0.85;
-                let tool_up = (up * (1.0 - swing_pitch * 0.5)
-                    + forward * (0.85 + swing_pitch)
-                    - right * 0.20)
-                    .normalized();
-                let tool_right = (right * 0.95 + up * 0.15).normalized();
-                let tool_forward = tool_up.cross(tool_right).normalized();
+                let (tool_right, tool_up, tool_forward) = orthonormal_held_basis(
+                    up * (0.94 - swing_pitch * 0.60)
+                        + forward * (0.34 + swing_pitch * 0.85)
+                        - right * 0.12,
+                    forward * 0.90 - right * 0.38,
+                );
                 let tool_origin = hand_pos
-                    + forward * (0.10 + attack * 0.15)
-                    + up * (0.12 - attack * 0.12)
-                    - right * 0.02;
+                    + forward * (0.08 + attack * 0.14)
+                    + up * (0.10 - attack * 0.12)
+                    - right * 0.03;
 
                 self.draw_procedural_tool_3d(
                     block,
@@ -86,12 +88,10 @@ impl Renderer {
                 );
             } else if block.is_meat() {
                 let swing_pitch = attack * 0.65;
-                let meat_up = (up * (1.0 - swing_pitch * 0.4)
-                    + forward * (0.5 + swing_pitch)
-                    - right * 0.15)
-                    .normalized();
-                let meat_right = (right * 0.95 + up * 0.15).normalized();
-                let meat_forward = meat_up.cross(meat_right).normalized();
+                let (meat_right, meat_up, meat_forward) = orthonormal_held_basis(
+                    up * (1.0 - swing_pitch * 0.4) + forward * (0.5 + swing_pitch) - right * 0.15,
+                    right * 0.95 + up * 0.15,
+                );
                 let meat_origin =
                     hand_pos + forward * (0.08 + attack * 0.10) + up * (0.08 - attack * 0.08);
 
@@ -106,12 +106,10 @@ impl Renderer {
                 );
             } else if block == BlockId::Feather {
                 let swing_pitch = attack * 0.55;
-                let feather_up = (up * (1.0 - swing_pitch * 0.3)
-                    + forward * (0.6 + swing_pitch)
-                    - right * 0.15)
-                    .normalized();
-                let feather_right = (right * 0.95 + up * 0.15).normalized();
-                let feather_forward = feather_up.cross(feather_right).normalized();
+                let (feather_right, feather_up, feather_forward) = orthonormal_held_basis(
+                    up * (1.0 - swing_pitch * 0.3) + forward * (0.6 + swing_pitch) - right * 0.15,
+                    right * 0.95 + up * 0.15,
+                );
                 let feather_origin =
                     hand_pos + forward * (0.10 + attack * 0.10) + up * (0.10 - attack * 0.08);
 
