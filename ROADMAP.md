@@ -16,10 +16,10 @@
 
 ## P1 — High (Android Usability, Multiplayer Smoothness & Server Admin)
 
-- [ ] **Android touch controls eat input when dragging over buttons:** While steering/moving on Android, accidentally sliding a finger onto an on-screen button consumes the input until the finger is lifted. *(Fix multi-touch pointer ID isolation and button hit-testing in `src/platform/android/touch*.rs`.)*
-- [ ] **Android audio keeps playing in the background:** Music/soundtrack continues playing after minimizing or switching away from the app on Android. *(Pause/mute audio output on Android `onPause` and resume on `onResume` in `src/platform/android/lifecycle.rs` and audio backend.)*
-- [ ] **Android does not render at native resolution:** The Android build renders below the device's native display resolution instead of matching the native `ANativeWindow` surface dimensions. *(Audit surface sizing and framebuffer scaling in `src/platform/android/` and renderer init.)*
-- [ ] **Android chest lid jumps vertically with the player:** When jumping on Android, the chest top/lid appears to jump along with the player's vertical movement (likely camera/view-matrix or entity transform bug in chest model rendering).
+- [x] **Android touch controls eat input when dragging over buttons:** While steering/moving on Android, accidentally sliding a finger onto an on-screen button consumes the input until the finger is lifted. *(Fix multi-touch pointer ID isolation and button hit-testing in `src/platform/android/touch*.rs`.)*
+- [x] **Android audio keeps playing in the background:** Music/soundtrack continues playing after minimizing or switching away from the app on Android. *(Pause/mute audio output on Android `onPause` and resume on `onResume` in `src/platform/android/lifecycle.rs` and audio backend.)*
+- [x] **Android does not render at native resolution:** The Android build renders below the device's native display resolution instead of matching the native `ANativeWindow` surface dimensions. *(Audit surface sizing and framebuffer scaling in `src/platform/android/` and renderer init.)*
+- [x] **Android chest lid jumps vertically with the player:** When jumping on Android, the chest top/lid appears to jump along with the player's vertical movement (likely camera/view-matrix or entity transform bug in chest model rendering).
 - [ ] **Mobs stutter due to missing network interpolation:** Mobs move choppily because incoming server `MobSnapshot` updates snap positions directly instead of interpolating smoothly between snapshots on the client.
 - [ ] **Missing/undiscoverable OP list file (`ops.txt`) on dedicated server:** Although `OpsStore::load_file("ops.txt", ...)` exists, the server should automatically create a default `ops.txt` (with format comments, e.g. `nickname` or `nickname:4`) on startup if absent and log its path clearly so server admins can easily grant themselves OP.
 
