@@ -1,7 +1,7 @@
 # RustCraft Server Stabilization & Authoritative Replication Plan
 
 > **File Location:** `SERVER_STABILIZATION_PLAN.md` (committed at repository root)  
-> **Overall Status:** `PENDING (Phases 0–7)`  
+> **Overall Status:** `PENDING (Phases 0–8)`  
 > **Target Audience:** AI Worker Agents (follow every instruction literally, one phase at a time)
 
 ---
@@ -9,7 +9,7 @@
 ## Mandatory Rules for Worker Models (READ THIS FIRST)
 
 1. **Read Status First:** At the start of every session, read this entire file, check the **Phase Status Table**, and read the **Progress Log** at the bottom so you know exactly where the previous worker stopped.
-2. **One Phase Per Commit:** Implement **ONE phase at a time** in strict numerical order (`Phase 0` -> `Phase 1` -> ... -> `Phase 7`). NEVER combine two phases into one commit.
+2. **One Phase Per Commit:** Implement **ONE phase at a time** in strict numerical order (`Phase 0` -> `Phase 1` -> `Phase 2A` -> `Phase 2B` -> `Phase 3` -> `Phase 4` -> `Phase 5` -> `Phase 6A` -> `Phase 6B` -> `Phase 7` -> `Phase 8`). NEVER combine two phases into one commit.
 3. **Update This File As You Work:**
    - When starting a phase: change its status in the **Phase Status Table** from `PENDING` to `IN PROGRESS`, and change the active checklist item from `[ ]` to `[~]`.
    - When finishing a checklist item: change `[~]` / `[ ]` to `[x]` immediately.
@@ -29,12 +29,15 @@
 |---|---|---|---|
 | **Phase 0** | Immediate Network Latency, TCP Flush & Tick-Loop I/O Fixes | `PENDING` | — |
 | **Phase 1** | Generic Authoritative Replication Helper (`src/features/server/replication.rs`) | `PENDING` | — |
-| **Phase 2** | Unify Server Authority, Slim `client_io.rs` & Align SP/MP Paths | `PENDING` | — |
+| **Phase 2A** | Move `movement_auth` & Packet Dispatch into `ServerCore`, Slim `client_io.rs` (<= 350 LOC) | `PENDING` | — |
+| **Phase 2B** | Align `LocalServerSession` (20 Hz) & Unify Client `apply_server_packet` | `PENDING` | — |
 | **Phase 3** | Protocol v8 (Sequence/Revision IDs, Block Meta, Remove Legacy Split-Authority Packets) | `PENDING` | — |
 | **Phase 4** | Fix Movement Validation, Crouch AABB, Gravity/Knockback & Teleport Ack Loop | `PENDING` | — |
 | **Phase 5** | Fix All 6 Chest & Container Item-Loss Root Causes + Persistence | `PENDING` | — |
-| **Phase 6** | Authoritative Fluid Levels (Chunk Storage, Wire, Persistence, Mesher & Simulation) | `PENDING` | — |
+| **Phase 6A** | Chunk `fluid_meta` Storage, Wire/Disk Sync & Mesher Support | `PENDING` | — |
+| **Phase 6B** | Authoritative Scheduled Fluid Simulation (`src/features/server/sim_fluids.rs`) | `PENDING` | — |
 | **Phase 7** | Client Cleanup, Full Regression Suite & Cross-Target Verification | `PENDING` | — |
+| **Phase 8** | Offload Chunk Disk Load & `flate2` Compression to Background Workers (Tick-Thread Hardening) | `PENDING` | — |
 
 ---
 
@@ -416,46 +419,38 @@ cargo test --bin rustcraft-server
 
 ---
 
-### Phase 2: Unify Server Authority, Slim `client_io.rs` & Align SP/MP Paths
+### Phase 2A: Move `movement_auth` & Packet Dispatch into `ServerCore`, Slim `client_io.rs` (<= 350 LOC)
 
-**Goal:** Move all game logic out of `src/features/net/server/client_io.rs` (from 1,615 LOC down to <= 350 LOC) into `ServerCore`, eliminate shadowed player state in `ConnectedClient`, and make Singleplayer (`LocalServerSession`) and Multiplayer execute the exact same `ServerCore` packet handler, join sync, 20 Hz tick cadence, and client packet applicator.
+**Goal:** Move all game logic out of `src/features/net/server/client_io.rs` (from 1,615 LOC down to <= 350 LOC) into `ServerCore`, and eliminate shadowed player state in `ConnectedClient`.
 
 **Files to Create / Modify:**
 - **Create:** `src/features/server/movement_auth.rs` (150–350 LOC)
 - **Create:** `src/features/server/packet_dispatch.rs` (150–350 LOC) — if `core.rs` would exceed 400 LOC
-- **Modify:** `src/features/server/mod.rs`, `src/features/server/core.rs`, `src/features/server/local_session.rs`, `src/features/net/server/client_io.rs`, `src/features/net/server/config.rs`, `src/features/net/server/runner.rs`, `src/features/net/server/dispatch.rs`, `src/app/gameplay/net_sync.rs`, `src/app/session_bridge.rs`, `AGENTS.md`
+- **Modify:** `src/features/server/mod.rs`, `src/features/server/core.rs`, `src/features/net/server/client_io.rs`, `src/features/net/server/config.rs`, `src/features/net/server/runner.rs`, `src/features/net/server/dispatch.rs`, `AGENTS.md`
 
 **Checklist:**
-- [ ] **2.1 Move movement validation & portal crossing into `src/features/server/movement_auth.rs`:**
+- [ ] **2A.1 Move movement validation & portal crossing into `src/features/server/movement_auth.rs`:**
   - Move `validate_player_move`, `find_portal_translation`, and `correct_movement` from `client_io.rs:905-1187` into `src/features/server/movement_auth.rs` operating on `ServerPlayer` (NOT `ConnectedClient`).
-  - Move `last_move_ms` / `horizontal_move_budget` / `vertical_move_budget` / `last_safe_pos` / `airborne_secs` / `airborne_start_y` onto `ServerPlayer` using `f32`/`f64` tick-accumulated or monotonic timestamps (remember: **NO `std::time::Instant` assumptions that violate WASM if `ServerCore` runs on WASM** — pass `dt` or use `core.sim_time: f64`!).
+  - Move `last_move_sim_time` / `horizontal_move_budget` / `vertical_move_budget` / `last_safe_pos` / `airborne_secs` / `airborne_start_y` onto `ServerPlayer` using `f32`/`f64` tick-accumulated simulation time (`core.sim_time`).
   - **CRITICAL WASM RULE:** `std::time::Instant::now()` panics on `wasm32-unknown-unknown`! Track server simulation time as `core.sim_time: f64` incremented by `dt as f64` inside `ServerCore::tick(dt)`. Never use `std::time::Instant` inside `src/features/server/`.
-- [ ] **2.2 Create `ServerCore::on_player_join(...)` and `ServerCore::handle_client_packet(player_id, ClientPacket)`:**
+- [ ] **2A.2 Create `ServerCore::on_player_join(...)` and `ServerCore::handle_client_packet(player_id, ClientPacket)`:**
   - Move dead-player bed-respawn validation (`client_io.rs:220-250`), `/auth` handling (`client_io.rs:500-557`), `SpawnMob` held-block lookup (reading `player.held_block()`, NOT `client.player_data`!), PvP gating (`client_io.rs:600-619`), and initial 13-packet join sync (`client_io.rs:318-395`) into `ServerCore`.
-  - Use the exact same `on_player_join` + `handle_client_packet` from BOTH `client_io.rs` (TCP) and `LocalServerSession` (SP).
-- [ ] **2.3 Remove shadowed fields from `ConnectedClient` (`config.rs`, `client_io.rs`, `dispatch.rs`):**
+- [ ] **2A.3 Remove shadowed fields from `ConnectedClient` (`config.rs`, `client_io.rs`, `dispatch.rs`):**
   - Remove duplicated `x, y, z, yaw, pitch, is_sneaking, is_sprinting, dimension, last_safe_pos, airborne_since, horizontal_move_budget, vertical_move_budget` from `ConnectedClient`.
   - Keep `ConnectedClient` strictly as a transport struct: `id`, `addr`, `stream`, `rx_buffer`, `tx_buffer`, `authenticated`, `nickname`, `ping_ms`, `rate_limiter`, `handshake_started_at`.
   - Read player positions/data for `PlayerPositions`, `PlayerList`, and `save_player_data` directly from `core.players`.
-- [ ] **2.4 Fix `client_io.rs` file size (<= 350 LOC) and queue discipline:**
+- [ ] **2A.4 Slim `client_io.rs` to <= 350 LOC and enforce queue discipline:**
   - After moving game logic to `ServerCore`, `client_io.rs` must only handle TCP framing, HTTP health check, rate limiting, handshake auth validation, and forwarding `ClientPacket` to `core.handle_client_packet`.
   - Never call `client.send_packet(...)` directly for gameplay packets that bypass `core.outgoing` (only `LoginDisconnect` / `Pong` / pre-auth errors may send directly before a player enters `ServerCore`).
-- [ ] **2.5 Align `LocalServerSession` (`local_session.rs`) with TCP server:**
-  - Add a fixed `0.05` s tick accumulator (`tick_accum: f32`) inside `LocalServerSession::tick(dt)` (cap `dt <= 0.25`, step `while tick_accum >= 0.05 { self.core.tick(0.05); tick_accum -= 0.05; }`) so SP and MP run at the exact same 20 TPS simulation cadence!
-  - Route `LocalServerSession::send_*` methods through `self.core.handle_client_packet(self.local_player_id, ...)` instead of bypassing validation.
-  - Ensure `LocalServerSession` marks `is_local = true` so SP skips TCP-only `/auth` password checks while still exercising unified `ServerCore` logic.
-- [ ] **2.6 Unify client `apply_server_packet` (`net_sync.rs` + `session_bridge.rs`):**
-  - Merge the 285-line `match` in `net_sync.rs:80-366` and the 218-line duplicate `match` in `session_bridge.rs:125-343` into ONE shared method `RustCraftApp::apply_server_packet(&mut self, pkt: ServerPacket, out: &mut NetSyncOut)` (or `apply_network_event`).
-  - Ensure `out.request_release_mouse = true` on death works in BOTH SP and MP (fixing the missing line in `session_bridge.rs:234-240`).
-- [ ] **2.7 Update `AGENTS.md`:** Add `movement_auth.rs` (and `packet_dispatch.rs` if created) and note the slimmed `client_io.rs`.
+- [ ] **2A.5 Update `AGENTS.md`:** Add `movement_auth.rs` (and `packet_dispatch.rs` if created) and note the slimmed `client_io.rs`.
 
 **Pitfalls to Avoid:**
 - **WASM build breakage:** Do NOT put `std::time::Instant` in `src/features/server/movement_auth.rs`! Run the WASM `cargo check` command in this phase to verify.
 - **Line count limit:** Check `wc -l src/features/net/server/client_io.rs` and `src/features/server/movement_auth.rs` — every file must be <= 400 LOC (aim for 150–350 LOC).
 
 **Tests to Add:**
-- `local_session_and_tcp_produce_identical_join_packets`: Verify `LocalServerSession::from_world` emits `PlayerVitalsSync` and `PlayerPermissions` just like TCP join.
 - `spawn_mob_uses_server_inventory_not_stale_player_data`: Verify `ServerCore::handle_client_packet` checks `ServerPlayer.held_block()`.
+- `server_core_on_player_join_emits_full_initial_sync`: Verify `on_player_join` emits `PlayerVitalsSync`, `PlayerPermissions`, `InventorySync`, and world snapshots.
 
 **Verification Commands:**
 ```bash
@@ -465,7 +460,45 @@ cargo test --bin rustcraft-server
 cargo check --target wasm32-unknown-unknown --lib
 ```
 
-**Commit Message:** `refactor(server): unify ServerCore packet dispatch, move movement_auth out of client_io, align SP/MP`
+**Commit Message:** `refactor(server): move movement_auth and packet dispatch into ServerCore, slim client_io`
+
+---
+
+### Phase 2B: Align `LocalServerSession` (20 Hz) & Unify Client `apply_server_packet`
+
+**Goal:** Make Singleplayer (`LocalServerSession`) execute the exact same `ServerCore::on_player_join`, `ServerCore::handle_client_packet`, 20 Hz tick cadence, and unified client packet applicator as Multiplayer.
+
+**Files to Modify:**
+- `src/features/server/local_session.rs`
+- `src/app/gameplay/net_sync.rs`
+- `src/app/session_bridge.rs`
+
+**Checklist:**
+- [ ] **2B.1 Align `LocalServerSession` (`local_session.rs`) with TCP server:**
+  - Add a fixed `0.05` s tick accumulator (`tick_accum: f32`) inside `LocalServerSession::tick(dt)` (cap `dt <= 0.25`, step `while tick_accum >= 0.05 { self.core.tick(0.05); tick_accum -= 0.05; }`) so SP and MP run at the exact same 20 TPS simulation cadence!
+  - Route `LocalServerSession::from_world` initial sync through `core.on_player_join` and route `LocalServerSession::send_*` methods through `self.core.handle_client_packet(self.local_player_id, ...)` instead of bypassing validation.
+  - Ensure `LocalServerSession` marks `is_local = true` so SP skips TCP-only `/auth` password checks while still exercising unified `ServerCore` logic.
+- [ ] **2B.2 Unify client `apply_server_packet` (`net_sync.rs` + `session_bridge.rs`):**
+  - Merge the 285-line `match` in `net_sync.rs:80-366` and the 218-line duplicate `match` in `session_bridge.rs:125-343` into ONE shared method `RustCraftApp::apply_server_packet(&mut self, pkt: ServerPacket, out: &mut NetSyncOut)` (or `apply_network_event`).
+  - Ensure `out.request_release_mouse = true` on death works in BOTH SP and MP (fixing the missing line in `session_bridge.rs:234-240`).
+
+**Pitfalls to Avoid:**
+- Do NOT break SP pause behavior (`GameState::Paused` still skips calling `local_session.tick(dt)` when no remote LAN players are connected).
+- Do NOT let `tick_accum` spiral if `dt` is huge after a pause/minimize — always clamp `dt = dt.min(0.25)`.
+
+**Tests to Add:**
+- `local_session_and_tcp_produce_identical_join_packets`: Verify `LocalServerSession::from_world` emits `PlayerVitalsSync` and `PlayerPermissions` just like TCP join.
+- `local_session_steps_at_fixed_20hz_cadence`: Verify `tick(0.12)` runs 2 fixed `0.05` s ticks and keeps `0.02` s remainder.
+
+**Verification Commands:**
+```bash
+cargo check --all-targets
+cargo test --lib
+cargo test --bin rustcraft-server
+cargo check --target wasm32-unknown-unknown --lib
+```
+
+**Commit Message:** `refactor(session): align LocalServerSession at 20Hz and unify client apply_server_packet`
 
 ---
 
@@ -656,57 +689,38 @@ cargo test --bin rustcraft-server
 
 ---
 
-### Phase 6: Authoritative Fluid Levels (Chunk Storage, Wire, Persistence, Mesher & Simulation)
+### Phase 6A: Chunk `fluid_meta` Storage, Wire/Disk Sync & Mesher Support
 
-**Goal:** Make fluid levels (`1..=8` + falling bit) first-class authoritative chunk data stored on `ServerCore`, transmitted over wire and `LocalChunkArc`, persisted to disk, rendered by the mesher, and simulated with proper Minecraft-style spreading and draining.
+**Goal:** Store fluid levels (`1..=8` + falling bit) directly on `Chunk`, transmit them over network/local `Arc` and disk persistence, and switch the client mesher to read `Chunk.fluid_meta` instead of forcing level `8`.
 
-**Files to Create / Modify:**
-- **Create:** `src/features/server/sim_fluids.rs` (150–350 LOC)
-- **Modify:** `src/features/world/chunk.rs`, `src/features/world/blocks_access.rs`, `src/features/world/streaming.rs`, `src/features/world/dimension.rs`, `src/features/world/world_state.rs`, `src/features/meshing/types.rs`, `src/features/meshing/cache.rs`, `src/features/meshing/emit.rs`, `src/features/meshing/culling.rs`, `src/features/server/mod.rs`, `src/features/server/core.rs`, `src/features/server/world_store.rs`, `src/features/server/persistence.rs`, `src/features/server/chunk_stream.rs`, `src/features/server/local_session.rs`, `src/features/server/replication.rs`, `src/features/server/simulation.rs`, `src/features/server/sim_blocks.rs`, `src/features/server/sim_interact.rs`, `src/app/gameplay/net_sync.rs`, `src/app/session_bridge.rs`, `AGENTS.md`
+**Files to Modify:**
+- `src/features/world/chunk.rs`, `src/features/world/blocks_access.rs`, `src/features/world/streaming.rs`, `src/features/world/dimension.rs`, `src/features/world/world_state.rs`
+- `src/features/meshing/types.rs`, `src/features/meshing/cache.rs`, `src/features/meshing/emit.rs`, `src/features/meshing/culling.rs`
+- `src/features/server/core.rs`, `src/features/server/world_store.rs`, `src/features/server/persistence.rs`, `src/features/server/chunk_stream.rs`, `src/features/server/local_session.rs`, `src/features/server/replication.rs`
+- `src/app/gameplay/net_sync.rs`, `src/app/session_bridge.rs`
 
 **Checklist:**
-- [ ] **6.1 Store `fluid_meta` on `Chunk` (`src/features/world/chunk.rs`):**
+- [ ] **6A.1 Store `fluid_meta` on `Chunk` (`src/features/world/chunk.rs`):**
   - Add `pub fluid_meta: Option<Arc<Vec<u8>>>` to `Chunk` (`16 * 64 * 16 = 16,384` bytes ONLY when a chunk contains non-source/flowing fluid! Keeping it `Option` avoids wasting RAM for all dry/source-only chunks on PS Vita's 180 MB heap).
   - Define exact bit encoding in `chunk.rs`:
     - `0`: default / source block (`level = 8`, `falling = false`)
     - Non-zero: `(level & 0x0F) | (if falling { 0x10 } else { 0 })` where `level` is `1..=8`.
   - Provide helper functions on `Chunk`: `get_fluid_meta(&self, lx, y, lz) -> u8`, `fluid_level_at(&self, lx, y, lz) -> u8` (returns `8` when `meta == 0`), `is_falling_fluid_at(&self, lx, y, lz) -> bool`, `set_fluid_meta(&mut self, lx, y, lz, meta: u8)` (using `Arc::make_mut` and lazily allocating `vec![0u8; CHUNK_VOLUME]` only when `meta != 0`).
-- [ ] **6.2 Wire & Persistence Serialization (`chunk.rs`, `persistence.rs`, `chunk_stream.rs`, `local_session.rs`):**
-  - Update `encode_chunk_payload` / `decode_chunk_payload` (`chunk.rs`) to include `has_fluid_meta: u8` + optional `16,384` bytes inside the `flate2`-compressed chunk payload. Keep `decode_chunk_payload` backward-compatible with payloads without `fluid_meta` if needed, or bump `RCCHK1` -> `RCCHK2` in `persistence.rs` while keeping `RCCHK1` fallback reader!
+- [ ] **6A.2 Wire & Persistence Serialization (`chunk.rs`, `persistence.rs`, `chunk_stream.rs`, `local_session.rs`):**
+  - Update `encode_chunk_payload` / `decode_chunk_payload` (`chunk.rs`) to include `has_fluid_meta: u8` + optional `16,384` bytes inside the `flate2`-compressed chunk payload. Keep `decode_chunk_payload` backward-compatible with payloads without `fluid_meta`, and bump `RCCHK1` -> `RCCHK2` in `persistence.rs` while keeping the `RCCHK1` fallback reader!
   - Update `ServerOutgoing::LocalChunkArc` (`core.rs`) and `LocalSessionEvent::ChunkArc` (`local_session.rs`) to carry `fluid_meta: Option<Arc<Vec<u8>>>`.
   - Update `ServerPacket::BlockChange` (`meta: u8`), `ReplicationHub::mark_block`, and `World::set_network_block_in_dimension` / `set_network_block_with_meta` (`blocks_access.rs`) so client writes the exact received `meta` instead of forcing level `8`!
-- [ ] **6.3 Switch Client Mesher & World Access off Legacy HashMaps:**
-  - Update `World::get_fluid_level` / `ChunkNeighborCache::fluid_level_at` (`meshing/cache.rs`) and `emit.rs` / `culling.rs` to read directly from `Chunk.fluid_meta` (no more copying a giant `fluid_levels` `HashMap` on every mesh job!).
+- [ ] **6A.3 Switch Client Mesher & World Access to `Chunk.fluid_meta`:**
+  - Update `World::get_fluid_level` / `ChunkNeighborCache::fluid_level_at` (`meshing/cache.rs`) and `emit.rs` / `culling.rs` to read directly from `Chunk.fluid_meta` (or keep `fluid_levels` fallback ONLY until Phase 6B deletes it).
   - Render falling fluid (`is_falling == true`) at full vertical height (`1.0`) unless the block above is air and it's a top surface, matching standard voxel fluid visuals.
-  - Remove `fluid_levels: HashMap<...>` from `World`, `DimensionState`, and `ServerSimulation` once everything reads/writes `Chunk.fluid_meta`.
-- [ ] **6.4 Rewrite Server Fluid Simulation in `src/features/server/sim_fluids.rs`:**
-  - Remove `tick_fluids_around` from `sim_blocks.rs` and `fluid_levels` HashMap.
-  - Use a **scheduled tick queue** (`VecDeque<(u64, DimensionId, IVec3)>` or `HashSet<(DimensionId, IVec3)>` bucketed by `sim_tick`: water updates every 5 server ticks = 0.25 s, lava every 15 ticks Overworld / 5 ticks Rether).
-  - Enqueue `(dim, pos)` and its 6 neighbors whenever ANY block changes (`set_block`, explosions, sand fall, piston/door/command, chunk initial fluid scan on first load if needed).
-  - **Exact Spread & Drain Rules:**
-    1. **Source (`level == 8 && !falling`):** Never decays. Can spread downward as `(level = 8, falling = true)` and horizontally (`level = 7` for water, `level = 6` for lava in Overworld / `7` in Rether — or decay step `1` for water -> 7 blocks, decay step `2` for Overworld lava -> 3 blocks, decay step `1` for Rether lava -> 7 blocks).
-    2. **Flowing (`level < 8` or `falling`):** Each tick, recompute target level from neighbors:
-       - If block above is the same fluid: `target = 8` with `falling = true`.
-       - Else `max_neighbor = max(neighbor_level_if_same_fluid_and_not_falling_or_8)`; `target = max_neighbor - decay_step` (where `decay_step = 1` for water, `2` for Overworld lava, `1` for Rether lava).
-       - **2-source infinite water rule:** If water is non-source, has >= 2 horizontally adjacent water **sources** (`level == 8 && !falling`), AND the block below is solid or a water source, promote it to source (`level = 8, falling = false`).
-       - If `target <= 0`: replace with `BlockId::Air` (`meta = 0`), enqueue 6 neighbors, mark block dirty!
-       - Else if `(target, falling) != current`: update block/meta, enqueue 6 neighbors, mark block dirty!
-    3. **Downward priority:** If fluid can flow into `Air` (or weaker same-fluid) directly below, spread downward first; do NOT spread horizontally unless blocked below or already a source (prevents waterfall flood blobs).
-    4. **Upgrade weaker cells:** Spread into `Air` OR existing same-fluid cells whose current level `< target_level` (fixes weaker stream winning).
-    5. **Lava + Water interaction:** Keep/implement Cobblestone / Obsidian / Stone conversion when lava touches water.
-- [ ] **6.5 Update `AGENTS.md`:** Add `src/features/server/sim_fluids.rs` to Section 5.
 
 **Pitfalls to Avoid:**
 - **PS Vita 180 MB RAM:** `fluid_meta` MUST be `Option<Arc<Vec<u8>>>` and stay `None` when all blocks in the chunk are `meta == 0`. Never eagerly allocate `16 KB` for every air/stone chunk!
-- Keep `src/features/server/sim_fluids.rs` <= 350 LOC and `sim_blocks.rs` <= 350 LOC.
-- Always cap scheduled fluid updates per tick (e.g., max `512` fluid updates per tick) so massive oceans cannot stall the 50 ms server tick.
+- **Old worlds on disk:** Make sure `RCCHK1` chunk files still load cleanly without errors.
 
 **Tests to Add:**
-- `water_spreads_seven_blocks_with_decreasing_levels`
-- `lava_spreads_three_blocks_in_overworld_and_seven_in_rether`
-- `removing_water_source_drains_horizontal_and_falling_columns_completely`
-- `two_adjacent_water_sources_form_infinite_source_over_solid_block`
 - `fluid_levels_survive_chunk_serialization_and_disk_persistence`
+- `network_block_change_applies_fluid_meta_instead_of_forcing_source_level`
 
 **Verification Commands:**
 ```bash
@@ -717,7 +731,55 @@ VITASDK=/usr/local/vitasdk RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C target-cpu=cortex-a9"
   cargo check --target armv7-sony-vita-newlibeabihf -Z build-std=std,panic_abort --bin rustcraft
 ```
 
-**Commit Message:** `fix(fluids): store authoritative fluid_meta in chunks, sync over network/disk, rewrite level-aware sim`
+**Commit Message:** `feat(world): add Chunk.fluid_meta storage, wire/disk sync, and mesher level rendering`
+
+---
+
+### Phase 6B: Authoritative Scheduled Fluid Simulation (`src/features/server/sim_fluids.rs`)
+
+**Goal:** Replace the broken ±8 player-radius fluid scan and legacy `fluid_levels` HashMaps with a scheduled tick queue implementing proper decay, falling-column draining, upgrades, and 2-source water merging.
+
+**Files to Create / Modify:**
+- **Create:** `src/features/server/sim_fluids.rs` (150–350 LOC)
+- **Modify:** `src/features/server/mod.rs`, `src/features/server/simulation.rs`, `src/features/server/sim_blocks.rs`, `src/features/server/sim_interact.rs`, `src/features/server/world_store.rs`, `src/features/world/dimension.rs`, `src/features/world/world_state.rs`, `src/features/world/blocks_access.rs`, `src/features/meshing/types.rs`, `src/features/meshing/cache.rs`, `AGENTS.md`
+
+**Checklist:**
+- [ ] **6B.1 Rewrite Server Fluid Simulation in `src/features/server/sim_fluids.rs`:**
+  - Remove `tick_fluids_around` from `sim_blocks.rs` and delete `fluid_levels: HashMap<...>` from `ServerSimulation`, `World`, and `DimensionState`.
+  - Use a **scheduled tick queue** (`VecDeque<(u64, DimensionId, IVec3)>` + dedup `HashSet<(u64, DimensionId, IVec3)>` bucketed by server tick: water updates every 5 server ticks = 0.25 s, lava every 15 ticks Overworld / 5 ticks Rether).
+  - Enqueue `(dim, pos)` and its 6 neighbors whenever ANY block changes (`set_block`, explosions, sand fall, door/command).
+  - **Exact Spread & Drain Rules:**
+    1. **Source (`level == 8 && !falling`):** Never decays. Can spread downward as `(level = 8, falling = true)` and horizontally (`decay_step = 1` for water -> 7 blocks; `decay_step = 2` for Overworld lava -> 3 blocks; `decay_step = 1` for Rether lava -> 7 blocks).
+    2. **Flowing (`level < 8` or `falling`):** Each tick, recompute target level from neighbors:
+       - If block above is the same fluid: `target = 8` with `falling = true`.
+       - Else `max_neighbor = max(neighbor_level_if_same_fluid_and_not_falling_or_8)`; `target = max_neighbor - decay_step`.
+       - **2-source infinite water rule:** If water is non-source, has >= 2 horizontally adjacent water **sources** (`level == 8 && !falling`), AND the block below is solid or a water source, promote it to source (`level = 8, falling = false`).
+       - If `target <= 0`: replace with `BlockId::Air` (`meta = 0`), enqueue 6 neighbors, mark block dirty!
+       - Else if `(target, falling) != current`: update block/meta, enqueue 6 neighbors, mark block dirty!
+    3. **Downward priority:** If fluid can flow into `Air` (or weaker same-fluid) directly below, spread downward first; do NOT spread horizontally unless blocked below or already a source (prevents waterfall flood blobs).
+    4. **Upgrade weaker cells:** Spread into `Air` OR existing same-fluid cells whose current level `< target_level` (fixes weaker stream winning).
+    5. **Lava + Water interaction:** Keep/implement Cobblestone / Obsidian / Stone conversion when lava touches water.
+  - Cap fluid updates per tick at **512** (re-queue remaining entries for the next tick) so oceans cannot stall the 50 ms tick loop.
+- [ ] **6B.2 Update `AGENTS.md`:** Add `src/features/server/sim_fluids.rs` to Section 5.
+
+**Pitfalls to Avoid:**
+- Keep `src/features/server/sim_fluids.rs` <= 350 LOC and `sim_blocks.rs` <= 350 LOC.
+- Do NOT forget to enqueue neighbors when a solid block next to water/lava is broken by mining or explosions!
+
+**Tests to Add:**
+- `water_spreads_seven_blocks_with_decreasing_levels`
+- `lava_spreads_three_blocks_in_overworld_and_seven_in_rether`
+- `removing_water_source_drains_horizontal_and_falling_columns_completely`
+- `two_adjacent_water_sources_form_infinite_source_over_solid_block`
+
+**Verification Commands:**
+```bash
+cargo check --all-targets
+cargo test --lib
+cargo test --bin rustcraft-server
+```
+
+**Commit Message:** `fix(fluids): implement scheduled level-aware fluid simulation and remove legacy fluid maps`
 
 ---
 
@@ -756,9 +818,54 @@ VITASDK=/usr/local/vitasdk RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C target-cpu=cortex-a9"
   cargo check --target wasm32-unknown-unknown --lib
   cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation
   ```
-- [ ] **7.6 Mark `Overall Status` at the top of this file as `DONE (Phases 0–7 complete)`.**
 
 **Commit Message:** `chore(server): remove remaining client split-authority hacks and complete stabilization verification`
+
+---
+
+### Phase 8: Offload Chunk Disk Load & `flate2` Compression to Background Workers (Tick-Thread Hardening)
+
+**Goal:** Eliminate tick-thread MSPT spikes when multiple players explore simultaneously on a dedicated server by moving synchronous `persistence.load_chunk`, `flate2` chunk compression, and dirty-chunk saving off the 50 ms main tick loop.
+
+**Files to Modify:**
+- `src/features/server/world_store.rs`
+- `src/features/server/chunk_stream.rs`
+- `src/features/server/persistence.rs`
+- `src/features/server/core.rs`
+
+**Checklist:**
+- [ ] **8.1 Move `persistence.load_chunk` into the existing worker pool (`world_store.rs`):**
+  - When `crate::platform::traits::capabilities().supports_threads` is `true`, let the chunk worker threads call `persistence.load_chunk(dim, cx, cz)` first and fall back to `Chunk::generate` if not found on disk — never run synchronous `std::fs::read` + zlib inflate inside `request_chunk` on the tick thread!
+  - Keep the synchronous fallback path when `supports_threads == false` (WASM).
+- [ ] **8.2 Pre-compress `ChunkData` payloads (`flate2`) off the tick thread (`world_store.rs`, `chunk_stream.rs`):**
+  - Pre-compress chunk payloads on the worker thread (or via an async compression channel) into `ServerChunk.compressed_cache: Option<Arc<Vec<u8>>>`.
+  - Invalidate `compressed_cache = None` whenever `set_block` or `set_fluid_meta` modifies the chunk; re-compress lazily on a worker thread so `tick_chunk_streaming` never blocks on zlib deflate for 12 chunks/player/tick.
+- [ ] **8.3 Prevent autosave MSPT stalls (`persistence.rs`, `world_store.rs`):**
+  - Clone dirty chunk payloads (`blocks`, `biomes`, `fluid_meta`) quickly on the tick thread (zero-copy `Arc::clone`!) and write/compress them to disk on a background save worker (or cap synchronous saves per tick if single-threaded).
+- [ ] **8.4 Mark `Overall Status` at the top of this file as `DONE (Phases 0–8 complete)`.**
+
+**Pitfalls to Avoid:**
+- **NEVER put `#[cfg(...)]` in `src/features/server/`** — use `crate::platform::traits::capabilities().supports_threads`.
+- Ensure server shutdown (`stop` / `Drop`) joins/flushes the background save worker so no dirty chunks are lost on exit!
+
+**Tests to Add:**
+- `chunk_load_and_compress_populates_cache_and_invalidates_on_edit` (in `world_store.rs`)
+- `server_shutdown_flushes_pending_dirty_chunk_saves`
+
+**Verification Commands:**
+```bash
+cargo check --all-targets
+cargo test --lib
+cargo test --bin rustcraft-server
+cargo check --target x86_64-pc-windows-gnu --all-targets
+VITASDK=/usr/local/vitasdk RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C target-cpu=cortex-a9" \
+  cargo check --target armv7-sony-vita-newlibeabihf -Z build-std=std,panic_abort --bin rustcraft
+cargo check --target aarch64-linux-android --lib
+cargo check --target wasm32-unknown-unknown --lib
+cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation
+```
+
+**Commit Message:** `perf(server): offload chunk disk I/O and flate2 compression to background workers`
 
 ---
 
