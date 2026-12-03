@@ -21,6 +21,7 @@ mod tests;
 use crate::core::math::IVec3;
 use crate::core::profiler::FrameProfiler;
 use crate::gameplay::mob::Mob;
+use crate::features::player::DeathCause;
 use crate::platform::capabilities;
 use crate::world::block::BlockId;
 
@@ -36,6 +37,14 @@ pub(super) fn block_intersects_live_mob(place_pos: IVec3, mobs: &[Mob]) -> bool 
 }
 
 impl RustCraftApp {
+    pub(crate) fn take_player_damage(&mut self, amount: f32, cause: DeathCause) -> bool {
+        let took_damage = self.player.take_damage(amount);
+        if took_damage {
+            self.death_cause = cause;
+        }
+        took_damage
+    }
+
     pub(crate) fn update_and_render_playing(
         &mut self,
         dt: f32,

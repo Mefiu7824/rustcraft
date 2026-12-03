@@ -79,7 +79,11 @@ impl ServerCore {
     }
 }
 
-pub(super) fn handle_player_death(core: &mut ServerCore, player_id: u32) -> bool {
+pub(super) fn handle_player_death(
+    core: &mut ServerCore,
+    player_id: u32,
+    cause: crate::features::player::DeathCause,
+) -> bool {
     let (dim, nickname) = {
         let Some(p) = core.players.get_mut(&player_id) else {
             return false;
@@ -98,7 +102,7 @@ pub(super) fn handle_player_death(core: &mut ServerCore, player_id: u32) -> bool
     }));
     core.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
         sender: "Server".to_string(),
-        text: format!("{nickname} died"),
+        text: cause.death_message(&nickname),
         is_system: true,
     }));
     true
@@ -227,8 +231,14 @@ mod tests {
         assert!(core.handle_player_respawn(1).is_none());
 
         // Death transitions once and ignores duplicates.
-        assert!(core.handle_player_death(1));
-        assert!(!core.handle_player_death(1));
+        assert!(core.handle_player_death(
+            1,
+            crate::features::player::DeathCause::Fall,
+        ));
+        assert!(!core.handle_player_death(
+            1,
+            crate::features::player::DeathCause::Unknown,
+        ));
         assert!(core.is_player_dead(1));
         let out = core.drain_outgoing();
         assert_eq!(out.len(), 2);
@@ -239,6 +249,11 @@ mod tests {
                 is_dead: true,
                 dimension: 1
             })
+        ));
+        assert!(matches!(
+            &out[1],
+            ServerOutgoing::Broadcast(ServerPacket::ChatMessage { text, .. })
+                if text == "Alice died from fall damage"
         ));
 
         // Dead player cannot modify blocks or ignite portals.
@@ -268,7 +283,10 @@ mod tests {
         // Breaking the bed causes next respawn to fall back to config.spawn_pos.
         core.world
             .set_block(DimensionId::Overworld, IVec3::new(12, 42, 12), BlockId::Air);
-        assert!(core.handle_player_death(1));
+        assert!(core.handle_player_death(
+            1,
+            crate::features::player::DeathCause::Unknown,
+        ));
         let respawn2 = core.handle_player_respawn(1).unwrap();
         assert_eq!(respawn2, (8.5, 50.0, 8.5, 0));
         assert_eq!(core.players.get(&1).unwrap().spawn_point, None);

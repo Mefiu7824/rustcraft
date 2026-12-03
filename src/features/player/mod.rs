@@ -3,6 +3,7 @@
 
 pub mod achievements;
 pub mod camera;
+pub mod death_cause;
 pub mod inventory;
 pub mod quests;
 pub mod recipes;
@@ -14,6 +15,7 @@ mod tests_state;
 
 pub use achievements::{AchievementId, AchievementProgress};
 pub use camera::Camera;
+pub use death_cause::DeathCause;
 pub use inventory::{Inventory, ItemStack};
 pub use quests::{
     quests_in_category, QuestCategory, QuestDef, QuestObjective, QuestProgress, QUESTS,

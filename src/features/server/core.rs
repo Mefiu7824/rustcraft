@@ -308,8 +308,12 @@ impl ServerCore {
         portal_sync_entries(&self.portals)
     }
 
-    pub fn handle_player_death(&mut self, id: u32) -> bool {
-        handle_player_death(self, id)
+    pub fn handle_player_death(
+        &mut self,
+        id: u32,
+        cause: crate::features::player::DeathCause,
+    ) -> bool {
+        handle_player_death(self, id, cause)
     }
     pub fn handle_player_respawn(&mut self, id: u32) -> Option<(f32, f32, f32, u8)> {
         handle_player_respawn(self, id)

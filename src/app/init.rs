@@ -14,7 +14,7 @@ use crate::features::modding::ModManager;
 use crate::features::net::LanDiscoveryClient;
 use crate::features::physics::{STANDING_EYE_OFFSET, STANDING_HEIGHT};
 use crate::features::player::{
-    AchievementProgress, Camera, GameMode, Player, QuestProgress, RecipeBook,
+    AchievementProgress, Camera, DeathCause, GameMode, Player, QuestProgress, RecipeBook,
 };
 use crate::features::rendering::software::Renderer;
 use crate::features::ui::chat::ChatState;
@@ -192,6 +192,7 @@ impl RustCraftApp {
             particles: ParticleSystem::new(),
             mob_manager: MobManager::new(),
             player,
+            death_cause: DeathCause::Unknown,
             items: Vec::new(),
             arrows: Vec::new(),
             fishing_bobber: None,

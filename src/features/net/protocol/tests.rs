@@ -52,7 +52,9 @@ fn test_client_packets_roundtrip() {
         y: 64.0,
         z: -7.25,
     });
-    assert_client_roundtrip(ClientPacket::PlayerDeath);
+    assert_client_roundtrip(ClientPacket::PlayerDeath {
+        cause: crate::features::player::DeathCause::Fall,
+    });
     assert_client_roundtrip(ClientPacket::Pong { seq: 42 });
     assert_client_roundtrip(ClientPacket::PlayerData {
         data: PlayerData {

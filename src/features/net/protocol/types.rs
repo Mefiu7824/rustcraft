@@ -1,8 +1,9 @@
-//! Definicje typów i pakietów protokołu binarnego v5 (`ClientPacket`, `ServerPacket`).
+//! Definicje typów i pakietów protokołu binarnego v6 (`ClientPacket`, `ServerPacket`).
 
 use super::entries::*;
+use crate::features::player::DeathCause;
 
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 pub const DEFAULT_SERVER_PORT: u16 = 26656;
 pub const MAX_PACKET_SIZE: usize = 16 * 1024 * 1024;
 pub const MAX_QUEUED_BYTES: usize = 32 * 1024 * 1024;
@@ -61,7 +62,9 @@ pub enum ClientPacket {
         target_id: u32,
         damage: f32,
     },
-    PlayerDeath,
+    PlayerDeath {
+        cause: DeathCause,
+    },
     PlayerData {
         data: PlayerData,
     },

@@ -366,7 +366,7 @@ impl RustCraftApp {
         self.particles
             .spawn_block_break(mouth_pos - Vec3::new(0.5, 0.5, 0.5), color);
         if food_id == BlockId::Pufferfish {
-            self.player.take_damage(3.0);
+            self.take_player_damage(3.0, crate::features::player::DeathCause::Poison);
             self.audio
                 .play_sound(crate::audio::SoundId::PlayerHurt, 0.8, 1.0);
             self.damage_tilt_timer = 0.25;

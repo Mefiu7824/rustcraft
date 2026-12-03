@@ -129,6 +129,7 @@ impl RustCraftApp {
                 .play_sound(crate::audio::SoundId::ShieldBlock, 1.0, 1.0);
             self.damage_tilt_timer = 0.12;
         } else if took_damage {
+            self.death_cause = crate::features::player::DeathCause::Projectile;
             self.damage_tilt_timer = 0.4;
             self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
             if self.settings.vibration {

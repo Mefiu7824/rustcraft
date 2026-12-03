@@ -211,7 +211,7 @@ fn player_death_is_broadcast_to_all_connected_clients() {
     }
     assert!(player.is_connected && observer.is_connected);
 
-    player.send_player_death();
+    player.send_player_death(crate::features::player::DeathCause::Fall);
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut player_notified = false;
     let mut observer_notified = false;
@@ -220,14 +220,14 @@ fn player_death_is_broadcast_to_all_connected_clients() {
             player_notified |= matches!(
                 event,
                 NetworkEvent::ChatMessage { ref text, is_system: true, .. }
-                    if text == "PlayerOne died"
+                    if text == "PlayerOne died from fall damage"
             );
         }
         for event in observer.update(0.05) {
             observer_notified |= matches!(
                 event,
                 NetworkEvent::ChatMessage { ref text, is_system: true, .. }
-                    if text == "PlayerOne died"
+                    if text == "PlayerOne died from fall damage"
             );
         }
         thread::sleep(Duration::from_millis(10));

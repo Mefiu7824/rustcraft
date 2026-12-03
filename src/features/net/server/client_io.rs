@@ -551,13 +551,13 @@ pub(super) fn read_client_packets(
                                 }
                             }
                         }
-                        Ok(ClientPacket::PlayerDeath) => {
+                        Ok(ClientPacket::PlayerDeath { cause }) => {
                             if !client.authenticated {
                                 out.disconnected_clients
                                     .push((id, "Login required".to_string()));
                                 break;
                             }
-                            core.handle_player_death(id);
+                            core.handle_player_death(id, cause);
                             if let Some(data) = &mut client.player_data {
                                 data.health = 0.0;
                             }

@@ -564,7 +564,7 @@ impl RustCraftApp {
                     self.camera.position.z.floor() as i32,
                 ))
         {
-            if self.player.take_damage(20.0) {
+            if self.take_player_damage(20.0, crate::features::player::DeathCause::Void) {
                 self.damage_tilt_timer = 0.4;
                 self.request_rumble(1.0, 1.0, 300);
                 crate::log_info!(

@@ -183,7 +183,7 @@ impl RustCraftApp {
                 self.lava_damage_timer += dt;
                 if self.lava_damage_timer >= 0.5 {
                     self.lava_damage_timer = 0.0;
-                    if self.player.take_damage(4.0) {
+                    if self.take_player_damage(4.0, crate::features::player::DeathCause::Lava) {
                         self.audio
                             .play_sound(crate::audio::SoundId::PlayerHurt, 0.9, 1.0);
                         self.damage_tilt_timer = 0.4;
@@ -213,7 +213,7 @@ impl RustCraftApp {
                     self.player.fire_damage_timer += dt;
                     if self.player.fire_damage_timer >= 1.0 {
                         self.player.fire_damage_timer = 0.0;
-                        if self.player.take_damage(1.0) {
+                        if self.take_player_damage(1.0, crate::features::player::DeathCause::Fire) {
                             self.audio
                                 .play_sound(crate::audio::SoundId::PlayerHurt, 0.8, 1.0);
                             self.damage_tilt_timer = 0.3;
@@ -253,7 +253,7 @@ impl RustCraftApp {
                     self.drown_damage_timer += dt;
                     if self.drown_damage_timer >= 1.0 {
                         self.drown_damage_timer = 0.0;
-                        if self.player.take_damage(2.0) {
+                        if self.take_player_damage(2.0, crate::features::player::DeathCause::Drowning) {
                             self.audio
                                 .play_sound(crate::audio::SoundId::PlayerHurt, 0.9, 1.0);
                             self.damage_tilt_timer = 0.4;
@@ -308,7 +308,7 @@ impl RustCraftApp {
                 self.player.starvation_timer += dt;
                 if self.player.starvation_timer >= 4.0 {
                     self.player.starvation_timer = 0.0;
-                    if self.player.take_damage(1.0) {
+                    if self.take_player_damage(1.0, crate::features::player::DeathCause::Starvation) {
                         self.audio
                             .play_sound(crate::audio::SoundId::PlayerHurt, 0.9, 1.0);
                         self.damage_tilt_timer = 0.4;
@@ -342,7 +342,7 @@ impl RustCraftApp {
             } else if self.player.fall_distance > 3.0 + self.player.jump_boost_fall_reduction() {
                 let safe_fall = 3.0 + self.player.jump_boost_fall_reduction();
                 let damage = self.player.fall_distance - safe_fall;
-                if self.player.take_damage(damage) {
+                if self.take_player_damage(damage, crate::features::player::DeathCause::Fall) {
                     self.audio
                         .play_sound(crate::audio::SoundId::PlayerHurt, 0.9, 1.0);
                     self.damage_tilt_timer = 0.4;

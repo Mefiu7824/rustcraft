@@ -180,7 +180,11 @@ impl RustCraftApp {
                     .local_session
                     .as_ref()
                     .is_some_and(|s| s.local_player_id == victim_id);
-                if is_local && !self.player.is_dead() && self.player.take_damage(damage) {
+                if is_local
+                    && !self.player.is_dead()
+                    && self.player.take_damage(damage)
+                {
+                    self.death_cause = crate::features::player::DeathCause::Player;
                     self.damage_tilt_timer = 0.4;
                     self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
                     self.horiz_velocity.x += knockback_x * 8.0;
@@ -476,9 +480,9 @@ impl RustCraftApp {
 
     pub(crate) fn send_session_player_death(&mut self) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-            c.send_player_death();
+            c.send_player_death(self.death_cause);
         } else if let Some(s) = &mut self.local_session {
-            s.send_player_death();
+            s.send_player_death(self.death_cause);
         }
     }
 

@@ -29,7 +29,7 @@
 
 - [x] **Graphics settings UI overflows and overlaps:** Too many options in the graphics settings screen cause poor scaling and make the top button overlap the settings category buttons. *(Fix responsive layout / scrolling in `src/features/ui/menus/settings.rs`.)*
 - [x] **Poor keyboard & mouse support on Android:** Physical keyboard and mouse support on Android needs improvement; using a physical keyboard should automatically hide/replace the virtual touch controls overlay.
-- [ ] **Generic death messages in chat ("died"):** Player death broadcasts only print a generic `died` message instead of reporting the actual cause of death (fall, lava, drowning, mob, PvP, explosion, etc.).
+- [x] **Generic death messages in chat ("died"):** Player death broadcasts only print a generic `died` message instead of reporting the actual cause of death (fall, lava, drowning, mob, PvP, explosion, etc.).
 - [ ] **Server list does not display ping (ms):** The multiplayer server list should measure and display latency (`ms`) for each listed server.
 - [x] **Ruin structures spawn too frequently:** Procedural ruins generate at an excessively high rate across chunks; reduce spawn probability/spacing in world generation (`src/features/world/`).
 

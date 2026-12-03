@@ -375,8 +375,8 @@ impl LocalServerSession {
             .handle_portal_ignite_request(self.local_player_id, dimension, x, y, z);
     }
 
-    pub fn send_player_death(&mut self) {
-        self.core.handle_player_death(self.local_player_id);
+    pub fn send_player_death(&mut self, cause: crate::features::player::DeathCause) {
+        self.core.handle_player_death(self.local_player_id, cause);
     }
 
     pub fn send_player_respawn(&mut self) {

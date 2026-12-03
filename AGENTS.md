@@ -78,7 +78,7 @@ cargo test --lib platform::ota
   - `physics/` — AABB player/mob collision, ladder/fluid physics, DDA voxel raycasting.
   - `world/` — chunks, `dimension` (`DimensionId::Overworld`/`Rether`, `DimensionStorage`), `portals` (seamless linking/detection), biomes, terrain/caves/structures/villages/trees/`gen/rether`, lighting, fluids, farming, ruststone, TNT, weather, storage.
   - `entities/` — mobs (AI/spawning/combat/breeding/villager trading), dropped items, arrows, particles.
-  - `player/` — `Player`, inventory/hotbar/armor, crafting recipes, quests, achievements.
+  - `player/` — `Player`, `death_cause`, inventory/hotbar/armor, crafting recipes, quests, achievements.
   - `rendering/` — procedural `atlas` (incl. `atlas/rether`), `camera`, `chest_model`, `clouds`, `font`, `gpu_batch/` (`mod`, `entities`, `models`, `weather`), `lighting`, `player_parts`, `software` rasterizer (`portal` seamless passes), `traits`, `wgpu_facade`.
   - `ui/` — `draw`, `widgets`, `hud`, `inventory/`, `minimap/`, `worldmap`, `chat/`, menus (`main_menu`, `pause`, `settings`, `saves`, `multiplayer`, `questbook`, `death`, `loading`, `overlay`).
   - `audio/` — procedural `synth/`, `mixer/`, `engine/`, `spatial`, `sound/` (WAV/OGG/Opus), `soundtrack/`.

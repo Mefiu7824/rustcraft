@@ -195,7 +195,7 @@ fn player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn() {
         "Client B must see Client A before death"
     );
 
-    client_a.send_player_death();
+    client_a.send_player_death(crate::features::player::DeathCause::Fall);
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut b_saw_just_died = false;
     while Instant::now() < deadline && !b_saw_just_died {

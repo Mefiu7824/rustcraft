@@ -153,6 +153,7 @@ impl RustCraftApp {
                         let is_local = client.local_id == Some(victim_id);
                         if is_local {
                             if !self.player.is_dead() && self.player.take_damage(damage) {
+                                self.death_cause = crate::features::player::DeathCause::Player;
                                 self.damage_tilt_timer = 0.4;
                                 self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
                                 self.horiz_velocity.x += knockback_x * 8.0;

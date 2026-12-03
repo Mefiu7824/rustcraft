@@ -28,7 +28,8 @@ use crate::features::net::{
     EmbeddedServer, LanDiscoveryClient, NetworkClient, NetworkEvent, ReverseTunnelHost,
 };
 use crate::features::player::{
-    AchievementId, AchievementProgress, Camera, GameMode, Player, QuestProgress, RecipeBook,
+    AchievementId, AchievementProgress, Camera, DeathCause, GameMode, Player, QuestProgress,
+    RecipeBook,
 };
 use crate::features::rendering::software::Renderer;
 use crate::features::ui::chat::ChatState;
@@ -50,6 +51,7 @@ pub struct RustCraftApp {
     pub particles: ParticleSystem,
     pub mob_manager: MobManager,
     pub player: Player,
+    pub death_cause: DeathCause,
     pub items: Vec<ItemEntity>,
     pub arrows: Vec<ArrowEntity>,
     pub fishing_bobber: Option<FishingBobber>,

@@ -264,6 +264,7 @@ impl RustCraftApp {
                         mob.kind
                     );
                 } else if took_damage {
+                    self.death_cause = crate::features::player::DeathCause::Mob;
                     if is_angry_golem {
                         self.horiz_velocity.x -= to_mob.x * 5.0;
                         self.horiz_velocity.z -= to_mob.z * 5.0;
@@ -315,7 +316,7 @@ impl RustCraftApp {
             }
             if dist < 6.0 {
                 let dmg = (1.0 - dist / 6.0) * 18.0;
-                if self.player.take_damage(dmg) {
+                if self.take_player_damage(dmg, crate::features::player::DeathCause::Explosion) {
                     self.damage_tilt_timer = 0.4;
                     self.damage_tilt_dir = if exp_pos.x > self.camera.position.x {
                         -1.0
@@ -361,7 +362,7 @@ impl RustCraftApp {
             }
             if dist < 4.0 {
                 let dmg = (1.0 - dist / 4.0) * 15.0;
-                if self.player.take_damage(dmg) {
+                if self.take_player_damage(dmg, crate::features::player::DeathCause::Lightning) {
                     self.damage_tilt_timer = 0.4;
                     self.damage_tilt_dir = 1.0;
                     self.audio

@@ -323,9 +323,9 @@ impl NetworkClient {
         });
     }
 
-    pub fn send_player_death(&mut self) {
+    pub fn send_player_death(&mut self, cause: crate::features::player::DeathCause) {
         if self.is_connected {
-            let _ = self.send_packet(&ClientPacket::PlayerDeath);
+            let _ = self.send_packet(&ClientPacket::PlayerDeath { cause });
         }
     }
 

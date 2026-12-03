@@ -73,6 +73,16 @@ impl WireCodec for Vec<u8> {
     }
 }
 
+impl WireCodec for crate::features::player::DeathCause {
+    fn encode(&self, pw: &mut PacketWriter) {
+        pw.write_u8(*self as u8);
+    }
+
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        Ok(Self::from_u8(pr.read_u8()?))
+    }
+}
+
 impl WireCodec for Vec<MobSyncEntry> {
     fn encode(&self, pw: &mut PacketWriter) { write_vec_u16(pw, self, MAX_SYNCED_MOBS); }
     fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
@@ -213,7 +223,7 @@ impl_packet_codec! {
     0x05 => Ping { seq },
     0x06 => Disconnect { reason },
     0x07 => AttackPlayer { target_id, damage },
-    0x09 => PlayerDeath,
+    0x09 => PlayerDeath { cause },
     0x0A => PlayerData { data },
     0x0B => Pong { seq },
     0x0D => AttackMob { mob_id, damage },
