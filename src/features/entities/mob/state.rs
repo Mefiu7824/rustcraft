@@ -53,8 +53,9 @@ pub struct Mob {
     pub attack_cooldown: f32,
     pub home_pos: Option<Vec3>,
     pub player_anger_timer: f32,
+    pub network_start_pos: Option<Vec3>,
     pub network_target_pos: Option<Vec3>,
-    pub network_interp_timer: f32,
+    pub network_interp_elapsed: f32,
 }
 
 impl Mob {
@@ -130,8 +131,9 @@ impl Mob {
             attack_cooldown: 0.0,
             home_pos: (kind == MobKind::Villager).then_some(pos),
             player_anger_timer: 0.0,
+            network_start_pos: None,
             network_target_pos: None,
-            network_interp_timer: 0.0,
+            network_interp_elapsed: 0.0,
         }
     }
 

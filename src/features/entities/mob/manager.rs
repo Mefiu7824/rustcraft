@@ -15,6 +15,8 @@ use super::kind::MobKind;
 use super::state::Mob;
 use super::MobWorldView;
 
+const NETWORK_MOB_INTERPOLATION_SECONDS: f32 = 0.1;
+
 #[derive(Clone, Copy, Debug)]
 pub struct MobPlayerContext {
     pub position: Vec3,
@@ -135,8 +137,9 @@ impl MobManager {
                 .find(|existing| existing.id == entry.id)
                 .cloned()
                 .unwrap_or_else(|| Mob::new(entry.id, kind, target));
+            mob.network_start_pos = Some(mob.pos);
             mob.network_target_pos = Some(target);
-            mob.network_interp_timer = 0.12;
+            mob.network_interp_elapsed = 0.0;
             mob.yaw = entry.yaw;
             mob.health = entry.health;
             mob.is_dead = entry.is_dead;
@@ -158,6 +161,23 @@ impl MobManager {
             .max(1);
         self.mobs = mobs;
         Ok(())
+    }
+
+    pub fn tick_network_interpolation(&mut self, dt: f32) {
+        for mob in &mut self.mobs {
+            let (Some(start), Some(target)) = (mob.network_start_pos, mob.network_target_pos)
+            else {
+                continue;
+            };
+            mob.network_interp_elapsed =
+                (mob.network_interp_elapsed + dt.max(0.0)).min(NETWORK_MOB_INTERPOLATION_SECONDS);
+            let alpha = mob.network_interp_elapsed / NETWORK_MOB_INTERPOLATION_SECONDS;
+            mob.pos = start + (target - start) * alpha;
+            if alpha >= 1.0 {
+                mob.network_start_pos = None;
+                mob.network_target_pos = None;
+            }
+        }
     }
 
     pub fn update<W: MobWorldView + ?Sized>(
@@ -210,19 +230,6 @@ impl MobManager {
         let mut zombie_attacks = Vec::new();
 
         for (mob_index, mob) in self.mobs.iter_mut().enumerate() {
-            if let Some(target) = mob.network_target_pos {
-                let alpha = if mob.network_interp_timer > 0.0 {
-                    (dt / mob.network_interp_timer).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                mob.pos = mob.pos + (target - mob.pos) * alpha;
-                mob.network_interp_timer = (mob.network_interp_timer - dt).max(0.0);
-                if mob.network_interp_timer <= 0.0 {
-                    mob.pos = target;
-                    mob.network_target_pos = None;
-                }
-            }
             let target_player = nearest_target_player(mob, players)
                 .copied()
                 .unwrap_or(fallback_player);

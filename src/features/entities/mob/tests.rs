@@ -46,6 +46,37 @@ fn test_network_snapshot_replaces_mobs_and_preserves_state() {
 }
 
 #[test]
+fn network_mob_positions_interpolate_during_authoritative_sessions() {
+    let mut manager = MobManager::new();
+    manager.spawn_mob(MobKind::Pig, Vec3::zero());
+    let snapshot = vec![crate::net::protocol::MobSyncEntry {
+        id: 1,
+        kind: MobKind::Pig as u8,
+        x: 10.0,
+        y: 0.0,
+        z: 0.0,
+        yaw: 0.0,
+        health: 10.0,
+        is_dead: false,
+        walk_phase: 1.0,
+        is_baby: false,
+        wool_color: 0,
+        is_sheared: false,
+        is_puffed: false,
+        fuse: 0.0,
+        is_ignited: false,
+        dimension: 0,
+    }];
+
+    manager.apply_network_snapshot(&snapshot).unwrap();
+    manager.tick_network_interpolation(0.05);
+    assert!((manager.mobs[0].pos.x - 5.0).abs() < 0.001);
+    manager.tick_network_interpolation(0.05);
+    assert!((manager.mobs[0].pos.x - 10.0).abs() < 0.001);
+    assert!(manager.mobs[0].network_target_pos.is_none());
+}
+
+#[test]
 fn test_mob_sounds_damage_and_death() {
     let mut pig = Mob::new(1, MobKind::Pig, Vec3::new(0.0, 10.0, 0.0));
     assert_eq!(pig.pending_sound, None);
@@ -143,21 +174,33 @@ fn test_mobs_do_not_see_player_in_creative() {
     mob_manager.update(0.05, &world, player_pos, None, true);
 
     let reaper = mob_manager.mobs.iter().find(|m| m.id == reaper_id).unwrap();
-    assert!(!reaper.is_ignited, "Reaper must not ignite or see player in Creative mode");
+    assert!(
+        !reaper.is_ignited,
+        "Reaper must not ignite or see player in Creative mode"
+    );
     assert_eq!(reaper.fuse, 0.0, "Reaper fuse must stay 0 in Creative mode");
 
     let zombie = mob_manager.mobs.iter().find(|m| m.id == zombie_id).unwrap();
     let angle_to_player = (player_pos.x - zombie.pos.x).atan2(player_pos.z - zombie.pos.z);
-    assert_ne!(zombie.target_yaw, angle_to_player, "Zombie must not target player in Creative mode");
+    assert_ne!(
+        zombie.target_yaw, angle_to_player,
+        "Zombie must not target player in Creative mode"
+    );
 
     mob_manager.update(0.05, &world, player_pos, None, false);
 
     let reaper = mob_manager.mobs.iter().find(|m| m.id == reaper_id).unwrap();
-    assert!(reaper.is_ignited, "Reaper should ignite when seeing player in Survival mode");
+    assert!(
+        reaper.is_ignited,
+        "Reaper should ignite when seeing player in Survival mode"
+    );
 
     let zombie = mob_manager.mobs.iter().find(|m| m.id == zombie_id).unwrap();
     let angle_to_player = (player_pos.x - zombie.pos.x).atan2(player_pos.z - zombie.pos.z);
-    assert!((zombie.target_yaw - angle_to_player).abs() < 1e-4, "Zombie should target player in Survival mode");
+    assert!(
+        (zombie.target_yaw - angle_to_player).abs() < 1e-4,
+        "Zombie should target player in Survival mode"
+    );
 }
 
 #[test]
@@ -188,7 +231,10 @@ fn distant_player_keeps_nearby_mobs_simulated_and_targeted() {
     );
 
     let zombie = manager.mobs.iter().find(|mob| mob.id == mob_id).unwrap();
-    assert!(!zombie.despawn_pending, "mob near the distant player must not despawn");
+    assert!(
+        !zombie.despawn_pending,
+        "mob near the distant player must not despawn"
+    );
     assert!(
         (zombie.target_yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-4,
         "hostile mob should target the nearest player"
@@ -210,7 +256,11 @@ fn test_golems_anger_and_pursue_player_who_attacked_villager() {
     assert!(golem.player_anger_timer > 0.0);
     assert!((golem.target_yaw - std::f32::consts::FRAC_PI_2).abs() < 0.01);
 
-    let distant_golem = manager.mobs.iter().find(|mob| mob.id == distant_golem_id).unwrap();
+    let distant_golem = manager
+        .mobs
+        .iter()
+        .find(|mob| mob.id == distant_golem_id)
+        .unwrap();
     assert_eq!(distant_golem.player_anger_timer, 0.0);
 }
 
@@ -223,7 +273,11 @@ fn test_zombies_attack_nearby_villagers() {
 
     manager.update(0.1, &world, Vec3::new(20.0, 60.0, 0.0), None, false);
 
-    let villager = manager.mobs.iter().find(|mob| mob.id == villager_id).unwrap();
+    let villager = manager
+        .mobs
+        .iter()
+        .find(|mob| mob.id == villager_id)
+        .unwrap();
     assert_eq!(villager.health, MobKind::Villager.max_health() - 3.0);
 }
 
@@ -236,7 +290,11 @@ fn test_zombies_ignore_villagers_outside_target_range() {
 
     manager.update(0.1, &world, Vec3::new(40.0, 60.0, 0.0), None, false);
 
-    let villager = manager.mobs.iter().find(|mob| mob.id == villager_id).unwrap();
+    let villager = manager
+        .mobs
+        .iter()
+        .find(|mob| mob.id == villager_id)
+        .unwrap();
     assert_eq!(villager.health, MobKind::Villager.max_health());
 }
 
@@ -265,13 +323,22 @@ fn test_ground_mob_steers_around_walls() {
     }
 
     let mob = Mob::new(1, MobKind::Pig, Vec3::new(8.5, 11.0, 8.5));
-    let detour_yaw = mob.navigation_yaw(&world, 0.0).expect("a clear route around the wall should exist");
-    assert!(detour_yaw.abs() > 0.5, "mob should steer away from the blocked forward direction");
+    let detour_yaw = mob
+        .navigation_yaw(&world, 0.0)
+        .expect("a clear route around the wall should exist");
+    assert!(
+        detour_yaw.abs() > 0.5,
+        "mob should steer away from the blocked forward direction"
+    );
 
     let direct = Vec3::new(8.5, 11.0, 9.4);
     assert!(world.box_collides(
         Vec3::new(direct.x - 0.4, direct.y, direct.z - 0.4),
-        Vec3::new(direct.x + 0.4, direct.y + MobKind::Pig.height(), direct.z + 0.4),
+        Vec3::new(
+            direct.x + 0.4,
+            direct.y + MobKind::Pig.height(),
+            direct.z + 0.4
+        ),
     ));
 }
 
@@ -365,7 +432,10 @@ fn test_daytime_natural_spawns_stay_underground() {
         manager.try_natural_spawn(&world, Vec3::new(0.0, 30.0, 0.0), &mut rng);
     }
 
-    assert!(manager.mobs.is_empty(), "Natural daytime spawns must not appear on the surface");
+    assert!(
+        manager.mobs.is_empty(),
+        "Natural daytime spawns must not appear on the surface"
+    );
 }
 
 #[test]

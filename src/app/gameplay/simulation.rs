@@ -92,8 +92,7 @@ impl RustCraftApp {
                 self.camera.position.y - self.current_eye_offset,
                 self.camera.position.z,
             );
-            self.world
-                .update_ruststone(dt, player_feet, &mob_positions);
+            self.world.update_ruststone(dt, player_feet, &mob_positions);
             let sound_events = std::mem::take(&mut self.world.ruststone_sound_events);
             for (s_pos, _is_on) in sound_events {
                 let sound_pos = Vec3::new(
@@ -121,6 +120,7 @@ impl RustCraftApp {
         if discovered_mob {
             self.persist_achievement_progress();
         }
+        self.mob_manager.tick_network_interpolation(dt);
         if !has_session {
             self.mob_manager
                 .update_for_players(dt, &self.world, &mob_players);
@@ -342,43 +342,44 @@ impl RustCraftApp {
 
         if self.world.active_dimension == crate::world::DimensionId::Overworld {
             if let Some(strike) = self.world.update_weather(dt, self.camera.position) {
-            let strike_pos = strike.pos;
-            let dist = (strike_pos - self.camera.position).length();
-            if dist < 45.0 {
-                self.audio
-                    .play_sound(crate::audio::SoundId::ThunderClose, 1.0, 1.0);
-                self.request_rumble(0.9, 1.0, 600);
-            } else {
-                self.audio
-                    .play_sound(crate::audio::SoundId::ThunderDistant, 0.85, 0.95);
-            }
-            for mob in &mut self.mob_manager.mobs {
-                let d = (mob.pos - strike_pos).length();
-                if d < 4.0 {
-                    let kb = (mob.pos - strike_pos).normalized();
-                    mob.take_damage(15.0, kb);
-                    self.particles.spawn_mob_hit(mob.pos);
-                }
-            }
-            if dist < 4.0 {
-                let dmg = (1.0 - dist / 4.0) * 15.0;
-                if self.take_player_damage(dmg, crate::features::player::DeathCause::Lightning) {
-                    self.damage_tilt_timer = 0.4;
-                    self.damage_tilt_dir = 1.0;
+                let strike_pos = strike.pos;
+                let dist = (strike_pos - self.camera.position).length();
+                if dist < 45.0 {
                     self.audio
-                        .play_sound(crate::audio::SoundId::PlayerHurt, 1.0, 1.0);
-                    self.request_rumble(1.0, 1.0, 500);
+                        .play_sound(crate::audio::SoundId::ThunderClose, 1.0, 1.0);
+                    self.request_rumble(0.9, 1.0, 600);
+                } else {
+                    self.audio
+                        .play_sound(crate::audio::SoundId::ThunderDistant, 0.85, 0.95);
                 }
-            }
-            self.particles.spawn_explosion(strike_pos);
-            crate::log_info!(
-                "WEATHER",
-                "Lightning struck at ({:.1}, {:.1}, {:.1}), distance: {:.1}m",
-                strike_pos.x,
-                strike_pos.y,
-                strike_pos.z,
-                dist
-            );
+                for mob in &mut self.mob_manager.mobs {
+                    let d = (mob.pos - strike_pos).length();
+                    if d < 4.0 {
+                        let kb = (mob.pos - strike_pos).normalized();
+                        mob.take_damage(15.0, kb);
+                        self.particles.spawn_mob_hit(mob.pos);
+                    }
+                }
+                if dist < 4.0 {
+                    let dmg = (1.0 - dist / 4.0) * 15.0;
+                    if self.take_player_damage(dmg, crate::features::player::DeathCause::Lightning)
+                    {
+                        self.damage_tilt_timer = 0.4;
+                        self.damage_tilt_dir = 1.0;
+                        self.audio
+                            .play_sound(crate::audio::SoundId::PlayerHurt, 1.0, 1.0);
+                        self.request_rumble(1.0, 1.0, 500);
+                    }
+                }
+                self.particles.spawn_explosion(strike_pos);
+                crate::log_info!(
+                    "WEATHER",
+                    "Lightning struck at ({:.1}, {:.1}, {:.1}), distance: {:.1}m",
+                    strike_pos.x,
+                    strike_pos.y,
+                    strike_pos.z,
+                    dist
+                );
             }
         }
     }
