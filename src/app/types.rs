@@ -217,6 +217,7 @@ pub struct RumbleRequest {
     pub duration_ms: u32,
 }
 
+#[derive(Default)]
 pub struct AppOutput {
     pub request_capture_mouse: bool,
     pub request_release_mouse: bool,

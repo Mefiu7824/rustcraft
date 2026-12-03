@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::core::math::Vec3;
 use crate::features::entities::MobKind;
 use crate::features::net::protocol::{
-    ChestSnapshot, FurnaceSnapshot, InventorySnapshot, PlayerData, ServerPacket,
+    ChestSnapshot, ClientPacket, FurnaceSnapshot, InventorySnapshot, PlayerData, ServerPacket,
 };
 use crate::features::world::{WeatherType, World};
 use crate::platform::system::monotonic_seconds;
@@ -34,6 +34,7 @@ pub struct LocalServerSession {
     pub local_player_id: u32,
     pub save_slot: u8,
     pub last_view_distance: u8,
+    tick_accum: f32,
     pickup_cooldowns: HashMap<(u8, u32), f64>,
     pending_events: Vec<LocalSessionEvent>,
 }
@@ -115,21 +116,28 @@ impl LocalServerSession {
             .pregenerate_spawn((start_pos.x, start_pos.y, start_pos.z), 2);
 
         let local_id = 1u32;
-        core.add_player(
-            local_id,
-            nickname,
-            Some(gamemode as u8),
-            true,
-            (start_pos.x, start_pos.y, start_pos.z),
-            active_dim.to_u8(),
-        );
-        core.set_player_local(local_id, true);
+        let join_data = PlayerData {
+            x: start_pos.x,
+            y: start_pos.y,
+            z: start_pos.z,
+            health: saved_player.as_ref().map_or(20.0, |d| d.health),
+            max_health: saved_player.as_ref().map_or(20.0, |d| d.max_health),
+            hunger: saved_player.as_ref().map_or(20.0, |d| d.hunger),
+            max_hunger: saved_player.as_ref().map_or(20.0, |d| d.max_hunger),
+            saturation: saved_player.as_ref().map_or(5.0, |d| d.saturation),
+            exhaustion: saved_player.as_ref().map_or(0.0, |d| d.exhaustion),
+            air: saved_player.as_ref().map_or(20.0, |d| d.air),
+            selected_hotbar_slot: initial_inv.selected_hotbar_slot.min(9),
+            hotbar: initial_inv.hotbar,
+            main: initial_inv.main,
+            armor: initial_inv.armor,
+            offhand: initial_inv.offhand,
+            spawn_point: None,
+            dimension: active_dim.to_u8(),
+            gamemode: gamemode as u8,
+        };
+        core.on_player_join(local_id, nickname, Some(join_data), true, true, true, &[]);
         core.set_player_view_distance(local_id, view_dist);
-        core.hydrate_player_inventory_from_snapshot(local_id, &initial_inv);
-        if let Some(data) = saved_player.as_ref() {
-            core.hydrate_player_vitals_from_saved(local_id, data);
-        }
-        let init_inv_snap = core.player_inventory_snapshot(local_id).unwrap_or(initial_inv);
         core.tick(0.0);
 
         let mut thin_world = World::new_client(active_dim);
@@ -144,38 +152,14 @@ impl LocalServerSession {
         thin_world.portals = core.portals.clone();
         thin_world.next_portal_id = core.next_portal_id;
 
-        let mut pending_events = vec![
-            LocalSessionEvent::Packet(ServerPacket::InventorySync { inv: init_inv_snap }),
-            LocalSessionEvent::Packet(ServerPacket::PortalSync {
-                portals: core.portal_sync_entries(),
-            }),
-            LocalSessionEvent::Packet(ServerPacket::WeatherSync {
-                weather: core.weather_snapshot(),
-            }),
-            LocalSessionEvent::Packet(ServerPacket::TimeSync {
-                time_of_day: core.time_of_day,
-            }),
-            LocalSessionEvent::Packet(ServerPacket::MobSnapshot {
-                mobs: core.mob_snapshot_entries(),
-            }),
-            LocalSessionEvent::Packet(ServerPacket::ItemSync {
-                items: core.item_sync_entries(),
-            }),
-            LocalSessionEvent::Packet(ServerPacket::ArrowSync {
-                arrows: core.arrow_sync_entries(),
-            }),
-            LocalSessionEvent::Packet(ServerPacket::TntSync {
-                tnts: core.tnt_sync_entries(),
-            }),
-        ];
-        let drained = drain_core_to_local(&mut core, local_id);
-        pending_events.extend(drained);
+        let pending_events = drain_core_to_local(&mut core, local_id);
 
         let session = Self {
             core,
             local_player_id: local_id,
             save_slot,
             last_view_distance: view_dist,
+            tick_accum: 0.0,
             pickup_cooldowns: HashMap::new(),
             pending_events,
         };
@@ -183,7 +167,12 @@ impl LocalServerSession {
     }
 
     pub fn tick(&mut self, dt: f32) -> Vec<LocalSessionEvent> {
-        self.core.tick(dt);
+        let clamped_dt = if dt.is_finite() { dt.clamp(0.0, 0.25) } else { 0.0 };
+        self.tick_accum += clamped_dt;
+        while self.tick_accum + 1e-6 >= 0.05 {
+            self.core.tick(0.05);
+            self.tick_accum = (self.tick_accum - 0.05).max(0.0);
+        }
         let mut events = std::mem::take(&mut self.pending_events);
         events.extend(drain_core_to_local(&mut self.core, self.local_player_id));
         events
@@ -193,6 +182,12 @@ impl LocalServerSession {
         let mut events = std::mem::take(&mut self.pending_events);
         events.extend(drain_core_to_local(&mut self.core, self.local_player_id));
         events
+    }
+
+    fn dispatch_local_packet(&mut self, packet: ClientPacket) {
+        let _ = self
+            .core
+            .handle_client_packet(self.local_player_id, packet, None, true);
     }
 
     pub fn send_position(
@@ -205,29 +200,32 @@ impl LocalServerSession {
         is_blocking: bool,
         dimension: u8,
     ) {
-        self.core.update_player_pos(
-            self.local_player_id,
-            pos.x,
-            pos.y,
-            pos.z,
+        self.dispatch_local_packet(ClientPacket::PlayerMove {
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
             yaw,
             pitch,
             is_sneaking,
             is_sprinting,
             is_blocking,
             dimension,
-        );
+        });
     }
 
     pub fn send_view_distance(&mut self, chunks: u8) {
         self.last_view_distance = chunks;
-        self.core.set_player_view_distance(self.local_player_id, chunks);
+        self.dispatch_local_packet(ClientPacket::ViewDistance { chunks });
     }
 
     pub fn send_block_change(&mut self, x: i32, y: i32, z: i32, block: u8, dimension: u8) {
-        let _ = self
-            .core
-            .handle_block_change(self.local_player_id, dimension, x, y, z, block);
+        self.dispatch_local_packet(ClientPacket::BlockChange {
+            x,
+            y,
+            z,
+            block,
+            dimension,
+        });
     }
 
     pub fn send_chat(&mut self, text: &str) {
@@ -235,78 +233,70 @@ impl LocalServerSession {
         if trimmed.is_empty() {
             return;
         }
-        if trimmed.starts_with('/') {
-            self.core.execute_command(Some(self.local_player_id), trimmed);
-        } else {
-            let sender = self
-                .core
-                .players
-                .get(&self.local_player_id)
-                .map_or_else(|| "Player".to_string(), |p| p.nickname.clone());
-            self.pending_events
-                .push(LocalSessionEvent::Packet(ServerPacket::ChatMessage {
-                    sender,
-                    text: trimmed.to_string(),
-                    is_system: false,
-                }));
-        }
+        self.dispatch_local_packet(ClientPacket::ChatMessage {
+            text: trimmed.to_string(),
+        });
     }
 
     pub fn send_attack_mob(&mut self, mob_id: u32, damage: f32) {
-        let _ = self.core.handle_attack_mob(self.local_player_id, mob_id, damage);
+        self.dispatch_local_packet(ClientPacket::AttackMob { mob_id, damage });
     }
 
     pub fn send_spawn_mob(&mut self, kind: MobKind, pos: Vec3) {
-        let _ = self
-            .core
-            .handle_spawn_mob(self.local_player_id, kind as u8, pos.x, pos.y, pos.z, None);
+        self.dispatch_local_packet(ClientPacket::SpawnMob {
+            kind: kind as u8,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+        });
     }
 
     pub fn send_shoot_arrow(&mut self, dim: u8, pos: Vec3, vel: Vec3, damage: f32) {
-        let _ = self.core.handle_shoot_arrow(
-            self.local_player_id,
-            dim,
-            pos.x,
-            pos.y,
-            pos.z,
-            vel.x,
-            vel.y,
-            vel.z,
+        self.dispatch_local_packet(ClientPacket::ShootArrow {
+            dimension: dim,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+            vx: vel.x,
+            vy: vel.y,
+            vz: vel.z,
             damage,
-        );
+        });
     }
 
     pub fn send_pickup_arrow(&mut self, arrow_id: u32) {
         if self.allow_pickup(1, arrow_id) {
-            self.core.handle_pickup_arrow(self.local_player_id, arrow_id);
+            self.dispatch_local_packet(ClientPacket::PickupArrow { arrow_id });
         }
     }
 
     pub fn send_drop_item(&mut self, dim: u8, pos: Vec3, vel: Vec3, block: u8, count: u8) {
-        let _ = self.core.handle_drop_item(
-            self.local_player_id,
-            dim,
-            pos.x,
-            pos.y,
-            pos.z,
-            vel.x,
-            vel.y,
-            vel.z,
+        self.dispatch_local_packet(ClientPacket::DropItem {
+            dimension: dim,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+            vx: vel.x,
+            vy: vel.y,
+            vz: vel.z,
             block,
             count,
-        );
+        });
     }
 
     pub fn send_pickup_item(&mut self, item_id: u32) {
         if self.allow_pickup(0, item_id) {
-            self.core.handle_pickup_item(self.local_player_id, item_id);
+            self.dispatch_local_packet(ClientPacket::PickupItem { item_id });
         }
     }
 
     pub fn send_interact_block(&mut self, dimension: u8, x: i32, y: i32, z: i32) {
-        let _ = self
-            .core
-            .handle_interact_block(self.local_player_id, dimension, x, y, z);
+        self.dispatch_local_packet(ClientPacket::InteractBlock {
+            dimension,
+            x,
+            y,
+            z,
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -321,8 +311,7 @@ impl LocalServerSession {
         chest: Option<ChestSnapshot>,
         furnace: Option<FurnaceSnapshot>,
     ) {
-        let _ = self.core.handle_container_action(
-            self.local_player_id,
+        self.dispatch_local_packet(ClientPacket::ContainerAction {
             dimension,
             kind,
             x,
@@ -331,61 +320,71 @@ impl LocalServerSession {
             inv,
             chest,
             furnace,
-        );
+        });
     }
 
     pub fn send_select_hotbar_slot(&mut self, slot: u8) {
-        let _ = self.core.handle_select_hotbar_slot(self.local_player_id, slot);
+        self.dispatch_local_packet(ClientPacket::SelectHotbarSlot { slot });
     }
 
     pub fn apply_inventory_layout(&mut self, data: &PlayerData) {
-        let _ = self.core.apply_client_inventory_layout(self.local_player_id, data);
+        self.dispatch_local_packet(ClientPacket::PlayerData { data: data.clone() });
     }
 
     pub fn send_start_mining(&mut self, dimension: u8, x: i32, y: i32, z: i32) {
-        let _ = self
-            .core
-            .handle_start_mining(self.local_player_id, dimension, x, y, z);
+        self.dispatch_local_packet(ClientPacket::StartMining {
+            dimension,
+            x,
+            y,
+            z,
+        });
     }
 
     pub fn send_craft_recipe(&mut self, grid_size: u8, pattern: &[u8], times: u8) {
-        let _ = self
-            .core
-            .handle_craft_recipe(self.local_player_id, grid_size, pattern, times);
+        self.dispatch_local_packet(ClientPacket::CraftRecipe {
+            grid_size,
+            pattern: pattern.to_vec(),
+            times,
+        });
     }
 
     pub fn send_interact_mob(&mut self, mob_id: u32) {
-        let _ = self.core.handle_interact_mob(self.local_player_id, mob_id);
+        self.dispatch_local_packet(ClientPacket::InteractMob { mob_id });
     }
 
     pub fn send_villager_trade(&mut self, mob_id: u32, trade_idx: u8) {
-        let _ = self
-            .core
-            .handle_villager_trade(self.local_player_id, mob_id, trade_idx);
+        self.dispatch_local_packet(ClientPacket::VillagerTrade { mob_id, trade_idx });
     }
 
     pub fn send_fishing_action(&mut self, action: u8, dimension: u8, x: f32, y: f32, z: f32) {
-        let _ = self
-            .core
-            .handle_fishing_action(self.local_player_id, action, dimension, x, y, z);
+        self.dispatch_local_packet(ClientPacket::FishingAction {
+            action,
+            dimension,
+            x,
+            y,
+            z,
+        });
     }
 
     pub fn send_consume_held_item(&mut self) {
-        let _ = self.core.handle_consume_held_item(self.local_player_id);
+        self.dispatch_local_packet(ClientPacket::ConsumeHeldItem);
     }
 
     pub fn send_portal_ignite(&mut self, dimension: u8, x: i32, y: i32, z: i32) {
-        let _ = self
-            .core
-            .handle_portal_ignite_request(self.local_player_id, dimension, x, y, z);
+        self.dispatch_local_packet(ClientPacket::PortalIgniteRequest {
+            dimension,
+            x,
+            y,
+            z,
+        });
     }
 
     pub fn send_player_death(&mut self, cause: crate::features::player::DeathCause) {
-        self.core.handle_player_death(self.local_player_id, cause);
+        self.dispatch_local_packet(ClientPacket::PlayerDeath { cause });
     }
 
     pub fn send_player_respawn(&mut self) {
-        self.core.handle_player_respawn(self.local_player_id);
+        self.dispatch_local_packet(ClientPacket::PlayerRespawn);
     }
 
     fn allow_pickup(&mut self, kind: u8, id: u32) -> bool {

@@ -3,14 +3,14 @@
 use crate::core::math::{IVec3, Vec3};
 use crate::features::entities::{MobKind, MobManager};
 use crate::features::net::protocol::{
-    ChestSnapshot, FurnaceSnapshot, InventorySnapshot, PlayerItemStack, ServerPacket,
+    ChestSnapshot, FurnaceSnapshot, InventorySnapshot, PlayerItemStack,
 };
 use crate::features::player::{Camera, GameMode, ItemStack};
 use crate::features::server::{LocalServerSession, LocalSessionEvent};
 use crate::features::world::{DimensionId, World};
 use crate::world::block::BlockId;
 
-use super::{ActiveSessionMode, GameState, RumbleRequest, RustCraftApp};
+use super::{ActiveSessionMode, AppOutput, RustCraftApp};
 
 impl RustCraftApp {
     #[allow(dead_code)]
@@ -96,10 +96,16 @@ impl RustCraftApp {
         self.items.clear();
         self.arrows.clear();
         self.local_session = Some(Box::new(session));
-        self.apply_local_session_events(initial_events);
+        let mut init_out = AppOutput::default();
+        self.apply_local_session_events(initial_events, &mut init_out);
     }
 
-    pub(crate) fn apply_local_session_events(&mut self, events: Vec<LocalSessionEvent>) {
+    pub(crate) fn apply_local_session_events(
+        &mut self,
+        events: Vec<LocalSessionEvent>,
+        out: &mut AppOutput,
+    ) {
+        let local_id = self.local_session.as_ref().map(|s| s.local_player_id);
         for ev in events {
             match ev {
                 LocalSessionEvent::ChunkArc {
@@ -117,254 +123,8 @@ impl RustCraftApp {
                         biomes,
                     );
                 }
-                LocalSessionEvent::Packet(pkt) => self.apply_local_server_packet(pkt),
+                LocalSessionEvent::Packet(pkt) => self.apply_server_packet(pkt, local_id, out),
             }
-        }
-    }
-
-    fn apply_local_server_packet(&mut self, pkt: ServerPacket) {
-        let current_dim = self.world.active_dimension.to_u8();
-        match pkt {
-            ServerPacket::BlockChange {
-                x,
-                y,
-                z,
-                block,
-                dimension,
-            } => {
-                self.world.set_network_block_in_dimension(
-                    DimensionId::from_u8(dimension),
-                    IVec3::new(x, y, z),
-                    BlockId::from_u8(block),
-                );
-            }
-            ServerPacket::ChunkUnload { dimension, cx, cz } => {
-                self.world
-                    .unload_network_chunk(DimensionId::from_u8(dimension), cx, cz);
-            }
-            ServerPacket::ChatMessage {
-                sender,
-                text,
-                is_system,
-            } => {
-                if is_system {
-                    self.chat.add_info(format!("[{sender}] {text}"));
-                } else {
-                    self.chat.add_message(
-                        format!("<{sender}> {text}"),
-                        crate::ui::pack_color(1.0, 1.0, 1.0),
-                    );
-                }
-            }
-            ServerPacket::TimeSync { time_of_day } => {
-                self.world.time_of_day = time_of_day;
-            }
-            ServerPacket::Teleport { x, y, z, dimension } => {
-                let target_dim = DimensionId::from_u8(dimension);
-                if target_dim != self.world.active_dimension {
-                    self.world.swap_active_dimension();
-                    self.renderer.swap_dimension_caches();
-                }
-                self.camera.position = Vec3::new(x, y, z);
-                self.prev_camera_pos = self.camera.position;
-                self.world.player_position = self.camera.position;
-            }
-            ServerPacket::PlayerHurt {
-                victim_id,
-                damage,
-                knockback_x,
-                knockback_z,
-                ..
-            } => {
-                let is_local = self
-                    .local_session
-                    .as_ref()
-                    .is_some_and(|s| s.local_player_id == victim_id);
-                if is_local && !self.player.is_dead() && damage > 0.0 {
-                    self.death_cause = crate::features::player::DeathCause::Player;
-                    self.damage_tilt_timer = 0.4;
-                    self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
-                    self.horiz_velocity.x += knockback_x * 8.0;
-                    self.horiz_velocity.z += knockback_z * 8.0;
-                    self.vertical_velocity = 3.5;
-                    self.particles.spawn_mob_hit(self.camera.position);
-                    self.audio
-                        .play_sound(crate::audio::SoundId::PlayerHurt, 0.9, 1.0);
-                    if self.settings.vibration {
-                        self.pending_rumble = Some(RumbleRequest {
-                            strong: 0.85,
-                            weak: 0.6,
-                            duration_ms: 220,
-                        });
-                    }
-                }
-            }
-            ServerPacket::PlayerVitalsSync {
-                health,
-                max_health,
-                hunger,
-                max_hunger,
-                saturation,
-                exhaustion,
-                air,
-                max_air,
-                death_cause,
-            } => {
-                if [
-                    health,
-                    max_health,
-                    hunger,
-                    max_hunger,
-                    saturation,
-                    exhaustion,
-                    air,
-                    max_air,
-                ]
-                .iter()
-                .all(|value| value.is_finite())
-                {
-                    self.player.max_health = max_health.clamp(1.0, 40.0);
-                    self.player.health = health.clamp(0.0, self.player.max_health);
-                    self.player.max_hunger = max_hunger.clamp(1.0, 20.0);
-                    self.player.hunger = hunger.clamp(0.0, self.player.max_hunger);
-                    self.player.saturation = saturation.clamp(0.0, self.player.hunger);
-                    self.player.exhaustion = exhaustion.clamp(0.0, 4.0);
-                    self.player.max_air = max_air.clamp(1.0, 20.0);
-                    self.player.air = air.clamp(0.0, self.player.max_air);
-                    if self.player.is_dead() {
-                        self.death_cause =
-                            crate::features::player::DeathCause::from_u8(death_cause);
-                        self.state = GameState::DeathScreen;
-                        self.horiz_velocity = Vec3::zero();
-                        self.fly_velocity = Vec3::zero();
-                    }
-                }
-            }
-            ServerPacket::MobSnapshot { mobs } => {
-                let _ = self
-                    .mob_manager
-                    .apply_network_snapshot_for_dim(&mobs, current_dim);
-            }
-            ServerPacket::ItemSync { items } => self.apply_item_sync(items),
-            ServerPacket::ArrowSync { arrows } => self.apply_arrow_sync(arrows),
-            ServerPacket::TntSync { tnts } => self.apply_tnt_sync(tnts),
-            ServerPacket::WeatherSync { weather } => self.apply_weather_snapshot(weather),
-            ServerPacket::ContainerSync {
-                dimension,
-                kind,
-                x,
-                y,
-                z,
-                chest,
-                furnace,
-            } => self.apply_container_sync(dimension, kind, x, y, z, chest, furnace),
-            ServerPacket::ArrowHitPlayer {
-                damage,
-                knockback_x,
-                knockback_z,
-                ..
-            } => self.apply_arrow_hit_player(damage, knockback_x, knockback_z),
-            ServerPacket::WorldEvent {
-                event_kind,
-                dimension,
-                x,
-                y,
-                z,
-                param,
-            } => self.apply_world_event(event_kind, dimension, x, y, z, param),
-            ServerPacket::PortalSync { portals } => {
-                self.world.portals = portals
-                    .iter()
-                    .map(crate::features::server::portal_link_from_entry)
-                    .collect();
-                let max_id = self.world.portals.iter().map(|p| p.id).max().unwrap_or(0);
-                self.world.next_portal_id = self.world.next_portal_id.max(max_id + 1);
-            }
-            ServerPacket::PortalAdded { portal } => {
-                let link = crate::features::server::portal_link_from_entry(&portal);
-                self.world.portals.retain(|p| p.id != link.id);
-                self.world.portals.push(link);
-                self.world.next_portal_id = self.world.next_portal_id.max(link.id + 1);
-                let center = link.frame_for(self.world.active_dimension).center();
-                if (center - self.camera.position).length_sq() <= 32.0 * 32.0 {
-                    self.particles.spawn_portal_burst(center);
-                }
-            }
-            ServerPacket::PortalRemoved { portal_id } => {
-                self.world.portals.retain(|p| p.id != portal_id);
-            }
-            ServerPacket::PlayerPermissions {
-                gamemode,
-                permission_level,
-                allow_fly,
-            } => {
-                self.player.gamemode = if gamemode == 1 {
-                    GameMode::Creative
-                } else {
-                    GameMode::Survival
-                };
-                self.permission_level = permission_level;
-                self.allow_fly = allow_fly;
-                if self.player.gamemode != GameMode::Creative && !allow_fly {
-                    self.fly_mode = false;
-                    self.fly_velocity = Vec3::zero();
-                }
-            }
-            ServerPacket::GrantItem {
-                block,
-                count,
-                durability,
-            } => {
-                let block_id = BlockId::from_u8(block);
-                if block_id != BlockId::Air && count > 0 {
-                    let leftover = self.player.inventory.add_stack(ItemStack::with_durability(
-                        block_id,
-                        count,
-                        durability,
-                    ));
-                    if count > leftover {
-                        self.record_collected_item(block_id);
-                    }
-                    if leftover > 0 {
-                        self.chat.add_error(format!(
-                            "Inventory full! Could not receive {leftover} items."
-                        ));
-                    }
-                }
-            }
-            ServerPacket::InventorySync { inv } => self.apply_inventory_sync(inv),
-            ServerPacket::PlayerCommandEffect {
-                effect,
-                amplifier,
-                duration,
-            } => self.apply_command_effect(effect, amplifier, duration),
-            _ => {}
-        }
-    }
-
-    pub(crate) fn apply_command_effect(&mut self, effect: u8, amplifier: u8, duration: f32) {
-        match effect {
-            0 => {
-                self.player.health = self.player.max_health;
-                self.player.hunger = self.player.max_hunger;
-                self.player.saturation = 20.0;
-                self.player.air = self.player.max_air;
-                self.player.fire_timer = 0.0;
-            }
-            1 => self.player.health = 0.0,
-            2 => {
-                self.player.inventory.hotbar = [None; 10];
-                self.player.inventory.main = [None; 27];
-                self.player.inventory.armor = [None; 4];
-                self.player.inventory.offhand = None;
-                self.player.inventory.held_item = None;
-            }
-            3 => {
-                let dur = if duration < 0.0 { f32::INFINITY } else { duration };
-                self.player.set_jump_boost(dur, amplifier);
-            }
-            4 => self.player.clear_effects(),
-            _ => {}
         }
     }
 

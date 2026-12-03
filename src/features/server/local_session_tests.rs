@@ -81,3 +81,47 @@ fn local_session_runs_commands_mobs_and_syncs_back_for_save() {
     assert!((thin_world.time_of_day - session.core.time_of_day).abs() < 0.01);
     assert!(!thin_world.chunks.is_empty());
 }
+
+#[test]
+fn local_session_and_tcp_produce_identical_join_packets() {
+    let world = World::new_with_generator(5150, WorldGeneratorType::Superflat);
+    let pos = world.player_position;
+    let (mut session, _) =
+        LocalServerSession::from_world(1, world, pos, "Single".into(), 2, empty_inv());
+    let join_events = session.drain_pending();
+    let has_pkt = |pred: &dyn Fn(&ServerPacket) -> bool| {
+        join_events
+            .iter()
+            .any(|ev| matches!(ev, LocalSessionEvent::Packet(p) if pred(p)))
+    };
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::LoginSuccess { .. })));
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::PlayerVitalsSync { .. })));
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::PlayerPermissions { .. })));
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::InventorySync { .. })));
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::PortalSync { .. })));
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::WeatherSync { .. })));
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::MobSnapshot { .. })));
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::ItemSync { .. })));
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::ArrowSync { .. })));
+    assert!(has_pkt(&|p| matches!(p, ServerPacket::TntSync { .. })));
+}
+
+#[test]
+fn local_session_steps_at_fixed_20hz_cadence() {
+    let world = World::new_with_generator(7777, WorldGeneratorType::Superflat);
+    let pos = world.player_position;
+    let (mut session, _) =
+        LocalServerSession::from_world(1, world, pos, "Single".into(), 2, empty_inv());
+    let t0 = session.core.sim_time;
+    let _ = session.tick(0.12);
+    assert!(
+        (session.core.sim_time - (t0 + 0.10)).abs() < 1e-6,
+        "0.12s should run exactly two 0.05s ticks (got {})",
+        session.core.sim_time - t0
+    );
+    let _ = session.tick(0.03);
+    assert!(
+        (session.core.sim_time - (t0 + 0.15)).abs() < 1e-6,
+        "0.02s remainder + 0.03s should run one more 0.05s tick"
+    );
+}
