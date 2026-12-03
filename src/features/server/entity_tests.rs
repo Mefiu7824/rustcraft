@@ -1,7 +1,7 @@
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::entities::MobKind;
-use crate::features::net::protocol::{ServerPacket, WORLD_EVENT_EXPLOSION};
+use crate::features::net::protocol::{ServerPacket, WORLD_EVENT_EXPLOSION, WORLD_EVENT_MOB_KILLED};
 use crate::features::world::DimensionId;
 
 use super::{
@@ -94,6 +94,13 @@ fn arrow_hits_mob_sticks_in_block_and_unsticks_when_block_mined() {
         MobKind::Zombie,
         Vec3::new(8.5, 50.0, 12.5),
     );
+    core.entities
+        .mob_manager_mut(DimensionId::Overworld)
+        .mobs
+        .iter_mut()
+        .find(|mob| mob.id == zombie_id)
+        .unwrap()
+        .health = 0.1;
     core.players.get_mut(&1).unwrap().last_bow_shot_time = -10.0;
     core.handle_shoot_arrow(1, 0, 8.5, 50.8, 10.0, 0.0, 0.2, 16.0, 8.0)
         .expect("shoot arrow at zombie");
@@ -108,6 +115,57 @@ fn arrow_hits_mob_sticks_in_block_and_unsticks_when_block_mined() {
         zombie.is_none_or(|m| m.health < 20.0 || m.is_dead),
         "arrow should damage zombie server-side"
     );
+    assert!(core.drain_outgoing().iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::WorldEvent {
+                event_kind: WORLD_EVENT_MOB_KILLED,
+                ..
+            }
+        )
+    )));
+}
+
+#[test]
+fn melee_kill_emits_attributed_mob_event() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(8, 49, 8), BlockId::Stone);
+    for y in 50..=54 {
+        core.world
+            .set_block(DimensionId::Overworld, IVec3::new(8, y, 8), BlockId::Air);
+        core.world
+            .set_block(DimensionId::Overworld, IVec3::new(8, y, 10), BlockId::Air);
+    }
+    core.add_player(1, "Fighter".into(), Some(0), true, (8.5, 53.5, 8.5), 0);
+    let mob_id = core.entities.spawn_mob(
+        DimensionId::Overworld,
+        MobKind::Zombie,
+        Vec3::new(8.5, 50.0, 10.0),
+    );
+    core.entities
+        .mob_manager_mut(DimensionId::Overworld)
+        .mobs
+        .iter_mut()
+        .find(|mob| mob.id == mob_id)
+        .unwrap()
+        .health = 0.1;
+
+    core.handle_attack_mob(1, mob_id, 100.0)
+        .expect("player should kill nearby zombie");
+
+    assert!(core.drain_outgoing().iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::WorldEvent {
+                event_kind: WORLD_EVENT_MOB_KILLED,
+                ..
+            }
+        )
+    )));
 }
 
 #[test]

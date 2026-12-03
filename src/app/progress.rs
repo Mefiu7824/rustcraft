@@ -44,6 +44,17 @@ impl RustCraftApp {
         }
     }
 
+    pub(crate) fn record_authoritative_mined_block(&mut self, block: BlockId) {
+        let unlocked = self.achievements.record_mined(block);
+        self.process_achievement_unlocks(unlocked);
+        self.record_discovered_block(block);
+    }
+
+    pub(crate) fn record_authoritative_mob_kill(&mut self) {
+        let unlocked = self.achievements.record_defeated_mob();
+        self.process_achievement_unlocks(unlocked);
+    }
+
     pub(crate) fn record_collected_item(&mut self, block: BlockId) {
         if self.achievements.record_item_collected(block) {
             self.persist_achievement_progress();

@@ -206,6 +206,19 @@ impl RustCraftApp {
                     self.audio.play_sound(sound, 0.85, 1.0);
                 }
             }
+            crate::net::protocol::WORLD_EVENT_BLOCK_MINED => {
+                if param <= u8::MAX as u32 {
+                    let block = BlockId::from_u8(param as u8);
+                    if block != BlockId::Air {
+                        self.record_authoritative_mined_block(block);
+                    }
+                } else {
+                    crate::log_warn!("QUEST", "Rejected mined-block event with ID {}", param);
+                }
+            }
+            crate::net::protocol::WORLD_EVENT_MOB_KILLED => {
+                self.record_authoritative_mob_kill();
+            }
             _ => {}
         }
     }
@@ -371,7 +384,13 @@ impl RustCraftApp {
             ServerPacket::QuestProgressSync { data } => match QuestProgress::decode(&data) {
                 Ok(progress) => {
                     let claimed_new_reward = progress.claimed & !self.quests.claimed != 0;
+                    let newly_completed: Vec<usize> = (0..progress.progress.len())
+                        .filter(|&idx| {
+                            progress.is_completed(idx) && !self.quests.is_completed(idx)
+                        })
+                        .collect();
                     self.quests = progress;
+                    self.process_quest_completions(newly_completed);
                     if claimed_new_reward {
                         self.audio
                             .play_sound(crate::audio::SoundId::UiClick, 0.8, 1.3);

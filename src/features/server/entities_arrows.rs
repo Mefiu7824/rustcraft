@@ -212,6 +212,7 @@ pub(super) fn tick_arrows(core: &mut ServerCore, dt: f32) {
         arrows[i].vel.z *= 0.99;
         let next_pos = arrows[i].pos + arrows[i].vel * dt;
         let dim = arrows[i].dimension;
+        let shooter_id = arrows[i].shooter_id;
 
         if arrows[i].shooter_is_player {
             let mgr = core.entities.mob_manager_mut(dim);
@@ -219,13 +220,18 @@ pub(super) fn tick_arrows(core: &mut ServerCore, dt: f32) {
                 !m.is_dead && (next_pos - m.center_pos()).length() < 0.6 + m.kind.half_width()
             }) {
                 let kb = arrows[i].vel.normalized() * 5.0;
-                let (kind, mpos) = {
+                let (kind, mpos, died) = {
                     let mob = &mut mgr.mobs[midx];
                     mob.take_damage(arrows[i].damage, Vec3::new(kb.x, 2.5, kb.z));
-                    (mob.kind, mob.pos)
+                    (mob.kind, mob.pos, mob.is_dead)
                 };
                 if kind == crate::features::entities::MobKind::Villager {
                     mgr.anger_golems_at_villager_attack(mpos);
+                }
+                if died {
+                    if let Some(player_id) = shooter_id {
+                        core.record_mob_killed(player_id, dim, kind, mpos);
+                    }
                 }
                 emit_world_event(core, WORLD_EVENT_BOW_HIT, dim, next_pos, 0);
                 emit_world_event(core, WORLD_EVENT_MOB_HIT, dim, next_pos, 0);
@@ -237,7 +243,6 @@ pub(super) fn tick_arrows(core: &mut ServerCore, dt: f32) {
         }
 
         let pvp = core.config.pvp;
-        let shooter_id = arrows[i].shooter_id;
         let shooter_is_player = arrows[i].shooter_is_player;
         let life = arrows[i].lifetime;
         let hit_player_id = core

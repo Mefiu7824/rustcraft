@@ -25,6 +25,8 @@ pub const WORLD_EVENT_LAVA_BURN: u8 = 7;
 pub const WORLD_EVENT_MOB_HIT: u8 = 8;
 pub const WORLD_EVENT_CLICK: u8 = 9;
 pub const WORLD_EVENT_DOOR_TOGGLE: u8 = 10;
+pub const WORLD_EVENT_BLOCK_MINED: u8 = 11;
+pub const WORLD_EVENT_MOB_KILLED: u8 = 12;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientPacket {

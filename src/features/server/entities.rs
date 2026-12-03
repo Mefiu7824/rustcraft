@@ -262,16 +262,19 @@ pub(super) fn handle_attack_mob(
     let Some(mob_idx) = mgr.mobs.iter().position(|m| m.id == mob_id && !m.is_dead) else {
         return Err("Target mob not found");
     };
-    let (kind, mpos) = {
+    let (kind, mpos, died) = {
         let mob = &mut mgr.mobs[mob_idx];
         mob.take_damage(damage, kb);
         if mob.kind == MobKind::Spider {
             mob.player_anger_timer = 30.0;
         }
-        (mob.kind, mob.pos)
+        (mob.kind, mob.pos, mob.is_dead)
     };
     if kind == MobKind::Villager {
         mgr.anger_golems_at_villager_attack(mpos);
+    }
+    if died {
+        core.record_mob_killed(player_id, dim, kind, mpos);
     }
     if let Some(player) = core.players.get_mut(&player_id) {
         player.attack_cooldown = 0.5;

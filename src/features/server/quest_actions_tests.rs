@@ -1,8 +1,10 @@
 //! Testy autorytatywnego i jednokrotnego odbioru nagród questowych.
 
+use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::ServerPacket;
 use crate::features::player::QuestProgress;
+use crate::features::world::DimensionId;
 
 use super::{
     OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence,
@@ -83,4 +85,47 @@ fn remote_players_cannot_claim_local_quest_rewards() {
         .hotbar
         .iter()
         .all(Option::is_none));
+}
+
+#[test]
+fn confirmed_block_mining_updates_quest_progress_and_client_events() {
+    let mut core = test_core();
+    core.add_player(1, "Local".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    let dim = DimensionId::Overworld;
+    let pos = IVec3::new(9, 50, 8);
+    core.world.ensure_chunk_sync(dim, 0, 0);
+    assert!(core.world.set_block(dim, pos, BlockId::Wood));
+    let mut progress = QuestProgress::default();
+    for _ in 0..7 {
+        progress.record_mined(BlockId::Wood);
+    }
+    let break_time = BlockId::Wood.break_time_with_tool(None);
+    let started = core.sim_time - break_time as f64 * 0.65;
+    let player = core.players.get_mut(&1).unwrap();
+    player.quest_progress = progress;
+    player.mining_state = Some((dim, pos, started));
+
+    core.handle_block_change(1, dim.to_u8(), pos.x, pos.y, pos.z, BlockId::Air.to_u8())
+        .expect("server should accept a completed mining action");
+
+    assert!(core.players[&1].quest_progress.is_completed(0));
+    let outgoing = core.drain_outgoing();
+    assert!(outgoing.iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::QuestProgressSync { data }
+        ) if QuestProgress::decode(data).is_ok_and(|progress| progress.is_completed(0))
+    )));
+    assert!(outgoing.iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::WorldEvent {
+                event_kind: crate::features::net::protocol::WORLD_EVENT_BLOCK_MINED,
+                param,
+                ..
+            }
+        ) if *param == BlockId::Wood.to_u8() as u32
+    )));
 }

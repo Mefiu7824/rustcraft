@@ -219,6 +219,9 @@ pub(super) fn handle_block_change(
     }
     super::sim_interact::on_block_changed(core, dim, pos, prev_block, new_block);
     super::block_drops::spawn_break_drops(core, player_id, dim, pos, prev_block, new_block);
+    if new_block == BlockId::Air {
+        core.record_mined_block(player_id, dim, pos, prev_block);
+    }
     if matches!(new_block, BlockId::Air | BlockId::Water)
         && !matches!(prev_block, BlockId::Air | BlockId::Water)
     {
