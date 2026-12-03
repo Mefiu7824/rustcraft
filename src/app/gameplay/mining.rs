@@ -321,16 +321,28 @@ impl RustCraftApp {
         );
 
         if self.player.gamemode == GameMode::Survival {
-            self.spawn_survival_break_drops(target, broken_block, held_tool, chest_data, furnace_data);
+            self.spawn_survival_break_drops(
+                target,
+                broken_block,
+                held_tool,
+                chest_data,
+                furnace_data,
+            );
         }
 
         if matches!(broken_block, BlockId::Door | BlockId::DoorOpen) {
             let above = target + IVec3::new(0, 1, 0);
             let below = target - IVec3::new(0, 1, 0);
-            if matches!(self.world.get_block(above), BlockId::Door | BlockId::DoorOpen) {
+            if matches!(
+                self.world.get_block(above),
+                BlockId::Door | BlockId::DoorOpen
+            ) {
                 self.world.set_block(above, BlockId::Air);
             }
-            if matches!(self.world.get_block(below), BlockId::Door | BlockId::DoorOpen) {
+            if matches!(
+                self.world.get_block(below),
+                BlockId::Door | BlockId::DoorOpen
+            ) {
                 self.world.set_block(below, BlockId::Air);
             }
         }
@@ -353,7 +365,7 @@ impl RustCraftApp {
             self.world.update_ruststone_network(target, 16);
         }
 
-        if broken_block.is_wood() || broken_block.is_leaves() {
+        if !self.has_server_session() && (broken_block.is_wood() || broken_block.is_leaves()) {
             let unsupported_leaves = self.world.find_unsupported_leaves_around(target);
             for leaf_pos in unsupported_leaves {
                 let leaf_block = self.world.get_block(leaf_pos);
@@ -435,8 +447,12 @@ impl RustCraftApp {
         };
 
         if let Some((drop_id, count)) = custom_drop {
-            self.items
-                .push(ItemEntity::new(Vec3::new(bx, by, bz), drop_vel, drop_id, count));
+            self.items.push(ItemEntity::new(
+                Vec3::new(bx, by, bz),
+                drop_vel,
+                drop_id,
+                count,
+            ));
         } else if can_harvest && broken_block != BlockId::Glass {
             let current_held = self.player.inventory.hotbar
                 [self.player.selected_hotbar_slot as usize]
@@ -480,7 +496,9 @@ impl RustCraftApp {
                 BlockId::Farmland | BlockId::FarmlandWet => Some(BlockId::Dirt),
                 BlockId::Door | BlockId::DoorOpen => Some(BlockId::Door),
                 BlockId::FurnaceLit => Some(BlockId::Furnace),
-                BlockId::Seagrass => (current_held == Some(BlockId::Shears)).then_some(BlockId::Seagrass),
+                BlockId::Seagrass => {
+                    (current_held == Some(BlockId::Shears)).then_some(BlockId::Seagrass)
+                }
                 BlockId::DiamondOre => Some(BlockId::Diamond),
                 BlockId::EmeraldOre => Some(BlockId::Emerald),
                 BlockId::RetherQuartzOre => Some(BlockId::RetherQuartz),
