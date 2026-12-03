@@ -4,7 +4,33 @@
 use crate::core::math::Vec3;
 
 use super::biome::Biome;
-use super::weather::{PrecipitationKind, WeatherState, WeatherType};
+use super::weather::{LightningStrike, PrecipitationKind, WeatherState, WeatherType};
+
+#[test]
+fn test_client_weather_visuals_do_not_advance_authoritative_state() {
+    let mut weather = WeatherState::new(100);
+    weather.set_weather(WeatherType::Thunder, Some(200.0));
+    weather.lightning_timer = 0.01;
+    weather.lightning_flash = 1.0;
+    weather
+        .active_lightning
+        .push(LightningStrike::new(Vec3::zero(), 0.2, 1));
+    let rng_state = weather.network_rng_state();
+
+    weather.tick_client_visuals(0.1);
+
+    assert_eq!(weather.timer, 200.0);
+    assert_eq!(weather.lightning_timer, 0.01);
+    assert_eq!(weather.network_rng_state(), rng_state);
+    assert_eq!(weather.active_lightning.len(), 1);
+    assert!((weather.active_lightning[0].timer - 0.1).abs() < 0.001);
+    assert!((weather.lightning_flash - 0.58).abs() < 0.001);
+    assert!((weather.rain_strength - 0.1 / 3.5).abs() < 0.001);
+    assert!((weather.thunder_strength - 0.1 / 3.5).abs() < 0.001);
+
+    weather.tick_client_visuals(0.2);
+    assert!(weather.active_lightning.is_empty());
+}
 
 #[test]
 fn test_weather_timer_uses_full_random_range() {

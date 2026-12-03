@@ -237,6 +237,32 @@ impl WeatherState {
         self.set_weather(WeatherType::Clear, None);
     }
 
+    /// Advances weather visuals without changing authoritative weather state.
+    pub fn tick_client_visuals(&mut self, dt: f32) {
+        let target_rain = if self.current_type.is_raining() { 1.0 } else { 0.0 };
+        if self.rain_strength < target_rain {
+            self.rain_strength = (self.rain_strength + dt / 3.5).min(target_rain);
+        } else if self.rain_strength > target_rain {
+            self.rain_strength = (self.rain_strength - dt / 3.5).max(target_rain);
+        }
+
+        let target_thunder = if self.current_type.is_thundering() { 1.0 } else { 0.0 };
+        if self.thunder_strength < target_thunder {
+            self.thunder_strength = (self.thunder_strength + dt / 3.5).min(target_thunder);
+        } else if self.thunder_strength > target_thunder {
+            self.thunder_strength = (self.thunder_strength - dt / 3.5).max(target_thunder);
+        }
+
+        if self.lightning_flash > 0.0 {
+            self.lightning_flash = (self.lightning_flash - dt * 4.2).max(0.0);
+        }
+
+        self.active_lightning.retain_mut(|bolt| {
+            bolt.timer -= dt;
+            bolt.timer > 0.0
+        });
+    }
+
     /// Updates the weather simulation over `dt` seconds.
     ///
     /// If a lightning strike occurs, returns the [`LightningStrike`].
@@ -263,32 +289,7 @@ impl WeatherState {
             self.set_weather(next_type, None);
         }
 
-        // Smooth transition for rain strength (3.5s fade in / out)
-        let target_rain = if self.current_type.is_raining() { 1.0 } else { 0.0 };
-        if self.rain_strength < target_rain {
-            self.rain_strength = (self.rain_strength + dt / 3.5).min(target_rain);
-        } else if self.rain_strength > target_rain {
-            self.rain_strength = (self.rain_strength - dt / 3.5).max(target_rain);
-        }
-
-        // Smooth transition for thunder strength (3.5s fade in / out)
-        let target_thunder = if self.current_type.is_thundering() { 1.0 } else { 0.0 };
-        if self.thunder_strength < target_thunder {
-            self.thunder_strength = (self.thunder_strength + dt / 3.5).min(target_thunder);
-        } else if self.thunder_strength > target_thunder {
-            self.thunder_strength = (self.thunder_strength - dt / 3.5).max(target_thunder);
-        }
-
-        // Rapid decay for sudden lightning flashes
-        if self.lightning_flash > 0.0 {
-            self.lightning_flash = (self.lightning_flash - dt * 4.2).max(0.0);
-        }
-
-        // Update active lightning visual instances
-        self.active_lightning.retain_mut(|bolt| {
-            bolt.timer -= dt;
-            bolt.timer > 0.0
-        });
+        self.tick_client_visuals(dt);
 
         // Thunderstorm lightning strikes
         let mut new_strike = None;
