@@ -4,7 +4,7 @@ use crate::core::math::Vec3;
 use crate::features::blocks::BlockId;
 use crate::features::entities::MobKind;
 use crate::features::net::protocol::{InventorySnapshot, PlayerItemStack, ServerPacket};
-use crate::features::world::{DimensionId, World, WorldGeneratorType};
+use crate::features::world::{DimensionId, WeatherType, World, WorldGeneratorType};
 
 use super::local_session::{LocalServerSession, LocalSessionEvent};
 
@@ -126,4 +126,27 @@ fn local_session_steps_at_fixed_20hz_cadence() {
         (session.core.sim_time - (t0 + 0.15)).abs() < 1e-6,
         "0.02s remainder + 0.03s should run one more 0.05s tick"
     );
+}
+
+#[test]
+fn local_session_syncs_weather_transition_without_waiting_for_periodic_update() {
+    let world = World::new_with_generator(8821, WorldGeneratorType::Superflat);
+    let pos = world.player_position;
+    let (mut session, _) =
+        LocalServerSession::from_world(1, world, pos, "Single".into(), 2, empty_inv());
+    let _ = session.drain_pending();
+    session
+        .core
+        .sim
+        .weather
+        .set_weather(WeatherType::Rain, Some(1.0));
+    session.core.sim.weather.timer = 0.01;
+
+    let events = session.tick(0.05);
+
+    assert!(events.iter().any(|event| matches!(
+        event,
+        LocalSessionEvent::Packet(ServerPacket::WeatherSync { weather })
+            if weather.current_type == WeatherType::Clear as u8
+    )));
 }

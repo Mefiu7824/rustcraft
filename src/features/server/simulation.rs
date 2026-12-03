@@ -147,6 +147,7 @@ fn tick_weather(core: &mut ServerCore, dt: f32) {
         .map(|p| Vec3::new(p.x, p.y, p.z))
         .unwrap_or_else(|| Vec3::new(core.config.spawn_pos.0, core.config.spawn_pos.1, core.config.spawn_pos.2));
 
+    let previous_type = core.sim.weather.current_type;
     let strike = {
         let map = core.world.dim_map(DimensionId::Overworld);
         let default_y = ow_center.y.max(60.0);
@@ -163,6 +164,10 @@ fn tick_weather(core: &mut ServerCore, dt: f32) {
             default_y
         })
     };
+
+    if core.sim.weather.current_type != previous_type && !core.players.is_empty() {
+        core.replication.mark_world(super::replication::WorldDirty::WEATHER);
+    }
 
     core.weather_type = match core.sim.weather.current_type {
         WeatherType::Clear => 0,
