@@ -1,25 +1,21 @@
-//! Proceduralne ikony minerałów, mechanizmów RustStone, płyt, schodów i domyślnych bloków.
+//! Proceduralne ikony minerałów, mechanizmów RustStone, płyt, schodów i bloków próbkowane z `TextureAtlas`.
+
+use std::sync::OnceLock;
 
 use crate::features::blocks::{BlockId, Face};
+use crate::features::rendering::atlas::{TextureAtlas, TextureId};
 use crate::features::ui::draw::pack_color;
 
 use super::IconGrid;
 
-fn inside_triangle(point: (i32, i32), a: (i32, i32), b: (i32, i32), c: (i32, i32)) -> bool {
-    let cross = |p: (i32, i32), q: (i32, i32), r: (i32, i32)| {
-        (p.0 - r.0) * (q.1 - r.1) - (q.0 - r.0) * (p.1 - r.1)
-    };
-    let d1 = cross(point, a, b);
-    let d2 = cross(point, b, c);
-    let d3 = cross(point, c, a);
-    !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))
+static ICON_ATLAS: OnceLock<TextureAtlas> = OnceLock::new();
+
+#[inline]
+fn icon_atlas() -> &'static TextureAtlas {
+    ICON_ATLAS.get_or_init(TextureAtlas::generate)
 }
 
-fn inside_quad(point: (i32, i32), corners: [(i32, i32); 4]) -> bool {
-    inside_triangle(point, corners[0], corners[1], corners[2])
-        || inside_triangle(point, corners[0], corners[2], corners[3])
-}
-
+#[inline]
 fn shaded_color(color: [f32; 3], brightness: f32) -> u32 {
     pack_color(
         (color[0] * brightness).clamp(0.0, 1.0),
@@ -28,103 +24,124 @@ fn shaded_color(color: [f32; 3], brightness: f32) -> u32 {
     )
 }
 
-fn draw_edge(g: &mut IconGrid<'_>, from: (i32, i32), to: (i32, i32), color: u32) {
-    let (mut x, mut y) = from;
-    let dx = (to.0 - from.0).abs();
-    let sx = if from.0 < to.0 { 1 } else { -1 };
-    let dy = -(to.1 - from.1).abs();
-    let sy = if from.1 < to.1 { 1 } else { -1 };
-    let mut error = dx + dy;
+#[inline]
+fn sample_block_texel(
+    atlas: &TextureAtlas,
+    block: BlockId,
+    face: Face,
+    u: f32,
+    v: f32,
+) -> Option<[f32; 3]> {
+    match block.texture_id(face) {
+        TextureId::Custom(_) => Some(block.face_color(face)),
+        tex_id => {
+            let col = atlas.get(tex_id).sample(u, v);
+            (col[0] >= 0.0).then_some(col)
+        }
+    }
+}
 
-    loop {
-        g.px(x, y, color);
-        if (x, y) == to {
-            break;
+/// Rysuje pojedynczą równoległoboczną ścianę izometryczną z próbkowaniem `TextureAtlas`.
+#[allow(clippy::too_many_arguments)]
+fn draw_iso_face(
+    g: &mut IconGrid<'_>,
+    atlas: &TextureAtlas,
+    block: BlockId,
+    face: Face,
+    origin: (f32, f32),
+    u_vec: (f32, f32),
+    v_vec: (f32, f32),
+    u_range: (f32, f32),
+    v_range: (f32, f32),
+    brightness: f32,
+) {
+    let det = u_vec.0 * v_vec.1 - u_vec.1 * v_vec.0;
+    if det.abs() < 1e-6 {
+        return;
+    }
+    let inv_det = 1.0 / det;
+    let size = g.size.max(16);
+    let inv_s = 1.0 / size as f32;
+    let corners = [
+        origin,
+        (origin.0 + u_vec.0, origin.1 + u_vec.1),
+        (origin.0 + v_vec.0, origin.1 + v_vec.1),
+        (origin.0 + u_vec.0 + v_vec.0, origin.1 + u_vec.1 + v_vec.1),
+    ];
+    let min_x = (corners.iter().map(|c| c.0).fold(f32::INFINITY, f32::min) * size as f32).floor() as i32;
+    let max_x = (corners.iter().map(|c| c.0).fold(f32::NEG_INFINITY, f32::max) * size as f32).ceil() as i32;
+    let min_y = (corners.iter().map(|c| c.1).fold(f32::INFINITY, f32::min) * size as f32).floor() as i32;
+    let max_y = (corners.iter().map(|c| c.1).fold(f32::NEG_INFINITY, f32::max) * size as f32).ceil() as i32;
+
+    for py in min_y.max(0)..max_y.min(size) {
+        let fy = (py as f32 + 0.5) * inv_s;
+        for px in min_x.max(0)..max_x.min(size) {
+            let fx = (px as f32 + 0.5) * inv_s;
+            let dx = fx - origin.0;
+            let dy = fy - origin.1;
+            let lu = (dx * v_vec.1 - dy * v_vec.0) * inv_det;
+            let lv = (u_vec.0 * dy - u_vec.1 * dx) * inv_det;
+            if (-0.002..=1.002).contains(&lu) && (-0.002..=1.002).contains(&lv) {
+                let u = u_range.0 + lu.clamp(0.0, 0.999) * (u_range.1 - u_range.0);
+                let v = v_range.0 + lv.clamp(0.0, 0.999) * (v_range.1 - v_range.0);
+                if let Some(texel) = sample_block_texel(atlas, block, face, u, v) {
+                    g.set_raw_px(px, py, shaded_color(texel, brightness));
+                }
+            }
         }
-        let twice_error = 2 * error;
-        if twice_error >= dy {
-            error += dy;
-            x += sx;
-        }
-        if twice_error <= dx {
-            error += dx;
-            y += sy;
+    }
+}
+
+fn draw_plant_sprite_icon(g: &mut IconGrid<'_>, atlas: &TextureAtlas, block: BlockId) {
+    let size = g.size.max(16);
+    let inv_s = 1.0 / size as f32;
+    for py in 0..size {
+        let v = (py as f32 + 0.5) * inv_s;
+        for px in 0..size {
+            let u = (px as f32 + 0.5) * inv_s;
+            if let Some(texel) = sample_block_texel(atlas, block, Face::North, u, v) {
+                g.set_raw_px(px, py, shaded_color(texel, 1.0));
+            }
         }
     }
 }
 
 fn draw_voxel_icon(g: &mut IconGrid<'_>, block: BlockId) {
-    let top = [(8, 2), (14, 5), (8, 9), (2, 6)];
-    let left = [(2, 6), (8, 9), (8, 15), (2, 12)];
-    let right = [(8, 9), (14, 5), (14, 11), (8, 15)];
-    let id = block.to_u8() as i32;
-
-    for y in 2..=15 {
-        for x in 2..=14 {
-            let point = (x, y);
-            let (face, brightness) = if inside_quad(point, top) {
-                (Some(block.face_color(Face::Top)), 1.18)
-            } else if inside_quad(point, left) {
-                (Some(block.face_color(Face::North)), 0.88)
-            } else if inside_quad(point, right) {
-                (Some(block.face_color(Face::East)), 0.70)
-            } else {
-                (None, 1.0)
-            };
-            if let Some(face) = face {
-                let texture = (x * 7 + y * 13 + id * 3).rem_euclid(19);
-                let brightness = match texture {
-                    0 => brightness * 1.20,
-                    1 => brightness * 0.82,
-                    _ => brightness,
-                };
-                g.px(x, y, shaded_color(face, brightness));
-            }
-        }
+    let atlas = icon_atlas();
+    if matches!(
+        block,
+        BlockId::Sapling | BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop
+    ) {
+        draw_plant_sprite_icon(g, atlas, block);
+        return;
     }
 
-    let outline = shaded_color(block.face_color(Face::Bottom), 0.42);
-    for (from, to) in [
-        (top[0], top[1]),
-        (top[1], top[2]),
-        (top[2], top[3]),
-        (top[3], top[0]),
-        (left[2], left[3]),
-        (right[1], right[2]),
-        (left[2], right[2]),
-    ] {
-        draw_edge(g, from, to, outline);
+    if block.is_half_block() {
+        // Płyta (slab): górna połowa opuszczona o połowę, boki próbkują dolną połowę tekstury
+        draw_iso_face(g, atlas, block, Face::Top, (0.50, 0.18), (0.40, 0.20), (-0.40, 0.20), (0.0, 1.0), (0.0, 1.0), 1.05);
+        draw_iso_face(g, atlas, block, Face::North, (0.10, 0.38), (0.40, 0.20), (0.0, 0.24), (0.0, 1.0), (0.5, 1.0), 0.84);
+        draw_iso_face(g, atlas, block, Face::East, (0.50, 0.58), (0.40, -0.20), (0.0, 0.24), (0.0, 1.0), (0.5, 1.0), 0.68);
+        return;
     }
+
+    if block.is_stairs() {
+        // Schody (stairs): wyższy stopień tylny + przedni stopień o połowie wysokości
+        draw_iso_face(g, atlas, block, Face::Top, (0.50, 0.08), (0.40, 0.20), (-0.20, 0.10), (0.0, 1.0), (0.0, 0.5), 1.05);
+        draw_iso_face(g, atlas, block, Face::North, (0.30, 0.18), (0.40, 0.20), (0.0, 0.22), (0.0, 1.0), (0.0, 0.5), 0.86);
+        draw_iso_face(g, atlas, block, Face::Top, (0.30, 0.40), (0.40, 0.20), (-0.20, 0.10), (0.0, 1.0), (0.5, 1.0), 1.02);
+        draw_iso_face(g, atlas, block, Face::North, (0.10, 0.50), (0.40, 0.20), (0.0, 0.22), (0.0, 1.0), (0.5, 1.0), 0.84);
+        draw_iso_face(g, atlas, block, Face::East, (0.70, 0.18), (0.20, -0.10), (0.0, 0.44), (0.0, 0.5), (0.0, 1.0), 0.68);
+        draw_iso_face(g, atlas, block, Face::East, (0.50, 0.70), (0.40, -0.20), (0.0, 0.22), (0.0, 1.0), (0.5, 1.0), 0.66);
+        return;
+    }
+
+    draw_iso_face(g, atlas, block, Face::Top, (0.50, 0.08), (0.40, 0.20), (-0.40, 0.20), (0.0, 1.0), (0.0, 1.0), 1.05);
+    draw_iso_face(g, atlas, block, Face::North, (0.10, 0.28), (0.40, 0.20), (0.0, 0.44), (0.0, 1.0), (0.0, 1.0), 0.84);
+    draw_iso_face(g, atlas, block, Face::East, (0.50, 0.48), (0.40, -0.20), (0.0, 0.44), (0.0, 1.0), (0.0, 1.0), 0.68);
 }
 
 pub(super) fn draw_block_or_misc_icon(g: &mut IconGrid<'_>, block: BlockId) {
-    let wood_dark = pack_color(0.30, 0.18, 0.08);
-
     match block {
-        BlockId::CraftingTable => {
-            let (top_light, top_dark, side_frame, side_plank, iron_tool) = (
-                pack_color(0.78, 0.62, 0.38),
-                pack_color(0.58, 0.42, 0.22),
-                pack_color(0.32, 0.20, 0.10),
-                pack_color(0.64, 0.48, 0.28),
-                pack_color(0.78, 0.82, 0.88),
-            );
-            for ly in 1..=6 {
-                for lx in 2..=13 {
-                    if (lx + ly >= 6) && (lx - ly <= 8) && (ly - lx <= 3) && (lx + ly <= 16) {
-                        g.px(lx, ly, if ((lx / 2) + (ly / 2)) % 2 == 0 { top_light } else { top_dark });
-                    }
-                }
-            }
-            for ly in 6..=14 {
-                for lx in 2..=13 {
-                    let is_border = lx == 2 || lx == 7 || lx == 8 || lx == 13 || ly == 14;
-                    g.px(lx, ly, if is_border { side_frame } else { side_plank });
-                }
-            }
-            g.pts(iron_tool, &[(4, 8), (4, 9), (5, 9), (10, 8), (11, 8)]);
-            g.px(10, 9, wood_dark);
-        }
         BlockId::Door => {
             let (frame, glass, knob, panel) = (
                 pack_color(0.52, 0.36, 0.18),
@@ -144,21 +161,6 @@ pub(super) fn draw_block_or_misc_icon(g: &mut IconGrid<'_>, block: BlockId) {
             for ly in 9..=12 {
                 g.pts(panel, &[(5, ly), (6, ly), (9, ly), (10, ly)]);
             }
-        }
-        BlockId::Tnt => {
-            let (red, white, dark, fuse) = (
-                pack_color(0.85, 0.15, 0.10),
-                pack_color(0.92, 0.92, 0.92),
-                pack_color(0.25, 0.05, 0.05),
-                pack_color(0.40, 0.35, 0.30),
-            );
-            for ly in 3..=13 {
-                for lx in 3..=12 {
-                    g.px(lx, ly, if (7..=9).contains(&ly) { white } else { red });
-                }
-            }
-            g.pts(dark, &[(5, 8), (7, 8), (8, 8), (10, 8)]);
-            g.pts(fuse, &[(7, 1), (7, 2)]);
         }
         BlockId::Emerald | BlockId::Diamond => {
             let (outline, glint, hi, base, sh) = if block == BlockId::Emerald {

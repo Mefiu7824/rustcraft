@@ -39,6 +39,15 @@ impl<'a> IconGrid<'a> {
     }
 
     #[inline]
+    pub fn set_raw_px(&mut self, rx: i32, ry: i32, col: u32) {
+        let px = self.ox + rx;
+        let py = self.oy + ry;
+        if (0..self.buf_w as i32).contains(&px) && (0..self.buf_h as i32).contains(&py) {
+            self.buffer[py as usize * self.buf_w + px as usize] = col;
+        }
+    }
+
+    #[inline]
     pub fn pts(&mut self, col: u32, points: &[(i32, i32)]) {
         for &(lx, ly) in points {
             self.px(lx, ly, col);
@@ -108,5 +117,26 @@ mod tests {
                 pixels.iter().copied().filter(|pixel| *pixel != 0).collect();
             assert!(colors.len() >= 4, "{block:?} should use multiple face shades");
         }
+    }
+
+    #[test]
+    fn block_icons_reflect_real_atlas_textures() {
+        let mut stone = vec![0; 32 * 32];
+        let mut diamond_ore = vec![0; 32 * 32];
+        let mut furnace = vec![0; 32 * 32];
+        draw_item_icon(&mut stone, 32, 32, BlockId::Stone, 0, 0, 32);
+        draw_item_icon(&mut diamond_ore, 32, 32, BlockId::DiamondOre, 0, 0, 32);
+        draw_item_icon(&mut furnace, 32, 32, BlockId::Furnace, 0, 0, 32);
+
+        assert_ne!(stone, diamond_ore, "DiamondOre icon must show ore veins distinct from Stone");
+        assert_ne!(stone, furnace, "Furnace icon must show distinct front/top/side atlas textures");
+
+        let has_cyan_fleck = diamond_ore.iter().any(|&c| {
+            let r = (c >> 16) & 0xFF;
+            let g = (c >> 8) & 0xFF;
+            let b = c & 0xFF;
+            c != 0 && b > r + 40 && g > r + 30
+        });
+        assert!(has_cyan_fleck, "DiamondOre icon must sample cyan diamond pixels from the atlas");
     }
 }
