@@ -112,7 +112,9 @@ impl TouchTracker {
                     is_dragging: false,
                     is_mining_hold,
                     ..
-                } if !*is_mining_hold && start_time.elapsed().as_secs_f32() >= HOLD_MINE_DELAY_SECS => {
+                } if !*is_mining_hold
+                    && start_time.elapsed().as_secs_f32() >= HOLD_MINE_DELAY_SECS =>
+                {
                     *is_mining_hold = true;
                     triggered_haptic = true;
                 }
@@ -169,7 +171,8 @@ impl TouchTracker {
                 self.prev_pinch_dist = self.current_ui_pinch_distance();
 
                 if !ui_kind.is_playing() {
-                    let role = self.classify_menu_touch_down(norm_x, norm_y, frame_w, frame_h, ui_kind);
+                    let role =
+                        self.classify_menu_touch_down(norm_x, norm_y, frame_w, frame_h, ui_kind);
                     if matches!(role, TouchRole::UiPointer { .. }) {
                         self.ui_touch_pos = Some((norm_x, norm_y));
                         self.ui_pointer_down = true;
@@ -194,6 +197,9 @@ impl TouchTracker {
                 self.roles.insert(pointer_id, role);
             }
             AMOTION_EVENT_ACTION_MOVE => {
+                if !self.roles.contains_key(&pointer_id) {
+                    return;
+                }
                 self.touches.insert(pointer_id, (norm_x, norm_y));
                 if !ui_kind.is_playing() {
                     self.handle_ui_move(pointer_id, norm_x, norm_y, ui_kind);
@@ -223,7 +229,9 @@ impl TouchTracker {
                                 self.tap_world_pulse = true;
                             }
                         }
-                        TouchRole::UiPointer { start_x, start_y, .. } => {
+                        TouchRole::UiPointer {
+                            start_x, start_y, ..
+                        } => {
                             self.ui_touch_pos = Some((norm_x, norm_y));
                             if ui_kind == TouchUiKind::Container
                                 && self.menu_mode == MenuTouchMode::Normal
@@ -294,7 +302,9 @@ impl TouchTracker {
                 | TouchRole::MineButton(anchor)
                 | TouchRole::PlaceButton(anchor) => {
                     if !anchor.engaged {
-                        if (norm_x - anchor.start_x).hypot(norm_y - anchor.start_y) > BUTTON_LOOK_DEADZONE {
+                        if (norm_x - anchor.start_x).hypot(norm_y - anchor.start_y)
+                            > BUTTON_LOOK_DEADZONE
+                        {
                             anchor.engaged = true;
                             anchor.last_x = norm_x;
                             anchor.last_y = norm_y;
@@ -343,5 +353,102 @@ impl TouchTracker {
             self.stick_y = 0.0;
             self.stick_sprinting = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pointer_roles_remain_isolated_when_fingers_cross_controls() {
+        let mut tracker = TouchTracker::new();
+        let (width, height) = (960.0, 540.0);
+
+        tracker.handle_touch_event(
+            AMOTION_EVENT_ACTION_DOWN,
+            3,
+            112.0,
+            432.0,
+            width,
+            height,
+            width,
+            height,
+            TouchUiKind::Playing,
+            false,
+        );
+        tracker.handle_touch_event(
+            AMOTION_EVENT_ACTION_POINTER_DOWN,
+            7,
+            892.0,
+            408.0,
+            width,
+            height,
+            width,
+            height,
+            TouchUiKind::Playing,
+            false,
+        );
+        assert!(tracker.btn_jump);
+
+        tracker.handle_touch_event(
+            AMOTION_EVENT_ACTION_MOVE,
+            3,
+            892.0,
+            408.0,
+            width,
+            height,
+            width,
+            height,
+            TouchUiKind::Playing,
+            false,
+        );
+        tracker.handle_touch_event(
+            AMOTION_EVENT_ACTION_POINTER_UP,
+            3,
+            892.0,
+            408.0,
+            width,
+            height,
+            width,
+            height,
+            TouchUiKind::Playing,
+            false,
+        );
+        assert!(tracker.btn_jump);
+
+        tracker.handle_touch_event(
+            AMOTION_EVENT_ACTION_UP,
+            7,
+            892.0,
+            408.0,
+            width,
+            height,
+            width,
+            height,
+            TouchUiKind::Playing,
+            false,
+        );
+        assert!(!tracker.btn_jump);
+        assert!(tracker.roles.is_empty());
+    }
+
+    #[test]
+    fn move_from_unknown_pointer_does_not_create_touch_state() {
+        let mut tracker = TouchTracker::new();
+        tracker.handle_touch_event(
+            AMOTION_EVENT_ACTION_MOVE,
+            12,
+            20.0,
+            30.0,
+            960.0,
+            540.0,
+            960.0,
+            540.0,
+            TouchUiKind::Playing,
+            false,
+        );
+        assert!(tracker.touches.is_empty());
+        assert!(tracker.roles.is_empty());
     }
 }
