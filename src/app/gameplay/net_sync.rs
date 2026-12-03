@@ -235,6 +235,9 @@ impl RustCraftApp {
                     received_inventory_sync = Some((rev, inv));
                     None
                 }
+                NetworkEvent::QuestProgressSync { data } => {
+                    Some(ServerPacket::QuestProgressSync { data })
+                }
                 NetworkEvent::CommandEffect { effect, amplifier, duration } => {
                     Some(ServerPacket::PlayerCommandEffect { effect, amplifier, duration })
                 }

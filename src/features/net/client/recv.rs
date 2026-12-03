@@ -426,6 +426,9 @@ impl NetworkClient {
                 Ok(ServerPacket::InventorySync { rev, inv }) => {
                     events.push(NetworkEvent::InventorySync { rev, inv });
                 }
+                Ok(ServerPacket::QuestProgressSync { data }) => {
+                    events.push(NetworkEvent::QuestProgressSync { data });
+                }
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);

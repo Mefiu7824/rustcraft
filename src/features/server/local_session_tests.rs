@@ -7,6 +7,7 @@ use crate::features::net::protocol::{
     InventorySnapshot, PlayerItemStack, ServerPacket, WORLD_EVENT_CLICK,
 };
 use crate::features::physics::constants::STANDING_EYE_OFFSET;
+use crate::features::player::QuestProgress;
 use crate::features::world::{DimensionId, WeatherType, World, WorldGeneratorType};
 
 use super::local_session::{LocalServerSession, LocalSessionEvent};
@@ -305,4 +306,31 @@ fn local_session_pressure_plate_tracks_players_and_mobs() {
             .get_block(DimensionId::Overworld, plate_pos),
         BlockId::PressurePlate
     );
+}
+
+#[test]
+fn local_session_claims_completed_quest_reward_on_server() {
+    let world = World::new_with_generator(9914, WorldGeneratorType::Superflat);
+    let spawn = world.player_position;
+    let (mut session, _) =
+        LocalServerSession::from_world(1, world, spawn, "Single".into(), 2, empty_inv());
+    let mut progress = QuestProgress::default();
+    for _ in 0..8 {
+        progress.record_mined(BlockId::Wood);
+    }
+    session.set_quest_progress(progress);
+    session.send_claim_quest_reward(0);
+
+    let events = session.tick(0.05);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        LocalSessionEvent::Packet(ServerPacket::QuestProgressSync { data })
+            if QuestProgress::decode(data).is_ok_and(|progress| progress.is_claimed(0))
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        LocalSessionEvent::Packet(ServerPacket::InventorySync { inv, .. })
+            if inv.hotbar.iter().chain(inv.main.iter()).flatten()
+                .any(|stack| stack.block == BlockId::Planks.to_u8() && stack.count >= 8)
+    )));
 }

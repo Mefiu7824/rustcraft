@@ -171,6 +171,9 @@ pub enum NetworkEvent {
         rev: u32,
         inv: InventorySnapshot,
     },
+    QuestProgressSync {
+        data: Vec<u8>,
+    },
 }
 
 pub struct NetworkClient {
@@ -536,6 +539,13 @@ impl NetworkClient {
             return;
         }
         let _ = self.send_packet(&ClientPacket::ConsumeHeldItem);
+    }
+
+    pub fn send_claim_quest_reward(&mut self, quest_idx: u8) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::ClaimQuestReward { quest_idx });
     }
 
     fn allow_pickup(&mut self, kind: u8, id: u32) -> bool {

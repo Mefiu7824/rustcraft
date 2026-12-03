@@ -186,9 +186,7 @@ impl RustCraftApp {
                 self.audio
                     .play_sound(crate::audio::SoundId::UiClick, 0.5, 1.0);
             } else if crate::ui::questbook_claim_hit(self.width, self.height, input.mouse_pos)
-                && self
-                    .quests
-                    .claim_reward(self.questbook_selected, &mut self.player.inventory)
+                && self.request_quest_reward(self.questbook_selected)
             {
                 self.audio
                     .play_sound(crate::audio::SoundId::UiClick, 0.8, 1.3);
@@ -199,9 +197,7 @@ impl RustCraftApp {
         }
 
         if ((input.key_enter && !self.prev_enter_down) || input.gp_south_just_pressed)
-            && self
-                .quests
-                .claim_reward(self.questbook_selected, &mut self.player.inventory)
+            && self.request_quest_reward(self.questbook_selected)
         {
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.8, 1.3);
@@ -224,6 +220,16 @@ impl RustCraftApp {
             key_hint,
             input.mouse_pos,
         );
+    }
+
+    fn request_quest_reward(&mut self, quest_idx: usize) -> bool {
+        if self.has_server_session() {
+            self.send_session_claim_quest_reward(quest_idx);
+            false
+        } else {
+            self.quests
+                .claim_reward(quest_idx, &mut self.player.inventory)
+        }
     }
 
     pub(crate) fn update_and_render_death_screen(

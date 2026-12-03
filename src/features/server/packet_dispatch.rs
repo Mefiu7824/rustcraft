@@ -279,6 +279,20 @@ impl ServerCore {
                 let res = self.handle_consume_held_item(player_id);
                 self.log_action_result(player_id, "ConsumeHeldItem", res);
             }
+            ClientPacket::ClaimQuestReward { quest_idx } => {
+                let res = self.handle_claim_quest_reward(player_id, quest_idx);
+                if let Err(reason) = res {
+                    self.emit(ServerOutgoing::ToPlayer(
+                        player_id,
+                        ServerPacket::ChatMessage {
+                            sender: "Server".into(),
+                            text: reason.into(),
+                            is_system: true,
+                        },
+                    ));
+                }
+                self.log_action_result(player_id, "ClaimQuestReward", res);
+            }
             ClientPacket::Handshake { .. }
             | ClientPacket::Ping { .. }
             | ClientPacket::Pong { .. }

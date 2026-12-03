@@ -10,7 +10,7 @@ use crate::features::net::protocol::{
     ArrowEntry, MobSyncEntry, PlayerData, PlayerPosUpdate, PortalLinkEntry, PrimedTntEntry,
     ServerPacket, WeatherSnapshot, WorldItemEntry,
 };
-use crate::features::player::{DeathCause, Inventory, ItemStack, RecipeBook};
+use crate::features::player::{DeathCause, Inventory, ItemStack, QuestProgress, RecipeBook};
 use crate::features::world::{DimensionId, PortalLink, WorldGeneratorType};
 
 use super::chunk_stream::{handle_block_change, tick_chunk_streaming};
@@ -100,6 +100,7 @@ pub struct ServerPlayer {
     pub view_distance: u8,
     pub spawn_point: Option<(i32, i32, i32)>,
     pub inventory: Inventory,
+    pub quest_progress: QuestProgress,
     pub selected_hotbar_slot: u8,
     pub cursor_item: Option<ItemStack>,
     pub mining_state: Option<(DimensionId, IVec3, f64)>,
@@ -370,6 +371,7 @@ impl ServerCore {
             view_distance: self.config.view_distance,
             spawn_point: None,
             inventory: Inventory::new(),
+            quest_progress: QuestProgress::default(),
             selected_hotbar_slot: 0,
             cursor_item: None,
             mining_state: None,

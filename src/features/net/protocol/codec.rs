@@ -244,6 +244,7 @@ impl_packet_codec! {
     0x1D => FishingAction { action, dimension, x, y, z },
     0x1E => ConsumeHeldItem,
     0x1F => InventoryRearrange { base_rev, inv },
+    0x20 => ClaimQuestReward { quest_idx },
 }
 
 impl_packet_codec! {
@@ -281,6 +282,7 @@ impl_packet_codec! {
     0xA4 => TntSync { tnts },
     0xA5 => InventorySync { rev, inv },
     0xA6 => PlayerVitalsSync { health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause },
+    0xA7 => QuestProgressSync { data },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

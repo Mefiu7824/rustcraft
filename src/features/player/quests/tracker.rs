@@ -215,9 +215,13 @@ impl QuestProgress {
         if !self.enabled || idx >= QUEST_COUNT || !self.is_completed(idx) || self.is_claimed(idx) {
             return false;
         }
+        let mut next_inventory = inventory.clone();
         for &(block, count) in QUESTS[idx].rewards {
-            let _rem = inventory.add_item(block, count);
+            if next_inventory.add_item(block, count) > 0 {
+                return false;
+            }
         }
+        *inventory = next_inventory;
         self.claimed |= 1u64 << idx;
         true
     }

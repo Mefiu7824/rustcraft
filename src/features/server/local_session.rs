@@ -9,6 +9,7 @@ use crate::features::entities::MobKind;
 use crate::features::net::protocol::{
     ChestSnapshot, ClientPacket, FurnaceSnapshot, InventorySnapshot, PlayerData, ServerPacket,
 };
+use crate::features::player::QuestProgress;
 use crate::features::world::{WeatherType, World};
 
 use super::core::{ServerCore, ServerCoreConfig, ServerOutgoing};
@@ -390,6 +391,16 @@ impl LocalServerSession {
 
     pub fn send_consume_held_item(&mut self) {
         self.dispatch_local_packet(ClientPacket::ConsumeHeldItem);
+    }
+
+    pub fn send_claim_quest_reward(&mut self, quest_idx: u8) {
+        self.dispatch_local_packet(ClientPacket::ClaimQuestReward { quest_idx });
+    }
+
+    pub fn set_quest_progress(&mut self, progress: QuestProgress) {
+        if let Some(player) = self.core.players.get_mut(&self.local_player_id) {
+            player.quest_progress = progress;
+        }
     }
 
     pub fn send_portal_ignite(&mut self, dimension: u8, x: i32, y: i32, z: i32) {

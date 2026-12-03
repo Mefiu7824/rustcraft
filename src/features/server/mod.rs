@@ -37,6 +37,9 @@ mod portal_build;
 #[cfg(test)]
 mod portal_tests;
 mod portals;
+mod quest_actions;
+#[cfg(test)]
+mod quest_actions_tests;
 mod replication;
 mod sim_blocks;
 mod sim_fluids;

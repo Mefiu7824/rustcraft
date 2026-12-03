@@ -164,6 +164,7 @@ fn test_client_packets_roundtrip() {
         z: -4.25,
     });
     assert_client_roundtrip(ClientPacket::ConsumeHeldItem);
+    assert_client_roundtrip(ClientPacket::ClaimQuestReward { quest_idx: 7 });
 }
 
 #[test]
@@ -239,6 +240,9 @@ fn test_server_packets_roundtrip() {
         }],
     });
     assert_server_roundtrip(ServerPacket::Ping { seq: 42 });
+    assert_server_roundtrip(ServerPacket::QuestProgressSync {
+        data: vec![1, 2, 3, 4],
+    });
     assert_server_roundtrip(ServerPacket::MobSnapshot {
         mobs: vec![MobSyncEntry {
             id: 8,

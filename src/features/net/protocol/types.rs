@@ -1,9 +1,9 @@
-//! Definicje typów i pakietów protokołu binarnego v9 (`ClientPacket`, `ServerPacket`).
+//! Definicje typów i pakietów protokołu binarnego v10 (`ClientPacket`, `ServerPacket`).
 
 use super::entries::*;
 use crate::features::player::DeathCause;
 
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 pub const DEFAULT_SERVER_PORT: u16 = 26656;
 pub const MAX_PACKET_SIZE: usize = 16 * 1024 * 1024;
 pub const MAX_QUEUED_BYTES: usize = 32 * 1024 * 1024;
@@ -169,6 +169,9 @@ pub enum ClientPacket {
         z: f32,
     },
     ConsumeHeldItem,
+    ClaimQuestReward {
+        quest_idx: u8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -333,5 +336,8 @@ pub enum ServerPacket {
     InventorySync {
         rev: u32,
         inv: InventorySnapshot,
+    },
+    QuestProgressSync {
+        data: Vec<u8>,
     },
 }

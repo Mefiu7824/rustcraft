@@ -2,10 +2,11 @@
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::net::protocol::ServerPacket;
-use crate::features::player::GameMode;
+use crate::features::player::{GameMode, QuestProgress};
 use crate::gameplay::inventory::ItemStack;
 use crate::gameplay::item::ItemEntity;
 use crate::world::block::BlockId;
+use crate::features::world::save_quest_progress;
 use crate::world::DimensionId;
 
 use super::super::{AppOutput, GameState, RumbleRequest, RustCraftApp};
@@ -367,6 +368,22 @@ impl RustCraftApp {
                 self.inventory_rev = rev;
                 self.apply_inventory_sync(inv);
             }
+            ServerPacket::QuestProgressSync { data } => match QuestProgress::decode(&data) {
+                Ok(progress) => {
+                    let claimed_new_reward = progress.claimed & !self.quests.claimed != 0;
+                    self.quests = progress;
+                    if claimed_new_reward {
+                        self.audio
+                            .play_sound(crate::audio::SoundId::UiClick, 0.8, 1.3);
+                    }
+                    if let Err(error) = save_quest_progress(self.save_slot, &self.quests) {
+                        crate::log_error!("QUEST", "{}", error);
+                    }
+                }
+                Err(error) => {
+                    crate::log_warn!("QUEST", "Rejected quest sync: {}", error);
+                }
+            },
             ServerPacket::PlayerCommandEffect { effect, amplifier, duration } => {
                 self.apply_command_effect(effect, amplifier, duration);
             }

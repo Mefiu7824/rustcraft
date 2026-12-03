@@ -81,6 +81,7 @@ impl RustCraftApp {
             view_distance,
             initial_inv,
         );
+        session.set_quest_progress(self.quests.clone());
         let initial_events = session.drain_pending();
         self.world = thin_world;
         self.net_client = None;
@@ -364,6 +365,18 @@ impl RustCraftApp {
             c.send_fishing_action(action, dim, pos);
         } else if let Some(s) = &mut self.local_session {
             s.send_fishing_action(action, dim, pos.x, pos.y, pos.z);
+        }
+    }
+
+    pub fn send_session_claim_quest_reward(&mut self, quest_idx: usize) {
+        let Ok(quest_idx) = u8::try_from(quest_idx) else {
+            crate::log_warn!("QUEST", "Quest index {} is outside the network range", quest_idx);
+            return;
+        };
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_claim_quest_reward(quest_idx);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_claim_quest_reward(quest_idx);
         }
     }
 
