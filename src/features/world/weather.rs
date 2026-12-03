@@ -196,7 +196,7 @@ impl WeatherState {
     /// Pseudo-random float [0.0, 1.0) using linear congruential generator.
     fn next_f32(&mut self) -> f32 {
         self.rng_state = self.rng_state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        ((self.rng_state >> 33) as f32) / (u32::MAX as f32)
+        ((self.rng_state >> 40) as f32) / ((1u32 << 24) as f32)
     }
 
     /// Random float in range `[min, max]`.
