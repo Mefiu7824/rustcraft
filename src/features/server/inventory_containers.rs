@@ -101,9 +101,8 @@ impl ServerCore {
             emit_inventory_sync(self, id);
             return Err("Missing crafting ingredients");
         }
-        if had_overflow {
-            emit_inventory_sync(self, id);
-        }
+        let _ = had_overflow;
+        emit_inventory_sync(self, id);
         let _ = RecipeBook::consume_grid;
         Ok(())
     }
@@ -112,6 +111,8 @@ impl ServerCore {
     pub fn handle_container_action(
         &mut self,
         id: u32,
+        base_rev: u32,
+        _inv_rev: u32,
         dimension: u8,
         kind: u8,
         x: i32,
@@ -133,6 +134,42 @@ impl ServerCore {
             return Err("Container out of reach");
         }
         let dim = DimensionId::from_u8(dimension);
+        let current_rev = self.sim.container_rev(dim, pos);
+        if base_rev != 0 && current_rev != 0 && base_rev != current_rev {
+            emit_inventory_sync(self, id);
+            if kind == 1 {
+                let cur = self.sim.chests.get(&(dim, pos)).cloned().unwrap_or_else(ChestData::new);
+                self.emit(ServerOutgoing::ToPlayer(
+                    id,
+                    ServerPacket::ContainerSync {
+                        rev: current_rev,
+                        dimension,
+                        kind: 1,
+                        x,
+                        y,
+                        z,
+                        chest: Some(chest_to_snapshot(pos, &cur)),
+                        furnace: None,
+                    },
+                ));
+            } else if kind == 2 {
+                let cur = self.sim.furnaces.get(&(dim, pos)).cloned().unwrap_or_else(FurnaceData::new);
+                self.emit(ServerOutgoing::ToPlayer(
+                    id,
+                    ServerPacket::ContainerSync {
+                        rev: current_rev,
+                        dimension,
+                        kind: 2,
+                        x,
+                        y,
+                        z,
+                        chest: None,
+                        furnace: Some(furnace_to_snapshot(pos, &cur)),
+                    },
+                ));
+            }
+            return Err("Stale container revision");
+        }
         let new_hotbar = inv.hotbar.map(stack_from_net);
         let new_main = inv.main.map(stack_from_net);
         let new_armor = inv.armor.map(stack_from_net);
@@ -174,7 +211,7 @@ impl ServerCore {
                         self.emit(ServerOutgoing::ToPlayer(
                             id,
                             ServerPacket::ContainerSync {
-                                rev: 0,
+                                rev: current_rev,
                                 dimension,
                                 kind: 1,
                                 x,
@@ -196,6 +233,7 @@ impl ServerCore {
                     p.cursor_item = new_cursor;
                 }
                 self.sim.chests.insert((dim, pos), new_chest);
+                self.sim.bump_container_rev(dim, pos);
                 self.mark_container_dirty(dim, pos);
             }
             2 if matches!(
@@ -229,7 +267,7 @@ impl ServerCore {
                         self.emit(ServerOutgoing::ToPlayer(
                             id,
                             ServerPacket::ContainerSync {
-                                rev: 0,
+                                rev: current_rev,
                                 dimension,
                                 kind: 2,
                                 x,
@@ -259,6 +297,7 @@ impl ServerCore {
                     cook_progress: existing.cook_progress,
                 };
                 self.sim.furnaces.insert((dim, pos), updated);
+                self.sim.bump_container_rev(dim, pos);
                 self.mark_container_dirty(dim, pos);
             }
             _ => return Err("Container block mismatch"),

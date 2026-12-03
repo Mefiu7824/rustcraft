@@ -20,6 +20,7 @@ fn unauthenticated_clients_cannot_change_replicated_blocks() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -87,6 +88,7 @@ fn in_game_teleport_command_moves_player_to_named_target() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -138,6 +140,7 @@ fn embedded_host_can_kick_a_player_with_a_visible_reason() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -202,6 +205,7 @@ fn player_death_is_broadcast_to_all_connected_clients() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -328,6 +332,7 @@ fn server_responds_to_http_health_and_head() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -451,6 +456,7 @@ fn survival_guest_cannot_use_gamemode_fly_or_forged_playerdata() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -562,6 +568,7 @@ fn op_level_hierarchy_enforces_command_permissions() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -670,6 +677,7 @@ fn server_streams_chunks_validates_block_range_and_unloads_distant() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -748,6 +756,7 @@ fn tcp_nodelay_and_end_of_tick_flush_delivers_packet_same_tick() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();

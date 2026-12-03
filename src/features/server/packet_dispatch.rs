@@ -222,9 +222,9 @@ impl ServerCore {
             ClientPacket::PickupItem { item_id } => {
                 self.handle_pickup_item(player_id, item_id);
             }
-            ClientPacket::ContainerAction { base_rev: _, inv_rev: _, dimension, kind, x, y, z, inv, chest, furnace } => {
+            ClientPacket::ContainerAction { base_rev, inv_rev, dimension, kind, x, y, z, inv, chest, furnace } => {
                 let _ = self.handle_container_action(
-                    player_id, dimension, kind, x, y, z, inv, chest, furnace,
+                    player_id, base_rev, inv_rev, dimension, kind, x, y, z, inv, chest, furnace,
                 );
             }
             ClientPacket::InteractBlock { dimension, x, y, z } => {

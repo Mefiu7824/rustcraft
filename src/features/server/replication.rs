@@ -242,8 +242,9 @@ fn flush_dirty_containers(core: &mut ServerCore) {
         } else {
             (1, Some(chest_to_snapshot(pos, &ChestData::new())), None)
         };
+        let rev = core.sim.container_rev(dim, pos);
         let pkt = ServerPacket::ContainerSync {
-            rev: 0,
+            rev,
             dimension: dim.to_u8(),
             kind,
             x: pos.x,

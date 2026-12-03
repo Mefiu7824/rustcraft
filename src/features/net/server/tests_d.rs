@@ -42,6 +42,7 @@ fn authoritative_portal_ignite_prestream_late_sync_and_removal() {
             spawn_pos: (8.5, 42.0, 10.0),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -168,6 +169,7 @@ fn player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn() {
             spawn_pos: (8.5, 42.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -320,6 +322,7 @@ fn authoritative_arrows_items_and_mobs_sync_without_mob_authority() {
                 (11, 56, 8, BlockId::Stone.to_u8()),
             ],
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();

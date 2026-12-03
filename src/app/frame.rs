@@ -235,7 +235,24 @@ impl RustCraftApp {
             self.center_gamepad_cursor_for_container();
         }
 
-        if !matches!(
+        if matches!(
+            self.state,
+            GameState::Inventory | GameState::Chest { .. } | GameState::Furnace { .. }
+        ) {
+            if let Some(session) = &mut self.local_session {
+                let events = session.tick(dt);
+                self.apply_local_session_events(events, &mut out);
+            } else if let Some((events, local_id)) = self
+                .net_client
+                .as_mut()
+                .filter(|client| client.is_connected)
+                .map(|client| (client.update(dt), client.local_id))
+            {
+                let mut pending = std::mem::take(&mut self.pending_network_events);
+                pending.extend(events);
+                self.process_network_events(pending, local_id, &mut out);
+            }
+        } else if !matches!(
             self.state,
             GameState::Playing | GameState::MultiplayerConnecting { .. }
         ) {

@@ -205,8 +205,11 @@ impl ServerCore {
             None => (1, Vec::new()),
         };
 
+        let (loaded_chests, loaded_furnaces) = persistence.load_containers();
         let world = ServerWorld::new(config.level_seed, generator_type, persistence);
-        let sim = ServerSimulation::new(config.level_seed, weather_type, weather_timer);
+        let mut sim = ServerSimulation::new(config.level_seed, weather_type, weather_timer);
+        sim.chests = loaded_chests;
+        sim.furnaces = loaded_furnaces;
         let mut recipe_book = RecipeBook::new();
         crate::features::modding::ModManager::load_mods(&mut recipe_book);
         Self {
@@ -257,6 +260,9 @@ impl ServerCore {
                 .save_portals(self.next_portal_id, &entries)?;
             self.portals_dirty = false;
         }
+        self.world
+            .persistence
+            .save_containers(&self.sim.chests, &self.sim.furnaces)?;
         self.world.save_dirty(&meta)
     }
 

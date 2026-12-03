@@ -125,18 +125,50 @@ impl RustCraftApp {
         let relay_addr = configured_relay_address()?;
         let room_code = generate_room_code()?;
         let spawn = self.camera.position;
-        let (time_of_day, blocks, mobs) = if let Some(local) = self.local_session.take() {
+        let (time_of_day, blocks, mobs, chests, furnaces) = if let Some(local) = self.local_session.take() {
             local.sync_into_world_for_save(&mut self.world);
             (
                 local.core.time_of_day,
                 local.core.world.snapshot_modified_blocks(),
                 local.core.mob_snapshot_entries(),
+                local
+                    .core
+                    .sim
+                    .chests
+                    .iter()
+                    .map(|(&(d, p), c)| (d.to_u8(), p, c.clone()))
+                    .collect(),
+                local
+                    .core
+                    .sim
+                    .furnaces
+                    .iter()
+                    .map(|(&(d, p), f)| (d.to_u8(), p, f.clone()))
+                    .collect(),
             )
         } else {
+            let active = self.world.active_dimension.to_u8();
+            let other = self.world.other_dim.dimension.to_u8();
+            let chests = self
+                .world
+                .chests
+                .iter()
+                .map(|(&p, c)| (active, p, c.clone()))
+                .chain(self.world.other_dim.chests.iter().map(|(&p, c)| (other, p, c.clone())))
+                .collect();
+            let furnaces = self
+                .world
+                .furnaces
+                .iter()
+                .map(|(&p, f)| (active, p, f.clone()))
+                .chain(self.world.other_dim.furnaces.iter().map(|(&p, f)| (other, p, f.clone())))
+                .collect();
             (
                 self.world.time_of_day,
                 snapshot_world_changes(&self.world),
                 self.mob_manager.network_snapshot(),
+                chests,
+                furnaces,
             )
         };
         let server = EmbeddedServer::start(
@@ -147,6 +179,8 @@ impl RustCraftApp {
                 spawn_pos: (spawn.x, spawn.y, spawn.z),
                 blocks,
                 mobs,
+                chests,
+                furnaces,
             },
         )?;
         self.world.take_network_changes().for_each(drop);

@@ -22,9 +22,9 @@ impl RustCraftApp {
         if click_left {
             if shift_held {
                 if let Some(st) = slot.take() {
-                    let rem = chest.add_item(st.block, st.count);
+                    let rem = chest.add_stack(st);
                     if rem > 0 {
-                        *slot = Some(ItemStack::new(st.block, rem));
+                        *slot = Some(ItemStack::with_durability(st.block, rem, st.durability));
                     }
                 }
             } else {
@@ -48,7 +48,7 @@ impl RustCraftApp {
                 if let Some(mut item) = slot.take() {
                     if fuel_burn_time(item.block).is_some() {
                         if let Some(fuel) = &mut furnace.fuel {
-                            if fuel.block == item.block && fuel.count < 64 {
+                            if fuel.block == item.block && item.block.max_durability() == 0 && fuel.count < 64 {
                                 let to_add = item.count.min(64 - fuel.count);
                                 fuel.count += to_add;
                                 item.count -= to_add;
@@ -60,7 +60,7 @@ impl RustCraftApp {
                     }
                     if item.count > 0 {
                         if let Some(inp) = &mut furnace.input {
-                            if inp.block == item.block && inp.count < 64 {
+                            if inp.block == item.block && item.block.max_durability() == 0 && inp.count < 64 {
                                 let to_add = item.count.min(64 - inp.count);
                                 inp.count += to_add;
                                 item.count -= to_add;
@@ -104,21 +104,10 @@ impl RustCraftApp {
         self.cycle_hotbar_scroll(input);
 
         if close_clicked || self.is_close_container_pressed(input) {
-            if self.player.gamemode == GameMode::Creative {
-                self.player.inventory.held_item = None;
-            } else if let Some(held) = self.player.inventory.held_item.take() {
-                let rem = self.player.inventory.add_stack(held);
-                if rem > 0 {
-                    self.player.inventory.held_item =
-                        Some(ItemStack::with_durability(held.block, rem, held.durability));
-                }
-            }
-            self.send_container_sync_if_mp(1, pos);
+            self.finalize_container_close(1, pos, out);
             crate::log_info!("MENU", "Closed chest container, returning to Playing");
-            self.state = GameState::Playing;
             self.audio
                 .play_sound(crate::audio::SoundId::ChestClose, 0.8, 1.0);
-            out.request_capture_mouse = true;
         }
 
         let layout = ChestLayout::new(self.renderer.width, self.renderer.height);
@@ -131,9 +120,11 @@ impl RustCraftApp {
             (left_down && !self.prev_left_down) || input.gp_south_just_pressed || quick_move;
         let click_right = (!self.prev_right_down && right_down) || input.gp_west_just_pressed;
 
+        let dim = self.world.active_dimension.to_u8();
+        let synced = self.waiting_initial_container_sync != Some((dim, pos));
         let mut container_dirty = false;
         for i in 0..10 {
-            if input.key_digits[i] && !self.prev_key_digits[i] {
+            if synced && input.key_digits[i] && !self.prev_key_digits[i] {
                 if let Some(target) = hovered_target {
                     let chest = self.world.get_or_create_chest(pos);
                     match target {
@@ -158,7 +149,7 @@ impl RustCraftApp {
             }
         }
 
-        if click_left || click_right {
+        if synced && (click_left || click_right) {
             let chest = self.world.get_or_create_chest(pos);
             if let Some(target) = hovered_target {
                 container_dirty = true;
@@ -169,9 +160,9 @@ impl RustCraftApp {
                         if click_left {
                             if shift_held {
                                 if let Some(st) = chest.items[idx].take() {
-                                    let rem = self.player.inventory.add_item(st.block, st.count);
+                                    let rem = self.player.inventory.add_stack(st);
                                     if rem > 0 {
-                                        chest.items[idx] = Some(ItemStack::new(st.block, rem));
+                                        chest.items[idx] = Some(ItemStack::with_durability(st.block, rem, st.durability));
                                     }
                                 }
                             } else {
@@ -212,6 +203,7 @@ impl RustCraftApp {
         }
 
         if container_dirty {
+            self.container_dirty = true;
             self.send_container_sync_if_mp(1, pos);
         }
 
@@ -251,19 +243,8 @@ impl RustCraftApp {
         self.cycle_hotbar_scroll(input);
 
         if close_clicked || self.is_close_container_pressed(input) {
-            if self.player.gamemode == GameMode::Creative {
-                self.player.inventory.held_item = None;
-            } else if let Some(held) = self.player.inventory.held_item.take() {
-                let rem = self.player.inventory.add_stack(held);
-                if rem > 0 {
-                    self.player.inventory.held_item =
-                        Some(ItemStack::with_durability(held.block, rem, held.durability));
-                }
-            }
-            self.send_container_sync_if_mp(2, pos);
+            self.finalize_container_close(2, pos, out);
             crate::log_info!("MENU", "Closed furnace container, returning to Playing");
-            self.state = GameState::Playing;
-            out.request_capture_mouse = true;
         }
 
         let layout = FurnaceLayout::new(self.renderer.width, self.renderer.height);
@@ -276,9 +257,11 @@ impl RustCraftApp {
             (left_down && !self.prev_left_down) || input.gp_south_just_pressed || quick_move;
         let click_right = (!self.prev_right_down && right_down) || input.gp_west_just_pressed;
 
+        let dim = self.world.active_dimension.to_u8();
+        let synced = self.waiting_initial_container_sync != Some((dim, pos));
         let mut container_dirty = false;
         for i in 0..10 {
-            if input.key_digits[i] && !self.prev_key_digits[i] {
+            if synced && input.key_digits[i] && !self.prev_key_digits[i] {
                 if let Some(target) = hovered_target {
                     let furnace = self.world.get_or_create_furnace(pos);
                     match target {
@@ -293,12 +276,13 @@ impl RustCraftApp {
                         }
                         FurnaceSlotTarget::Output => {
                             if let Some(out_stack) = furnace.output.take() {
-                                let rem = self
-                                    .player
-                                    .inventory
-                                    .add_item(out_stack.block, out_stack.count);
+                                let rem = self.player.inventory.add_stack(out_stack);
                                 if rem > 0 {
-                                    furnace.output = Some(ItemStack::new(out_stack.block, rem));
+                                    furnace.output = Some(ItemStack::with_durability(
+                                        out_stack.block,
+                                        rem,
+                                        out_stack.durability,
+                                    ));
                                 }
                             }
                         }
@@ -317,7 +301,7 @@ impl RustCraftApp {
             }
         }
 
-        if click_left || click_right {
+        if synced && (click_left || click_right) {
             let mut furnace_smelted: Option<(BlockId, u8)> = None;
             let furnace = self.world.get_or_create_furnace(pos);
             if let Some(target) = hovered_target {
@@ -329,9 +313,9 @@ impl RustCraftApp {
                         if click_left {
                             if shift_held {
                                 if let Some(st) = furnace.input.take() {
-                                    let rem = self.player.inventory.add_item(st.block, st.count);
+                                    let rem = self.player.inventory.add_stack(st);
                                     if rem > 0 {
-                                        furnace.input = Some(ItemStack::new(st.block, rem));
+                                        furnace.input = Some(ItemStack::with_durability(st.block, rem, st.durability));
                                     }
                                 }
                             } else {
@@ -351,9 +335,9 @@ impl RustCraftApp {
                         if click_left {
                             if shift_held {
                                 if let Some(st) = furnace.fuel.take() {
-                                    let rem = self.player.inventory.add_item(st.block, st.count);
+                                    let rem = self.player.inventory.add_stack(st);
                                     if rem > 0 {
-                                        furnace.fuel = Some(ItemStack::new(st.block, rem));
+                                        furnace.fuel = Some(ItemStack::with_durability(st.block, rem, st.durability));
                                     }
                                 }
                             } else {
@@ -373,16 +357,17 @@ impl RustCraftApp {
                         if click_left {
                             if shift_held {
                                 if let Some(out_stack) = furnace.output.take() {
-                                    let rem = self
-                                        .player
-                                        .inventory
-                                        .add_item(out_stack.block, out_stack.count);
+                                    let rem = self.player.inventory.add_stack(out_stack);
                                     let taken = out_stack.count.saturating_sub(rem);
                                     if taken > 0 {
                                         furnace_smelted = Some((out_stack.block, taken));
                                     }
                                     if rem > 0 {
-                                        furnace.output = Some(ItemStack::new(out_stack.block, rem));
+                                        furnace.output = Some(ItemStack::with_durability(
+                                            out_stack.block,
+                                            rem,
+                                            out_stack.durability,
+                                        ));
                                     }
                                 }
                             } else if let Some(out_stack) = &mut furnace.output {
@@ -391,6 +376,7 @@ impl RustCraftApp {
                                 let mut took = false;
                                 if let Some(held) = &mut self.player.inventory.held_item {
                                     if held.block == out_stack.block
+                                        && out_stack.block.max_durability() == 0
                                         && held.count + out_stack.count <= 64
                                     {
                                         held.count += out_stack.count;
@@ -436,6 +422,7 @@ impl RustCraftApp {
         }
 
         if container_dirty {
+            self.container_dirty = true;
             self.send_container_sync_if_mp(2, pos);
         }
 
@@ -449,6 +436,59 @@ impl RustCraftApp {
             &self.player,
             mouse_pos,
         );
+    }
+
+    pub(crate) fn finalize_container_close(&mut self, kind: u8, pos: IVec3, out: &mut AppOutput) {
+        let mut sync_on_close = self.container_dirty;
+        let mut dropped = false;
+        if self.player.gamemode == GameMode::Creative {
+            self.player.inventory.held_item = None;
+        } else if let Some(held) = self.player.inventory.held_item.take() {
+            let rem = self.player.inventory.add_stack(held);
+            if rem < held.count {
+                sync_on_close = true;
+            }
+            if rem > 0 {
+                let mut left = ItemStack::with_durability(held.block, rem, held.durability);
+                if kind == 1 && self.waiting_initial_container_sync.is_none() {
+                    let chest = self.world.get_or_create_chest(pos);
+                    let rem2 = chest.add_stack(left);
+                    if rem2 < rem {
+                        sync_on_close = true;
+                    }
+                    left.count = rem2;
+                }
+                if left.count > 0 {
+                    let forward = self.camera.forward().normalized();
+                    if self.has_server_session() {
+                        let dim = self.world.active_dimension.to_u8();
+                        self.send_session_drop_item(
+                            dim,
+                            self.camera.position,
+                            forward * 4.0,
+                            left.block.to_u8(),
+                            left.count,
+                        );
+                        dropped = true;
+                    } else {
+                        self.items.push(crate::gameplay::item::ItemEntity::new(
+                            self.camera.position,
+                            forward * 4.0,
+                            left.block,
+                            left.count,
+                        ));
+                    }
+                }
+            }
+        }
+        self.player.inventory.held_item = None;
+        if sync_on_close && !dropped {
+            self.send_container_sync_if_mp(kind, pos);
+        }
+        self.container_dirty = false;
+        self.waiting_initial_container_sync = None;
+        self.state = GameState::Playing;
+        out.request_capture_mouse = true;
     }
 
     fn send_container_sync_if_mp(&mut self, kind: u8, pos: IVec3) {
@@ -496,6 +536,18 @@ impl RustCraftApp {
             _ => return,
         };
         let inv = self.inventory_snapshot_from_player();
-        self.send_session_container_action(dim, kind, pos.x, pos.y, pos.z, inv, chest, furnace);
+        self.pending_container_edits = self.pending_container_edits.saturating_add(1);
+        self.send_session_container_action(
+            self.container_rev,
+            self.inventory_rev,
+            dim,
+            kind,
+            pos.x,
+            pos.y,
+            pos.z,
+            inv,
+            chest,
+            furnace,
+        );
     }
 }

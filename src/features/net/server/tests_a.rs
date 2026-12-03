@@ -121,6 +121,7 @@ fn server_updates_player_list_with_measured_ping() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -165,6 +166,7 @@ fn authoritative_mob_attacks_damage_and_replicate_health() {
                 is_ignited: false,
                 dimension: 0,
             }],
+            ..Default::default()
         },
     )
     .unwrap();
@@ -214,6 +216,7 @@ fn authoritative_mob_spawns_require_permission_and_replicate() {
             spawn_pos: (8.5, 65.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -317,6 +320,7 @@ fn in_game_time_set_command_syncs_all_clients() {
             spawn_pos: (8.5, 48.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -369,6 +373,7 @@ fn in_game_tps_command_reports_server_metrics_to_requesting_client() {
             spawn_pos: (8.5, 48.0, 8.5),
             blocks: Vec::new(),
             mobs: Vec::new(),
+            ..Default::default()
         },
     )
     .unwrap();

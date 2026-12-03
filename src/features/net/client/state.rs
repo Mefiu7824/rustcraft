@@ -442,6 +442,8 @@ impl NetworkClient {
     #[allow(clippy::too_many_arguments)]
     pub fn send_container_action(
         &mut self,
+        base_rev: u32,
+        inv_rev: u32,
         dimension: u8,
         kind: u8,
         x: i32,
@@ -455,8 +457,8 @@ impl NetworkClient {
             return;
         }
         let _ = self.send_packet(&ClientPacket::ContainerAction {
-            base_rev: 0,
-            inv_rev: 0,
+            base_rev,
+            inv_rev,
             dimension,
             kind,
             x,

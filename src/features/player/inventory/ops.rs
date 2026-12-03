@@ -98,7 +98,7 @@ impl Inventory {
             (Some(_), None) => *held = slot.take(),
             (None, Some(_)) => *slot = held.take(),
             (Some(s), Some(h)) => {
-                if s.block == h.block {
+                if s.block == h.block && s.block.max_durability() == 0 {
                     let space = 64 - s.count;
                     if h.count <= space {
                         s.count += h.count;
@@ -120,7 +120,7 @@ impl Inventory {
             (Some(s), None) => {
                 let take = (s.count + 1) / 2;
                 let keep = s.count - take;
-                *held = Some(ItemStack::new(s.block, take));
+                *held = Some(ItemStack::with_durability(s.block, take, s.durability));
                 if keep == 0 {
                     *slot = None;
                 } else {
@@ -128,7 +128,7 @@ impl Inventory {
                 }
             }
             (None, Some(h)) => {
-                *slot = Some(ItemStack::new(h.block, 1));
+                *slot = Some(ItemStack::with_durability(h.block, 1, h.durability));
                 if h.count > 1 {
                     h.count -= 1;
                 } else {
@@ -136,14 +136,14 @@ impl Inventory {
                 }
             }
             (Some(s), Some(h)) => {
-                if s.block == h.block && s.count < 64 {
+                if s.block == h.block && s.block.max_durability() == 0 && s.count < 64 {
                     s.count += 1;
                     if h.count > 1 {
                         h.count -= 1;
                     } else {
                         *held = None;
                     }
-                } else if s.block != h.block {
+                } else if s.block != h.block || s.block.max_durability() > 0 {
                     std::mem::swap(slot, held);
                 }
             }
@@ -155,14 +155,14 @@ impl Inventory {
             if h.count > 0 {
                 match slot.as_mut() {
                     None => {
-                        *slot = Some(ItemStack::new(h.block, 1));
+                        *slot = Some(ItemStack::with_durability(h.block, 1, h.durability));
                         if h.count > 1 {
                             h.count -= 1;
                         } else {
                             *held = None;
                         }
                     }
-                    Some(s) if s.block == h.block && s.count < 64 => {
+                    Some(s) if s.block == h.block && s.block.max_durability() == 0 && s.count < 64 => {
                         s.count += 1;
                         if h.count > 1 {
                             h.count -= 1;

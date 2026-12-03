@@ -15,7 +15,7 @@ use crate::features::net::protocol::*;
 use crate::features::net::server_log::{init_server_logger_with_max_size, shutdown_server_logger};
 use crate::features::player::RecipeBook;
 use crate::features::server::{OpsStore, PermissionLevel, ServerCore, WorldPersistence};
-use crate::features::world::DimensionId;
+use crate::features::world::{ChestData, DimensionId, FurnaceData};
 
 use super::client_io::read_client_packets;
 use super::config::{
@@ -23,13 +23,15 @@ use super::config::{
 };
 use super::dispatch::dispatch_core_outgoing;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct EmbeddedServerState {
     pub seed: u32,
     pub time_of_day: f32,
     pub spawn_pos: (f32, f32, f32),
     pub blocks: Vec<(i32, i32, i32, u8)>,
     pub mobs: Vec<MobSyncEntry>,
+    pub chests: Vec<(u8, IVec3, ChestData)>,
+    pub furnaces: Vec<(u8, IVec3, FurnaceData)>,
 }
 
 pub struct EmbeddedServer {
@@ -216,6 +218,12 @@ fn run_server(
         }
         core.modified_block_count = state.blocks.len();
         core.entities.hydrate_initial_mobs(&state.mobs);
+        for (dim, pos, chest) in &state.chests {
+            core.sim.chests.insert((DimensionId::from_u8(*dim), *pos), chest.clone());
+        }
+        for (dim, pos, furnace) in &state.furnaces {
+            core.sim.furnaces.insert((DimensionId::from_u8(*dim), *pos), furnace.clone());
+        }
     }
     core.world.pregenerate_spawn(core.config.spawn_pos, 2);
     let mut time_of_day;

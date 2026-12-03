@@ -117,6 +117,8 @@ fn container_action_enforces_item_conservation_and_furnace_output_lock() {
     core.handle_container_action(
         1,
         0,
+        0,
+        0,
         1,
         9,
         50,
@@ -137,6 +139,8 @@ fn container_action_enforces_item_conservation_and_furnace_output_lock() {
     assert!(core
         .handle_container_action(
             1,
+            0,
+            0,
             0,
             1,
             9,
@@ -162,6 +166,8 @@ fn container_action_enforces_item_conservation_and_furnace_output_lock() {
     assert!(core
         .handle_container_action(
             1,
+            0,
+            0,
             0,
             2,
             10,
@@ -300,4 +306,86 @@ fn server_core_on_player_join_emits_full_initial_sync() {
     assert!(out.iter().any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::InventorySync { .. }))));
     assert!(out.iter().any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::MobSnapshot { .. }))));
     assert!(out.iter().any(|o| matches!(o, ServerOutgoing::Broadcast(ServerPacket::PlayerJoined { id: 1, .. }))));
+}
+
+#[test]
+fn chest_damaged_tools_and_stacking_preserve_durability_without_loss() {
+    let mut chest = crate::features::world::ChestData::new();
+    let pick1 = ItemStack::with_durability(BlockId::IronPickaxe, 1, 77);
+    let pick2 = ItemStack::with_durability(BlockId::IronPickaxe, 1, 42);
+    assert_eq!(chest.add_stack(pick1), 0);
+    assert_eq!(chest.add_stack(pick2), 0);
+    assert_eq!(chest.items[0], Some(pick1));
+    assert_eq!(chest.items[1], Some(pick2));
+
+    let mut held = Some(pick1);
+    crate::features::player::Inventory::handle_slot_left_click(&mut chest.items[1], &mut held);
+    assert_eq!(chest.items[1], Some(pick1));
+    assert_eq!(held, Some(pick2));
+}
+
+#[test]
+fn dedicated_server_persists_and_reloads_chests_and_furnaces() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "rustcraft_cnt_persist_{}_{}",
+        std::process::id(),
+        unique
+    ));
+    let cfg = ServerCoreConfig {
+        level_seed: 777, motd: String::new(), max_players: 4, pvp: true,
+        default_gamemode: 0, force_gamemode: false,
+        op_permission_level: PermissionLevel::Owner, allow_spawn_command: false,
+        difficulty: "normal".to_string(), view_distance: 4,
+        spawn_pos: (8.5, 50.0, 8.5), level_name: "cnt_test".to_string(),
+        auto_save_interval_secs: 60, skeleton_arrows_pickup: true,
+        arrow_despawn_seconds: 30.0,
+    };
+    let pos = IVec3::new(9, 50, 8);
+    let fpos = IVec3::new(10, 50, 8);
+    {
+        let mut core = ServerCore::new(
+            cfg.clone(),
+            OpsStore::memory(PermissionLevel::Owner),
+            WorldPersistence::Directory(root.clone()),
+        );
+        let mut chest = crate::features::world::ChestData::new();
+        chest.items[0] = Some(ItemStack::with_durability(BlockId::DiamondPickaxe, 1, 123));
+        chest.items[5] = Some(ItemStack::new(BlockId::Emerald, 12));
+        core.sim.chests.insert((DimensionId::Overworld, pos), chest);
+        core.sim.furnaces.insert(
+            (DimensionId::Overworld, fpos),
+            crate::features::world::FurnaceData {
+                input: Some(ItemStack::new(BlockId::IronOre, 4)),
+                fuel: Some(ItemStack::new(BlockId::CoalOre, 2)),
+                output: Some(ItemStack::new(BlockId::IronIngot, 1)),
+                burn_time_remaining: 15.0,
+                burn_time_total: 80.0,
+                cook_progress: 3.5,
+            },
+        );
+        core.save_world().unwrap();
+    }
+    let reloaded = ServerCore::new(
+        cfg,
+        OpsStore::memory(PermissionLevel::Owner),
+        WorldPersistence::Directory(root.clone()),
+    );
+    let c = &reloaded.sim.chests[&(DimensionId::Overworld, pos)];
+    assert_eq!(c.items[0], Some(ItemStack::with_durability(BlockId::DiamondPickaxe, 1, 123)));
+    assert_eq!(c.items[5], Some(ItemStack::new(BlockId::Emerald, 12)));
+    let f = &reloaded.sim.furnaces[&(DimensionId::Overworld, fpos)];
+    assert_eq!(f.output, Some(ItemStack::new(BlockId::IronIngot, 1)));
+    assert!((f.cook_progress - 3.5).abs() < 1e-4);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn uninitialized_remote_chest_does_not_generate_fake_client_loot() {
+    let mut remote = crate::features::world::World::new_client(DimensionId::Overworld);
+    let chest = remote.get_or_create_chest(IVec3::new(10, 50, 10));
+    assert!(chest.items.iter().all(Option::is_none));
 }

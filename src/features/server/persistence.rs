@@ -1,13 +1,16 @@
 //! Persystencja świata serwera (`WorldPersistence`): katalog `world/` dla serwera dedykowanego, slot `RUSTCRAFT9` dla SP oraz tryb `Memory`.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::core::math::IVec3;
 use crate::features::net::protocol::{PortalFrameEntry, PortalLinkEntry, MAX_SYNCED_PORTALS};
 use crate::features::world::{
-    decode_chunk_payload, encode_chunk_payload, save_path, Chunk, DimensionId, World,
-    WorldGeneratorType,
+    decode_chunk_payload, encode_chunk_payload, save_path, ChestData, Chunk, DimensionId,
+    FurnaceData, World, WorldGeneratorType,
 };
 
+use super::persistence_containers::{load_dir_containers, save_dir_containers};
 use super::portals::portal_link_to_entry;
 
 const LEVEL_MAGIC: &[u8; 8] = b"RCWORLD1";
@@ -130,7 +133,34 @@ impl WorldPersistence {
             Self::SaveSlot(_) | Self::Memory => Ok(()),
         }
     }
+
+    pub fn load_containers(
+        &self,
+    ) -> (
+        HashMap<(DimensionId, IVec3), ChestData>,
+        HashMap<(DimensionId, IVec3), FurnaceData>,
+    ) {
+        match self {
+            Self::Directory(root) => load_dir_containers(&root.join("containers.dat")),
+            Self::SaveSlot(_) | Self::Memory => (HashMap::new(), HashMap::new()),
+        }
+    }
+
+    pub fn save_containers(
+        &self,
+        chests: &HashMap<(DimensionId, IVec3), ChestData>,
+        furnaces: &HashMap<(DimensionId, IVec3), FurnaceData>,
+    ) -> Result<(), String> {
+        match self {
+            Self::Directory(root) => {
+                save_dir_containers(&root.join("containers.dat"), chests, furnaces)
+            }
+            Self::SaveSlot(_) | Self::Memory => Ok(()),
+        }
+    }
 }
+
+
 
 fn encode_frame(buf: &mut Vec<u8>, f: &PortalFrameEntry) {
     buf.push(f.dimension);
@@ -266,7 +296,7 @@ fn save_dir_level_meta(path: &Path, meta: &LevelMeta) -> Result<(), String> {
     atomic_write(path, &bytes)
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Could not create '{}': {e}", parent.display()))?;

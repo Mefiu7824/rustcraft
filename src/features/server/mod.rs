@@ -29,6 +29,7 @@ mod movement_auth_tests;
 mod packet_dispatch;
 mod permissions;
 mod persistence;
+mod persistence_containers;
 mod player_state;
 mod portal_build;
 #[cfg(test)]

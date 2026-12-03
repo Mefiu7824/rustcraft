@@ -63,6 +63,8 @@ pub(super) fn on_block_changed(
                     .spawn_item(dim, center, Vec3::new(0.0, 2.5, 0.0), stack.block, stack.count);
             }
         }
+        core.sim.container_revs.remove(&(dim, pos));
+        core.mark_container_dirty(dim, pos);
     }
     if matches!(prev_block, BlockId::Furnace | BlockId::FurnaceLit)
         && !matches!(new_block, BlockId::Furnace | BlockId::FurnaceLit)
@@ -74,6 +76,8 @@ pub(super) fn on_block_changed(
                     .spawn_item(dim, center, Vec3::new(0.0, 2.5, 0.0), stack.block, stack.count);
             }
         }
+        core.sim.container_revs.remove(&(dim, pos));
+        core.mark_container_dirty(dim, pos);
     }
     if matches!(
         prev_block,
@@ -176,6 +180,10 @@ pub(super) fn handle_interact_block(
             }
         }
         BlockId::Chest => {
+            if core.sim.container_rev(dim, pos) == 0 {
+                core.sim.bump_container_rev(dim, pos);
+            }
+            let rev = core.sim.container_rev(dim, pos);
             let snap = {
                 let chest = core.sim.chests.entry((dim, pos)).or_insert_with(ChestData::new);
                 chest_to_snapshot(pos, chest)
@@ -183,7 +191,7 @@ pub(super) fn handle_interact_block(
             core.emit(ServerOutgoing::ToPlayer(
                 player_id,
                 ServerPacket::ContainerSync {
-                    rev: 0,
+                    rev,
                     dimension,
                     kind: 1,
                     x,
@@ -195,6 +203,10 @@ pub(super) fn handle_interact_block(
             ));
         }
         BlockId::Furnace | BlockId::FurnaceLit => {
+            if core.sim.container_rev(dim, pos) == 0 {
+                core.sim.bump_container_rev(dim, pos);
+            }
+            let rev = core.sim.container_rev(dim, pos);
             let snap = {
                 let furnace = core
                     .sim
@@ -206,7 +218,7 @@ pub(super) fn handle_interact_block(
             core.emit(ServerOutgoing::ToPlayer(
                 player_id,
                 ServerPacket::ContainerSync {
-                    rev: 0,
+                    rev,
                     dimension,
                     kind: 2,
                     x,

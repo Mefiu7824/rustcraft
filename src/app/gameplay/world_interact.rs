@@ -282,8 +282,18 @@ impl RustCraftApp {
             self.world
                 .set_chest_facing_towards(hit.block_pos, self.camera.position);
             let dim = self.world.active_dimension.to_u8();
+            self.container_dirty = false;
+            self.pending_container_edits = 0;
+            self.container_rev = 0;
             if self.has_server_session() {
+                self.waiting_initial_container_sync = Some((dim, hit.block_pos));
                 self.send_session_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+                if let Some(session) = &mut self.local_session {
+                    let events = session.drain_pending();
+                    self.apply_local_session_events(events, out);
+                }
+            } else {
+                self.waiting_initial_container_sync = None;
             }
             self.state = GameState::Chest { pos: hit.block_pos };
             self.audio
@@ -302,8 +312,18 @@ impl RustCraftApp {
         {
             let _ = self.world.get_or_create_furnace(hit.block_pos);
             let dim = self.world.active_dimension.to_u8();
+            self.container_dirty = false;
+            self.pending_container_edits = 0;
+            self.container_rev = 0;
             if self.has_server_session() {
+                self.waiting_initial_container_sync = Some((dim, hit.block_pos));
                 self.send_session_interact_block(dim, hit.block_pos.x, hit.block_pos.y, hit.block_pos.z);
+                if let Some(session) = &mut self.local_session {
+                    let events = session.drain_pending();
+                    self.apply_local_session_events(events, out);
+                }
+            } else {
+                self.waiting_initial_container_sync = None;
             }
             self.state = GameState::Furnace { pos: hit.block_pos };
             out.request_release_mouse = true;

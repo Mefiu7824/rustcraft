@@ -166,8 +166,37 @@ impl ChestData {
         )
     }
 
+    /// Adds an `ItemStack` to the chest preserving durability and never stacking damageable tools/armor.
+    pub fn add_stack(&mut self, stack: ItemStack) -> u8 {
+        if stack.block == BlockId::Air || stack.count == 0 {
+            return 0;
+        }
+        let max_dur = stack.block.max_durability();
+        if max_dur > 0 {
+            let mut rem = stack.count;
+            let dur = stack.durability.clamp(1, max_dur);
+            for slot in &mut self.items {
+                if slot.is_none() {
+                    *slot = Some(ItemStack::with_durability(stack.block, 1, dur));
+                    rem -= 1;
+                    if rem == 0 {
+                        return 0;
+                    }
+                }
+            }
+            return rem;
+        }
+        self.add_item(stack.block, stack.count)
+    }
+
     /// Adds items to the chest, stacking where possible. Returns remaining unplaced count.
     pub fn add_item(&mut self, block: BlockId, mut count: u8) -> u8 {
+        if block == BlockId::Air || count == 0 {
+            return 0;
+        }
+        if block.max_durability() > 0 {
+            return self.add_stack(ItemStack::new(block, count));
+        }
         for slot in &mut self.items {
             if let Some(stack) = slot {
                 if stack.block == block && stack.count < 64 {

@@ -37,6 +37,7 @@ fn embedded_server_hydrates_initial_state_and_syncs_late_joiners() {
             spawn_pos: (3.5, 65.0, -2.5),
             blocks: vec![(3, 10, -2, BlockId::Stone.to_u8())],
             mobs: vec![initial_mob.clone()],
+            ..Default::default()
         },
     )
     .unwrap();

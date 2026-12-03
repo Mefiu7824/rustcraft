@@ -83,131 +83,12 @@ impl RustCraftApp {
                 }
             }
 
-            let mut should_disconnect = None;
-            let mut pending_mods = Vec::new();
-            let mut received_player_data = None;
-            let mut received_inventory_sync = None;
-            for ev in events {
-                use crate::features::net::protocol::ServerPacket;
-                use crate::net::NetworkEvent;
-                let pkt = match ev {
-                    NetworkEvent::BlockChanged { x, y, z, block, meta, dimension } => {
-                        Some(ServerPacket::BlockChange { x, y, z, block, meta, dimension })
-                    }
-                    NetworkEvent::ChunkData { dimension, cx, cz, compressed } => {
-                        if self.world.is_remote_world {
-                            let dim = crate::world::DimensionId::from_u8(dimension);
-                            if let Err(err) = self.world.apply_network_chunk(dim, cx, cz, &compressed) {
-                                crate::log_warn!(
-                                    "NETWORK",
-                                    "Failed to apply streamed chunk ({}, {}): {}",
-                                    cx,
-                                    cz,
-                                    err
-                                );
-                            }
-                        }
-                        None
-                    }
-                    NetworkEvent::ChunkUnload { dimension, cx, cz } => {
-                        Some(ServerPacket::ChunkUnload { dimension, cx, cz })
-                    }
-                    NetworkEvent::PortalSync { portals } => Some(ServerPacket::PortalSync { portals }),
-                    NetworkEvent::PortalAdded { portal } => Some(ServerPacket::PortalAdded { portal }),
-                    NetworkEvent::PortalRemoved { portal_id } => {
-                        Some(ServerPacket::PortalRemoved { portal_id })
-                    }
-                    NetworkEvent::PlayerState { dimension, pos: Some(pos), just_died: true, .. } => {
-                        if dimension == self.world.active_dimension.to_u8() {
-                            self.particles.spawn_mob_death_poof(pos);
-                        }
-                        None
-                    }
-                    NetworkEvent::ChatMessage { sender, text, is_system } => {
-                        Some(ServerPacket::ChatMessage { sender, text, is_system })
-                    }
-                    NetworkEvent::TimeSync { time_of_day } => {
-                        Some(ServerPacket::TimeSync { time_of_day })
-                    }
-                    NetworkEvent::Teleport { x, y, z, dimension, teleport_id } => {
-                        Some(ServerPacket::Teleport { x, y, z, dimension, teleport_id })
-                    }
-                    NetworkEvent::PlayerVitalsSync {
-                        health, max_health, hunger, max_hunger, saturation, exhaustion, air,
-                        max_air, death_cause,
-                    } => Some(ServerPacket::PlayerVitalsSync {
-                        health, max_health, hunger, max_hunger, saturation, exhaustion, air,
-                        max_air, death_cause,
-                    }),
-                    NetworkEvent::PlayerHurt {
-                        victim_id, attacker_id, damage, knockback_x, knockback_z,
-                    } => Some(ServerPacket::PlayerHurt {
-                        victim_id, attacker_id, damage, knockback_x, knockback_z,
-                    }),
-                    NetworkEvent::MobSnapshot { mobs } => Some(ServerPacket::MobSnapshot { mobs }),
-                    NetworkEvent::ArrowSync { arrows } => Some(ServerPacket::ArrowSync { arrows }),
-                    NetworkEvent::ArrowHitPlayer { arrow_id, damage, knockback_x, knockback_z } => {
-                        Some(ServerPacket::ArrowHitPlayer { arrow_id, damage, knockback_x, knockback_z })
-                    }
-                    NetworkEvent::ItemSync { items } => Some(ServerPacket::ItemSync { items }),
-                    NetworkEvent::TntSync { tnts } => Some(ServerPacket::TntSync { tnts }),
-                    NetworkEvent::ContainerSync {
-                        rev, dimension, kind, x, y, z, chest, furnace,
-                    } => Some(ServerPacket::ContainerSync {
-                        rev, dimension, kind, x, y, z, chest, furnace,
-                    }),
-                    NetworkEvent::WorldEvent { event_kind, dimension, x, y, z, param } => {
-                        Some(ServerPacket::WorldEvent { event_kind, dimension, x, y, z, param })
-                    }
-                    NetworkEvent::PlayerDataLoaded { data } => {
-                        received_player_data = Some(data);
-                        None
-                    }
-                    NetworkEvent::ModsSynchronized { mods } => {
-                        pending_mods.extend(mods);
-                        None
-                    }
-                    NetworkEvent::Disconnected { reason } => {
-                        should_disconnect = Some(reason);
-                        None
-                    }
-                    NetworkEvent::PermissionsChanged { gamemode, permission_level, allow_fly } => {
-                        Some(ServerPacket::PlayerPermissions { gamemode, permission_level, allow_fly })
-                    }
-                    NetworkEvent::InventorySync { rev: _, inv } => {
-                        received_inventory_sync = Some(inv);
-                        None
-                    }
-                    NetworkEvent::CommandEffect { effect, amplifier, duration } => {
-                        Some(ServerPacket::PlayerCommandEffect { effect, amplifier, duration })
-                    }
-                    NetworkEvent::WeatherSync { weather } => {
-                        Some(ServerPacket::WeatherSync { weather })
-                    }
-                    NetworkEvent::Connected { .. } | NetworkEvent::PlayerState { .. } => None,
-                };
-                if let Some(pkt) = pkt {
-                    self.apply_server_packet(pkt, local_id, out);
-                }
-            }
             for pos in remote_hurt_positions {
                 self.particles.spawn_mob_hit(pos);
             }
-            if !pending_mods.is_empty() {
-                self.sync_server_mods(pending_mods);
-            }
-            if let Some(reason) = should_disconnect {
-                self.handle_multiplayer_disconnect(reason);
-                out.request_release_mouse = true;
-            }
-            if self.is_multiplayer {
-                if let Some(Some(data)) = received_player_data {
-                    self.apply_multiplayer_player_data(data);
-                }
-            }
-            if let Some(inv) = received_inventory_sync {
-                self.apply_inventory_sync(inv);
-            }
+            let mut pending = std::mem::take(&mut self.pending_network_events);
+            pending.extend(events);
+            self.process_network_events(pending, local_id, out);
         } else if let Some(session) = &mut self.local_session {
             if session.last_view_distance != desired_vd {
                 session.send_view_distance(desired_vd);
@@ -234,6 +115,140 @@ impl RustCraftApp {
             }
             let local_events = session.tick(dt);
             self.apply_local_session_events(local_events, out);
+        }
+    }
+
+    pub(crate) fn process_network_events(
+        &mut self,
+        events: Vec<crate::net::NetworkEvent>,
+        local_id: Option<u32>,
+        out: &mut AppOutput,
+    ) {
+        let mut should_disconnect = None;
+        let mut pending_mods = Vec::new();
+        let mut received_player_data = None;
+        let mut received_inventory_sync = None;
+        for ev in events {
+            use crate::features::net::protocol::ServerPacket;
+            use crate::net::NetworkEvent;
+            let pkt = match ev {
+                NetworkEvent::BlockChanged { x, y, z, block, meta, dimension } => {
+                    Some(ServerPacket::BlockChange { x, y, z, block, meta, dimension })
+                }
+                NetworkEvent::ChunkData { dimension, cx, cz, compressed } => {
+                    if self.world.is_remote_world {
+                        let dim = crate::world::DimensionId::from_u8(dimension);
+                        if let Err(err) = self.world.apply_network_chunk(dim, cx, cz, &compressed) {
+                            crate::log_warn!(
+                                "NETWORK",
+                                "Failed to apply streamed chunk ({}, {}): {}",
+                                cx,
+                                cz,
+                                err
+                            );
+                        }
+                    }
+                    None
+                }
+                NetworkEvent::ChunkUnload { dimension, cx, cz } => {
+                    Some(ServerPacket::ChunkUnload { dimension, cx, cz })
+                }
+                NetworkEvent::PortalSync { portals } => Some(ServerPacket::PortalSync { portals }),
+                NetworkEvent::PortalAdded { portal } => Some(ServerPacket::PortalAdded { portal }),
+                NetworkEvent::PortalRemoved { portal_id } => {
+                    Some(ServerPacket::PortalRemoved { portal_id })
+                }
+                NetworkEvent::PlayerState { dimension, pos: Some(pos), just_died: true, .. } => {
+                    if dimension == self.world.active_dimension.to_u8() {
+                        self.particles.spawn_mob_death_poof(pos);
+                    }
+                    None
+                }
+                NetworkEvent::ChatMessage { sender, text, is_system } => {
+                    Some(ServerPacket::ChatMessage { sender, text, is_system })
+                }
+                NetworkEvent::TimeSync { time_of_day } => {
+                    Some(ServerPacket::TimeSync { time_of_day })
+                }
+                NetworkEvent::Teleport { x, y, z, dimension, teleport_id } => {
+                    Some(ServerPacket::Teleport { x, y, z, dimension, teleport_id })
+                }
+                NetworkEvent::PlayerVitalsSync {
+                    health, max_health, hunger, max_hunger, saturation, exhaustion, air,
+                    max_air, death_cause,
+                } => Some(ServerPacket::PlayerVitalsSync {
+                    health, max_health, hunger, max_hunger, saturation, exhaustion, air,
+                    max_air, death_cause,
+                }),
+                NetworkEvent::PlayerHurt {
+                    victim_id, attacker_id, damage, knockback_x, knockback_z,
+                } => Some(ServerPacket::PlayerHurt {
+                    victim_id, attacker_id, damage, knockback_x, knockback_z,
+                }),
+                NetworkEvent::MobSnapshot { mobs } => Some(ServerPacket::MobSnapshot { mobs }),
+                NetworkEvent::ArrowSync { arrows } => Some(ServerPacket::ArrowSync { arrows }),
+                NetworkEvent::ArrowHitPlayer { arrow_id, damage, knockback_x, knockback_z } => {
+                    Some(ServerPacket::ArrowHitPlayer { arrow_id, damage, knockback_x, knockback_z })
+                }
+                NetworkEvent::ItemSync { items } => Some(ServerPacket::ItemSync { items }),
+                NetworkEvent::TntSync { tnts } => Some(ServerPacket::TntSync { tnts }),
+                NetworkEvent::ContainerSync {
+                    rev, dimension, kind, x, y, z, chest, furnace,
+                } => Some(ServerPacket::ContainerSync {
+                    rev, dimension, kind, x, y, z, chest, furnace,
+                }),
+                NetworkEvent::WorldEvent { event_kind, dimension, x, y, z, param } => {
+                    Some(ServerPacket::WorldEvent { event_kind, dimension, x, y, z, param })
+                }
+                NetworkEvent::PlayerDataLoaded { data } => {
+                    received_player_data = Some(data);
+                    None
+                }
+                NetworkEvent::ModsSynchronized { mods } => {
+                    pending_mods.extend(mods);
+                    None
+                }
+                NetworkEvent::Disconnected { reason } => {
+                    should_disconnect = Some(reason);
+                    None
+                }
+                NetworkEvent::PermissionsChanged { gamemode, permission_level, allow_fly } => {
+                    Some(ServerPacket::PlayerPermissions { gamemode, permission_level, allow_fly })
+                }
+                NetworkEvent::InventorySync { rev, inv } => {
+                    received_inventory_sync = Some((rev, inv));
+                    None
+                }
+                NetworkEvent::CommandEffect { effect, amplifier, duration } => {
+                    Some(ServerPacket::PlayerCommandEffect { effect, amplifier, duration })
+                }
+                NetworkEvent::WeatherSync { weather } => {
+                    Some(ServerPacket::WeatherSync { weather })
+                }
+                NetworkEvent::Connected { .. } | NetworkEvent::PlayerState { .. } => None,
+            };
+            if let Some(pkt) = pkt {
+                self.apply_server_packet(pkt, local_id, out);
+            }
+        }
+        if !pending_mods.is_empty() {
+            self.sync_server_mods(pending_mods);
+        }
+        if let Some(reason) = should_disconnect {
+            self.handle_multiplayer_disconnect(reason);
+            out.request_release_mouse = true;
+        }
+        if self.is_multiplayer {
+            if let Some(Some(data)) = received_player_data {
+                self.apply_multiplayer_player_data(data);
+            }
+        }
+        if let Some((rev, inv)) = received_inventory_sync {
+            self.apply_server_packet(
+                crate::features::net::protocol::ServerPacket::InventorySync { rev, inv },
+                local_id,
+                out,
+            );
         }
     }
 }

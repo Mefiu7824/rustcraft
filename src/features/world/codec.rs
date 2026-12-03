@@ -19,7 +19,7 @@ impl World {
     pub fn save(&self, path: &str) -> Result<(), String> {
         crate::log_info!("SAVE", "Serializing world '{}' (seed: {}, mode: {:?}, type: {:?}, dim: {:?}, chunks: {}, portals: {}) to '{}'", self.name, self.seed, self.gamemode, self.generator_type, self.active_dimension, self.chunks.len(), self.portals.len(), path);
         let mut bytes = Vec::with_capacity(32 + self.chunks.len() * 4);
-        bytes.extend_from_slice(b"RUSTCRAFT9");
+        bytes.extend_from_slice(b"RUSTCRAFT10");
         bytes.extend_from_slice(&self.seed.to_le_bytes());
         bytes.push(match self.gamemode { GameMode::Survival => 0, GameMode::Creative => 1 });
         bytes.push(match self.generator_type { WorldGeneratorType::Default => 0, WorldGeneratorType::Superflat => 1 });
@@ -47,8 +47,12 @@ impl World {
             b.extend_from_slice(&pos.z.to_le_bytes());
         };
         let push_item = |b: &mut Vec<u8>, item: &Option<ItemStack>| {
-            if let Some(s) = item { b.extend_from_slice(&[s.block.to_u8(), s.count]); }
-            else { b.extend_from_slice(&[0, 0]); }
+            if let Some(s) = item {
+                b.extend_from_slice(&[s.block.to_u8(), s.count]);
+                b.extend_from_slice(&s.durability.to_le_bytes());
+            } else {
+                b.extend_from_slice(&[0, 0, 0, 0]);
+            }
         };
 
         bytes.extend_from_slice(&(self.fluid_levels.len() as u32).to_le_bytes());
@@ -162,19 +166,37 @@ impl World {
         let bytes = crate::platform::storage::read_file(std::path::Path::new(path))
             .map_err(|e| format!("failed to read world file: {e}"))?;
         let mut cursor = 0usize;
-        let format = read_bytes(&bytes, &mut cursor, 10)?;
-        let version = match format {
-            b"RUSTCRAFT1" => 1, b"RUSTCRAFT2" => 2, b"RUSTCRAFT3" => 3,
-            b"RUSTCRAFT4" => 4, b"RUSTCRAFT5" => 5, b"RUSTCRAFT6" => 6,
-            b"RUSTCRAFT7" => 7, b"RUSTCRAFT8" => 8, b"RUSTCRAFT9" => 9,
-            _ => return Err("unknown world file format".to_owned()),
+        let header_slice = read_bytes(&bytes, &mut cursor, 10)?;
+        let (version, format_extra) = if header_slice == b"RUSTCRAFT1"
+            && bytes.get(cursor).copied() == Some(b'0')
+        {
+            cursor += 1;
+            (10, true)
+        } else {
+            let v = match header_slice {
+                b"RUSTCRAFT1" => 1, b"RUSTCRAFT2" => 2, b"RUSTCRAFT3" => 3,
+                b"RUSTCRAFT4" => 4, b"RUSTCRAFT5" => 5, b"RUSTCRAFT6" => 6,
+                b"RUSTCRAFT7" => 7, b"RUSTCRAFT8" => 8, b"RUSTCRAFT9" => 9,
+                _ => return Err("unknown world file format".to_owned()),
+            };
+            (v, false)
         };
+        let _ = format_extra;
 
         let read_u32 = |c: &mut usize| -> Result<u32, String> { Ok(u32::from_le_bytes(read_bytes(&bytes, c, 4)?.try_into().unwrap())) };
         let read_i32 = |c: &mut usize| -> Result<i32, String> { Ok(i32::from_le_bytes(read_bytes(&bytes, c, 4)?.try_into().unwrap())) };
         let read_f32 = |c: &mut usize| -> Result<f32, String> { Ok(f32::from_le_bytes(read_bytes(&bytes, c, 4)?.try_into().unwrap())) };
         let read_item = |c: &mut usize| -> Option<ItemStack> {
-            read_bytes(&bytes, c, 2).ok().and_then(|ib| (ib[0] > 0 && ib[1] > 0).then(|| ItemStack::new(BlockId::from_u8(ib[0]), ib[1])))
+            if version >= 10 {
+                read_bytes(&bytes, c, 4).ok().and_then(|ib| {
+                    (ib[0] > 0 && ib[1] > 0).then(|| {
+                        let dur = u16::from_le_bytes([ib[2], ib[3]]);
+                        ItemStack::with_durability(BlockId::from_u8(ib[0]), ib[1], dur)
+                    })
+                })
+            } else {
+                read_bytes(&bytes, c, 2).ok().and_then(|ib| (ib[0] > 0 && ib[1] > 0).then(|| ItemStack::new(BlockId::from_u8(ib[0]), ib[1])))
+            }
         };
 
         let seed = read_u32(&mut cursor)?;

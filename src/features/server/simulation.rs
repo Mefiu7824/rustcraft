@@ -21,6 +21,7 @@ pub struct ServerSimulation {
     pub primed_tnts: Vec<(DimensionId, PrimedTnt)>,
     pub chests: HashMap<(DimensionId, IVec3), ChestData>,
     pub furnaces: HashMap<(DimensionId, IVec3), FurnaceData>,
+    pub container_revs: HashMap<(DimensionId, IVec3), u32>,
     pub button_timers: HashMap<(DimensionId, IVec3), f32>,
     pub fluid_levels: HashMap<(DimensionId, IVec3), u8>,
     pub active_sand: HashSet<(DimensionId, IVec3)>,
@@ -45,6 +46,7 @@ impl ServerSimulation {
             primed_tnts: Vec::new(),
             chests: HashMap::new(),
             furnaces: HashMap::new(),
+            container_revs: HashMap::new(),
             button_timers: HashMap::new(),
             fluid_levels: HashMap::new(),
             active_sand: HashSet::new(),
@@ -54,6 +56,16 @@ impl ServerSimulation {
             sim_tick: 0,
             had_tnts: false,
         }
+    }
+
+    pub fn container_rev(&self, dim: DimensionId, pos: IVec3) -> u32 {
+        self.container_revs.get(&(dim, pos)).copied().unwrap_or(0)
+    }
+
+    pub fn bump_container_rev(&mut self, dim: DimensionId, pos: IVec3) -> u32 {
+        let next = self.container_rev(dim, pos).wrapping_add(1).max(1);
+        self.container_revs.insert((dim, pos), next);
+        next
     }
 
     pub fn weather_snapshot(&self) -> WeatherSnapshot {
@@ -322,9 +334,23 @@ fn tick_primed_tnts(core: &mut ServerCore, dt: f32) {
 
 fn tick_furnaces(core: &mut ServerCore, dt: f32) {
     let mut changed = Vec::new();
+    let mut sync_needed = Vec::new();
     for (&(dim, pos), f) in &mut core.sim.furnaces {
-        if f.tick(dt) {
+        let before = (
+            f.input.as_ref().map(|s| (s.block, s.count)),
+            f.fuel.as_ref().map(|s| (s.block, s.count)),
+            f.output.as_ref().map(|s| (s.block, s.count)),
+        );
+        let toggled = f.tick(dt);
+        let after = (
+            f.input.as_ref().map(|s| (s.block, s.count)),
+            f.fuel.as_ref().map(|s| (s.block, s.count)),
+            f.output.as_ref().map(|s| (s.block, s.count)),
+        );
+        if toggled {
             changed.push((dim, pos, f.is_burning()));
+        } else if before != after {
+            sync_needed.push((dim, pos));
         }
     }
     for (dim, pos, lit) in changed {
@@ -334,6 +360,11 @@ fn tick_furnaces(core: &mut ServerCore, dt: f32) {
         {
             broadcast_dim_block_change(core, dim, pos, new_blk);
         }
+        core.sim.bump_container_rev(dim, pos);
+        core.mark_container_dirty(dim, pos);
+    }
+    for (dim, pos) in sync_needed {
+        core.sim.bump_container_rev(dim, pos);
         core.mark_container_dirty(dim, pos);
     }
 }

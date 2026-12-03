@@ -361,12 +361,31 @@ pub(super) fn handle_drop_item(
     if (pos - ppos).length_sq() > 6.0 * 6.0 {
         return Err("Drop position out of range");
     }
-    let drop_block = if gm == 1 {
+    let (drop_block, drop_count) = if gm == 1 {
         let b = BlockId::from_u8(block);
         if b == BlockId::Air {
             return Err("Cannot drop Air");
         }
-        b
+        (b, count.min(64))
+    } else if let Some(c) = core
+        .players
+        .get_mut(&player_id)
+        .and_then(|p| p.cursor_item.take())
+        .filter(|c| c.block == BlockId::from_u8(block) && c.count > 0)
+    {
+        let drop_cnt = count.min(c.count);
+        let rem = c.count - drop_cnt;
+        if rem > 0 {
+            if let Some(p) = core.players.get_mut(&player_id) {
+                p.cursor_item = Some(crate::features::player::ItemStack::with_durability(
+                    c.block,
+                    rem,
+                    c.durability,
+                ));
+            }
+        }
+        super::inventory_auth::emit_inventory_sync(core, player_id);
+        (c.block, drop_cnt)
     } else {
         let Some(held) = server_held else {
             super::inventory_auth::emit_inventory_sync(core, player_id);
@@ -376,14 +395,14 @@ pub(super) fn handle_drop_item(
             return Err("Failed to consume dropped item");
         }
         super::inventory_auth::emit_inventory_sync(core, player_id);
-        held
+        (held, 1)
     };
     Ok(core.entities.spawn_item(
         DimensionId::from_u8(dimension),
         pos,
         Vec3::new(vx, vy, vz),
         drop_block,
-        1,
+        drop_count,
     ))
 }
 

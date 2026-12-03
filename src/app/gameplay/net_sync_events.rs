@@ -306,7 +306,21 @@ impl RustCraftApp {
             ServerPacket::ArrowSync { arrows } => self.apply_arrow_sync(arrows),
             ServerPacket::TntSync { tnts } => self.apply_tnt_sync(tnts),
             ServerPacket::WeatherSync { weather } => self.apply_weather_snapshot(weather),
-            ServerPacket::ContainerSync { rev: _, dimension, kind, x, y, z, chest, furnace } => {
+            ServerPacket::ContainerSync { rev, dimension, kind, x, y, z, chest, furnace } => {
+                let pos = IVec3::new(x, y, z);
+                let was_waiting = self.waiting_initial_container_sync == Some((dimension, pos));
+                if was_waiting {
+                    self.waiting_initial_container_sync = None;
+                    self.pending_container_edits = 0;
+                } else if self.pending_container_edits > 0 {
+                    self.pending_container_edits -= 1;
+                    if rev != 0 && self.container_rev != 0 && rev < self.container_rev {
+                        return;
+                    }
+                }
+                if rev != 0 {
+                    self.container_rev = rev;
+                }
                 self.apply_container_sync(dimension, kind, x, y, z, chest, furnace);
             }
             ServerPacket::ArrowHitPlayer { damage, knockback_x, knockback_z, .. } => {
@@ -344,7 +358,10 @@ impl RustCraftApp {
                     self.fly_velocity = Vec3::zero();
                 }
             }
-            ServerPacket::InventorySync { rev: _, inv } => self.apply_inventory_sync(inv),
+            ServerPacket::InventorySync { rev, inv } => {
+                self.inventory_rev = rev;
+                self.apply_inventory_sync(inv);
+            }
             ServerPacket::PlayerCommandEffect { effect, amplifier, duration } => {
                 self.apply_command_effect(effect, amplifier, duration);
             }

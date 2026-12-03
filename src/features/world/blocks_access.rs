@@ -19,6 +19,9 @@ use super::world_state::{ruststone_light_params, World};
 
 impl World {
     pub fn get_or_create_chest(&mut self, pos: IVec3) -> &mut ChestData {
+        if self.is_remote_world {
+            return self.chests.entry(pos).or_insert_with(ChestData::new);
+        }
         let seed = self.seed;
         let is_blacksmith = self.get_block(pos + IVec3::new(-1, 0, 0)) == BlockId::StoneSlab
         || self.get_block(pos + IVec3::new(-2, 0, 0)) == BlockId::Furnace
