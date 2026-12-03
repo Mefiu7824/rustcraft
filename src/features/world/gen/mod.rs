@@ -91,19 +91,19 @@ impl Chunk {
             if is_desert && chunk_hash % 71 == 0 {
                 structure = Some(Structure::DesertWell(8, center_height, 8));
                 struct_exclusion = (4, 12, 4, 12);
-            } else if is_desert && chunk_hash % 61 == 0 {
+            } else if is_desert && chunk_hash % 181 == 0 {
                 structure = Some(Structure::DesertBuriedRuin(8, center_height, 8));
                 struct_exclusion = (3, 13, 3, 13);
             } else if matches!(c_biome, Biome::Mountain | Biome::JaggedPeaks | Biome::SnowySlopes) && chunk_hash % 59 == 0 {
                 structure = Some(Structure::MountainShrine(8, center_height, 8));
                 struct_exclusion = (3, 13, 3, 13);
-            } else if matches!(c_biome, Biome::FrozenPeaks | Biome::SnowyTundra | Biome::IceSpikes | Biome::SnowyTaiga) && chunk_hash % 63 == 0 {
+            } else if matches!(c_biome, Biome::FrozenPeaks | Biome::SnowyTundra | Biome::IceSpikes | Biome::SnowyTaiga) && chunk_hash % 189 == 0 {
                 structure = Some(Structure::FrozenRuin(8, center_height, 8));
                 struct_exclusion = (3, 13, 3, 13);
-            } else if matches!(c_biome, Biome::Jungle | Biome::JungleEdge | Biome::DarkForest | Biome::Swamp) && chunk_hash % 67 == 0 {
+            } else if matches!(c_biome, Biome::Jungle | Biome::JungleEdge | Biome::DarkForest | Biome::Swamp) && chunk_hash % 201 == 0 {
                 structure = Some(Structure::OvergrownTempleRuin(8, center_height, 8));
                 struct_exclusion = (3, 13, 3, 13);
-            } else if matches!(c_biome, Biome::Mountain | Biome::SnowyTundra | Biome::Taiga) && chunk_hash % 73 == 0 {
+            } else if matches!(c_biome, Biome::Mountain | Biome::SnowyTundra | Biome::Taiga) && chunk_hash % 219 == 0 {
                 structure = Some(Structure::StoneRuins(8, center_height, 8));
                 struct_exclusion = (3, 13, 3, 13);
             } else if matches!(c_biome, Biome::Forest | Biome::FlowerForest | Biome::AutumnForest | Biome::DarkForest | Biome::BirchForest | Biome::MegaTaiga) && chunk_hash % 79 == 0 {
@@ -111,11 +111,11 @@ impl Chunk {
                 struct_exclusion = (3, 13, 3, 13);
             }
         }
-        if c_biome == Biome::DeepOcean && (4..12).contains(&center_height) && chunk_hash % 53 == 0 {
+        if c_biome == Biome::DeepOcean && (4..12).contains(&center_height) && chunk_hash % 159 == 0 {
             structure = Some(Structure::CoralRuin(8, center_height, 8));
             struct_exclusion = (4, 12, 4, 12);
         }
-        if structure.is_none() && center_height >= 30 && chunk_hash % 79 == 0 {
+        if structure.is_none() && center_height >= 30 && chunk_hash % 237 == 0 {
             structure = Some(Structure::CaveDungeonRuin(8, 10 + (chunk_hash % 8) as i32, 8));
         }
 
