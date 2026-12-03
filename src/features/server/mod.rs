@@ -41,6 +41,7 @@ mod replication;
 mod sim_blocks;
 mod sim_fluids;
 mod sim_interact;
+mod sim_pressure_plates;
 mod simulation;
 mod world_store;
 mod world_workers;

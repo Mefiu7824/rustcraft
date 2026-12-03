@@ -1,9 +1,12 @@
 //! Testy jednostkowe sesji lokalnej `LocalServerSession`.
 
-use crate::core::math::Vec3;
+use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::entities::MobKind;
-use crate::features::net::protocol::{InventorySnapshot, PlayerItemStack, ServerPacket};
+use crate::features::net::protocol::{
+    InventorySnapshot, PlayerItemStack, ServerPacket, WORLD_EVENT_CLICK,
+};
+use crate::features::physics::constants::STANDING_EYE_OFFSET;
 use crate::features::world::{DimensionId, WeatherType, World, WorldGeneratorType};
 
 use super::local_session::{LocalServerSession, LocalSessionEvent};
@@ -149,4 +152,157 @@ fn local_session_syncs_weather_transition_without_waiting_for_periodic_update() 
         LocalSessionEvent::Packet(ServerPacket::WeatherSync { weather })
             if weather.current_type == WeatherType::Clear as u8
     )));
+}
+
+#[test]
+fn local_session_pressure_plate_tracks_players_and_mobs() {
+    let world = World::new_with_generator(9913, WorldGeneratorType::Superflat);
+    let spawn = world.player_position;
+    let (mut session, _) =
+        LocalServerSession::from_world(1, world, spawn, "Single".into(), 2, empty_inv());
+    let plate_pos = IVec3::new(
+        spawn.x.floor() as i32,
+        (spawn.y - STANDING_EYE_OFFSET).floor() as i32 - 1,
+        spawn.z.floor() as i32,
+    );
+    let wire_pos = plate_pos + IVec3::new(1, 0, 0);
+    let lamp_pos = plate_pos + IVec3::new(2, 0, 0);
+    assert!(session.core.world.set_block(
+        DimensionId::Overworld,
+        plate_pos,
+        BlockId::PressurePlate
+    ));
+    assert!(session
+        .core
+        .world
+        .set_block(DimensionId::Overworld, wire_pos, BlockId::RustStone));
+    assert!(session
+        .core
+        .world
+        .set_block(DimensionId::Overworld, lamp_pos, BlockId::RustStoneLamp));
+    let player = session.core.players.get_mut(&1).unwrap();
+    player.x = plate_pos.x as f32 + 0.5;
+    player.y = plate_pos.y as f32 + 1.0 + STANDING_EYE_OFFSET;
+    player.z = plate_pos.z as f32 + 0.5;
+
+    let press_events = session.tick(0.05);
+    assert!(press_events.iter().any(|event| matches!(
+        event,
+        LocalSessionEvent::Packet(ServerPacket::BlockChange {
+            x,
+            y,
+            z,
+            block,
+            dimension,
+            ..
+        }) if *x == plate_pos.x
+            && *y == plate_pos.y
+            && *z == plate_pos.z
+            && *block == BlockId::PressurePlatePressed.to_u8()
+            && *dimension == DimensionId::Overworld.to_u8()
+    )));
+    assert!(press_events.iter().any(|event| matches!(
+        event,
+        LocalSessionEvent::Packet(ServerPacket::WorldEvent {
+            event_kind,
+            param,
+            ..
+        }) if *event_kind == WORLD_EVENT_CLICK && *param == 1
+    )));
+    assert_eq!(
+        session
+            .core
+            .world
+            .get_block(DimensionId::Overworld, plate_pos),
+        BlockId::PressurePlatePressed
+    );
+    assert_eq!(
+        session
+            .core
+            .world
+            .get_block(DimensionId::Overworld, wire_pos),
+        BlockId::RustStoneWireLit
+    );
+    assert_eq!(
+        session
+            .core
+            .world
+            .get_block(DimensionId::Overworld, lamp_pos),
+        BlockId::RustStoneLampLit
+    );
+
+    session.core.players.get_mut(&1).unwrap().x += 5.0;
+    let release_events = session.tick(0.05);
+    assert!(release_events.iter().any(|event| matches!(
+        event,
+        LocalSessionEvent::Packet(ServerPacket::BlockChange {
+            x,
+            y,
+            z,
+            block,
+            dimension,
+            ..
+        }) if *x == plate_pos.x
+            && *y == plate_pos.y
+            && *z == plate_pos.z
+            && *block == BlockId::PressurePlate.to_u8()
+            && *dimension == DimensionId::Overworld.to_u8()
+    )));
+    assert_eq!(
+        session
+            .core
+            .world
+            .get_block(DimensionId::Overworld, plate_pos),
+        BlockId::PressurePlate
+    );
+    assert_eq!(
+        session
+            .core
+            .world
+            .get_block(DimensionId::Overworld, wire_pos),
+        BlockId::RustStone
+    );
+    assert_eq!(
+        session
+            .core
+            .world
+            .get_block(DimensionId::Overworld, lamp_pos),
+        BlockId::RustStoneLamp
+    );
+
+    session.send_spawn_mob(
+        MobKind::Cow,
+        Vec3::new(
+            plate_pos.x as f32 + 0.5,
+            plate_pos.y as f32 + 1.0,
+            plate_pos.z as f32 + 0.5,
+        ),
+    );
+    let _ = session.tick(0.05);
+    assert_eq!(
+        session
+            .core
+            .world
+            .get_block(DimensionId::Overworld, plate_pos),
+        BlockId::PressurePlatePressed
+    );
+
+    session
+        .core
+        .entities
+        .overworld_mobs
+        .mobs
+        .iter_mut()
+        .find(|mob| mob.kind == MobKind::Cow)
+        .expect("spawned cow should exist")
+        .pos
+        .x += 5.0;
+    let _ = session.tick(0.05);
+    assert_eq!(
+        session
+            .core
+            .world
+            .get_block(DimensionId::Overworld, plate_pos),
+        BlockId::PressurePlate
+    );
 }

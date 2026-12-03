@@ -16,6 +16,7 @@ use super::core::{ServerCore, ServerOutgoing};
 use super::portals::broadcast_dim_block_change;
 use super::sim_blocks::{tick_materials_and_farming, update_ruststone_network};
 use super::sim_fluids::{schedule_fluid_and_neighbors, tick_scheduled_fluids};
+use super::sim_pressure_plates::tick_pressure_plates;
 
 pub struct ServerSimulation {
     pub weather: WeatherState,
@@ -27,6 +28,7 @@ pub struct ServerSimulation {
     pub fluid_queue: VecDeque<(u64, DimensionId, IVec3)>,
     pub fluid_queued: HashSet<(u64, DimensionId, IVec3)>,
     pub active_sand: HashSet<(DimensionId, IVec3)>,
+    pub(super) active_pressure_plates: HashSet<(DimensionId, IVec3)>,
     material_timer: f32,
     time_sync_timer: f32,
     weather_sync_timer: f32,
@@ -53,6 +55,7 @@ impl ServerSimulation {
             fluid_queue: VecDeque::new(),
             fluid_queued: HashSet::new(),
             active_sand: HashSet::new(),
+            active_pressure_plates: HashSet::new(),
             material_timer: 0.0,
             time_sync_timer: 0.0,
             weather_sync_timer: 0.0,
@@ -130,6 +133,7 @@ pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
     tick_primed_tnts(core, dt);
     tick_furnaces(core, dt);
     tick_buttons(core, dt);
+    tick_pressure_plates(core);
     tick_scheduled_fluids(core);
 
     core.sim.material_timer += dt;
