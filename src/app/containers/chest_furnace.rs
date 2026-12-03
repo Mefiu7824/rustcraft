@@ -92,12 +92,18 @@ impl RustCraftApp {
         let mouse_pos = input.mouse_pos;
         let left_down = input.mouse_left;
         let right_down = input.mouse_right;
+        let close_clicked = left_down
+            && !self.prev_left_down
+            && mouse_pos.is_some_and(|(mx, my)| {
+                ChestLayout::new(self.renderer.width, self.renderer.height)
+                    .close_hit_test(mx as i32, my as i32)
+            });
 
         self.world.update_furnaces(dt);
         self.world.update_chest_animations(dt, Some(pos));
         self.cycle_hotbar_scroll(input);
 
-        if self.is_close_container_pressed(input) {
+        if close_clicked || self.is_close_container_pressed(input) {
             if self.player.gamemode == GameMode::Creative {
                 self.player.inventory.held_item = None;
             } else if let Some(held) = self.player.inventory.held_item.take() {
@@ -116,7 +122,8 @@ impl RustCraftApp {
         }
 
         let layout = ChestLayout::new(self.renderer.width, self.renderer.height);
-        let hovered_target = mouse_pos.and_then(|(mx, my)| layout.find_slot_at(mx as i32, my as i32));
+        let hovered_target =
+            mouse_pos.and_then(|(mx, my)| layout.find_slot_at(mx as i32, my as i32));
 
         let quick_move = input.gp_right_trigger_just_pressed;
         let shift_held = input.key_shift || input.gp_left_trigger > 0.35 || quick_move;
@@ -131,7 +138,10 @@ impl RustCraftApp {
                     let chest = self.world.get_or_create_chest(pos);
                     match target {
                         ChestSlotTarget::Chest(idx) => {
-                            std::mem::swap(&mut chest.items[idx], &mut self.player.inventory.hotbar[i]);
+                            std::mem::swap(
+                                &mut chest.items[idx],
+                                &mut self.player.inventory.hotbar[i],
+                            );
                         }
                         ChestSlotTarget::Main(idx) => {
                             std::mem::swap(
@@ -227,6 +237,12 @@ impl RustCraftApp {
         let mouse_pos = input.mouse_pos;
         let left_down = input.mouse_left;
         let right_down = input.mouse_right;
+        let close_clicked = left_down
+            && !self.prev_left_down
+            && mouse_pos.is_some_and(|(mx, my)| {
+                FurnaceLayout::new(self.renderer.width, self.renderer.height)
+                    .close_hit_test(mx as i32, my as i32)
+            });
 
         if !self.has_server_session() {
             self.world.update_furnaces(dt);
@@ -234,7 +250,7 @@ impl RustCraftApp {
         self.world.update_chest_animations(dt, None);
         self.cycle_hotbar_scroll(input);
 
-        if self.is_close_container_pressed(input) {
+        if close_clicked || self.is_close_container_pressed(input) {
             if self.player.gamemode == GameMode::Creative {
                 self.player.inventory.held_item = None;
             } else if let Some(held) = self.player.inventory.held_item.take() {
@@ -251,7 +267,8 @@ impl RustCraftApp {
         }
 
         let layout = FurnaceLayout::new(self.renderer.width, self.renderer.height);
-        let hovered_target = mouse_pos.and_then(|(mx, my)| layout.find_slot_at(mx as i32, my as i32));
+        let hovered_target =
+            mouse_pos.and_then(|(mx, my)| layout.find_slot_at(mx as i32, my as i32));
 
         let quick_move = input.gp_right_trigger_just_pressed;
         let shift_held = input.key_shift || input.gp_left_trigger > 0.35 || quick_move;
@@ -266,7 +283,10 @@ impl RustCraftApp {
                     let furnace = self.world.get_or_create_furnace(pos);
                     match target {
                         FurnaceSlotTarget::Input => {
-                            std::mem::swap(&mut furnace.input, &mut self.player.inventory.hotbar[i]);
+                            std::mem::swap(
+                                &mut furnace.input,
+                                &mut self.player.inventory.hotbar[i],
+                            );
                         }
                         FurnaceSlotTarget::Fuel => {
                             std::mem::swap(&mut furnace.fuel, &mut self.player.inventory.hotbar[i]);
@@ -445,27 +465,33 @@ impl RustCraftApp {
         };
         let (chest, furnace) = match kind {
             1 => (
-                self.world.chests.get(&pos).map(|c| crate::net::protocol::ChestSnapshot {
-                    x: pos.x,
-                    y: pos.y,
-                    z: pos.z,
-                    items: c.items.map(to_net),
-                }),
+                self.world
+                    .chests
+                    .get(&pos)
+                    .map(|c| crate::net::protocol::ChestSnapshot {
+                        x: pos.x,
+                        y: pos.y,
+                        z: pos.z,
+                        items: c.items.map(to_net),
+                    }),
                 None,
             ),
             2 => (
                 None,
-                self.world.furnaces.get(&pos).map(|f| crate::net::protocol::FurnaceSnapshot {
-                    x: pos.x,
-                    y: pos.y,
-                    z: pos.z,
-                    input: to_net(f.input),
-                    fuel: to_net(f.fuel),
-                    output: to_net(f.output),
-                    burn_time_remaining: f.burn_time_remaining,
-                    burn_time_total: f.burn_time_total,
-                    cook_progress: f.cook_progress,
-                }),
+                self.world
+                    .furnaces
+                    .get(&pos)
+                    .map(|f| crate::net::protocol::FurnaceSnapshot {
+                        x: pos.x,
+                        y: pos.y,
+                        z: pos.z,
+                        input: to_net(f.input),
+                        fuel: to_net(f.fuel),
+                        output: to_net(f.output),
+                        burn_time_remaining: f.burn_time_remaining,
+                        burn_time_total: f.burn_time_total,
+                        cook_progress: f.cook_progress,
+                    }),
             ),
             _ => return,
         };

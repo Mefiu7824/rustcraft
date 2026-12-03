@@ -55,6 +55,15 @@ impl ChestLayout {
         Self { start_x, start_y }
     }
 
+    pub fn close_rect(&self) -> Rect {
+        Rect::new(self.start_x + 420 - 30, self.start_y + 6, 22, 22)
+    }
+
+    pub fn close_hit_test(&self, mx: i32, my: i32) -> bool {
+        let rect = self.close_rect();
+        mx >= rect.x && mx < rect.x + rect.w && my >= rect.y && my < rect.y + rect.h
+    }
+
     #[inline]
     pub const fn chest_grid(&self) -> Grid {
         centered_slot_grid(self.start_x, 420, self.start_y + 35, 9, 3)
@@ -94,6 +103,15 @@ impl FurnaceLayout {
         let start_x = (width as i32 - 420) / 2;
         let start_y = (height as i32 - 380) / 2;
         Self { start_x, start_y }
+    }
+
+    pub fn close_rect(&self) -> Rect {
+        Rect::new(self.start_x + 420 - 30, self.start_y + 6, 22, 22)
+    }
+
+    pub fn close_hit_test(&self, mx: i32, my: i32) -> bool {
+        let rect = self.close_rect();
+        mx >= rect.x && mx < rect.x + rect.w && my >= rect.y && my < rect.y + rect.h
     }
 
     #[inline]
@@ -153,7 +171,11 @@ pub fn draw_slot(
 ) {
     let mut ui = UiCanvas::new(framebuffer, fb_w, fb_h);
     let r = Rect::new(x, y, size, size);
-    let slot_bg = if is_hovered { pack_rgb(70, 70, 80) } else { pack_rgb(40, 40, 44) };
+    let slot_bg = if is_hovered {
+        pack_rgb(70, 70, 80)
+    } else {
+        pack_rgb(40, 40, 44)
+    };
     ui.fill(r, slot_bg);
     ui.bevel_border(r, 2, pack_rgb(20, 20, 22), pack_rgb(90, 90, 100));
 
@@ -165,7 +187,10 @@ pub fn draw_slot(
 
         let side_col = st.block.face_color(Face::North);
         let icon_side = pack_color(side_col[0], side_col[1], side_col[2]);
-        ui.fill(Rect::new(x + pad, y + size - pad - 4, size - pad * 2, 4), icon_side);
+        ui.fill(
+            Rect::new(x + pad, y + size - pad - 4, size - pad * 2, 4),
+            icon_side,
+        );
 
         if st.count > 1 {
             let count_str = format!("{}", st.count);
@@ -188,11 +213,29 @@ pub(super) fn draw_player_inventory_grids(
 ) {
     for idx in 0..27 {
         let cell = main_grid.slot(idx);
-        draw_slot(ui.buffer, ui.width, ui.height, cell.x, cell.y, SLOT_SIZE, player.inventory.main[idx], hovered_main == Some(idx));
+        draw_slot(
+            ui.buffer,
+            ui.width,
+            ui.height,
+            cell.x,
+            cell.y,
+            SLOT_SIZE,
+            player.inventory.main[idx],
+            hovered_main == Some(idx),
+        );
     }
     for idx in 0..10 {
         let cell = hotbar_grid.slot(idx);
-        draw_slot(ui.buffer, ui.width, ui.height, cell.x, cell.y, SLOT_SIZE, player.inventory.hotbar[idx], hovered_hotbar == Some(idx));
+        draw_slot(
+            ui.buffer,
+            ui.width,
+            ui.height,
+            cell.x,
+            cell.y,
+            SLOT_SIZE,
+            player.inventory.hotbar[idx],
+            hovered_hotbar == Some(idx),
+        );
     }
 }
 
@@ -200,6 +243,12 @@ fn draw_container_window(ui: &mut UiCanvas<'_>, rect: Rect) {
     ui.backdrop(None, 0x000000, 0.55);
     ui.fill(rect, pack_rgb(48, 48, 54));
     ui.bevel_border(rect, 3, pack_rgb(90, 90, 100), pack_rgb(24, 24, 28));
+}
+
+fn draw_close_button(ui: &mut UiCanvas<'_>, rect: Rect) {
+    ui.fill(rect, pack_rgb(120, 48, 48));
+    ui.bevel_border(rect, 2, pack_rgb(210, 110, 110), pack_rgb(60, 24, 24));
+    ui.text("X", rect.x + 7, rect.y + 5, 1, 1, 0xFFFFFF);
 }
 
 pub(super) fn draw_container_cursor_and_tooltip(
@@ -216,7 +265,10 @@ pub(super) fn draw_container_cursor_and_tooltip(
         let hy = my as i32 - SLOT_SIZE / 2;
         let col = held.block.face_color(Face::Top);
         let icon_col = pack_color(col[0], col[1], col[2]);
-        ui.fill(Rect::new(hx + 4, hy + 4, SLOT_SIZE - 8, SLOT_SIZE - 8), icon_col);
+        ui.fill(
+            Rect::new(hx + 4, hy + 4, SLOT_SIZE - 8, SLOT_SIZE - 8),
+            icon_col,
+        );
         if held.count > 1 {
             let count_str = format!("{}", held.count);
             let tx = hx + SLOT_SIZE - 6 - (count_str.len() as i32 * 8);
@@ -247,14 +299,38 @@ pub fn draw_chest_ui(
 
     let mut ui = UiCanvas::new(framebuffer, fb_w, fb_h);
     draw_container_window(&mut ui, Rect::new(layout.start_x, layout.start_y, 420, 380));
+    draw_close_button(&mut ui, layout.close_rect());
 
-    ui.text("Skrzynia", layout.start_x + 18, layout.start_y + 12, 1, 1, 0xFFE080);
-    ui.text("Ekwipunek", layout.start_x + 18, layout.start_y + 165, 1, 1, 0xDDDDDD);
+    ui.text(
+        "Skrzynia",
+        layout.start_x + 18,
+        layout.start_y + 12,
+        1,
+        1,
+        0xFFE080,
+    );
+    ui.text(
+        "Ekwipunek",
+        layout.start_x + 18,
+        layout.start_y + 165,
+        1,
+        1,
+        0xDDDDDD,
+    );
 
     let chest_grid = layout.chest_grid();
     for idx in 0..27 {
         let cell = chest_grid.slot(idx);
-        draw_slot(ui.buffer, ui.width, ui.height, cell.x, cell.y, SLOT_SIZE, chest.items[idx], hovered == Some(ChestSlotTarget::Chest(idx)));
+        draw_slot(
+            ui.buffer,
+            ui.width,
+            ui.height,
+            cell.x,
+            cell.y,
+            SLOT_SIZE,
+            chest.items[idx],
+            hovered == Some(ChestSlotTarget::Chest(idx)),
+        );
     }
 
     let hovered_main = match hovered {
@@ -265,14 +341,26 @@ pub fn draw_chest_ui(
         Some(ChestSlotTarget::Hotbar(i)) => Some(i),
         _ => None,
     };
-    draw_player_inventory_grids(&mut ui, layout.main_grid(), layout.hotbar_grid(), player, hovered_main, hovered_hotbar);
+    draw_player_inventory_grids(
+        &mut ui,
+        layout.main_grid(),
+        layout.hotbar_grid(),
+        player,
+        hovered_main,
+        hovered_hotbar,
+    );
 
     let hovered_item = hovered.and_then(|target| match target {
         ChestSlotTarget::Chest(i) => chest.items[i],
         ChestSlotTarget::Main(i) => player.inventory.main[i],
         ChestSlotTarget::Hotbar(i) => player.inventory.hotbar[i],
     });
-    draw_container_cursor_and_tooltip(&mut ui, player.inventory.held_item, hovered_item, cursor_pos);
+    draw_container_cursor_and_tooltip(
+        &mut ui,
+        player.inventory.held_item,
+        hovered_item,
+        cursor_pos,
+    );
 }
 
 pub fn draw_furnace_ui(
@@ -288,14 +376,38 @@ pub fn draw_furnace_ui(
 
     let mut ui = UiCanvas::new(framebuffer, fb_w, fb_h);
     draw_container_window(&mut ui, Rect::new(layout.start_x, layout.start_y, 420, 380));
+    draw_close_button(&mut ui, layout.close_rect());
 
-    ui.text("Piec", layout.start_x + 18, layout.start_y + 12, 1, 1, 0xFFB040);
-    ui.text("Ekwipunek", layout.start_x + 18, layout.start_y + 165, 1, 1, 0xDDDDDD);
+    ui.text(
+        "Piec",
+        layout.start_x + 18,
+        layout.start_y + 12,
+        1,
+        1,
+        0xFFB040,
+    );
+    ui.text(
+        "Ekwipunek",
+        layout.start_x + 18,
+        layout.start_y + 165,
+        1,
+        1,
+        0xDDDDDD,
+    );
 
     let center_x = layout.start_x + 210;
 
     let in_r = layout.input_rect();
-    draw_slot(ui.buffer, ui.width, ui.height, in_r.x, in_r.y, SLOT_SIZE, furnace.input, hovered == Some(FurnaceSlotTarget::Input));
+    draw_slot(
+        ui.buffer,
+        ui.width,
+        ui.height,
+        in_r.x,
+        in_r.y,
+        SLOT_SIZE,
+        furnace.input,
+        hovered == Some(FurnaceSlotTarget::Input),
+    );
 
     let flame_x = center_x - 60;
     let flame_y = layout.start_y + 82;
@@ -308,16 +420,39 @@ pub fn draw_furnace_ui(
         0.0
     };
 
-    ui.fill(Rect::new(flame_x, flame_y, flame_w, flame_h), pack_rgb(32, 32, 36));
+    ui.fill(
+        Rect::new(flame_x, flame_y, flame_w, flame_h),
+        pack_rgb(32, 32, 36),
+    );
     if is_lit {
         let lit_h = (flame_h as f32 * flame_ratio) as i32;
         let lit_y = flame_y + flame_h - lit_h;
-        ui.fill(Rect::new(flame_x + 2, lit_y, flame_w - 4, lit_h), pack_rgb(255, 140, 20));
-        ui.fill(Rect::new(flame_x + 5, lit_y + (lit_h / 3), flame_w - 10, lit_h * 2 / 3), pack_rgb(255, 235, 80));
+        ui.fill(
+            Rect::new(flame_x + 2, lit_y, flame_w - 4, lit_h),
+            pack_rgb(255, 140, 20),
+        );
+        ui.fill(
+            Rect::new(
+                flame_x + 5,
+                lit_y + (lit_h / 3),
+                flame_w - 10,
+                lit_h * 2 / 3,
+            ),
+            pack_rgb(255, 235, 80),
+        );
     }
 
     let fuel_r = layout.fuel_rect();
-    draw_slot(ui.buffer, ui.width, ui.height, fuel_r.x, fuel_r.y, SLOT_SIZE, furnace.fuel, hovered == Some(FurnaceSlotTarget::Fuel));
+    draw_slot(
+        ui.buffer,
+        ui.width,
+        ui.height,
+        fuel_r.x,
+        fuel_r.y,
+        SLOT_SIZE,
+        furnace.fuel,
+        hovered == Some(FurnaceSlotTarget::Fuel),
+    );
 
     let arrow_x = center_x - 18;
     let arrow_y = layout.start_y + 80;
@@ -325,21 +460,42 @@ pub fn draw_furnace_ui(
     let arrow_h = 16;
     let cook_ratio = (furnace.cook_progress / SMELT_DURATION).clamp(0.0, 1.0);
 
-    ui.fill(Rect::new(arrow_x, arrow_y + 4, arrow_w - 10, 8), pack_rgb(32, 32, 36));
-    ui.fill(Rect::new(arrow_x + arrow_w - 10, arrow_y, 10, arrow_h), pack_rgb(32, 32, 36));
+    ui.fill(
+        Rect::new(arrow_x, arrow_y + 4, arrow_w - 10, 8),
+        pack_rgb(32, 32, 36),
+    );
+    ui.fill(
+        Rect::new(arrow_x + arrow_w - 10, arrow_y, 10, arrow_h),
+        pack_rgb(32, 32, 36),
+    );
 
     let fill_w = (arrow_w as f32 * cook_ratio) as i32;
     if fill_w > 0 {
         let bar_fill = fill_w.min(arrow_w - 10);
-        ui.fill(Rect::new(arrow_x, arrow_y + 4, bar_fill, 8), pack_rgb(255, 200, 50));
+        ui.fill(
+            Rect::new(arrow_x, arrow_y + 4, bar_fill, 8),
+            pack_rgb(255, 200, 50),
+        );
         if fill_w > arrow_w - 10 {
             let tip_fill = fill_w - (arrow_w - 10);
-            ui.fill(Rect::new(arrow_x + arrow_w - 10, arrow_y, tip_fill, arrow_h), pack_rgb(255, 200, 50));
+            ui.fill(
+                Rect::new(arrow_x + arrow_w - 10, arrow_y, tip_fill, arrow_h),
+                pack_rgb(255, 200, 50),
+            );
         }
     }
 
     let out_r = layout.output_rect();
-    draw_slot(ui.buffer, ui.width, ui.height, out_r.x, out_r.y, out_r.w, furnace.output, hovered == Some(FurnaceSlotTarget::Output));
+    draw_slot(
+        ui.buffer,
+        ui.width,
+        ui.height,
+        out_r.x,
+        out_r.y,
+        out_r.w,
+        furnace.output,
+        hovered == Some(FurnaceSlotTarget::Output),
+    );
 
     let hovered_main = match hovered {
         Some(FurnaceSlotTarget::Main(i)) => Some(i),
@@ -349,7 +505,14 @@ pub fn draw_furnace_ui(
         Some(FurnaceSlotTarget::Hotbar(i)) => Some(i),
         _ => None,
     };
-    draw_player_inventory_grids(&mut ui, layout.main_grid(), layout.hotbar_grid(), player, hovered_main, hovered_hotbar);
+    draw_player_inventory_grids(
+        &mut ui,
+        layout.main_grid(),
+        layout.hotbar_grid(),
+        player,
+        hovered_main,
+        hovered_hotbar,
+    );
 
     let hovered_item = hovered.and_then(|target| match target {
         FurnaceSlotTarget::Input => furnace.input,
@@ -358,5 +521,10 @@ pub fn draw_furnace_ui(
         FurnaceSlotTarget::Main(i) => player.inventory.main[i],
         FurnaceSlotTarget::Hotbar(i) => player.inventory.hotbar[i],
     });
-    draw_container_cursor_and_tooltip(&mut ui, player.inventory.held_item, hovered_item, cursor_pos);
+    draw_container_cursor_and_tooltip(
+        &mut ui,
+        player.inventory.held_item,
+        hovered_item,
+        cursor_pos,
+    );
 }
