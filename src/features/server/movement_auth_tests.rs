@@ -303,3 +303,78 @@ fn cheating_speed_fly_and_noclip_through_wall_still_rejected() {
     }
     assert!(rejected, "40 m/s survival speed cheat must be rejected");
 }
+
+#[test]
+fn continuous_sprint_jumping_at_20hz_does_not_trigger_hover() {
+    let mut core = test_core();
+    fill_floor(&mut core, 0, 0, 49);
+    fill_floor(&mut core, 1, 0, 49);
+    let base_y = 50.0 + STANDING_EYE_OFFSET;
+    core.add_player(1, "Runner".to_string(), Some(0), false, (1.5, base_y, 8.5), 0);
+
+    // 20 Hz sprint-jumping where mid-air packets never sample exactly on feet == 50.0 (offset +0.25..+1.25).
+    let mut x = 1.5_f32;
+    let jump_heights = [0.28, 0.72, 1.05, 1.22, 1.25, 1.12, 0.85, 0.45];
+    for step in 0..80 {
+        core.sim_time += 0.05;
+        x = (x + 0.38).min(30.0);
+        let dy = jump_heights[step % jump_heights.len()];
+        validate_player_move(
+            &mut core,
+            1,
+            x,
+            base_y + dy,
+            8.5,
+            0.0,
+            0.0,
+            false,
+            true,
+            false,
+            0,
+            0,
+        );
+        assert!(
+            count_teleports(&mut core).is_empty(),
+            "legit sprint-jump step {step} triggered hover rubberband"
+        );
+    }
+}
+
+#[test]
+fn swimming_on_water_surface_does_not_trigger_hover() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    for x in 0..16 {
+        for z in 0..16 {
+            core.world.set_block(DimensionId::Overworld, IVec3::new(x, 25, z), BlockId::Water);
+            core.world.set_block(DimensionId::Overworld, IVec3::new(x, 26, z), BlockId::Air);
+            core.world.set_block(DimensionId::Overworld, IVec3::new(x, 27, z), BlockId::Air);
+        }
+    }
+    // Player bobbing with feet at y = 26.05 (just above water block top at 26.0)
+    let eye_y = 26.05 + STANDING_EYE_OFFSET;
+    core.add_player(1, "Swimmer".to_string(), Some(0), false, (2.5, eye_y, 8.5), 0);
+
+    for step in 0..60 {
+        core.sim_time += 0.05;
+        let bob = ((step as f32) * 0.4).sin() * 0.12;
+        validate_player_move(
+            &mut core,
+            1,
+            2.5 + step as f32 * 0.15,
+            eye_y + bob,
+            8.5,
+            0.0,
+            0.0,
+            false,
+            false,
+            false,
+            0,
+            0,
+        );
+        assert!(
+            count_teleports(&mut core).is_empty(),
+            "water-surface swimming step {step} triggered hover rubberband"
+        );
+    }
+}

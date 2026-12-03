@@ -197,15 +197,28 @@ pub(super) fn validate_player_move(
             target_pos.z + PLAYER_HALF_WIDTH,
         ),
     );
-    let in_ladder = aabb_touches_ladder(core, target_dim, target_pos, feet, height);
-    let feet_block = core.world.get_block(
+    let near_ground = supported
+        || box_collides_server_world(
+            &core.world,
+            target_dim,
+            Vec3::new(
+                target_pos.x - PLAYER_HALF_WIDTH,
+                feet - 0.55,
+                target_pos.z - PLAYER_HALF_WIDTH,
+            ),
+            Vec3::new(
+                target_pos.x + PLAYER_HALF_WIDTH,
+                feet + 0.01,
+                target_pos.z + PLAYER_HALF_WIDTH,
+            ),
+        );
+    let in_safe_medium = aabb_touches_safe_medium(
+        core,
         target_dim,
-        Vec3::new(target_pos.x, feet + 0.05, target_pos.z).floor_to_ivec(),
+        target_pos,
+        feet - 0.35,
+        height + 0.35,
     );
-    let eye_block = core.world.get_block(target_dim, target_pos.floor_to_ivec());
-    let in_safe_medium = in_ladder
-        || is_safe_fluid_or_climbable(feet_block)
-        || is_safe_fluid_or_climbable(eye_block);
 
     let mut next_last_safe_pos = player.last_safe_pos;
     let mut next_airborne_since = player.airborne_since_sim_time;
@@ -215,7 +228,7 @@ pub(super) fn validate_player_move(
             next_last_safe_pos = (x, y, z);
             next_airborne_since = None;
             next_airborne_start_y = y;
-        } else if in_safe_medium {
+        } else if near_ground || in_safe_medium {
             next_airborne_since = None;
         } else {
             let now = core.sim_time;
@@ -285,7 +298,7 @@ fn is_safe_fluid_or_climbable(block: BlockId) -> bool {
     )
 }
 
-fn aabb_touches_ladder(
+fn aabb_touches_safe_medium(
     core: &ServerCore,
     dim: DimensionId,
     pos: Vec3,
@@ -302,7 +315,7 @@ fn aabb_touches_ladder(
     (x0..=x1).any(|bx| {
         (y0..=y1).any(|by| {
             (z0..=z1).any(|bz| {
-                core.world.get_block(dim, IVec3::new(bx, by, bz)) == BlockId::Ladder
+                is_safe_fluid_or_climbable(core.world.get_block(dim, IVec3::new(bx, by, bz)))
             })
         })
     })

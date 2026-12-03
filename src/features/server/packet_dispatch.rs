@@ -288,6 +288,12 @@ impl ServerCore {
 
     fn log_action_result<T>(&self, player_id: u32, action: &str, res: Result<T, &str>) {
         if let Err(err) = res {
+            if matches!(
+                err,
+                "Attack is cooling down" | "target unreachable, dead, or attack on cooldown"
+            ) {
+                return;
+            }
             let nick = self
                 .players
                 .get(&player_id)
