@@ -268,6 +268,7 @@ fn tick_fluids_around(core: &mut ServerCore, dim: DimensionId, center: IVec3, si
     let (min_y, max_y) = ((center.y - 10).max(1), (center.y + 8).min(CHUNK_SIZE_Y - 1));
     let mut spawns = Vec::new();
     let mut solidifies = Vec::new();
+    let mut despawns = Vec::new();
     let mut tnts = Vec::new();
     for y in (min_y..=max_y).rev() {
         for z in (center.z - 8)..=(center.z + 8) {
@@ -312,6 +313,30 @@ fn tick_fluids_around(core: &mut ServerCore, dim: DimensionId, center: IVec3, si
                             }
                         }
                     }
+                    if level < 8 {
+                        let has_higher_or_source_neighbor = [
+                            IVec3::new(1, 0, 0),
+                            IVec3::new(-1, 0, 0),
+                            IVec3::new(0, 0, 1),
+                            IVec3::new(0, 0, -1),
+                            IVec3::new(0, 1, 0),
+                        ]
+                        .iter()
+                        .any(|&off| {
+                            let neighbor = pos + off;
+                            core.world.get_block(dim, neighbor) == block
+                                && core
+                                    .sim
+                                    .fluid_levels
+                                    .get(&(dim, neighbor))
+                                    .copied()
+                                    .unwrap_or(8)
+                                    > level
+                        });
+                        if !has_higher_or_source_neighbor {
+                            despawns.push(pos);
+                        }
+                    }
                 }
             }
         }
@@ -328,6 +353,17 @@ fn tick_fluids_around(core: &mut ServerCore, dim: DimensionId, center: IVec3, si
         if core.world.get_block(dim, pos) == BlockId::Air && core.world.set_block(dim, pos, blk) {
             core.sim.fluid_levels.insert((dim, pos), lvl.clamp(1, 8));
             broadcast_dim_block_change(core, dim, pos, blk);
+        }
+    }
+    for pos in despawns {
+        if matches!(
+            core.world.get_block(dim, pos),
+            BlockId::Water | BlockId::Lava
+        ) {
+            if core.world.set_block(dim, pos, BlockId::Air) {
+                core.sim.fluid_levels.remove(&(dim, pos));
+                broadcast_dim_block_change(core, dim, pos, BlockId::Air);
+            }
         }
     }
 }
