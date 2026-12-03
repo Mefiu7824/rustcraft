@@ -6,10 +6,10 @@
 
 ## P0 — Critical (Server Authority, Core Gameplay & Cross-Platform Blockers)
 
-- [ ] **Nether/Rether portal drifts downward when broken and rebuilt:** Destroying and replacing a single obsidian frame block causes the linked portal on the opposite side to relocate and sink downward into the world. *(Check `src/features/server/portals.rs` and `portal_build.rs` portal linking / safe-Y calculation.)*
-- [ ] **Tree leaves do not decay automatically:** Leaves fail to decay on their own because decay is not authoritatively simulated and synced by `ServerCore` (clients lack authority to propagate leaf decay). *(Implement server-side leaf decay in `src/features/server/sim_blocks.rs` and broadcast `BlockChange`.)*
-- [ ] **Water lacks fluid spread levels on the server:** Server-side water simulation behaves as binary (full water or air) rather than tracking fluid flow/spread levels (`0..=7`), breaking realistic fluid propagation and synchronization. *(Check `src/features/server/sim_blocks.rs` and `src/features/world/` fluid state sync.)*
-- [ ] **Hard to exit Chest UI on Web (WASM):** Opening a chest in the WebAssembly build makes exiting difficult due to browser `Esc` / pointer-lock behavior. Add an explicit close (`X`) button to container UIs and ensure `Esc` reliably closes containers on Web.
+- [x] **Nether/Rether portal drifts downward when broken and rebuilt:** Fixed in commit `73ff812` by preserving retired destination portal coordinates and exact Y during re-ignition.
+- [x] **Tree leaves do not decay automatically:** Fixed in commit `f74f207` by adding server-side unsupported-leaf decay and `BlockChange` broadcasting in `ServerCore`.
+- [x] **Water lacks fluid spread levels on the server:** Fixed in commit `f9bdef2` by tracking spread levels in server fluid ticks, adding level-aware spreading/stale-fluid cleanup, and focused tests.
+- [x] **Hard to exit Chest UI on Web (WASM):** Fixed in commit `4b58089` with explicit chest/furnace `X` close targets and existing edge-triggered `Esc` close handling.
 - [ ] **Remote player models missing on some browsers (WASM):** Other players' models fail to render on certain browsers in the WebAssembly/WebGL backend. *(Audit WebGL shaders, buffer bindings, and dynamic entity passes in `src/platform/web/webgl/`.)*
 
 ---
