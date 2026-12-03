@@ -147,6 +147,31 @@ fn test_creative_layout_slot_detection() {
 }
 
 #[test]
+fn creative_inventory_crafting_and_trash_fit_inside_the_panel() {
+    let layout = InventoryLayout::new(960, 544, false);
+    let mut player = Player::new();
+    player.gamemode = GameMode::Creative;
+    player.creative_tab = CREATIVE_TABS.len() - 1;
+
+    let first_craft_slot = layout.crafting_2x2_grid(46).slot(0);
+    assert_eq!(
+        layout.find_slot_at(
+            first_craft_slot.x + first_craft_slot.w / 2,
+            first_craft_slot.y + first_craft_slot.h / 2,
+            &player
+        ),
+        Some(InventorySlotTarget::Crafting2x2(0))
+    );
+    assert_eq!(
+        layout.find_slot_at(layout.start_x + 371, layout.start_y + 85, &player),
+        Some(InventorySlotTarget::CraftingOutput)
+    );
+
+    let trash = layout.trash_rect(242);
+    assert!(trash.right() <= layout.start_x + 456);
+}
+
+#[test]
 fn test_creative_hotbar_assignment_and_trash() {
     let mut inv = Inventory::new();
     inv.hotbar[0] = Some(ItemStack::new(BlockId::Grass, 64));

@@ -206,7 +206,7 @@ impl InventoryLayout {
 
     #[inline]
     pub const fn trash_rect(&self, offset_y: i32) -> Rect {
-        Rect::new(self.start_x + 420, self.start_y + offset_y, 36, 38)
+        Rect::new(self.start_x + 416, self.start_y + offset_y, 36, 38)
     }
 
     #[inline]
@@ -289,10 +289,10 @@ impl InventoryLayout {
                 if let Some(slot) = self.main_grid(144).hit_test(px, py) {
                     return Some(InventorySlotTarget::Main(slot));
                 }
-                if let Some(slot) = self.crafting_2x2_grid(42).hit_test(px, py) {
+                if let Some(slot) = self.crafting_2x2_grid(46).hit_test(px, py) {
                     return Some(InventorySlotTarget::Crafting2x2(slot));
                 }
-                if Rect::new(self.start_x + 350, self.start_y + 60, 42, 42).contains_point(px, py) {
+                if Rect::new(self.start_x + 350, self.start_y + 64, 42, 42).contains_point(px, py) {
                     return Some(InventorySlotTarget::CraftingOutput);
                 }
                 return None;

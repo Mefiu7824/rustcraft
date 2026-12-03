@@ -284,7 +284,7 @@ fn draw_creative_screen(
 
         ui.fill(Rect::new(start_x + 16, start_y + 218, 432, 2), pack_color(0.25, 0.25, 0.28));
         ui.text("QUICK ACCESS HOTBAR", start_x + 16, start_y + 226, 1, 1, pack_color(0.85, 0.85, 0.4));
-        ui.text("TRASH", start_x + 424, start_y + 226, 1, 1, pack_color(1.0, 0.4, 0.4));
+        ui.text("TRASH", start_x + 420, start_y + 226, 1, 1, pack_color(1.0, 0.4, 0.4));
 
         draw_hotbar_slots(ui, layout.hotbar_grid(242), player, hovered_slot, pack_color(0.4, 0.75, 1.0));
         draw_trash_slot(ui, layout.trash_rect(242), hovered_slot == Some(InventorySlotTarget::Trash));
@@ -313,10 +313,10 @@ fn draw_creative_screen(
         ui.text("Crafting 2x2", start_x + 220, start_y + 26, 1, 1, pack_color(0.85, 0.85, 0.85));
         draw_crafting_2x2_slots(
             ui,
-            layout.crafting_2x2_grid(42),
+            layout.crafting_2x2_grid(46),
             start_x + 310,
-            start_y + 70,
-            Rect::new(start_x + 350, start_y + 60, 42, 42),
+            start_y + 74,
+            Rect::new(start_x + 350, start_y + 64, 42, 42),
             player,
             recipes,
             hovered_slot,
