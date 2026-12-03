@@ -59,7 +59,13 @@ pub(super) fn resume_audio(ctx: &mut AndroidGameContext) {
 
 pub(super) fn compute_render_dimensions(width: i32, height: i32) -> (usize, usize) {
     if width > 0 && height > 0 {
-        (width as usize, height as usize)
+        let scale = (width as f32 / WIDTH as f32)
+            .max(height as f32 / HEIGHT as f32)
+            .max(1.0);
+        (
+            (width as f32 / scale).round().max(1.0) as usize,
+            (height as f32 / scale).round().max(1.0) as usize,
+        )
     } else {
         (WIDTH, HEIGHT)
     }
@@ -126,7 +132,11 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeInit
     seed: jint,
     internal_files_dir: jstring,
 ) -> jboolean {
-    android_log(ANDROID_LOG_INFO, "RustCraftNative", "nativeInit starting...");
+    android_log(
+        ANDROID_LOG_INFO,
+        "RustCraftNative",
+        "nativeInit starting...",
+    );
 
     if !internal_files_dir.is_null() {
         if let Some(get_utf_chars) = (**env).GetStringUTFChars {
@@ -258,16 +268,20 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
                 }
 
                 let dst_stride = buffer.stride as usize;
-                let src_w = width.min(buffer.width as usize);
-                let src_h = height.min(buffer.height as usize);
+                let dst_w = buffer.width as usize;
+                let dst_h = buffer.height as usize;
                 let dst_ptr = buffer.bits as *mut u32;
 
-                for y in 0..src_h {
-                    let src_row = &pixel_data[y * width..y * width + src_w];
-                    let dst_row = std::slice::from_raw_parts_mut(dst_ptr.add(y * dst_stride), src_w);
-                    for (x, &px) in src_row.iter().enumerate() {
+                for y in 0..dst_h {
+                    let src_y = y * height / dst_h.max(1);
+                    let src_row = &pixel_data[src_y * width..(src_y + 1) * width];
+                    let dst_row =
+                        std::slice::from_raw_parts_mut(dst_ptr.add(y * dst_stride), dst_w);
+                    for (x, dst) in dst_row.iter_mut().enumerate() {
+                        let src_x = x * width / dst_w.max(1);
+                        let px = src_row[src_x];
                         let b_r_swap = ((px & 0x00FF0000) >> 16) | ((px & 0x000000FF) << 16);
-                        dst_row[x] = 0xFF000000 | (px & 0x0000FF00) | b_r_swap;
+                        *dst = 0xFF000000 | (px & 0x0000FF00) | b_r_swap;
                     }
                 }
             }
@@ -315,8 +329,10 @@ mod tests {
     use crate::app::{HEIGHT, WIDTH};
 
     #[test]
-    fn render_dimensions_match_native_surface_without_downscaling() {
-        assert_eq!(compute_render_dimensions(2340, 1080), (2340, 1080));
+    fn render_dimensions_preserve_logical_ui_scale_on_high_density_surfaces() {
+        assert_eq!(compute_render_dimensions(2340, 1080), (960, 443));
+        assert_eq!(compute_render_dimensions(1920, 1080), (960, 540));
+        assert_eq!(compute_render_dimensions(720, 400), (720, 400));
         assert_eq!(compute_render_dimensions(0, 1080), (WIDTH, HEIGHT));
     }
 }
