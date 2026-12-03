@@ -20,8 +20,8 @@
 - [x] **Android audio keeps playing in the background:** Music/soundtrack continues playing after minimizing or switching away from the app on Android. *(Pause/mute audio output on Android `onPause` and resume on `onResume` in `src/platform/android/lifecycle.rs` and audio backend.)*
 - [x] **Android does not render at native resolution:** The Android build renders below the device's native display resolution instead of matching the native `ANativeWindow` surface dimensions. *(Audit surface sizing and framebuffer scaling in `src/platform/android/` and renderer init.)*
 - [x] **Android chest lid jumps vertically with the player:** When jumping on Android, the chest top/lid appears to jump along with the player's vertical movement (likely camera/view-matrix or entity transform bug in chest model rendering).
-- [ ] **Mobs stutter due to missing network interpolation:** Mobs move choppily because incoming server `MobSnapshot` updates snap positions directly instead of interpolating smoothly between snapshots on the client.
-- [ ] **Missing/undiscoverable OP list file (`ops.txt`) on dedicated server:** Although `OpsStore::load_file("ops.txt", ...)` exists, the server should automatically create a default `ops.txt` (with format comments, e.g. `nickname` or `nickname:4`) on startup if absent and log its path clearly so server admins can easily grant themselves OP.
+- [x] **Mobs stutter due to missing network interpolation:** Fixed in commit `61855c1` by retaining existing mob positions and interpolating incoming `MobSnapshot` targets over a short network update interval.
+- [x] **Missing/undiscoverable OP list file (`ops.txt`) on dedicated server:** Fixed in commit `6542f9c` by creating and logging a commented default `ops.txt` on startup when the file is absent.
 
 ---
 
@@ -30,7 +30,7 @@
 - [x] **Graphics settings UI overflows and overlaps:** Too many options in the graphics settings screen cause poor scaling and make the top button overlap the settings category buttons. *(Fix responsive layout / scrolling in `src/features/ui/menus/settings.rs`.)*
 - [x] **Poor keyboard & mouse support on Android:** Physical keyboard and mouse support on Android needs improvement; using a physical keyboard should automatically hide/replace the virtual touch controls overlay.
 - [x] **Generic death messages in chat ("died"):** Player death broadcasts only print a generic `died` message instead of reporting the actual cause of death (fall, lava, drowning, mob, PvP, explosion, etc.).
-- [ ] **Server list does not display ping (ms):** The multiplayer server list should measure and display latency (`ms`) for each listed server.
+- [x] **Server list does not display ping (ms):** Fixed in commit `2c8996c` by measuring LAN discovery refresh round trips and rendering latency beside each discovered server.
 - [x] **Ruin structures spawn too frequently:** Procedural ruins generate at an excessively high rate across chunks; reduce spawn probability/spacing in world generation (`src/features/world/`).
 
 ---
