@@ -32,6 +32,7 @@ pub struct EmbeddedServerState {
     pub mobs: Vec<MobSyncEntry>,
     pub chests: Vec<(u8, IVec3, ChestData)>,
     pub furnaces: Vec<(u8, IVec3, FurnaceData)>,
+    pub world_dir: Option<std::path::PathBuf>,
 }
 
 pub struct EmbeddedServer {
@@ -199,7 +200,9 @@ fn run_server(
     } else {
         OpsStore::memory(PermissionLevel::Owner)
     };
-    let persistence = if embedded {
+    let persistence = if let Some(dir) = embedded_state.as_ref().and_then(|s| s.world_dir.clone()) {
+        WorldPersistence::Directory(dir)
+    } else if embedded {
         WorldPersistence::Memory
     } else {
         WorldPersistence::Directory(std::path::PathBuf::from(&config.level_name))

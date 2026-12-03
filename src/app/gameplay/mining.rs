@@ -71,45 +71,64 @@ impl RustCraftApp {
         {
             entity_hit = true;
             if interact_left_just {
-                let (mob_id, kind, remaining_hp, mob_pos, was_alive) = {
-                    let mob = &mut self.mob_manager.mobs[mob_idx];
-                    let was_alive = !mob.is_dead;
-                    let hit_pos = mob.center_pos();
-                    mob.take_damage(dmg, forward);
-                    if mob.kind == crate::gameplay::mob::MobKind::Spider {
-                        mob.player_anger_timer = 30.0;
-                    }
-                    self.particles.spawn_mob_hit(hit_pos);
-                    (mob.id, mob.kind, mob.health, mob.pos, was_alive)
-                };
                 if self.has_server_session() {
+                    let (mob_id, kind, remaining_hp, hit_pos) = {
+                        let mob = &self.mob_manager.mobs[mob_idx];
+                        (mob.id, mob.kind, mob.health, mob.center_pos())
+                    };
                     self.send_session_attack_mob(mob_id, dmg);
+                    self.particles.spawn_mob_hit(hit_pos);
+                    self.break_target = None;
+                    self.break_progress = 0.0;
+                    self.request_rumble(0.65, 0.65, 120);
+                    crate::log_info!(
+                        "COMBAT",
+                        "Player attacked mob {:?} dealing {:.1} damage (remaining HP: {:.1})",
+                        kind,
+                        dmg,
+                        remaining_hp
+                    );
+                } else {
+                    let (_mob_id, kind, remaining_hp, mob_pos, was_alive) = {
+                        let mob = &mut self.mob_manager.mobs[mob_idx];
+                        let was_alive = !mob.is_dead;
+                        let hit_pos = mob.center_pos();
+                        mob.take_damage(dmg, forward);
+                        if mob.kind == crate::gameplay::mob::MobKind::Spider {
+                            mob.player_anger_timer = 30.0;
+                        }
+                        self.particles.spawn_mob_hit(hit_pos);
+                        (mob.id, mob.kind, mob.health, mob.pos, was_alive)
+                    };
+                    if was_alive && remaining_hp <= 0.0 {
+                        let unlocked = self.achievements.record_defeated_mob();
+                        self.process_achievement_unlocks(unlocked);
+                        let q_mob = self.quests.record_mob_killed(kind);
+                        self.process_quest_completions(q_mob);
+                    }
+                    if kind == crate::gameplay::mob::MobKind::Villager {
+                        self.mob_manager.anger_golems_at_villager_attack(mob_pos);
+                    }
+                    self.break_target = None;
+                    self.break_progress = 0.0;
+                    self.request_rumble(0.65, 0.65, 120);
+                    crate::log_info!(
+                        "COMBAT",
+                        "Player attacked mob {:?} dealing {:.1} damage (remaining HP: {:.1})",
+                        kind,
+                        dmg,
+                        remaining_hp
+                    );
+                    entity_attacked = true;
+                    self.process_mob_sounds();
                 }
-                if was_alive && remaining_hp <= 0.0 {
-                    let unlocked = self.achievements.record_defeated_mob();
-                    self.process_achievement_unlocks(unlocked);
-                    let q_mob = self.quests.record_mob_killed(kind);
-                    self.process_quest_completions(q_mob);
-                }
-                if kind == crate::gameplay::mob::MobKind::Villager {
-                    self.mob_manager.anger_golems_at_villager_attack(mob_pos);
-                }
-                self.break_target = None;
-                self.break_progress = 0.0;
-                self.request_rumble(0.65, 0.65, 120);
-                crate::log_info!(
-                    "COMBAT",
-                    "Player attacked mob {:?} dealing {:.1} damage (remaining HP: {:.1})",
-                    kind,
-                    dmg,
-                    remaining_hp
-                );
-                entity_attacked = true;
-                self.process_mob_sounds();
             }
         }
 
-        if entity_attacked && self.player.gamemode == GameMode::Survival {
+        if !self.has_server_session()
+            && entity_attacked
+            && self.player.gamemode == GameMode::Survival
+        {
             let selected = self.player.selected_hotbar_slot as usize;
             if let Some(stack) = &mut self.player.inventory.hotbar[selected] {
                 if stack.block.is_damageable() {
@@ -210,19 +229,40 @@ impl RustCraftApp {
         }
     }
 
-    /// W sesji serwerowej (SP/MP) o dropach decyduje wylacznie `ServerCore` (`block_drops.rs`);
-    /// lokalnie wyliczone dropy sa odrzucane, zeby nie dublowac ani nie podszywac sie pod serwer.
+    /// W sesji serwerowej (SP/MP) o blokach, trwałości narzędzia i dropach decyduje wyłącznie `ServerCore`.
     fn finish_breaking_block(
         &mut self,
         target: IVec3,
         broken_block: BlockId,
         held_tool: Option<BlockId>,
     ) {
-        let items_before = self.items.len();
-        self.finish_breaking_block_local(target, broken_block, held_tool);
         if self.has_server_session() {
-            self.items.truncate(items_before);
+            self.break_progress = 0.0;
+            self.break_target = None;
+            self.dig_sound_timer = 0.0;
+            self.hand_animation = 1.0;
+            if self.player.gamemode == GameMode::Creative {
+                self.creative_break_cooldown = 0.25;
+            }
+            let bx = target.x as f32 + 0.5;
+            let by = target.y as f32 + 0.5;
+            let bz = target.z as f32 + 0.5;
+            let color = broken_block.face_color(Face::Top);
+            self.particles
+                .spawn_block_break(Vec3::new(bx - 0.5, by - 0.5, bz - 0.5), color);
+            let break_sound = crate::audio::SoundId::from_block_break(broken_block);
+            self.play_world_sound_varied(break_sound, Vec3::new(bx, by, bz), 0.95);
+            self.request_rumble(0.4, 0.25, 75);
+            let replace_block =
+                if matches!(broken_block, BlockId::Kelp | BlockId::Seagrass) && target.y <= 20 {
+                    BlockId::Water
+                } else {
+                    BlockId::Air
+                };
+            self.world.set_block(target, replace_block);
+            return;
         }
+        self.finish_breaking_block_local(target, broken_block, held_tool);
     }
 
     fn finish_breaking_block_local(

@@ -153,29 +153,7 @@ impl RustCraftApp {
         in_lava: bool,
         out: &mut AppOutput,
     ) {
-        // Multiplayer player-to-player collision pushing
-        if let Some(client) = &self.net_client {
-            let active_dim = self.world.active_dimension.to_u8();
-            for rp in client.remote_players.values() {
-                if rp.is_dead || rp.dimension != active_dim {
-                    continue;
-                }
-                let dy = (self.camera.position.y - rp.pos.y).abs();
-                if dy < self.current_player_height {
-                    let dx = self.camera.position.x - rp.pos.x;
-                    let dz = self.camera.position.z - rp.pos.z;
-                    let dist_sq = dx * dx + dz * dz;
-                    let min_dist = crate::gameplay::physics::PLAYER_HALF_WIDTH * 2.0;
-                    if dist_sq < min_dist * min_dist && dist_sq > 0.00001 {
-                        let dist = dist_sq.sqrt();
-                        let push = (min_dist - dist) * 0.5;
-                        self.camera.position.x += (dx / dist) * push;
-                        self.camera.position.z += (dz / dist) * push;
-                    }
-                }
-            }
-        }
-        if self.net_client.is_some() || self.local_session.is_some() {
+        if self.has_server_session() {
             return;
         }
 

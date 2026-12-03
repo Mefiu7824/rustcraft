@@ -181,6 +181,7 @@ impl RustCraftApp {
                 mobs,
                 chests,
                 furnaces,
+                world_dir: None,
             },
         )?;
         self.world.take_network_changes().for_each(drop);

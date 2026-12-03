@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::net::client::{NetworkClient, NetworkEvent};
+use crate::features::net::protocol::{ChestSnapshot, InventorySnapshot};
 
 use super::runner::{EmbeddedServer, EmbeddedServerState};
 
@@ -416,4 +417,230 @@ fn authoritative_arrows_items_and_mobs_sync_without_mob_authority() {
     alice.disconnect();
     bob.disconnect();
     drop(server);
+}
+
+#[test]
+fn full_e2e_movement_chest_persistence_and_fluid_sync() {
+    let world_dir = std::env::temp_dir().join(format!("rustcraft_e2e_p7_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&world_dir);
+
+    let mut blocks = Vec::new();
+    for x in 4..=14 {
+        for z in 4..=14 {
+            for y in 54..=60 {
+                blocks.push((x, y, z, BlockId::Air.to_u8()));
+            }
+            blocks.push((x, 53, z, BlockId::Stone.to_u8()));
+        }
+    }
+    for x in 9..=13 {
+        blocks.push((x, 55, 12, BlockId::Stone.to_u8()));
+    }
+    blocks.push((8, 54, 10, BlockId::Chest.to_u8()));
+
+    let state = EmbeddedServerState {
+        seed: 778899,
+        time_of_day: 200.0,
+        spawn_pos: (8.5, 55.62, 8.5),
+        blocks,
+        mobs: Vec::new(),
+        world_dir: Some(world_dir.clone()),
+        ..Default::default()
+    };
+
+    let nick = format!("E2E_{}", std::process::id());
+    let player_dat = std::path::PathBuf::from("playerdata").join(format!("{nick}.dat"));
+    let _ = std::fs::remove_file(&player_dat);
+
+    let server = EmbeddedServer::start(0, state.clone()).unwrap();
+    let mut client = connect_and_wait_chunk(server.port, &nick);
+    thread::sleep(Duration::from_millis(100));
+    let _ = client.update(0.05);
+
+    // 1. Sprint-jump + crouch + fall over clear ground without rubber-band teleports
+    let mut teleports = 0usize;
+    let steps: &[(f32, f32, f32, bool, bool)] = &[
+        (8.5, 55.62, 8.5, false, false),
+        (8.85, 56.04, 8.5, false, true),
+        (9.35, 56.77, 8.5, false, true),
+        (9.85, 56.87, 8.5, false, true),
+        (10.35, 56.27, 8.5, false, true),
+        (10.70, 55.62, 8.5, false, false),
+        (10.85, 55.27, 8.5, true, false),
+        (10.50, 55.27, 8.5, true, false),
+        (9.50, 55.62, 8.5, false, false),
+        (8.50, 55.62, 8.5, false, false),
+    ];
+    for &(x, y, z, crouch, sprint) in steps {
+        client.send_position(Vec3::new(x, y, z), 0.0, 0.0, crouch, sprint, false, 0);
+        thread::sleep(Duration::from_millis(55));
+        for ev in client.update(0.05) {
+            if matches!(ev, NetworkEvent::Teleport { .. }) {
+                teleports += 1;
+            }
+        }
+    }
+    assert_eq!(teleports, 0, "valid sprint-jump, crouch, and fall must not rubber-band");
+
+    // 2. Obtain pickaxe + stones (respecting 750ms server chat cooldown), damage pickaxe by mining stone, move into chest, close & reopen
+    client.send_chat(&format!("/give {nick} pickaxe 1"));
+    thread::sleep(Duration::from_millis(820));
+    client.send_chat(&format!("/give {nick} stone 5"));
+    let mut latest_inv: Option<(u32, InventorySnapshot)> = None;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        for ev in client.update(0.05) {
+            if let NetworkEvent::InventorySync { rev, inv } = ev {
+                latest_inv = Some((rev, inv));
+            }
+        }
+        if latest_inv.as_ref().is_some_and(|(_, inv)| {
+            inv.hotbar.iter().flatten().any(|s| s.block == BlockId::IronPickaxe.to_u8())
+                && inv.hotbar.iter().flatten().any(|s| s.block == BlockId::Stone.to_u8() && s.count == 5)
+        }) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    let (_, inv_given) = latest_inv.take().expect("client should receive /give items");
+    assert!(
+        inv_given.hotbar.iter().flatten().any(|s| s.block == BlockId::Stone.to_u8() && s.count == 5),
+        "hotbar must have 5 stone from /give"
+    );
+    let pick_slot = inv_given
+        .hotbar
+        .iter()
+        .position(|s| s.is_some_and(|st| st.block == BlockId::IronPickaxe.to_u8()))
+        .expect("pickaxe in hotbar");
+    client.send_select_hotbar_slot(pick_slot as u8);
+    thread::sleep(Duration::from_millis(80));
+    client.send_start_mining(0, 9, 53, 8);
+    thread::sleep(Duration::from_millis(450));
+    client.send_block_change(9, 53, 8, BlockId::Air.to_u8(), 0);
+
+    let max_dur = BlockId::IronPickaxe.max_durability();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        for ev in client.update(0.05) {
+            if let NetworkEvent::InventorySync { rev, inv } = ev {
+                latest_inv = Some((rev, inv));
+            }
+        }
+        if latest_inv.as_ref().is_some_and(|(_, inv)| {
+            inv.hotbar[pick_slot].is_some_and(|s| s.durability > 0 && s.durability < max_dur)
+        }) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    let (inv_rev, mut moved_inv) = latest_inv.expect("mining stone should damage pickaxe");
+    let damaged_pick = moved_inv.hotbar[pick_slot].take().unwrap();
+    assert!(damaged_pick.durability > 0 && damaged_pick.durability < max_dur);
+    let stone_slot = moved_inv
+        .hotbar
+        .iter()
+        .position(|s| s.is_some_and(|st| st.block == BlockId::Stone.to_u8()))
+        .expect("stone stack in hotbar");
+    let stone_stack = moved_inv.hotbar[stone_slot].take().unwrap();
+
+    client.send_interact_block(0, 8, 54, 10);
+    let mut chest_rev_and_snap: Option<(u32, ChestSnapshot)> = None;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && chest_rev_and_snap.is_none() {
+        for ev in client.update(0.05) {
+            if let NetworkEvent::ContainerSync { rev, chest: Some(chest), x: 8, y: 54, z: 10, .. } = ev {
+                chest_rev_and_snap = Some((rev, chest));
+            }
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    let (chest_rev, mut chest_snap) = chest_rev_and_snap.expect("opening chest must sync ContainerSync");
+    chest_snap.items[0] = Some(damaged_pick);
+    chest_snap.items[1] = Some(stone_stack);
+    client.send_container_action(chest_rev, inv_rev, 0, 1, 8, 54, 10, moved_inv, Some(chest_snap), None);
+    thread::sleep(Duration::from_millis(120));
+    let _ = client.update(0.05);
+
+    // Reopen chest before restart
+    client.send_interact_block(0, 8, 54, 10);
+    let mut reopened = None;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && reopened.is_none() {
+        for ev in client.update(0.05) {
+            if let NetworkEvent::ContainerSync { chest: Some(chest), x: 8, y: 54, z: 10, .. } = ev {
+                reopened = Some(chest);
+            }
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    let reopened = reopened.expect("reopening chest must return synced items");
+    assert_eq!(reopened.items[0], Some(damaged_pick));
+    assert_eq!(reopened.items[1], Some(stone_stack));
+
+    // 3. Restart server on same world_dir and verify chest items + durability persist
+    client.disconnect();
+    drop(server);
+    let server2 = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            blocks: Vec::new(),
+            ..state
+        },
+    )
+    .unwrap();
+    let mut client2 = connect_and_wait_chunk(server2.port, &nick);
+    client2.send_position(Vec3::new(8.5, 55.62, 8.5), 0.0, 0.0, false, false, false, 0);
+    thread::sleep(Duration::from_millis(80));
+    client2.send_interact_block(0, 8, 54, 10);
+    let mut persisted = None;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && persisted.is_none() {
+        for ev in client2.update(0.05) {
+            if let NetworkEvent::ContainerSync { chest: Some(chest), x: 8, y: 54, z: 10, .. } = ev {
+                persisted = Some(chest);
+            }
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    let persisted = persisted.expect("restarted server must load persisted chest contents");
+    assert_eq!(persisted.items[0], Some(damaged_pick));
+    assert_eq!(persisted.items[1], Some(stone_stack));
+
+    // 4. Water placement syncs meta < 8 flow levels and drains when source is removed
+    client2.send_chat("/gamemode creative");
+    thread::sleep(Duration::from_millis(80));
+    client2.send_block_change(10, 56, 12, BlockId::Water.to_u8(), 0);
+    let mut saw_flowing = false;
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < deadline && !saw_flowing {
+        for ev in client2.update(0.05) {
+            if let NetworkEvent::BlockChanged { x: 11, y: 56, z: 12, block, meta, dimension: 0 } = ev {
+                if block == BlockId::Water.to_u8() && meta != 0 && (meta & 0x0F) < 8 {
+                    saw_flowing = true;
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    assert!(saw_flowing, "water spread must replicate non-source fluid meta < 8 over TCP");
+
+    client2.send_block_change(10, 56, 12, BlockId::Air.to_u8(), 0);
+    let mut saw_drained = false;
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < deadline && !saw_drained {
+        for ev in client2.update(0.05) {
+            if let NetworkEvent::BlockChanged { x: 11, y: 56, z: 12, block, dimension: 0, .. } = ev {
+                if block == BlockId::Air.to_u8() {
+                    saw_drained = true;
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    assert!(saw_drained, "removing water source must drain flowing blocks over TCP");
+
+    client2.disconnect();
+    drop(server2);
+    let _ = std::fs::remove_dir_all(&world_dir);
+    let _ = std::fs::remove_file(&player_dat);
 }
