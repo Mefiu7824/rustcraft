@@ -49,8 +49,8 @@ fn authoritative_portal_ignite_prestream_late_sync_and_removal() {
     let mut client_a = connect_and_wait_chunk(server.port, "PortalA");
     let mut client_b = connect_and_wait_chunk(server.port, "PortalB");
 
-    client_a.send_position(Vec3::new(8.5, 42.0, 10.0), 0.0, 0.0, false, false, 0);
-    client_b.send_position(Vec3::new(10.5, 42.0, 10.0), 0.0, 0.0, false, false, 0);
+    client_a.send_position(Vec3::new(8.5, 42.0, 10.0), 0.0, 0.0, false, false, false, 0);
+    client_b.send_position(Vec3::new(10.5, 42.0, 10.0), 0.0, 0.0, false, false, false, 0);
     client_a.send_chat("/gamemode creative");
     thread::sleep(Duration::from_millis(80));
 
@@ -177,8 +177,8 @@ fn player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn() {
     let a_id = client_a.local_id.expect("Client A local_id");
 
     let death_pos = Vec3::new(12.5, 42.0, 12.5);
-    client_a.send_position(death_pos, 0.0, 0.0, false, false, 0);
-    client_b.send_position(Vec3::new(12.5, 42.0, 13.0), 0.0, 0.0, false, false, 0);
+    client_a.send_position(death_pos, 0.0, 0.0, false, false, false, 0);
+    client_b.send_position(Vec3::new(12.5, 42.0, 13.0), 0.0, 0.0, false, false, false, 0);
     let deadline = Instant::now() + Duration::from_secs(2);
     while Instant::now() < deadline
         && client_b
@@ -195,7 +195,7 @@ fn player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn() {
         "Client B must see Client A before death"
     );
 
-    client_a.send_player_death(crate::features::player::DeathCause::Fall);
+    client_a.send_chat("/kill");
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut b_saw_just_died = false;
     while Instant::now() < deadline && !b_saw_just_died {
@@ -326,9 +326,9 @@ fn authoritative_arrows_items_and_mobs_sync_without_mob_authority() {
 
     let mut alice = connect_and_wait_chunk(server.port, "Alice");
     let mut bob = connect_and_wait_chunk(server.port, "Bob");
-    alice.send_position(Vec3::new(8.5, 54.0, 8.5), 0.0, 0.0, false, false, 0);
+    alice.send_position(Vec3::new(8.5, 54.0, 8.5), 0.0, 0.0, false, false, false, 0);
     alice.send_chat("/gamemode creative");
-    bob.send_position(Vec3::new(8.5, 54.0, 8.5), 0.0, 0.0, false, false, 0);
+    bob.send_position(Vec3::new(8.5, 54.0, 8.5), 0.0, 0.0, false, false, false, 0);
     thread::sleep(Duration::from_millis(80));
     alice.update(0.05);
     bob.update(0.05);

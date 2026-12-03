@@ -1,7 +1,7 @@
 //! Autorytatywny stan śmierci i respawnu graczy w `ServerCore`.
 //! Waliduje śmierć, blokuje duplikaty, rozwiązuje punkt respawnu (łóżko vs spawn świata) i emituje `PlayerState`/`Teleport`.
 
-use crate::core::math::IVec3;
+use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{PlayerPosUpdate, ServerPacket};
 use crate::features::physics::STANDING_EYE_OFFSET;
@@ -38,6 +38,7 @@ impl ServerCore {
         pitch: f32,
         is_sneaking: bool,
         is_sprinting: bool,
+        is_blocking: bool,
         dimension: u8,
     ) {
         if let Some(p) = self.players.get_mut(&id) {
@@ -48,6 +49,7 @@ impl ServerCore {
             p.pitch = pitch;
             p.is_sneaking = is_sneaking;
             p.is_sprinting = is_sprinting;
+            p.is_blocking = is_blocking;
             p.dimension = dimension;
         }
     }
@@ -84,7 +86,7 @@ pub(super) fn handle_player_death(
     player_id: u32,
     cause: crate::features::player::DeathCause,
 ) -> bool {
-    let (dim, nickname) = {
+    let (dim, nickname, position, gamemode, drops) = {
         let Some(p) = core.players.get_mut(&player_id) else {
             return false;
         };
@@ -92,9 +94,49 @@ pub(super) fn handle_player_death(
             return false;
         }
         p.is_dead = true;
-        (p.dimension, p.nickname.clone())
+        p.health = 0.0;
+        p.death_cause = cause;
+        p.jump_boost_amplifier = None;
+        p.jump_boost_timer = 0.0;
+        let drops = if p.gamemode == 0 {
+            let mut drops = Vec::new();
+            drops.extend(p.inventory.hotbar.iter().flatten().copied());
+            drops.extend(p.inventory.main.iter().flatten().copied());
+            drops.extend(p.inventory.armor.iter().flatten().copied());
+            drops.extend(p.inventory.offhand);
+            drops.extend(p.cursor_item);
+            p.inventory.hotbar = [None; 10];
+            p.inventory.main = [None; 27];
+            p.inventory.armor = [None; 4];
+            p.inventory.offhand = None;
+            p.cursor_item = None;
+            drops
+        } else {
+            Vec::new()
+        };
+        (
+            p.dimension,
+            p.nickname.clone(),
+            Vec3::new(p.x, p.y, p.z),
+            p.gamemode,
+            drops,
+        )
     };
 
+    if gamemode == 0 {
+        for (index, stack) in drops.into_iter().enumerate() {
+            let angle = index as f32 * 2.399_963_1;
+            let velocity = Vec3::new(angle.cos(), 2.5, angle.sin());
+            core.entities.spawn_item(
+                DimensionId::from_u8(dim),
+                position,
+                velocity,
+                stack.block,
+                stack.count,
+            );
+        }
+        super::inventory_auth::emit_inventory_sync(core, player_id);
+    }
     core.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerState {
         player_id,
         is_dead: true,
@@ -105,7 +147,375 @@ pub(super) fn handle_player_death(
         text: cause.death_message(&nickname),
         is_system: true,
     }));
+    core.send_vitals(player_id);
     true
+}
+
+pub(super) fn apply_player_damage(
+    core: &mut ServerCore,
+    victim_id: u32,
+    attacker_id: u32,
+    amount: f32,
+    knockback_x: f32,
+    knockback_z: f32,
+    cause: crate::features::player::DeathCause,
+    attacker_pos: Option<Vec3>,
+) -> bool {
+    if !amount.is_finite() || amount <= 0.0 {
+        return false;
+    }
+    let Some(victim) = core.players.get_mut(&victim_id) else {
+        return false;
+    };
+    if victim.is_dead || victim.gamemode != 0 || victim.invulnerability_timer > 0.0 {
+        return false;
+    }
+
+    let armor = if matches!(
+        cause,
+        crate::features::player::DeathCause::Mob
+            | crate::features::player::DeathCause::Player
+            | crate::features::player::DeathCause::Projectile
+            | crate::features::player::DeathCause::Explosion
+    ) {
+        victim
+            .inventory
+            .armor
+            .iter()
+            .flatten()
+            .map(|stack| stack.block.armor_defense())
+            .sum::<f32>()
+            .clamp(0.0, 20.0)
+    } else {
+        0.0
+    };
+    let shield_front = attacker_pos.is_some_and(|position| {
+        let facing = Vec3::new(victim.yaw.cos(), 0.0, victim.yaw.sin());
+        let toward_attacker = Vec3::new(position.x - victim.x, 0.0, position.z - victim.z);
+        victim.is_blocking
+            && victim
+                .inventory
+                .offhand
+                .is_some_and(|stack| stack.block.is_shield())
+            && facing.dot(toward_attacker.normalized()) > 0.35
+    });
+    let applied = if shield_front {
+        0.0
+    } else {
+        amount * (1.0 - (armor * 0.04).min(0.8))
+    };
+    if applied <= 0.0 {
+        return false;
+    }
+
+    victim.health = (victim.health - applied).max(0.0);
+    victim.invulnerability_timer = 0.45;
+    let died = victim.health <= 0.0;
+
+    core.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerHurt {
+        victim_id,
+        attacker_id,
+        damage: applied,
+        knockback_x,
+        knockback_z,
+    }));
+    core.send_vitals(victim_id);
+    if died {
+        handle_player_death(core, victim_id, cause);
+    }
+    true
+}
+
+pub(super) fn handle_attack_player(
+    core: &mut ServerCore,
+    attacker_id: u32,
+    target_id: u32,
+) -> bool {
+    if !core.config.pvp || attacker_id == target_id {
+        return false;
+    }
+    let Some(attacker) = core.players.get(&attacker_id) else {
+        return false;
+    };
+    let Some(target) = core.players.get(&target_id) else {
+        return false;
+    };
+    if attacker.is_dead
+        || target.is_dead
+        || attacker.gamemode != 0
+        || target.gamemode != 0
+        || attacker.dimension != target.dimension
+        || attacker.attack_cooldown > 0.0
+    {
+        return false;
+    }
+
+    let attacker_pos = Vec3::new(attacker.x, attacker.y, attacker.z);
+    let target_pos = Vec3::new(target.x, target.y, target.z);
+    let attacker_dimension = attacker.dimension;
+    let held_block = attacker.held_block();
+    let delta = target_pos - attacker_pos;
+    let distance = delta.length();
+    if distance > 4.5 || distance < 0.001 {
+        return false;
+    }
+    let dimension = DimensionId::from_u8(attacker_dimension);
+    let blocked_distance = super::entities_tick::raycast_server_world_dist(
+        &core.world,
+        dimension,
+        attacker_pos,
+        delta,
+        distance,
+    );
+    if blocked_distance + 0.15 < distance {
+        return false;
+    }
+
+    let damage = held_block.map_or(1.0, BlockId::attack_damage);
+    let (knockback_x, knockback_z) = (delta.x / distance * 0.45, delta.z / distance * 0.45);
+    if let Some(player) = core.players.get_mut(&attacker_id) {
+        player.attack_cooldown = 0.5;
+    }
+    let tool_cost = held_block.map_or(0, |block| {
+        if block.is_sword() {
+            1
+        } else if block.is_damageable() {
+            2
+        } else {
+            0
+        }
+    });
+    if tool_cost > 0 {
+        let _ = super::inventory_auth::damage_held_tool(core, attacker_id, tool_cost);
+    }
+    core.apply_player_damage(
+        target_id,
+        attacker_id,
+        damage,
+        knockback_x,
+        knockback_z,
+        crate::features::player::DeathCause::Player,
+        Some(attacker_pos),
+    )
+}
+
+pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
+    if !dt.is_finite() || dt <= 0.0 {
+        return;
+    }
+
+    let mut damage_events = Vec::new();
+    let mut changed_vitals = Vec::new();
+    for player in core.players.values_mut() {
+        if player.is_dead {
+            continue;
+        }
+        let before = (
+            player.health,
+            player.hunger,
+            player.saturation,
+            player.exhaustion,
+            player.air,
+        );
+        player.invulnerability_timer = (player.invulnerability_timer - dt).max(0.0);
+        player.attack_cooldown = (player.attack_cooldown - dt).max(0.0);
+        if player.jump_boost_timer > 0.0 {
+            player.jump_boost_timer = (player.jump_boost_timer - dt).max(0.0);
+            if player.jump_boost_timer == 0.0 {
+                player.jump_boost_amplifier = None;
+            }
+        }
+        if player.gamemode != 0 {
+            player.health = player.max_health;
+            player.hunger = player.max_hunger;
+            player.saturation = 5.0f32.min(player.max_hunger);
+            player.exhaustion = 0.0;
+            player.air = player.max_air;
+            player.starvation_timer = 0.0;
+            player.heal_timer = 0.0;
+            player.drowning_timer = 0.0;
+            player.lava_timer = 0.0;
+            player.void_timer = 0.0;
+            player.fall_distance = 0.0;
+            player.last_tick_x = player.x;
+            player.last_tick_y = player.y;
+            player.last_tick_z = player.z;
+            if before != (
+                player.health,
+                player.hunger,
+                player.saturation,
+                player.exhaustion,
+                player.air,
+            ) {
+                changed_vitals.push(player.id);
+            }
+            continue;
+        }
+
+        let dimension = DimensionId::from_u8(player.dimension);
+        let eye_pos = Vec3::new(player.x, player.y, player.z);
+        let eye_block = core.world.get_block(dimension, eye_pos.floor_to_ivec());
+        let feet_pos = Vec3::new(
+            player.x,
+            player.y - STANDING_EYE_OFFSET,
+            player.z,
+        );
+        let feet_block = core.world.get_block(dimension, feet_pos.floor_to_ivec());
+        let supported = core.world.get_block(
+            dimension,
+            (feet_pos - Vec3::new(0.0, 0.06, 0.0)).floor_to_ivec(),
+        ).is_solid();
+
+        let moved = (player.x - player.last_tick_x).abs() > 0.001
+            || (player.z - player.last_tick_z).abs() > 0.001;
+        player.exhaustion += if player.is_sprinting {
+            0.18 * dt
+        } else if moved {
+            0.04 * dt
+        } else {
+            0.01 * dt
+        };
+        while player.exhaustion >= 4.0 {
+            player.exhaustion -= 4.0;
+            if player.saturation > 0.0 {
+                player.saturation = (player.saturation - 1.0).max(0.0);
+            } else {
+                player.hunger = (player.hunger - 1.0).max(0.0);
+            }
+        }
+
+        if matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass) {
+            player.air = (player.air - (player.max_air / 15.0) * dt).max(0.0);
+            if player.air <= 0.0 {
+                player.drowning_timer += dt;
+                if player.drowning_timer >= 1.0 {
+                    player.drowning_timer -= 1.0;
+                    damage_events.push((
+                        player.id,
+                        2.0,
+                        crate::features::player::DeathCause::Drowning,
+                        None,
+                    ));
+                }
+            } else {
+                player.drowning_timer = 0.0;
+            }
+        } else {
+            player.drowning_timer = 0.0;
+            player.air = (player.air + 20.0 * dt).min(player.max_air);
+        }
+
+        if feet_block == BlockId::Lava || eye_block == BlockId::Lava {
+            player.fire_timer = 5.0;
+            player.lava_timer += dt;
+            if player.lava_timer >= 0.5 {
+                player.lava_timer -= 0.5;
+                damage_events.push((
+                    player.id,
+                    4.0,
+                    crate::features::player::DeathCause::Lava,
+                    None,
+                ));
+            }
+        } else {
+            player.lava_timer = 0.0;
+        }
+        if player.fire_timer > 0.0 {
+            player.fire_timer = (player.fire_timer - dt).max(0.0);
+            player.fire_damage_timer += dt;
+            if player.fire_damage_timer >= 1.0 {
+                player.fire_damage_timer -= 1.0;
+                damage_events.push((
+                    player.id,
+                    1.0,
+                    crate::features::player::DeathCause::Fire,
+                    None,
+                ));
+            }
+        } else {
+            player.fire_damage_timer = 0.0;
+        }
+
+        if player.y < -16.0 {
+            player.void_timer += dt;
+            if player.void_timer >= 1.0 {
+                player.void_timer -= 1.0;
+                damage_events.push((
+                    player.id,
+                    4.0,
+                    crate::features::player::DeathCause::Void,
+                    None,
+                ));
+            }
+        } else {
+            player.void_timer = 0.0;
+        }
+
+        if player.y < player.last_tick_y {
+            player.fall_distance += player.last_tick_y - player.y;
+        }
+        if supported {
+            let safe_fall_distance = 3.0
+                + player
+                    .jump_boost_amplifier
+                    .map_or(0.0, |amplifier| amplifier as f32 + 1.0);
+            if player.fall_distance > safe_fall_distance {
+                damage_events.push((
+                    player.id,
+                    player.fall_distance - safe_fall_distance,
+                    crate::features::player::DeathCause::Fall,
+                    None,
+                ));
+            }
+            player.fall_distance = 0.0;
+        }
+
+        if player.hunger >= 18.0 && player.health < player.max_health {
+            player.heal_timer += dt;
+            if player.heal_timer >= 4.0 {
+                player.heal_timer -= 4.0;
+                player.health = (player.health + 1.0).min(player.max_health);
+                player.exhaustion += 4.0;
+            }
+        } else {
+            player.heal_timer = 0.0;
+        }
+        if player.hunger <= 0.0 {
+            player.starvation_timer += dt;
+            if player.starvation_timer >= 4.0 {
+                player.starvation_timer -= 4.0;
+                damage_events.push((
+                    player.id,
+                    1.0,
+                    crate::features::player::DeathCause::Starvation,
+                    None,
+                ));
+            }
+        } else {
+            player.starvation_timer = 0.0;
+        }
+
+        player.last_tick_x = player.x;
+        player.last_tick_y = player.y;
+        player.last_tick_z = player.z;
+        if before != (
+            player.health,
+            player.hunger,
+            player.saturation,
+            player.exhaustion,
+            player.air,
+        ) {
+            changed_vitals.push(player.id);
+        }
+    }
+
+    for (victim_id, amount, cause, attacker_pos) in damage_events {
+        core.apply_player_damage(victim_id, 0, amount, 0.0, 0.0, cause, attacker_pos);
+        changed_vitals.retain(|&id| id != victim_id);
+    }
+    for player_id in changed_vitals {
+        core.send_vitals(player_id);
+    }
 }
 
 pub(super) fn handle_player_respawn(
@@ -144,6 +554,23 @@ pub(super) fn handle_player_respawn(
 
     if let Some(p) = core.players.get_mut(&player_id) {
         p.is_dead = false;
+        p.health = p.max_health;
+        p.death_cause = crate::features::player::DeathCause::Unknown;
+        p.hunger = p.max_hunger;
+        p.saturation = 5.0f32.min(p.max_hunger);
+        p.exhaustion = 0.0;
+        p.air = p.max_air;
+        p.invulnerability_timer = 0.0;
+        p.attack_cooldown = 0.0;
+        p.jump_boost_amplifier = None;
+        p.jump_boost_timer = 0.0;
+        p.starvation_timer = 0.0;
+        p.heal_timer = 0.0;
+        p.drowning_timer = 0.0;
+        p.lava_timer = 0.0;
+        p.void_timer = 0.0;
+        p.fall_distance = 0.0;
+        p.last_tick_y = ry;
         p.dimension = 0;
         p.x = rx;
         p.y = ry;
@@ -151,6 +578,7 @@ pub(super) fn handle_player_respawn(
         p.pitch = 0.0;
         p.is_sneaking = false;
         p.is_sprinting = false;
+        p.is_blocking = false;
         if clear_spawn_point {
             p.spawn_point = None;
         }
@@ -170,6 +598,7 @@ pub(super) fn handle_player_respawn(
         is_dead: false,
         dimension: 0,
     }));
+    core.send_vitals(player_id);
     core.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerPositions {
         updates: vec![PlayerPosUpdate {
             id: player_id,
@@ -241,9 +670,11 @@ mod tests {
         ));
         assert!(core.is_player_dead(1));
         let out = core.drain_outgoing();
-        assert_eq!(out.len(), 2);
         assert!(matches!(
-            &out[0],
+            out.iter().find(|out| matches!(
+                out,
+                ServerOutgoing::Broadcast(ServerPacket::PlayerState { player_id: 1, .. })
+            )).unwrap(),
             ServerOutgoing::Broadcast(ServerPacket::PlayerState {
                 player_id: 1,
                 is_dead: true,
@@ -251,7 +682,10 @@ mod tests {
             })
         ));
         assert!(matches!(
-            &out[1],
+            out.iter().find(|out| matches!(
+                out,
+                ServerOutgoing::Broadcast(ServerPacket::ChatMessage { .. })
+            )).unwrap(),
             ServerOutgoing::Broadcast(ServerPacket::ChatMessage { text, .. })
                 if text == "Alice died from fall damage"
         ));
@@ -290,5 +724,93 @@ mod tests {
         let respawn2 = core.handle_player_respawn(1).unwrap();
         assert_eq!(respawn2, (8.5, 50.0, 8.5, 0));
         assert_eq!(core.players.get(&1).unwrap().spawn_point, None);
+    }
+
+    #[test]
+    fn attack_uses_server_weapon_damage_cooldown_and_line_of_sight() {
+        let mut core = test_core();
+        core.add_player(1, "Alice".to_string(), Some(0), false, (0.5, 60.0, 0.5), 0);
+        core.add_player(2, "Bob".to_string(), Some(0), false, (2.5, 60.0, 0.5), 0);
+        core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+            Some(ItemStack::new(BlockId::WoodenSword, 1));
+
+        assert!(core.handle_attack_player(1, 2));
+        assert_eq!(core.players[&2].health, 14.0);
+        assert!(!core.handle_attack_player(1, 2));
+
+        core.players.get_mut(&1).unwrap().attack_cooldown = 0.0;
+        core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+        core.world
+            .set_block(DimensionId::Overworld, IVec3::new(1, 60, 0), BlockId::Stone);
+        assert!(!core.handle_attack_player(1, 2));
+        assert_eq!(core.players[&2].health, 14.0);
+    }
+
+    #[test]
+    fn lethal_server_damage_drops_and_clears_survival_inventory() {
+        let mut core = test_core();
+        core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+        core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+            Some(ItemStack::new(BlockId::Dirt, 5));
+
+        assert!(core.apply_player_damage(
+            1,
+            0,
+            100.0,
+            0.0,
+            0.0,
+            crate::features::player::DeathCause::Explosion,
+            None,
+        ));
+        assert!(core.is_player_dead(1));
+        assert_eq!(core.players[&1].health, 0.0);
+        assert!(core.players[&1].inventory.hotbar.iter().all(Option::is_none));
+        assert!(core.entities.items.iter().any(|item| {
+            item.block == BlockId::Dirt && item.count == 5
+        }));
+    }
+
+    #[test]
+    fn server_ticks_underwater_damage_and_syncs_vitals() {
+        let mut core = test_core();
+        core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+        core.world
+            .set_block(DimensionId::Overworld, IVec3::new(8, 60, 8), BlockId::Water);
+        core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+        {
+            let player = core.players.get_mut(&1).unwrap();
+            player.air = 0.0;
+            player.drowning_timer = 0.95;
+        }
+
+        core.tick(0.1);
+
+        assert_eq!(core.players[&1].health, 18.0);
+        assert!(core.drain_outgoing().iter().any(|event| matches!(
+            event,
+            ServerOutgoing::ToPlayer(
+                1,
+                ServerPacket::PlayerVitalsSync { health: 18.0, air: 0.0, .. }
+            )
+        )));
+    }
+
+    #[test]
+    fn jump_boost_expires_but_infinite_effect_remains_active() {
+        let mut core = test_core();
+        core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+        core.add_player(2, "Bob".to_string(), Some(0), false, (9.5, 60.0, 8.5), 0);
+        core.add_player(3, "Charlie".to_string(), Some(0), false, (10.5, 60.0, 8.5), 0);
+        core.set_player_jump_boost(1, Some(0), 0.1);
+        core.set_player_jump_boost(2, Some(1), -1.0);
+        core.set_player_jump_boost(3, Some(2), 0.0);
+
+        core.tick(0.2);
+
+        assert_eq!(core.players[&1].jump_boost_amplifier, None);
+        assert_eq!(core.players[&1].jump_boost_timer, 0.0);
+        assert_eq!(core.players[&2].jump_boost_amplifier, Some(1));
+        assert_eq!(core.players[&2].jump_boost_timer, -1.0);
+        assert_eq!(core.players[&3].jump_boost_amplifier, None);
     }
 }

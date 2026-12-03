@@ -1,9 +1,9 @@
-//! Definicje typów i pakietów protokołu binarnego v6 (`ClientPacket`, `ServerPacket`).
+//! Definicje typów i pakietów protokołu binarnego v7 (`ClientPacket`, `ServerPacket`).
 
 use super::entries::*;
 use crate::features::player::DeathCause;
 
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 pub const DEFAULT_SERVER_PORT: u16 = 26656;
 pub const MAX_PACKET_SIZE: usize = 16 * 1024 * 1024;
 pub const MAX_QUEUED_BYTES: usize = 32 * 1024 * 1024;
@@ -40,6 +40,7 @@ pub enum ClientPacket {
         pitch: f32,
         is_sneaking: bool,
         is_sprinting: bool,
+        is_blocking: bool,
         dimension: u8,
     },
     BlockChange {
@@ -227,6 +228,17 @@ pub enum ServerPacket {
         damage: f32,
         knockback_x: f32,
         knockback_z: f32,
+    },
+    PlayerVitalsSync {
+        health: f32,
+        max_health: f32,
+        hunger: f32,
+        max_hunger: f32,
+        saturation: f32,
+        exhaustion: f32,
+        air: f32,
+        max_air: f32,
+        death_cause: u8,
     },
     ModSync {
         mods: Vec<ModSyncEntry>,

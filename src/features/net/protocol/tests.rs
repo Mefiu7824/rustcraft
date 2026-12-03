@@ -29,6 +29,7 @@ fn test_client_packets_roundtrip() {
         pitch: -0.2,
         is_sneaking: true,
         is_sprinting: false,
+        is_blocking: false,
         dimension: 1,
     });
     assert_client_roundtrip(ClientPacket::BlockChange {
@@ -212,6 +213,17 @@ fn test_server_packets_roundtrip() {
         damage: 4.5,
         knockback_x: 0.3,
         knockback_z: -0.2,
+    });
+    assert_server_roundtrip(ServerPacket::PlayerVitalsSync {
+        health: 16.0,
+        max_health: 20.0,
+        hunger: 14.0,
+        max_hunger: 20.0,
+        saturation: 3.5,
+        exhaustion: 1.0,
+        air: 8.0,
+        max_air: 10.0,
+        death_cause: crate::features::player::DeathCause::Fall as u8,
     });
     assert_server_roundtrip(ServerPacket::ChatMessage {
         sender: "SwiftMiner".to_string(),

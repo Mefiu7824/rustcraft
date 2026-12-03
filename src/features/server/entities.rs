@@ -215,29 +215,48 @@ pub(super) fn handle_attack_mob(
     core: &mut ServerCore,
     player_id: u32,
     mob_id: u32,
-    damage: f32,
+    _damage: f32,
 ) -> Result<(), &'static str> {
-    if !damage.is_finite() || damage <= 0.0 || damage > 50.0 {
-        return Err("Invalid mob attack damage");
-    }
-    let (dim, ppos) = {
+    let (dim, ppos, held, cooldown) = {
         let p = core.players.get(&player_id).ok_or("Unknown player")?;
         if p.is_dead {
             return Err("Dead player cannot attack mobs");
         }
-        (DimensionId::from_u8(p.dimension), Vec3::new(p.x, p.y, p.z))
+        (
+            DimensionId::from_u8(p.dimension),
+            Vec3::new(p.x, p.y, p.z),
+            p.held_block(),
+            p.attack_cooldown,
+        )
     };
+    if cooldown > 0.0 {
+        return Err("Attack is cooling down");
+    }
 
+    let (mob_center, damage) = {
+        let mgr = core.entities.mob_manager(dim);
+        let Some(mob) = mgr.mobs.iter().find(|m| m.id == mob_id && !m.is_dead) else {
+            return Err("Target mob not found");
+        };
+        (mob.center_pos(), held.map_or(1.0, BlockId::attack_damage))
+    };
+    let delta = mob_center - ppos;
+    let distance = delta.length();
+    if distance > 4.5 || distance < 0.001 {
+        return Err("Target mob out of reach");
+    }
+    if super::entities_tick::raycast_server_world_dist(&core.world, dim, ppos, delta, distance)
+        + 0.15
+        < distance
+    {
+        return Err("Target mob is blocked");
+    }
+
+    let kb = delta.normalized() + Vec3::new(0.0, 0.25, 0.0);
     let mgr = core.entities.mob_manager_mut(dim);
     let Some(mob_idx) = mgr.mobs.iter().position(|m| m.id == mob_id && !m.is_dead) else {
         return Err("Target mob not found");
     };
-    let mob_center = mgr.mobs[mob_idx].center_pos();
-    if (mob_center - ppos).length_sq() > 7.5 * 7.5 {
-        return Err("Target mob out of reach");
-    }
-
-    let kb = (mob_center - ppos).normalized() + Vec3::new(0.0, 0.25, 0.0);
     let (kind, mpos) = {
         let mob = &mut mgr.mobs[mob_idx];
         mob.take_damage(damage, kb);
@@ -249,7 +268,10 @@ pub(super) fn handle_attack_mob(
     if kind == MobKind::Villager {
         mgr.anger_golems_at_villager_attack(mpos);
     }
-    let tool_cost = match core.players.get(&player_id).and_then(|p| p.held_block()) {
+    if let Some(player) = core.players.get_mut(&player_id) {
+        player.attack_cooldown = 0.5;
+    }
+    let tool_cost = match held {
         Some(b) if b.is_sword() => 1,
         Some(b) if b.is_damageable() => 2,
         _ => 0,

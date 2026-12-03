@@ -176,16 +176,15 @@ fn tick_weather(core: &mut ServerCore, dt: f32) {
             })
             .collect();
         for (vid, dmg) in victims {
-            core.emit(ServerOutgoing::ToPlayer(
+            core.apply_player_damage(
                 vid,
-                ServerPacket::PlayerHurt {
-                    victim_id: vid,
-                    attacker_id: 0,
-                    damage: dmg,
-                    knockback_x: 0.2,
-                    knockback_z: 0.2,
-                },
-            ));
+                0,
+                dmg,
+                0.2,
+                0.2,
+                crate::features::player::DeathCause::Lightning,
+                None,
+            );
         }
         if !core.players.is_empty() {
             core.emit(ServerOutgoing::Broadcast(ServerPacket::WorldEvent {
@@ -269,16 +268,15 @@ pub(super) fn explode(core: &mut ServerCore, dim: DimensionId, center: IVec3, ra
         })
         .collect();
     for (vid, dmg, kb_x, kb_z) in victims {
-        core.emit(ServerOutgoing::ToPlayer(
+        core.apply_player_damage(
             vid,
-            ServerPacket::PlayerHurt {
-                victim_id: vid,
-                attacker_id: 0,
-                damage: dmg,
-                knockback_x: kb_x,
-                knockback_z: kb_z,
-            },
-        ));
+            0,
+            dmg,
+            kb_x,
+            kb_z,
+            crate::features::player::DeathCause::Explosion,
+            None,
+        );
     }
     core.emit(ServerOutgoing::Broadcast(ServerPacket::WorldEvent {
         event_kind: WORLD_EVENT_EXPLOSION,

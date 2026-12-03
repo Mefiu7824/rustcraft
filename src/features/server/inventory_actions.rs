@@ -251,8 +251,22 @@ impl ServerCore {
             emit_inventory_sync(self, id);
             return Err("Held item is not food");
         };
-        let _ = consume_prefer_selected(self, id, food);
+        let Some((nutrition, saturation)) = food.food_nutrition() else {
+            emit_inventory_sync(self, id);
+            return Err("Food has no nutrition data");
+        };
+        if p.hunger >= p.max_hunger {
+            return Err("Hunger is already full");
+        }
+        if !consume_prefer_selected(self, id, food) {
+            return Err("Food is no longer available");
+        }
+        if let Some(player) = self.players.get_mut(&id) {
+            player.hunger = (player.hunger + nutrition).min(player.max_hunger);
+            player.saturation = (player.saturation + saturation).min(player.hunger);
+        }
         emit_inventory_sync(self, id);
+        self.send_vitals(id);
         Ok(())
     }
 }

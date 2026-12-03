@@ -30,6 +30,13 @@ pub(super) fn dispatch_core_outgoing(
                         client.x = *x;
                         client.y = *y;
                         client.z = *z;
+                        client.dimension = *dimension;
+                        client.last_move_at = std::time::Instant::now();
+                        client.horizontal_move_budget = 1.0;
+                        client.vertical_move_budget = 1.0;
+                        client.last_safe_pos = (*x, *y, *z);
+                        client.airborne_since = None;
+                        client.airborne_start_y = *y;
                         if let Some(data) = &mut client.player_data {
                             data.x = *x;
                             data.y = *y;

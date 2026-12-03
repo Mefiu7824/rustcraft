@@ -126,6 +126,9 @@ impl LocalServerSession {
         core.set_player_local(local_id, true);
         core.set_player_view_distance(local_id, view_dist);
         core.hydrate_player_inventory_from_snapshot(local_id, &initial_inv);
+        if let Some(data) = saved_player.as_ref() {
+            core.hydrate_player_vitals_from_saved(local_id, data);
+        }
         let init_inv_snap = core.player_inventory_snapshot(local_id).unwrap_or(initial_inv);
         core.tick(0.0);
 
@@ -199,6 +202,7 @@ impl LocalServerSession {
         pitch: f32,
         is_sneaking: bool,
         is_sprinting: bool,
+        is_blocking: bool,
         dimension: u8,
     ) {
         self.core.update_player_pos(
@@ -210,6 +214,7 @@ impl LocalServerSession {
             pitch,
             is_sneaking,
             is_sprinting,
+            is_blocking,
             dimension,
         );
     }

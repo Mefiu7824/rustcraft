@@ -10,7 +10,7 @@ use crate::features::net::protocol::{
     ArrowEntry, MobSyncEntry, PortalLinkEntry, PrimedTntEntry, ServerPacket, WeatherSnapshot,
     WorldItemEntry,
 };
-use crate::features::player::{Inventory, ItemStack, RecipeBook};
+use crate::features::player::{DeathCause, Inventory, ItemStack, RecipeBook};
 use crate::features::world::{DimensionId, PortalLink, WorldGeneratorType};
 
 use super::chunk_stream::{handle_block_change, tick_chunk_streaming};
@@ -19,10 +19,13 @@ use super::entities::{
     handle_attack_mob, handle_drop_item, handle_pickup_item, handle_spawn_mob, ServerEntities,
 };
 use super::entities_arrows::{handle_pickup_arrow, handle_shoot_arrow};
-use super::entities_tick::tick_entities;
+use super::entities_tick::{box_collides_server_world, tick_entities};
 use super::permissions::{OpsStore, PermissionLevel};
 use super::persistence::{LevelMeta, WorldPersistence};
-use super::player_state::{handle_player_death, handle_player_respawn};
+use super::player_state::{
+    apply_player_damage, handle_attack_player, handle_player_death, handle_player_respawn,
+    tick_player_vitals,
+};
 use super::portals::{
     handle_portal_ignite_request, portal_link_from_entry, portal_link_to_entry, portal_sync_entries,
 };
@@ -61,7 +64,32 @@ pub struct ServerPlayer {
     pub dimension: u8,
     pub is_sneaking: bool,
     pub is_sprinting: bool,
+    pub is_blocking: bool,
     pub is_dead: bool,
+    pub death_cause: DeathCause,
+    pub health: f32,
+    pub max_health: f32,
+    pub hunger: f32,
+    pub max_hunger: f32,
+    pub saturation: f32,
+    pub exhaustion: f32,
+    pub air: f32,
+    pub max_air: f32,
+    pub invulnerability_timer: f32,
+    pub attack_cooldown: f32,
+    pub jump_boost_amplifier: Option<u8>,
+    pub jump_boost_timer: f32,
+    pub starvation_timer: f32,
+    pub heal_timer: f32,
+    pub fire_timer: f32,
+    pub fire_damage_timer: f32,
+    pub drowning_timer: f32,
+    pub lava_timer: f32,
+    pub void_timer: f32,
+    pub fall_distance: f32,
+    pub last_tick_x: f32,
+    pub last_tick_y: f32,
+    pub last_tick_z: f32,
     pub ping_ms: u32,
     pub gamemode: u8,
     pub permission_level: PermissionLevel,
@@ -213,6 +241,7 @@ impl ServerCore {
 
     pub fn tick(&mut self, dt: f32) {
         tick_chunk_streaming(self);
+        tick_player_vitals(self, dt);
         tick_simulation(self, dt);
         tick_entities(self, dt);
         let interval = self.config.auto_save_interval_secs.max(5) as f32;
@@ -256,7 +285,32 @@ impl ServerCore {
             dimension,
             is_sneaking: false,
             is_sprinting: false,
+            is_blocking: false,
             is_dead: false,
+            death_cause: DeathCause::Unknown,
+            health: 20.0,
+            max_health: 20.0,
+            hunger: 20.0,
+            max_hunger: 20.0,
+            saturation: 5.0,
+            exhaustion: 0.0,
+            air: 20.0,
+            max_air: 20.0,
+            invulnerability_timer: 0.0,
+            attack_cooldown: 0.0,
+            jump_boost_amplifier: None,
+            jump_boost_timer: 0.0,
+            starvation_timer: 0.0,
+            heal_timer: 0.0,
+            fire_timer: 0.0,
+            fire_damage_timer: 0.0,
+            drowning_timer: 0.0,
+            lava_timer: 0.0,
+            void_timer: 0.0,
+            fall_distance: 0.0,
+            last_tick_x: pos.0,
+            last_tick_y: pos.1,
+            last_tick_z: pos.2,
             ping_ms: 0,
             gamemode,
             permission_level,
@@ -317,6 +371,30 @@ impl ServerCore {
     }
     pub fn handle_player_respawn(&mut self, id: u32) -> Option<(f32, f32, f32, u8)> {
         handle_player_respawn(self, id)
+    }
+    pub fn handle_attack_player(&mut self, attacker_id: u32, target_id: u32) -> bool {
+        handle_attack_player(self, attacker_id, target_id)
+    }
+    pub fn apply_player_damage(
+        &mut self,
+        victim_id: u32,
+        attacker_id: u32,
+        amount: f32,
+        knockback_x: f32,
+        knockback_z: f32,
+        cause: crate::features::player::DeathCause,
+        attacker_pos: Option<crate::core::math::Vec3>,
+    ) -> bool {
+        apply_player_damage(
+            self,
+            victim_id,
+            attacker_id,
+            amount,
+            knockback_x,
+            knockback_z,
+            cause,
+            attacker_pos,
+        )
     }
     pub fn handle_attack_mob(
         &mut self,
@@ -407,6 +485,23 @@ impl ServerCore {
             .map_or(self.config.default_gamemode.min(1), |p| p.gamemode)
     }
 
+    pub fn player_position_collides(&self, dimension: u8, position: crate::core::math::Vec3) -> bool {
+        let dim = DimensionId::from_u8(dimension);
+        let half_width = crate::features::physics::PLAYER_HALF_WIDTH;
+        let min = crate::core::math::Vec3::new(
+            position.x - half_width,
+            position.y - crate::features::physics::STANDING_EYE_OFFSET,
+            position.z - half_width,
+        );
+        let max = crate::core::math::Vec3::new(
+            position.x + half_width,
+            position.y - crate::features::physics::STANDING_EYE_OFFSET
+                + crate::features::physics::STANDING_HEIGHT,
+            position.z + half_width,
+        );
+        box_collides_server_world(&self.world, dim, min, max)
+    }
+
     pub fn can_spawn_mob(&self, id: u32, kind: u8, held_block: Option<u8>) -> bool {
         let Some(p) = self.players.get(&id) else {
             return false;
@@ -456,6 +551,43 @@ impl ServerCore {
                     allow_fly: p.allow_fly,
                 },
             ));
+        }
+    }
+
+    pub fn send_vitals(&mut self, player_id: u32) {
+        let Some(p) = self.players.get(&player_id) else {
+            return;
+        };
+        let packet = ServerPacket::PlayerVitalsSync {
+            health: p.health,
+            max_health: p.max_health,
+            hunger: p.hunger,
+            max_hunger: p.max_hunger,
+            saturation: p.saturation,
+            exhaustion: p.exhaustion,
+            air: p.air,
+            max_air: p.max_air,
+            death_cause: p.death_cause as u8,
+        };
+        self.emit(ServerOutgoing::ToPlayer(player_id, packet));
+    }
+
+    pub fn set_player_jump_boost(
+        &mut self,
+        player_id: u32,
+        amplifier: Option<u8>,
+        duration: f32,
+    ) {
+        if let Some(player) = self.players.get_mut(&player_id) {
+            let timer = if duration == -1.0 {
+                -1.0
+            } else if duration.is_finite() && duration > 0.0 {
+                duration
+            } else {
+                0.0
+            };
+            player.jump_boost_amplifier = if timer == 0.0 { None } else { amplifier };
+            player.jump_boost_timer = timer;
         }
     }
 

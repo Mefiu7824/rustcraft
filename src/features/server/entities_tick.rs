@@ -192,7 +192,13 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
                 let dz = p.z - mob.pos.z;
                 let h_len = (dx * dx + dz * dz).sqrt().max(0.001);
                 let dmg = if is_angry_golem { 7.0 } else { 2.0 };
-                melee_hits.push((p.id, dmg, dx / h_len * 0.45, dz / h_len * 0.45));
+                melee_hits.push((
+                    p.id,
+                    dmg,
+                    dx / h_len * 0.45,
+                    dz / h_len * 0.45,
+                    mob.pos,
+                ));
             }
         }
 
@@ -237,17 +243,16 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
         core.entities.arrows_dirty = true;
         emit_world_event(core, WORLD_EVENT_BOW_SHOOT, dim, arrow.position, 0);
     }
-    for (victim_id, damage, kb_x, kb_z) in melee_hits {
-        core.emit(ServerOutgoing::ToPlayer(
+    for (victim_id, damage, kb_x, kb_z, attacker_pos) in melee_hits {
+        core.apply_player_damage(
             victim_id,
-            ServerPacket::PlayerHurt {
-                victim_id,
-                attacker_id: 0,
-                damage,
-                knockback_x: kb_x,
-                knockback_z: kb_z,
-            },
-        ));
+            0,
+            damage,
+            kb_x,
+            kb_z,
+            crate::features::player::DeathCause::Mob,
+            Some(attacker_pos),
+        );
     }
 }
 

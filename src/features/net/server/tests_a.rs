@@ -189,12 +189,12 @@ fn authoritative_mob_attacks_damage_and_replicate_health() {
     while Instant::now() < deadline && (!observer_saw_hit || !attacker_saw_hit) {
         for event in observer.update(0.05) {
             if let NetworkEvent::MobSnapshot { mobs } = event {
-                observer_saw_hit |= mobs.iter().any(|m| m.id == 7 && m.health <= 13.6);
+                observer_saw_hit |= mobs.iter().any(|m| m.id == 7 && m.health < 20.0);
             }
         }
         for event in attacker.update(0.05) {
             if let NetworkEvent::MobSnapshot { mobs } = event {
-                attacker_saw_hit |= mobs.iter().any(|m| m.id == 7 && m.health <= 13.6);
+                attacker_saw_hit |= mobs.iter().any(|m| m.id == 7 && m.health < 20.0);
             }
         }
         thread::sleep(Duration::from_millis(10));

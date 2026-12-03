@@ -1,6 +1,7 @@
 //! Główna pętla ticków serwera dedykowanego i wbudowanego (`run_dedicated_server`, `EmbeddedServer`, `EmbeddedServerState`).
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, channel, Receiver};
 use std::sync::Arc;
@@ -205,8 +206,13 @@ fn run_server(
     if let Some(state) = embedded_state.as_ref() {
         core.time_of_day = state.time_of_day;
         for &(x, y, z, b) in &state.blocks {
-            core.world.ensure_chunk_sync(DimensionId::Overworld, x >> 4, z >> 4);
-            core.world.set_block(DimensionId::Overworld, IVec3::new(x, y, z), BlockId::from_u8(b));
+            core.world
+                .ensure_chunk_sync(DimensionId::Overworld, x >> 4, z >> 4);
+            core.world.set_block(
+                DimensionId::Overworld,
+                IVec3::new(x, y, z),
+                BlockId::from_u8(b),
+            );
         }
         core.modified_block_count = state.blocks.len();
         core.entities.hydrate_initial_mobs(&state.mobs);
@@ -293,8 +299,22 @@ fn run_server(
         let frame_start = Instant::now();
 
         while let Ok((stream, addr)) = listener.accept() {
+            if per_ip_connection_limit_reached(
+                clients.values().map(|client| client.addr.ip()),
+                addr.ip(),
+            ) {
+                crate::log_warn!(
+                    "SERVER",
+                    "Rejected connection from {addr}: per-IP connection limit reached"
+                );
+                continue;
+            }
+
             if let Err(error) = stream.set_nonblocking(true) {
-                crate::log_warn!("SERVER", "Could not configure client socket {addr}: {error}");
+                crate::log_warn!(
+                    "SERVER",
+                    "Could not configure client socket {addr}: {error}"
+                );
                 continue;
             }
             let id = next_client_id;
@@ -304,6 +324,7 @@ fn run_server(
                 addr,
                 id
             );
+            let accepted_at = Instant::now();
             clients.insert(
                 id,
                 ConnectedClient {
@@ -313,8 +334,10 @@ fn run_server(
                     tx_offset: 0,
                     output_failed: false,
                     addr,
+                    accepted_at,
                     nickname: format!("Player{}", id),
                     authenticated: false,
+                    op_authenticated: false,
                     player_data: None,
                     ping_ms: 0,
                     x: spawn_pos.0,
@@ -324,6 +347,16 @@ fn run_server(
                     pitch: 0.0,
                     is_sneaking: false,
                     is_sprinting: false,
+                    dimension: 0,
+                    last_move_at: accepted_at,
+                    horizontal_move_budget: 1.0,
+                    vertical_move_budget: 1.0,
+                    last_safe_pos: spawn_pos,
+                    airborne_since: None,
+                    airborne_start_y: spawn_pos.1,
+                    packet_window_started: accepted_at,
+                    packets_in_window: 0,
+                    last_chat_at: None,
                     rx_buffer: Vec::with_capacity(1024),
                     last_ping_sent: Instant::now(),
                     pending_ping_seq: None,
@@ -344,40 +377,24 @@ fn run_server(
             cur_time,
         );
 
-        for (attacker_id, attacker_name, (ax, ay, az), target_id, damage) in inputs.pending_attacks
-        {
-            if core.is_player_dead(attacker_id)
-                || core.is_player_dead(target_id)
-                || core.player_dimension(attacker_id) != core.player_dimension(target_id)
-            {
-                continue;
-            }
-            if let Some(target_client) = clients.get_mut(&target_id) {
-                let dx = target_client.x - ax;
-                let dy = target_client.y - ay;
-                let dz = target_client.z - az;
-                if dx * dx + dy * dy + dz * dz <= 36.0 {
-                    let h_len = (dx * dx + dz * dz).sqrt();
-                    let (kb_x, kb_z) = if h_len > 0.001 {
-                        (dx / h_len * 0.45, dz / h_len * 0.45)
-                    } else {
-                        (0.0, 0.45)
-                    };
+        for (attacker_id, target_id) in inputs.pending_attacks {
+            let attacker_name = core
+                .players
+                .get(&attacker_id)
+                .map(|player| player.nickname.clone());
+            let target_name = core
+                .players
+                .get(&target_id)
+                .map(|player| player.nickname.clone());
+            if core.handle_attack_player(attacker_id, target_id) {
+                if let (Some(attacker_name), Some(target_name)) = (attacker_name, target_name) {
                     crate::server_info!(
-                        "[SERVER PVP] Player '{}' (ID {}) attacked '{}' (ID {}) for {:.1} dmg",
+                        "[SERVER PVP] Player '{}' (ID {}) hit '{}' (ID {})",
                         attacker_name,
                         attacker_id,
-                        target_client.nickname,
-                        target_id,
-                        damage
+                        target_name,
+                        target_id
                     );
-                    inputs.broadcast_packets.push(ServerPacket::PlayerHurt {
-                        victim_id: target_id,
-                        attacker_id,
-                        damage,
-                        knockback_x: kb_x,
-                        knockback_z: kb_z,
-                    });
                 }
             }
         }
@@ -538,5 +555,49 @@ fn run_server(
     crate::server_info!("[SERVER] Goodbye!");
     if !embedded {
         shutdown_server_logger();
+    }
+}
+
+const MAX_CONNECTIONS_PER_IP: usize = 5;
+
+fn per_ip_connection_limit_reached(
+    active_ips: impl Iterator<Item = IpAddr>,
+    incoming_ip: IpAddr,
+) -> bool {
+    active_ips
+        .filter(|&active_ip| active_ip == incoming_ip)
+        .count()
+        >= MAX_CONNECTIONS_PER_IP
+}
+
+#[cfg(test)]
+mod tests {
+    use super::per_ip_connection_limit_reached;
+    use std::net::{IpAddr, Ipv4Addr};
+
+    #[test]
+    fn per_ip_connection_limit_rejects_the_sixth_connection() {
+        let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        assert!(!per_ip_connection_limit_reached([ip; 4].into_iter(), ip));
+        assert!(!per_ip_connection_limit_reached(
+            [
+                ip,
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                ip,
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                ip,
+            ]
+            .into_iter(),
+            ip
+        ));
+        assert!(per_ip_connection_limit_reached([ip; 5].into_iter(), ip));
+        assert!(!per_ip_connection_limit_reached(
+            [
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            ]
+            .into_iter(),
+            ip
+        ));
     }
 }

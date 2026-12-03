@@ -129,15 +129,33 @@ pub(super) fn cmd_player_effect(
                 _ => (2u8, "Cleared inventory of"),
             };
             let tnick = core.players[&target_id].nickname.clone();
-            if effect == 2 {
-                if let Some(tp) = core.players.get_mut(&target_id) {
+            match effect {
+                0 => {
+                    if let Some(tp) = core.players.get_mut(&target_id) {
+                        tp.health = tp.max_health;
+                        tp.hunger = tp.max_hunger;
+                        tp.saturation = 5.0f32.min(tp.max_hunger);
+                        tp.air = tp.max_air;
+                        tp.fire_timer = 0.0;
+                    }
+                    core.send_vitals(target_id);
+                }
+                1 => {
+                    core.handle_player_death(
+                        target_id,
+                        crate::features::player::DeathCause::Unknown,
+                    );
+                }
+                _ => {
+                    if let Some(tp) = core.players.get_mut(&target_id) {
                     tp.inventory.hotbar = [None; 10];
                     tp.inventory.main = [None; 27];
                     tp.inventory.armor = [None; 4];
                     tp.inventory.offhand = None;
                     tp.cursor_item = None;
+                    }
+                    super::inventory_auth::emit_inventory_sync(core, target_id);
                 }
-                super::inventory_auth::emit_inventory_sync(core, target_id);
             }
             core.emit(ServerOutgoing::ToPlayer(
                 target_id,
@@ -175,6 +193,7 @@ fn cmd_effect_sub(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) 
             );
             return;
         }
+        core.set_player_jump_boost(target_id, None, 0.0);
         core.emit(ServerOutgoing::ToPlayer(
             target_id,
             ServerPacket::PlayerCommandEffect {
@@ -222,6 +241,7 @@ fn cmd_effect_sub(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) 
             }
         },
     };
+    core.set_player_jump_boost(target_id, Some(amplifier), duration);
     core.emit(ServerOutgoing::ToPlayer(
         target_id,
         ServerPacket::PlayerCommandEffect {

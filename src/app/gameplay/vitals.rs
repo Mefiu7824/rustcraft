@@ -175,6 +175,9 @@ impl RustCraftApp {
                 }
             }
         }
+        if self.net_client.is_some() || self.local_session.is_some() {
+            return;
+        }
 
         // Lava contact & fire burning mechanics (~5s burn after contact)
         if in_lava {

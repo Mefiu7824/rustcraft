@@ -534,6 +534,7 @@ impl RustCraftApp {
                     self.camera.pitch,
                     self.crouch_toggled,
                     self.sprint_toggled,
+                    self.player.is_blocking,
                     new_dim,
                 );
                 client.last_move_sent = crate::platform::system::monotonic_seconds();

@@ -4,9 +4,17 @@ use std::collections::HashMap;
 
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{InventorySnapshot, PlayerData, PlayerItemStack, ServerPacket};
-use crate::features::player::{Inventory, ItemStack};
+use crate::features::player::{Inventory, ItemStack, SavedPlayerData};
 
 use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
+
+fn finite_clamp(value: f32, min: f32, max: f32, fallback: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(min, max)
+    } else {
+        fallback
+    }
+}
 
 pub(super) fn stack_to_net(stack: Option<ItemStack>) -> Option<PlayerItemStack> {
     stack.map(|s| PlayerItemStack {
@@ -192,10 +200,68 @@ impl ServerCore {
         p.cursor_item = None;
     }
 
+    pub fn hydrate_player_vitals_from_data(&mut self, id: u32, data: &PlayerData) {
+        self.set_player_vitals(
+            id,
+            data.health,
+            data.max_health,
+            data.hunger,
+            data.max_hunger,
+            data.saturation,
+            data.exhaustion,
+            data.air,
+        );
+    }
+
+    pub fn hydrate_player_vitals_from_saved(&mut self, id: u32, data: &SavedPlayerData) {
+        self.set_player_vitals(
+            id,
+            data.health,
+            data.max_health,
+            data.hunger,
+            data.max_hunger,
+            data.saturation,
+            data.exhaustion,
+            data.air,
+        );
+    }
+
+    fn set_player_vitals(
+        &mut self,
+        id: u32,
+        health: f32,
+        max_health: f32,
+        hunger: f32,
+        max_hunger: f32,
+        saturation: f32,
+        exhaustion: f32,
+        air: f32,
+    ) {
+        let Some(p) = self.players.get_mut(&id) else {
+            return;
+        };
+        p.max_health = finite_clamp(max_health, 1.0, 40.0, 20.0);
+        p.max_hunger = finite_clamp(max_hunger, 1.0, 20.0, 20.0);
+        p.health = finite_clamp(health, 0.0, p.max_health, p.max_health);
+        p.hunger = finite_clamp(hunger, 0.0, p.max_hunger, p.max_hunger);
+        p.saturation = finite_clamp(saturation, 0.0, p.hunger, 5.0);
+        p.exhaustion = finite_clamp(exhaustion, 0.0, 4.0, 0.0);
+        p.max_air = 20.0;
+        p.air = finite_clamp(air, 0.0, p.max_air, p.max_air);
+    }
+
     pub fn write_server_inventory_into_player_data(&self, id: u32, data: &mut PlayerData) {
         let Some(p) = self.players.get(&id) else {
             return;
         };
+        data.health = p.health;
+        data.max_health = p.max_health;
+        data.hunger = p.hunger;
+        data.max_hunger = p.max_hunger;
+        data.saturation = p.saturation;
+        data.exhaustion = p.exhaustion;
+        data.air = p.air;
+        data.spawn_point = p.spawn_point;
         data.selected_hotbar_slot = p.selected_hotbar_slot.min(9);
         data.hotbar = p.inventory.hotbar.map(stack_to_net);
         data.main = p.inventory.main.map(stack_to_net);
@@ -208,6 +274,7 @@ impl ServerCore {
             p.selected_hotbar_slot = slot.min(9);
             p.mining_state = None;
         }
+
     }
 
     /// Przyjmuje przesunięcie slotów przez klienta wyłącznie jeśli wielozbiór przedmiotów się nie zmienił.

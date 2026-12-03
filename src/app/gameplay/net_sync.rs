@@ -3,7 +3,7 @@
 use crate::core::math::{IVec3, Vec3};
 use crate::world::block::BlockId;
 
-use super::super::{AppOutput, RumbleRequest, RustCraftApp};
+use super::super::{AppOutput, GameState, RumbleRequest, RustCraftApp};
 
 impl RustCraftApp {
     pub(crate) fn apply_weather_snapshot(&mut self, weather: crate::net::protocol::WeatherSnapshot) {
@@ -67,6 +67,7 @@ impl RustCraftApp {
                     self.camera.pitch,
                     self.crouch_toggled,
                     self.sprint_toggled,
+                    self.player.is_blocking,
                     active_dim,
                 );
                 client.last_move_sent = now;
@@ -143,6 +144,49 @@ impl RustCraftApp {
                     crate::net::NetworkEvent::Teleport { x, y, z, dimension } => {
                         received_teleport = Some((x, y, z, dimension));
                     }
+                    crate::net::NetworkEvent::PlayerVitalsSync {
+                        health,
+                        max_health,
+                        hunger,
+                        max_hunger,
+                        saturation,
+                        exhaustion,
+                        air,
+                        max_air,
+                        death_cause,
+                    } => {
+                        if [
+                            health,
+                            max_health,
+                            hunger,
+                            max_hunger,
+                            saturation,
+                            exhaustion,
+                            air,
+                            max_air,
+                        ]
+                        .iter()
+                        .all(|value| value.is_finite())
+                        {
+                            self.player.max_health = max_health.clamp(1.0, 40.0);
+                            self.player.health = health.clamp(0.0, self.player.max_health);
+                            self.player.max_hunger = max_hunger.clamp(1.0, 20.0);
+                            self.player.hunger = hunger.clamp(0.0, self.player.max_hunger);
+                            self.player.saturation = saturation.clamp(0.0, self.player.hunger);
+                            self.player.exhaustion = exhaustion.clamp(0.0, 4.0);
+                            self.player.max_air = max_air.clamp(1.0, 20.0);
+                            self.player.air = air.clamp(0.0, self.player.max_air);
+                            if self.player.is_dead() {
+                                self.death_cause =
+                                    crate::features::player::DeathCause::from_u8(death_cause);
+                                self.state = GameState::DeathScreen;
+                                out.request_release_mouse = true;
+                                self.death_hovered_btn = Some(0);
+                                self.horiz_velocity = Vec3::zero();
+                                self.fly_velocity = Vec3::zero();
+                            }
+                        }
+                    }
                     crate::net::NetworkEvent::PlayerHurt {
                         victim_id,
                         attacker_id,
@@ -152,7 +196,7 @@ impl RustCraftApp {
                     } => {
                         let is_local = client.local_id == Some(victim_id);
                         if is_local {
-                            if !self.player.is_dead() && self.player.take_damage(damage) {
+                            if !self.player.is_dead() && damage > 0.0 {
                                 self.death_cause = crate::features::player::DeathCause::Player;
                                 self.damage_tilt_timer = 0.4;
                                 self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
@@ -160,6 +204,8 @@ impl RustCraftApp {
                                 self.horiz_velocity.z += knockback_z * 8.0;
                                 self.vertical_velocity = 3.5;
                                 self.particles.spawn_mob_hit(self.camera.position);
+                                self.audio
+                                    .play_sound(crate::audio::SoundId::PlayerHurt, 0.9, 1.0);
                                 if self.settings.vibration {
                                     self.pending_rumble = Some(RumbleRequest {
                                         strong: 0.85,
@@ -429,6 +475,7 @@ impl RustCraftApp {
                     self.camera.pitch,
                     self.crouch_toggled,
                     self.sprint_toggled,
+                    self.player.is_blocking,
                     active_dim,
                 );
                 if session

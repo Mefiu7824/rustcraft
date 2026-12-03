@@ -234,6 +234,29 @@ impl NetworkClient {
                         knockback_z,
                     });
                 }
+                Ok(ServerPacket::PlayerVitalsSync {
+                    health,
+                    max_health,
+                    hunger,
+                    max_hunger,
+                    saturation,
+                    exhaustion,
+                    air,
+                    max_air,
+                    death_cause,
+                }) => {
+                    events.push(NetworkEvent::PlayerVitalsSync {
+                        health,
+                        max_health,
+                        hunger,
+                        max_hunger,
+                        saturation,
+                        exhaustion,
+                        air,
+                        max_air,
+                        death_cause,
+                    });
+                }
                 Ok(ServerPacket::MobSnapshot { mobs }) => {
                     events.push(NetworkEvent::MobSnapshot { mobs });
                 }

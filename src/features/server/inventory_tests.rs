@@ -232,3 +232,34 @@ fn survival_unowned_placement_instamine_and_craft_validation() {
     assert_eq!(core.players[&1].inventory.count_item(BlockId::Wood), 0);
     assert_eq!(core.players[&1].inventory.count_item(BlockId::Planks), 4);
 }
+
+#[test]
+fn food_consumption_updates_server_hunger_and_rejects_full_hunger() {
+    let mut core = test_core();
+    core.add_player(1, "Surv".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    {
+        let player = core.players.get_mut(&1).unwrap();
+        player.hunger = 10.0;
+        player.saturation = 2.0;
+        player.inventory.hotbar[0] = Some(ItemStack::new(BlockId::Bread, 1));
+    }
+
+    core.handle_consume_held_item(1).unwrap();
+
+    assert_eq!(core.players[&1].hunger, 15.0);
+    assert_eq!(core.players[&1].saturation, 8.0);
+    assert!(core.players[&1].inventory.hotbar[0].is_none());
+    assert!(core.drain_outgoing().iter().any(|event| matches!(
+        event,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::PlayerVitalsSync { hunger: 15.0, .. }
+        )
+    )));
+
+    core.players.get_mut(&1).unwrap().hunger = 20.0;
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(ItemStack::new(BlockId::Bread, 1));
+    assert!(core.handle_consume_held_item(1).is_err());
+    assert_eq!(core.players[&1].inventory.hotbar[0].unwrap().block, BlockId::Bread);
+}

@@ -5,7 +5,7 @@ use crate::gameplay::inventory::ItemStack;
 use crate::gameplay::item::ItemEntity;
 use crate::world::block::BlockId;
 
-use super::super::{RumbleRequest, RustCraftApp};
+use super::super::RustCraftApp;
 
 impl RustCraftApp {
     pub(crate) fn apply_item_sync(&mut self, items: Vec<crate::net::protocol::WorldItemEntry>) {
@@ -111,39 +111,14 @@ impl RustCraftApp {
         }
     }
 
-    pub(crate) fn apply_arrow_hit_player(&mut self, damage: f32, knockback_x: f32, knockback_z: f32) {
+    pub(crate) fn apply_arrow_hit_player(&mut self, _damage: f32, _knockback_x: f32, _knockback_z: f32) {
         if self.player.is_dead()
             || self.player.gamemode != crate::gameplay::player::GameMode::Survival
         {
             return;
         }
-        let to_arrow = Vec3::new(knockback_x, 0.0, knockback_z);
-        let is_front = to_arrow.dot(self.camera.forward()) > 0.35;
-        let (took_damage, blocked, item_broke) = self.player.take_physical_damage(damage, is_front);
-        if item_broke {
-            self.audio
-                .play_sound(crate::audio::SoundId::ToolBreak, 1.0, 1.0);
-        }
-        if blocked {
-            self.audio
-                .play_sound(crate::audio::SoundId::ShieldBlock, 1.0, 1.0);
-            self.damage_tilt_timer = 0.12;
-        } else if took_damage {
-            self.death_cause = crate::features::player::DeathCause::Projectile;
-            self.damage_tilt_timer = 0.4;
-            self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
-            if self.settings.vibration {
-                self.pending_rumble = Some(RumbleRequest {
-                    strong: 0.8,
-                    weak: 0.5,
-                    duration_ms: 200,
-                });
-            }
-            self.audio
-                .play_sound(crate::audio::SoundId::PlayerHurt, 1.0, 1.0);
-            self.audio
-                .play_sound(crate::audio::SoundId::BowHit, 1.0, 1.0);
-        }
+        self.audio
+            .play_sound(crate::audio::SoundId::BowHit, 1.0, 1.0);
     }
 
     pub(crate) fn apply_world_event(

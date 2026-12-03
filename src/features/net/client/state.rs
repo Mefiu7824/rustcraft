@@ -100,6 +100,17 @@ pub enum NetworkEvent {
         knockback_x: f32,
         knockback_z: f32,
     },
+    PlayerVitalsSync {
+        health: f32,
+        max_health: f32,
+        hunger: f32,
+        max_hunger: f32,
+        saturation: f32,
+        exhaustion: f32,
+        air: f32,
+        max_air: f32,
+        death_cause: u8,
+    },
     MobSnapshot {
         mobs: Vec<MobSyncEntry>,
     },
@@ -254,6 +265,7 @@ impl NetworkClient {
         pitch: f32,
         is_sneaking: bool,
         is_sprinting: bool,
+        is_blocking: bool,
         dimension: u8,
     ) {
         if !self.is_connected {
@@ -267,6 +279,7 @@ impl NetworkClient {
             pitch,
             is_sneaking,
             is_sprinting,
+            is_blocking,
             dimension,
         };
         let _ = self.send_packet(&packet);

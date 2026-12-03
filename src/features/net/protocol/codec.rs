@@ -217,7 +217,7 @@ macro_rules! impl_packet_codec {
 impl_packet_codec! {
     ClientPacket, "Unknown client packet ID",
     0x01 => Handshake { protocol_version, nickname },
-    0x02 => PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, dimension },
+    0x02 => PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension },
     0x03 => BlockChange { x, y, z, block, dimension },
     0x04 => ChatMessage { text },
     0x05 => Ping { seq },
@@ -281,6 +281,7 @@ impl_packet_codec! {
     0xA3 => WeatherSync { weather },
     0xA4 => TntSync { tnts },
     0xA5 => InventorySync { inv },
+    0xA6 => PlayerVitalsSync { health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause },
 }
 
 pub fn extract_packets(buffer: &mut Vec<u8>) -> Result<Vec<Vec<u8>>, &'static str> {

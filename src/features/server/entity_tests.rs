@@ -58,7 +58,7 @@ fn arrow_hits_mob_sticks_in_block_and_unsticks_when_block_mined() {
         .add_item(BlockId::Arrow, 4);
 
     let arrow_id = core
-        .handle_shoot_arrow(1, 0, 10.0, 53.5, 8.5, 14.0, 0.2, 0.0, 6.0)
+        .handle_shoot_arrow(1, 0, 10.0, 53.5, 8.5, 14.0, 0.2, 0.0, 9999.0)
         .expect("shoot arrow should succeed");
     for _ in 0..16 {
         core.tick(0.05);
@@ -69,6 +69,7 @@ fn arrow_hits_mob_sticks_in_block_and_unsticks_when_block_mined() {
         .find(|a| a.id == arrow_id)
         .expect("arrow should remain in world");
     assert!(stuck.in_ground, "arrow should stick in stone wall");
+    assert_eq!(stuck.damage, 4.0, "client damage must not affect arrows");
     let stuck_y = stuck.y;
 
     core.players.get_mut(&1).unwrap().mining_state =

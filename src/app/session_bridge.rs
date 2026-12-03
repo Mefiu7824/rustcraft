@@ -10,7 +10,7 @@ use crate::features::server::{LocalServerSession, LocalSessionEvent};
 use crate::features::world::{DimensionId, World};
 use crate::world::block::BlockId;
 
-use super::{ActiveSessionMode, RumbleRequest, RustCraftApp};
+use super::{ActiveSessionMode, GameState, RumbleRequest, RustCraftApp};
 
 impl RustCraftApp {
     #[allow(dead_code)]
@@ -180,10 +180,7 @@ impl RustCraftApp {
                     .local_session
                     .as_ref()
                     .is_some_and(|s| s.local_player_id == victim_id);
-                if is_local
-                    && !self.player.is_dead()
-                    && self.player.take_damage(damage)
-                {
+                if is_local && !self.player.is_dead() && damage > 0.0 {
                     self.death_cause = crate::features::player::DeathCause::Player;
                     self.damage_tilt_timer = 0.4;
                     self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
@@ -199,6 +196,47 @@ impl RustCraftApp {
                             weak: 0.6,
                             duration_ms: 220,
                         });
+                    }
+                }
+            }
+            ServerPacket::PlayerVitalsSync {
+                health,
+                max_health,
+                hunger,
+                max_hunger,
+                saturation,
+                exhaustion,
+                air,
+                max_air,
+                death_cause,
+            } => {
+                if [
+                    health,
+                    max_health,
+                    hunger,
+                    max_hunger,
+                    saturation,
+                    exhaustion,
+                    air,
+                    max_air,
+                ]
+                .iter()
+                .all(|value| value.is_finite())
+                {
+                    self.player.max_health = max_health.clamp(1.0, 40.0);
+                    self.player.health = health.clamp(0.0, self.player.max_health);
+                    self.player.max_hunger = max_hunger.clamp(1.0, 20.0);
+                    self.player.hunger = hunger.clamp(0.0, self.player.max_hunger);
+                    self.player.saturation = saturation.clamp(0.0, self.player.hunger);
+                    self.player.exhaustion = exhaustion.clamp(0.0, 4.0);
+                    self.player.max_air = max_air.clamp(1.0, 20.0);
+                    self.player.air = air.clamp(0.0, self.player.max_air);
+                    if self.player.is_dead() {
+                        self.death_cause =
+                            crate::features::player::DeathCause::from_u8(death_cause);
+                        self.state = GameState::DeathScreen;
+                        self.horiz_velocity = Vec3::zero();
+                        self.fly_velocity = Vec3::zero();
                     }
                 }
             }

@@ -14,8 +14,10 @@ pub(super) struct ConnectedClient {
     pub(super) tx_offset: usize,
     pub(super) output_failed: bool,
     pub(super) addr: SocketAddr,
+    pub(super) accepted_at: Instant,
     pub(super) nickname: String,
     pub(super) authenticated: bool,
+    pub(super) op_authenticated: bool,
     pub(super) player_data: Option<PlayerData>,
     pub(super) ping_ms: u32,
     pub(super) x: f32,
@@ -25,6 +27,16 @@ pub(super) struct ConnectedClient {
     pub(super) pitch: f32,
     pub(super) is_sneaking: bool,
     pub(super) is_sprinting: bool,
+    pub(super) dimension: u8,
+    pub(super) last_move_at: Instant,
+    pub(super) horizontal_move_budget: f32,
+    pub(super) vertical_move_budget: f32,
+    pub(super) last_safe_pos: (f32, f32, f32),
+    pub(super) airborne_since: Option<Instant>,
+    pub(super) airborne_start_y: f32,
+    pub(super) packet_window_started: Instant,
+    pub(super) packets_in_window: u16,
+    pub(super) last_chat_at: Option<Instant>,
     pub(super) rx_buffer: Vec<u8>,
     pub(super) last_ping_sent: Instant,
     pub(super) pending_ping_seq: Option<u32>,
@@ -32,6 +44,15 @@ pub(super) struct ConnectedClient {
 }
 
 impl ConnectedClient {
+    pub(super) fn record_packet(&mut self) -> bool {
+        if self.packet_window_started.elapsed() >= std::time::Duration::from_secs(1) {
+            self.packet_window_started = Instant::now();
+            self.packets_in_window = 0;
+        }
+        self.packets_in_window = self.packets_in_window.saturating_add(1);
+        self.packets_in_window <= 120
+    }
+
     pub(super) fn send_packet(&mut self, packet: &ServerPacket) -> bool {
         let bytes = packet.serialize();
         let pending_bytes = self.tx_buffer.len().saturating_sub(self.tx_offset);
@@ -78,6 +99,7 @@ pub struct ServerConfig {
     pub gamemode: String,
     pub force_gamemode: bool,
     pub op_permission_level: u8,
+    pub op_password: Option<String>,
     pub allow_spawn_command: bool,
     pub difficulty: String,
     pub view_distance: u32,
@@ -103,6 +125,7 @@ impl Default for ServerConfig {
             gamemode: "survival".to_string(),
             force_gamemode: false,
             op_permission_level: 4,
+            op_password: None,
             allow_spawn_command: false,
             difficulty: "normal".to_string(),
             view_distance: 8,
@@ -172,6 +195,10 @@ impl ServerConfig {
                                 if let Ok(lvl) = val.parse::<u8>() {
                                     cfg.op_permission_level = lvl.clamp(1, 4);
                                 }
+                            }
+                            "op-password" => {
+                                cfg.op_password = (!val.is_empty() && val.len() <= 128)
+                                    .then(|| val.to_string());
                             }
                             "allow-spawn-command" => {
                                 cfg.allow_spawn_command = val.eq_ignore_ascii_case("true");
@@ -250,6 +277,7 @@ impl ServerConfig {
              gamemode={}\n\
              force-gamemode={}\n\
              op-permission-level={}\n\
+             op-password=\n\
              allow-spawn-command={}\n\
              difficulty={}\n\
              view-distance={}\n\

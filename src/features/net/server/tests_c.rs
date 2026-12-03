@@ -3,7 +3,6 @@ use std::net::TcpStream;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::core::math::Vec3;
 use crate::features::blocks::BlockId;
 use crate::features::net::client::{NetworkClient, NetworkEvent};
 use crate::features::net::protocol::ClientPacket;
@@ -91,8 +90,14 @@ fn in_game_teleport_command_moves_player_to_named_target() {
         },
     )
     .unwrap();
-    let mut host = NetworkClient::connect(&format!("127.0.0.1:{}", server.port), "Host").unwrap();
-    let mut guest = NetworkClient::connect(&format!("127.0.0.1:{}", server.port), "Guest").unwrap();
+    let address = format!("127.0.0.1:{}", server.port);
+    let mut host = NetworkClient::connect(&address, "Host").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && !host.is_connected {
+        host.update(0.05);
+        thread::sleep(Duration::from_millis(10));
+    }
+    let mut guest = NetworkClient::connect(&address, "Guest").unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline && (!host.is_connected || !guest.is_connected) {
         host.update(0.05);
@@ -101,8 +106,8 @@ fn in_game_teleport_command_moves_player_to_named_target() {
     }
     assert!(host.is_connected && guest.is_connected);
 
-    host.send_position(Vec3::new(31.0, 72.0, -8.0), 0.0, 0.0, false, false, 0);
-    thread::sleep(Duration::from_millis(100));
+    host.send_chat("/tp 31 72 -8");
+    thread::sleep(Duration::from_millis(800));
     host.send_chat("/op Guest");
     thread::sleep(Duration::from_millis(200));
     guest.send_chat("/tp Host");
@@ -202,6 +207,11 @@ fn player_death_is_broadcast_to_all_connected_clients() {
     .unwrap();
     let address = format!("127.0.0.1:{}", server.port);
     let mut player = NetworkClient::connect(&address, "PlayerOne").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && !player.is_connected {
+        player.update(0.05);
+        thread::sleep(Duration::from_millis(10));
+    }
     let mut observer = NetworkClient::connect(&address, "Observer").unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline && (!player.is_connected || !observer.is_connected) {
@@ -211,7 +221,7 @@ fn player_death_is_broadcast_to_all_connected_clients() {
     }
     assert!(player.is_connected && observer.is_connected);
 
-    player.send_player_death(crate::features::player::DeathCause::Fall);
+    player.send_chat("/kill");
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut player_notified = false;
     let mut observer_notified = false;
@@ -220,14 +230,14 @@ fn player_death_is_broadcast_to_all_connected_clients() {
             player_notified |= matches!(
                 event,
                 NetworkEvent::ChatMessage { ref text, is_system: true, .. }
-                    if text == "PlayerOne died from fall damage"
+                    if text.contains("PlayerOne died")
             );
         }
         for event in observer.update(0.05) {
             observer_notified |= matches!(
                 event,
                 NetworkEvent::ChatMessage { ref text, is_system: true, .. }
-                    if text == "PlayerOne died from fall damage"
+                    if text.contains("PlayerOne died")
             );
         }
         thread::sleep(Duration::from_millis(10));
@@ -465,6 +475,7 @@ fn survival_guest_cannot_use_gamemode_fly_or_forged_playerdata() {
     assert!(host.is_connected && guest.is_connected);
 
     guest.send_chat("/gamemode creative");
+    thread::sleep(Duration::from_millis(800));
     guest.send_chat("/fly");
     let mut denied_count = 0;
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -526,6 +537,7 @@ fn survival_guest_cannot_use_gamemode_fly_or_forged_playerdata() {
     }
     assert!(got_creative);
 
+    thread::sleep(Duration::from_millis(800));
     host.send_chat("/gamemode survival PermGuest");
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut got_survival = false;
@@ -600,7 +612,9 @@ fn op_level_hierarchy_enforces_command_permissions() {
     assert!(level2);
 
     guest.send_chat("/fly");
+    thread::sleep(Duration::from_millis(800));
     guest.send_chat("/give diamond 4");
+    thread::sleep(Duration::from_millis(800));
     guest.send_chat("/op SomeoneElse");
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut got_fly = false;
@@ -699,7 +713,7 @@ fn server_streams_chunks_validates_block_range_and_unloads_distant() {
 
     // Move far away so (0, 0) unloads and new chunks stream in.
     client.send_view_distance(2);
-    client.send_position(Vec3::new(320.5, 65.0, 320.5), 0.0, 0.0, false, false, 0);
+    client.send_chat("/tp 320.5 65 320.5");
     let deadline = Instant::now() + Duration::from_secs(4);
     let mut unloaded_0_0 = false;
     let mut loaded_far_chunk = false;

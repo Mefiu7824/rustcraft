@@ -57,9 +57,9 @@ pub(super) fn handle_shoot_arrow(
     vx: f32,
     vy: f32,
     vz: f32,
-    damage: f32,
+    _damage: f32,
 ) -> Result<u32, &'static str> {
-    if ![x, y, z, vx, vy, vz, damage].iter().all(|v| v.is_finite()) {
+    if ![x, y, z, vx, vy, vz].iter().all(|v| v.is_finite()) {
         return Err("Non-finite arrow parameters");
     }
     let now = crate::platform::system::monotonic_seconds();
@@ -125,7 +125,7 @@ pub(super) fn handle_shoot_arrow(
         in_ground: false,
         stuck_block: None,
         lifetime: 0.0,
-        damage: damage.clamp(0.5, 11.5),
+        damage: 4.0,
     });
     core.entities.arrows_dirty = true;
     emit_world_event(core, WORLD_EVENT_BOW_SHOOT, dim, pos, player_id);
@@ -277,6 +277,20 @@ pub(super) fn tick_arrows(core: &mut ServerCore, dt: f32) {
                 dx = 0.0;
                 dz = 1.0;
             }
+            let attacker_pos = arrow
+                .shooter_id
+                .and_then(|shooter_id| core.players.get(&shooter_id))
+                .map(|shooter| Vec3::new(shooter.x, shooter.y, shooter.z))
+                .unwrap_or_else(|| arrow.pos - arrow.vel.normalized());
+            core.apply_player_damage(
+                pid,
+                arrow.shooter_id.unwrap_or(0),
+                arrow.damage,
+                dx * 0.45,
+                dz * 0.45,
+                crate::features::player::DeathCause::Projectile,
+                Some(attacker_pos),
+            );
             core.emit(ServerOutgoing::ToPlayer(
                 pid,
                 ServerPacket::ArrowHitPlayer {
