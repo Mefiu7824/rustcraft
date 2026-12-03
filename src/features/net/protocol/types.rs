@@ -1,9 +1,9 @@
-//! Definicje typów i pakietów protokołu binarnego v7 (`ClientPacket`, `ServerPacket`).
+//! Definicje typów i pakietów protokołu binarnego v9 (`ClientPacket`, `ServerPacket`).
 
 use super::entries::*;
 use crate::features::player::DeathCause;
 
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 pub const DEFAULT_SERVER_PORT: u16 = 26656;
 pub const MAX_PACKET_SIZE: usize = 16 * 1024 * 1024;
 pub const MAX_QUEUED_BYTES: usize = 32 * 1024 * 1024;
@@ -152,6 +152,7 @@ pub enum ClientPacket {
         grid_size: u8,
         pattern: Vec<u8>,
         times: u8,
+        to_cursor: bool,
     },
     InteractMob {
         mob_id: u32,

@@ -329,11 +329,17 @@ impl RustCraftApp {
         }
     }
 
-    pub fn send_session_craft_recipe(&mut self, grid_size: u8, pattern: &[u8], times: u8) {
+    pub fn send_session_craft_recipe(
+        &mut self,
+        grid_size: u8,
+        pattern: &[u8],
+        times: u8,
+        to_cursor: bool,
+    ) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-            c.send_craft_recipe(grid_size, pattern.to_vec(), times);
+            c.send_craft_recipe(grid_size, pattern.to_vec(), times, to_cursor);
         } else if let Some(s) = &mut self.local_session {
-            s.send_craft_recipe(grid_size, pattern, times);
+            s.send_craft_recipe(grid_size, pattern, times, to_cursor);
         }
     }
 

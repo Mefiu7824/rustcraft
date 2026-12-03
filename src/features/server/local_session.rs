@@ -361,11 +361,12 @@ impl LocalServerSession {
         });
     }
 
-    pub fn send_craft_recipe(&mut self, grid_size: u8, pattern: &[u8], times: u8) {
+    pub fn send_craft_recipe(&mut self, grid_size: u8, pattern: &[u8], times: u8, to_cursor: bool) {
         self.dispatch_local_packet(ClientPacket::CraftRecipe {
             grid_size,
             pattern: pattern.to_vec(),
             times,
+            to_cursor,
         });
     }
 

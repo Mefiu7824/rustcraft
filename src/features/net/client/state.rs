@@ -497,11 +497,11 @@ impl NetworkClient {
         let _ = self.send_packet(&ClientPacket::StartMining { dimension, x, y, z });
     }
 
-    pub fn send_craft_recipe(&mut self, grid_size: u8, pattern: Vec<u8>, times: u8) {
+    pub fn send_craft_recipe(&mut self, grid_size: u8, pattern: Vec<u8>, times: u8, to_cursor: bool) {
         if !self.is_connected {
             return;
         }
-        let _ = self.send_packet(&ClientPacket::CraftRecipe { grid_size, pattern, times });
+        let _ = self.send_packet(&ClientPacket::CraftRecipe { grid_size, pattern, times, to_cursor });
     }
 
     pub fn send_interact_mob(&mut self, mob_id: u32) {

@@ -7,7 +7,7 @@ use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{
     ChestSnapshot, FurnaceSnapshot, InventorySnapshot, ServerPacket,
 };
-use crate::features::player::{ItemStack, RecipeBook};
+use crate::features::player::ItemStack;
 use crate::features::world::{ChestData, DimensionId, FurnaceData};
 
 use super::core::{ServerCore, ServerOutgoing};
@@ -23,6 +23,7 @@ impl ServerCore {
         grid_size: u8,
         pattern: &[u8],
         times: u8,
+        to_cursor: bool,
     ) -> Result<(), &'static str> {
         let (dim, ppos) = {
             let p = self.players.get(&id).ok_or("Unknown player")?;
@@ -70,6 +71,7 @@ impl ServerCore {
 
         let times = times.clamp(1, 64);
         let mut crafted = false;
+        let mut output_blocked = false;
         let mut overflows = Vec::new();
         {
             let p = self.players.get_mut(&id).ok_or("Unknown player")?;
@@ -80,30 +82,53 @@ impl ServerCore {
                 {
                     break;
                 }
+                if to_cursor
+                    && !match p.cursor_item {
+                        None => res.count <= 64,
+                        Some(cursor) => {
+                            !res.block.is_damageable()
+                                && cursor.block == res.block
+                                && cursor.count as u16 + res.count as u16 <= 64
+                        }
+                    }
+                {
+                    output_blocked = true;
+                    break;
+                }
                 for (&b, &n) in &needed {
                     for _ in 0..n {
                         p.inventory.consume_item(b);
                     }
                 }
-                let rem = add_server_item(&mut p.inventory, res.block, res.count, res.durability);
-                if rem > 0 {
-                    overflows.push((res.block, rem));
+                if to_cursor {
+                    if let Some(cursor) = &mut p.cursor_item {
+                        cursor.count += res.count;
+                    } else {
+                        p.cursor_item = Some(res);
+                    }
+                } else {
+                    let rem =
+                        add_server_item(&mut p.inventory, res.block, res.count, res.durability);
+                    if rem > 0 {
+                        overflows.push((res.block, rem));
+                    }
                 }
                 crafted = true;
             }
         }
-        let had_overflow = !overflows.is_empty();
         for (blk, cnt) in overflows {
             self.entities
                 .spawn_item(dim, ppos, Vec3::new(0.0, 2.0, 0.0), blk, cnt);
         }
         if !crafted {
             emit_inventory_sync(self, id);
-            return Err("Missing crafting ingredients");
+            return if output_blocked {
+                Err("Cursor cannot hold crafting output")
+            } else {
+                Err("Missing crafting ingredients")
+            };
         }
-        let _ = had_overflow;
         emit_inventory_sync(self, id);
-        let _ = RecipeBook::consume_grid;
         Ok(())
     }
 

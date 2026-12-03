@@ -228,15 +228,69 @@ fn survival_unowned_placement_instamine_and_craft_validation() {
 
     // Crafting bez składników odrzucony; z Wood -> Planks x4 po stronie serwera.
     let pat = [BlockId::Wood.to_u8(), 0, 0, 0];
-    assert!(core.handle_craft_recipe(1, 2, &pat, 1).is_err());
+    assert!(core.handle_craft_recipe(1, 2, &pat, 1, false).is_err());
     core.players
         .get_mut(&1)
         .unwrap()
         .inventory
         .add_item(BlockId::Wood, 1);
-    core.handle_craft_recipe(1, 2, &pat, 1).unwrap();
+    core.handle_craft_recipe(1, 2, &pat, 1, false).unwrap();
     assert_eq!(core.players[&1].inventory.count_item(BlockId::Wood), 0);
     assert_eq!(core.players[&1].inventory.count_item(BlockId::Planks), 4);
+}
+
+#[test]
+fn crafting_output_can_be_placed_on_authoritative_cursor() {
+    let mut core = test_core();
+    core.add_player(1, "Crafter".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.players
+        .get_mut(&1)
+        .unwrap()
+        .inventory
+        .add_item(BlockId::Wood, 1);
+    let pattern = [BlockId::Wood.to_u8(), 0, 0, 0];
+
+    core.handle_craft_recipe(1, 2, &pattern, 1, true).unwrap();
+
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Wood), 0);
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Planks), 0);
+    assert_eq!(
+        core.players[&1].cursor_item,
+        Some(ItemStack::new(BlockId::Planks, 4))
+    );
+    assert!(core.drain_outgoing().iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::InventorySync { inv, .. }
+        ) if inv.cursor == Some(crate::features::net::protocol::PlayerItemStack {
+            block: BlockId::Planks.to_u8(),
+            count: 4,
+            durability: 0,
+        })
+    )));
+}
+
+#[test]
+fn crafting_rejects_cursor_overflow_without_consuming_ingredients() {
+    let mut core = test_core();
+    core.add_player(1, "Crafter".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    {
+        let player = core.players.get_mut(&1).unwrap();
+        player.inventory.add_item(BlockId::Wood, 1);
+        player.cursor_item = Some(ItemStack::new(BlockId::Planks, 64));
+    }
+    let pattern = [BlockId::Wood.to_u8(), 0, 0, 0];
+
+    assert_eq!(
+        core.handle_craft_recipe(1, 2, &pattern, 1, true),
+        Err("Cursor cannot hold crafting output")
+    );
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Wood), 1);
+    assert_eq!(
+        core.players[&1].cursor_item,
+        Some(ItemStack::new(BlockId::Planks, 64))
+    );
 }
 
 #[test]

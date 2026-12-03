@@ -258,8 +258,9 @@ impl ServerCore {
             ClientPacket::StartMining { dimension, x, y, z } => {
                 self.handle_start_mining(player_id, dimension, x, y, z);
             }
-            ClientPacket::CraftRecipe { grid_size, pattern, times } => {
-                let res = self.handle_craft_recipe(player_id, grid_size, &pattern, times);
+            ClientPacket::CraftRecipe { grid_size, pattern, times, to_cursor } => {
+                let res =
+                    self.handle_craft_recipe(player_id, grid_size, &pattern, times, to_cursor);
                 self.log_action_result(player_id, "CraftRecipe", res);
             }
             ClientPacket::InteractMob { mob_id } => {

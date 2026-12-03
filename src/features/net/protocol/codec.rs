@@ -238,7 +238,7 @@ impl_packet_codec! {
     0x17 => InteractBlock { dimension, x, y, z },
     0x18 => SelectHotbarSlot { slot },
     0x19 => StartMining { dimension, x, y, z },
-    0x1A => CraftRecipe { grid_size, pattern, times },
+    0x1A => CraftRecipe { grid_size, pattern, times, to_cursor },
     0x1B => InteractMob { mob_id },
     0x1C => VillagerTrade { mob_id, trade_idx },
     0x1D => FishingAction { action, dimension, x, y, z },

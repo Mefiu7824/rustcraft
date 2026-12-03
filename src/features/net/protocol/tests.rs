@@ -149,6 +149,7 @@ fn test_client_packets_roundtrip() {
         grid_size: 2,
         pattern: vec![5, 0, 0, 0],
         times: 1,
+        to_cursor: true,
     });
     assert_client_roundtrip(ClientPacket::InteractMob { mob_id: 14 });
     assert_client_roundtrip(ClientPacket::VillagerTrade {

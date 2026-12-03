@@ -722,7 +722,7 @@ impl RustCraftApp {
             } else {
                 RecipeBook::consume_grid(&mut self.player.inventory.crafting_2x2);
             }
-            self.send_session_craft_recipe(grid_size, &pattern, 1);
+            self.send_session_craft_recipe(grid_size, &pattern, 1, false);
             return;
         }
         let can_take = match self.player.inventory.held_item {
@@ -748,6 +748,6 @@ impl RustCraftApp {
         } else {
             RecipeBook::consume_grid(&mut self.player.inventory.crafting_2x2);
         }
-        self.send_session_craft_recipe(grid_size, &pattern, 1);
+        self.send_session_craft_recipe(grid_size, &pattern, 1, true);
     }
 }

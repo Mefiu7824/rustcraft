@@ -161,7 +161,7 @@ impl AutoTestRunner {
             AutoTestStage::Crafting => {
                 let wood_grid = [Some(ItemStack::new(BlockId::Wood, 1)), None, None, None];
                 let planks_match = app.recipe_book.match_grid(&wood_grid, 2, 2);
-                app.send_session_craft_recipe(2, &[BlockId::Wood.to_u8(), 0, 0, 0], 1);
+                app.send_session_craft_recipe(2, &[BlockId::Wood.to_u8(), 0, 0, 0], 1, false);
                 app.step_local_session(0.05);
                 let has_planks = app
                     .player

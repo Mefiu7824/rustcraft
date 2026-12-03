@@ -21,6 +21,33 @@ fn enter_local_server_world_switches_mode_to_local_and_streams_spawn_chunks() {
 }
 
 #[test]
+fn local_crafting_syncs_result_to_cursor() {
+    let mut app = RustCraftApp::new(320, 180, "software", 780);
+    let world = World::new_with_generator(780, WorldGeneratorType::Superflat);
+    let pos = world.player_position;
+    app.enter_local_server_world(world, pos);
+    app.local_session
+        .as_mut()
+        .unwrap()
+        .core
+        .players
+        .get_mut(&1)
+        .unwrap()
+        .inventory
+        .add_item(BlockId::Wood, 1);
+    let pattern = [BlockId::Wood.to_u8(), 0, 0, 0];
+
+    app.send_session_craft_recipe(2, &pattern, 1, true);
+    let events = app.local_session.as_mut().unwrap().drain_pending();
+    app.apply_local_session_events(events, &mut AppOutput::default());
+
+    assert_eq!(
+        app.player.inventory.held_item,
+        Some(ItemStack::new(BlockId::Planks, 4))
+    );
+}
+
+#[test]
 fn chest_open_edit_close_reopen_preserves_items_survival_and_creative() {
     let mut app = RustCraftApp::new(320, 180, "software", 778);
     let world = World::new_with_generator(778, WorldGeneratorType::Superflat);
