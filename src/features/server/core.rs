@@ -95,7 +95,10 @@ impl ServerPlayer {
 pub enum ServerOutgoing {
     ToPlayer(u32, ServerPacket),
     Broadcast(ServerPacket),
-    Kick { player_id: u32, reason: String },
+    Kick {
+        player_id: u32,
+        reason: String,
+    },
     ConsoleLog(String),
     RequestSaveAll,
     RequestShutdown,
@@ -124,6 +127,7 @@ pub struct ServerCore {
     pub uptime_secs: u64,
     pub modified_block_count: usize,
     pub portals: Vec<PortalLink>,
+    pub(super) retired_portals: Vec<PortalLink>,
     pub next_portal_id: u32,
     pub recipe_book: RecipeBook,
     pub(super) portals_dirty: bool,
@@ -132,11 +136,7 @@ pub struct ServerCore {
 }
 
 impl ServerCore {
-    pub fn new(
-        mut config: ServerCoreConfig,
-        ops: OpsStore,
-        persistence: WorldPersistence,
-    ) -> Self {
+    pub fn new(mut config: ServerCoreConfig, ops: OpsStore, persistence: WorldPersistence) -> Self {
         let mut generator_type = WorldGeneratorType::Default;
         let mut time_of_day = 120.0;
         let mut weather_type = 0u8;
@@ -178,6 +178,7 @@ impl ServerCore {
             uptime_secs: 0,
             modified_block_count: 0,
             portals,
+            retired_portals: Vec::new(),
             next_portal_id,
             recipe_book,
             portals_dirty: false,
@@ -280,11 +281,26 @@ impl ServerCore {
         self.players.remove(&id)
     }
 
-    pub fn handle_block_change(&mut self, player_id: u32, dimension: u8, x: i32, y: i32, z: i32, block: u8) -> Result<(), &'static str> {
+    pub fn handle_block_change(
+        &mut self,
+        player_id: u32,
+        dimension: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+        block: u8,
+    ) -> Result<(), &'static str> {
         handle_block_change(self, player_id, dimension, x, y, z, block)
     }
 
-    pub fn handle_portal_ignite_request(&mut self, player_id: u32, dimension: u8, x: i32, y: i32, z: i32) -> Result<u32, &'static str> {
+    pub fn handle_portal_ignite_request(
+        &mut self,
+        player_id: u32,
+        dimension: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Result<u32, &'static str> {
         handle_portal_ignite_request(self, player_id, dimension, x, y, z)
     }
 
@@ -292,33 +308,94 @@ impl ServerCore {
         portal_sync_entries(&self.portals)
     }
 
-    pub fn handle_player_death(&mut self, id: u32) -> bool { handle_player_death(self, id) }
-    pub fn handle_player_respawn(&mut self, id: u32) -> Option<(f32, f32, f32, u8)> { handle_player_respawn(self, id) }
-    pub fn handle_attack_mob(&mut self, pid: u32, mob_id: u32, dmg: f32) -> Result<(), &'static str> {
+    pub fn handle_player_death(&mut self, id: u32) -> bool {
+        handle_player_death(self, id)
+    }
+    pub fn handle_player_respawn(&mut self, id: u32) -> Option<(f32, f32, f32, u8)> {
+        handle_player_respawn(self, id)
+    }
+    pub fn handle_attack_mob(
+        &mut self,
+        pid: u32,
+        mob_id: u32,
+        dmg: f32,
+    ) -> Result<(), &'static str> {
         handle_attack_mob(self, pid, mob_id, dmg)
     }
-    pub fn handle_spawn_mob(&mut self, pid: u32, kind: u8, x: f32, y: f32, z: f32, held: Option<u8>) -> Result<u32, &'static str> {
+    pub fn handle_spawn_mob(
+        &mut self,
+        pid: u32,
+        kind: u8,
+        x: f32,
+        y: f32,
+        z: f32,
+        held: Option<u8>,
+    ) -> Result<u32, &'static str> {
         handle_spawn_mob(self, pid, kind, x, y, z, held)
     }
     #[allow(clippy::too_many_arguments)]
-    pub fn handle_shoot_arrow(&mut self, pid: u32, dim: u8, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, dmg: f32) -> Result<u32, &'static str> {
+    pub fn handle_shoot_arrow(
+        &mut self,
+        pid: u32,
+        dim: u8,
+        x: f32,
+        y: f32,
+        z: f32,
+        vx: f32,
+        vy: f32,
+        vz: f32,
+        dmg: f32,
+    ) -> Result<u32, &'static str> {
         handle_shoot_arrow(self, pid, dim, x, y, z, vx, vy, vz, dmg)
     }
-    pub fn handle_pickup_arrow(&mut self, pid: u32, arrow_id: u32) -> bool { handle_pickup_arrow(self, pid, arrow_id) }
+    pub fn handle_pickup_arrow(&mut self, pid: u32, arrow_id: u32) -> bool {
+        handle_pickup_arrow(self, pid, arrow_id)
+    }
     #[allow(clippy::too_many_arguments)]
-    pub fn handle_drop_item(&mut self, pid: u32, dim: u8, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, blk: u8, cnt: u8) -> Result<u32, &'static str> {
+    pub fn handle_drop_item(
+        &mut self,
+        pid: u32,
+        dim: u8,
+        x: f32,
+        y: f32,
+        z: f32,
+        vx: f32,
+        vy: f32,
+        vz: f32,
+        blk: u8,
+        cnt: u8,
+    ) -> Result<u32, &'static str> {
         handle_drop_item(self, pid, dim, x, y, z, vx, vy, vz, blk, cnt)
     }
-    pub fn handle_pickup_item(&mut self, pid: u32, item_id: u32) -> bool { handle_pickup_item(self, pid, item_id) }
-    pub fn handle_interact_block(&mut self, pid: u32, dim: u8, x: i32, y: i32, z: i32) -> Result<(), &'static str> {
+    pub fn handle_pickup_item(&mut self, pid: u32, item_id: u32) -> bool {
+        handle_pickup_item(self, pid, item_id)
+    }
+    pub fn handle_interact_block(
+        &mut self,
+        pid: u32,
+        dim: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Result<(), &'static str> {
         handle_interact_block(self, pid, dim, x, y, z)
     }
 
-    pub fn weather_snapshot(&self) -> WeatherSnapshot { self.sim.weather_snapshot() }
-    pub fn mob_snapshot_entries(&self) -> Vec<MobSyncEntry> { self.entities.mob_snapshot_entries() }
-    pub fn item_sync_entries(&self) -> Vec<WorldItemEntry> { self.entities.item_sync_entries() }
-    pub fn arrow_sync_entries(&self) -> Vec<ArrowEntry> { self.entities.arrow_sync_entries() }
-    pub fn tnt_sync_entries(&self) -> Vec<PrimedTntEntry> { self.sim.tnt_sync_entries() }
+    pub fn weather_snapshot(&self) -> WeatherSnapshot {
+        self.sim.weather_snapshot()
+    }
+    pub fn mob_snapshot_entries(&self) -> Vec<MobSyncEntry> {
+        self.entities.mob_snapshot_entries()
+    }
+    pub fn item_sync_entries(&self) -> Vec<WorldItemEntry> {
+        self.entities.item_sync_entries()
+    }
+    pub fn arrow_sync_entries(&self) -> Vec<ArrowEntry> {
+        self.entities.arrow_sync_entries()
+    }
+    pub fn tnt_sync_entries(&self) -> Vec<PrimedTntEntry> {
+        self.sim.tnt_sync_entries()
+    }
 
     pub fn authoritative_gamemode(&self, id: u32) -> u8 {
         self.players

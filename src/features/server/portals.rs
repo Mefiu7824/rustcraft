@@ -116,18 +116,43 @@ pub(super) fn handle_portal_ignite_request(
     }
 
     let dst_dim = src_dim.opposite();
-    let (base_x, base_z) = match (src_dim, dst_dim) {
+    let preserved = core
+        .retired_portals
+        .iter()
+        .position(|link| *link.frame_for(src_dim) == src)
+        .map(|idx| core.retired_portals.remove(idx));
+    let (mut base_x, mut base_z) = match (src_dim, dst_dim) {
         (DimensionId::Overworld, DimensionId::Rether) => {
             (src.origin.x.div_euclid(8), src.origin.z.div_euclid(8))
         }
         (DimensionId::Rether, DimensionId::Overworld) => (src.origin.x * 8, src.origin.z * 8),
         _ => (src.origin.x, src.origin.z),
     };
+    let mut preserved_y = None;
+    if let Some(link) = preserved {
+        let old_dst = link.frame_for(dst_dim);
+        base_x = old_dst.origin.x;
+        base_z = old_dst.origin.z;
+        preserved_y = Some(old_dst.origin.y);
+    }
 
     let mut last_chunk = (base_x >> 4, base_z >> 4);
     ensure_dim_chunks_sync(&mut core.world, dst_dim, last_chunk.0, last_chunk.1, 2);
 
-    let base_y = find_safe_portal_y(&core.world, dst_dim, base_x, base_z, src.height);
+    let preferred_y = preserved_y.or(match (src_dim, dst_dim) {
+        (DimensionId::Overworld, DimensionId::Rether) => Some(src.origin.y),
+        _ => None,
+    });
+    let base_y = preserved_y.unwrap_or_else(|| {
+        find_safe_portal_y(
+            &core.world,
+            dst_dim,
+            base_x,
+            base_z,
+            src.height,
+            preferred_y,
+        )
+    });
     let mut dst = PortalFrame {
         dimension: dst_dim,
         origin: IVec3::new(base_x, base_y, base_z),
@@ -148,10 +173,23 @@ pub(super) fn handle_portal_ignite_request(
                     let cz_pos = base_z + dz_ring * step;
                     let chunk_key = (cx_pos >> 4, cz_pos >> 4);
                     if chunk_key != last_chunk {
-                        ensure_dim_chunks_sync(&mut core.world, dst_dim, chunk_key.0, chunk_key.1, 2);
+                        ensure_dim_chunks_sync(
+                            &mut core.world,
+                            dst_dim,
+                            chunk_key.0,
+                            chunk_key.1,
+                            2,
+                        );
                         last_chunk = chunk_key;
                     }
-                    let cy_pos = find_safe_portal_y(&core.world, dst_dim, cx_pos, cz_pos, src.height);
+                    let cy_pos = find_safe_portal_y(
+                        &core.world,
+                        dst_dim,
+                        cx_pos,
+                        cz_pos,
+                        src.height,
+                        preferred_y,
+                    );
                     let cand = PortalFrame {
                         dimension: dst_dim,
                         origin: IVec3::new(cx_pos, cy_pos, cz_pos),
@@ -208,12 +246,18 @@ pub(super) fn invalidate_portals_touching(core: &mut ServerCore, dim: DimensionI
     if broken.is_empty() {
         return;
     }
+    core.retired_portals.extend(broken.iter().copied());
+    if core.retired_portals.len() > 64 {
+        let excess = core.retired_portals.len() - 64;
+        core.retired_portals.drain(..excess);
+    }
 
     let other_dim = dim.opposite();
     for link in &broken {
         let other_frame = link.other_frame_for(dim);
         for opos in other_frame.perimeter_positions() {
-            core.world.ensure_chunk_sync(other_dim, opos.x >> 4, opos.z >> 4);
+            core.world
+                .ensure_chunk_sync(other_dim, opos.x >> 4, opos.z >> 4);
             if core.world.get_block(other_dim, opos) == BlockId::Obsidian {
                 core.world.set_block(other_dim, opos, BlockId::Air);
                 broadcast_dim_block_change(core, other_dim, opos, BlockId::Air);

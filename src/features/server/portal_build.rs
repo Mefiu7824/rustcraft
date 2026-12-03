@@ -110,11 +110,16 @@ pub(super) fn find_safe_portal_y(
     wx: i32,
     wz: i32,
     height: i32,
+    preferred_y: Option<i32>,
 ) -> i32 {
     let max_y = (CHUNK_SIZE_Y - height - 3).max(4);
     match dst_dim {
         DimensionId::Rether => {
-            for y in 18..=44.min(max_y) {
+            let preferred = preferred_y.unwrap_or(24).clamp(18, 44.min(max_y));
+            let mut offsets = vec![0];
+            offsets.extend((1..=26).flat_map(|offset| [-offset, offset]));
+            for offset in offsets {
+                let y = (preferred + offset).clamp(18, 44.min(max_y));
                 let floor = world.get_block(dst_dim, IVec3::new(wx, y - 1, wz));
                 let head = world.get_block(dst_dim, IVec3::new(wx, y, wz));
                 let above = world.get_block(dst_dim, IVec3::new(wx, y + 1, wz));

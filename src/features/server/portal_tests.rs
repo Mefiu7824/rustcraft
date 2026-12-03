@@ -102,6 +102,17 @@ fn ignite_creates_linked_rether_portal_and_break_destroys_both() {
         o,
         ServerOutgoing::Broadcast(ServerPacket::PortalRemoved { portal_id: pid }) if *pid == portal_id
     )));
+
+    // Replacing the broken frame block and rebuilding the portal preserves its destination Y.
+    core.world.set_block(
+        DimensionId::Overworld,
+        IVec3::new(8, 39, 8),
+        BlockId::Obsidian,
+    );
+    let rebuilt_id = core.handle_portal_ignite_request(1, 0, 8, 40, 8).unwrap();
+    assert_ne!(rebuilt_id, portal_id);
+    let rebuilt = core.portals[0].rether;
+    assert_eq!(rebuilt.origin.y, link.rether.origin.y);
 }
 
 #[test]
