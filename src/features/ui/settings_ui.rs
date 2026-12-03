@@ -8,8 +8,8 @@ use crate::features::ui::widgets::{Button, HStack, Rect, UiCanvas, VStack};
 use crate::platform::capabilities;
 
 pub fn settings_tab_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 4] {
-    let cy = height as i32 / 2;
-    HStack::centered_row(width, cy - 185, 116, 24, 4, 6).array(116)
+    let top = (height as i32 / 2 - 185).max(28);
+    HStack::centered_row(width, top, 116, 24, 4, 6).array(116)
 }
 
 fn settings_column_rects<const N: usize>(
@@ -33,7 +33,25 @@ pub fn settings_audio_rects(width: usize, height: usize) -> [(i32, i32, i32, i32
 }
 
 pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 15] {
-    settings_column_rects(width, height as i32 / 2 - 165, 18, 2, 4)
+    let screen_h = height as i32;
+    let tab_top = (screen_h / 2 - 185).max(28);
+    let start_y = tab_top + 24 + 12;
+    let bottom = screen_h - 38;
+    let row_gap = 4;
+    let row_h = ((bottom - start_y - row_gap * 7) / 8).clamp(12, 24);
+    let col_w = ((width as i32 - 24).min(480) / 2).max(1);
+    let left_x = (width as i32 - col_w * 2) / 2;
+
+    std::array::from_fn(|i| {
+        let col = i / 8;
+        let row = i % 8;
+        (
+            left_x + col as i32 * col_w,
+            start_y + row as i32 * (row_h + row_gap),
+            col_w - 8,
+            row_h,
+        )
+    })
 }
 
 pub fn settings_controls_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 11] {
@@ -336,4 +354,25 @@ pub fn draw_settings_menu(
         t("settings.controls_hint")
     };
     ui.footer(hint, true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{settings_graphics_rects, settings_tab_rects};
+
+    #[test]
+    fn graphics_options_fit_below_tabs_across_screen_sizes() {
+        for (width, height) in [(320, 240), (640, 360), (640, 480), (1280, 720)] {
+            let tabs = settings_tab_rects(width, height);
+            let rects = settings_graphics_rects(width, height);
+            let tabs_bottom = tabs.iter().map(|r| r.1 + r.3).max().unwrap();
+            let options_top = rects.iter().map(|r| r.1).min().unwrap();
+            assert!(options_top >= tabs_bottom, "options overlap tabs at {width}x{height}");
+
+            for &(x, y, w, h) in &rects {
+                assert!(x >= 0 && x + w <= width as i32, "option exceeds width at {width}x{height}");
+                assert!(y >= 0 && y + h <= height as i32 - 38, "option exceeds viewport at {width}x{height}");
+            }
+        }
+    }
 }
