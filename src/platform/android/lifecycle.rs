@@ -31,6 +31,7 @@ pub struct AndroidGameContext {
     pub physical_width: i32,
     pub physical_height: i32,
     pub soft_keyboard_visible: bool,
+    pub physical_input_active: bool,
     pub prev_auto_ime_context: bool,
 }
 
@@ -141,6 +142,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeInit
         physical_width: width,
         physical_height: height,
         soft_keyboard_visible: false,
+        physical_input_active: false,
         prev_auto_ime_context: false,
     };
 
@@ -224,8 +226,10 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
                 let width = ctx.width;
                 let height = ctx.height;
                 let pixel_data = ctx.app.pixel_buffer_mut();
-                ctx.touch_tracker
-                    .draw_overlay(pixel_data, width, height, overlay_status);
+                if !ctx.physical_input_active {
+                    ctx.touch_tracker
+                        .draw_overlay(pixel_data, width, height, overlay_status);
+                }
 
                 let dst_stride = buffer.stride as usize;
                 let src_w = width.min(buffer.width as usize);

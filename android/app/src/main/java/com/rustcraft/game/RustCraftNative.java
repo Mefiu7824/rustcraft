@@ -106,6 +106,8 @@ public class RustCraftNative {
 
     public static native void nativeKeyEvent(int keyCode, boolean isDown);
 
+    public static native void nativePhysicalInputEvent();
+
     public static native void nativeSaveAndPause();
 
     public static native void nativeDestroy();

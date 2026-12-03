@@ -640,6 +640,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         if (!isEngineInitialized) {
             return;
         }
+        final boolean mouseInput = (event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE;
         final int action = event.getActionMasked();
         final float viewW = surfaceView != null && surfaceView.getWidth() > 0
                 ? (float) surfaceView.getWidth()
@@ -673,6 +674,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                     viewW,
                     viewH
             );
+        }
+        if (mouseInput) {
+            RustCraftNative.nativePhysicalInputEvent();
         }
     }
 
@@ -783,6 +787,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         if (!isEngineInitialized) {
             return super.onGenericMotionEvent(event);
         }
+        if ((event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+            RustCraftNative.nativePhysicalInputEvent();
+        }
         if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
                 || (event.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
                 || (event.getSource() & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD) {
@@ -853,6 +860,17 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         public boolean onTouchEvent(MotionEvent event) {
             handleMotionTouch(event);
             return true;
+        }
+
+        @Override
+        public boolean onGenericMotionEvent(MotionEvent event) {
+            if ((event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+                if (isEngineInitialized) {
+                    RustCraftNative.nativePhysicalInputEvent();
+                }
+                return true;
+            }
+            return super.onGenericMotionEvent(event);
         }
 
         @Override

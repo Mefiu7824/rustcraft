@@ -29,6 +29,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeTouc
         if let Some(ctx) = lock.as_mut() {
             ctx.touch_used_this_frame = true;
             ctx.app.is_gamepad_active = false;
+            ctx.physical_input_active = false;
             let ui_kind = classify_app_ui_kind(&ctx.app);
             let fly_mode = ctx.app.fly_mode;
 
@@ -44,6 +45,18 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeTouc
                 ui_kind,
                 fly_mode,
             );
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativePhysicalInputEvent(
+    _env: *mut JNIEnv,
+    _class: jclass,
+) {
+    if let Ok(mut lock) = GAME_INSTANCE.lock() {
+        if let Some(ctx) = lock.as_mut() {
+            ctx.physical_input_active = true;
         }
     }
 }
@@ -216,6 +229,9 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeKeyE
             // Backwards-compatible fallback for gamepad button codes (`96..=110`) routed via `nativeKeyEvent`.
             if (96..=110).contains(&key_code) && ctx.gamepad.handle_key_event(key_code, down) {
                 return;
+            }
+            if down && !ctx.soft_keyboard_visible {
+                ctx.physical_input_active = true;
             }
 
             let mut set_hw = |kc: KeyCode| {
