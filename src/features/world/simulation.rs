@@ -117,69 +117,6 @@ impl World {
         }
     }
 
-    pub fn grow_tree_at(&mut self, pos: IVec3) -> bool {
-        let trunk_height = 4 + (pos.x.wrapping_mul(7) ^ pos.z.wrapping_mul(13)).rem_euclid(2);
-        for i in 0..trunk_height {
-            self.set_block(IVec3::new(pos.x, pos.y + i, pos.z), BlockId::Wood);
-        }
-        for dx in -2..=2 {
-            for dz in -2..=2 {
-                for dy in 0..=2 {
-                    if dx * dx + dz * dz + (dy - 1) * (dy - 1) * 2 <= 6 {
-                        let p = IVec3::new(pos.x + dx, pos.y + trunk_height - 1 + dy, pos.z + dz);
-                        if self.get_block(p) == BlockId::Air {
-                            self.set_block(p, BlockId::Leaves);
-                        }
-                    }
-                }
-            }
-        }
-        true
-    }
-
-    pub fn tick_farming(&mut self, player_pos: Vec3, rng_seed: &mut u32) {
-        let (pcx, pcz) = ((player_pos.x.floor() as i32) >> 4, (player_pos.z.floor() as i32) >> 4);
-        let mut next_rand = || -> u32 {
-            *rng_seed = rng_seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            *rng_seed
-        };
-
-        for _ in 0..4 {
-            let cx = pcx + (next_rand() % 5) as i32 - 2;
-            let cz = pcz + (next_rand() % 5) as i32 - 2;
-            if self.chunks.contains_key(&(cx, cz)) {
-                for _ in 0..3 {
-                    let pos = IVec3::new(cx * 16 + (next_rand() % 16) as i32, 20 + (next_rand() % 35) as i32, cz * 16 + (next_rand() % 16) as i32);
-                    match self.get_block(pos) {
-                        BlockId::Farmland => {
-                            let mut has_water = false;
-                            'water_search: for wx2 in -4..=4 {
-                                for wz2 in -4..=4 {
-                                    for wy2 in 0..=1 {
-                                        if self.get_block(pos + IVec3::new(wx2, wy2, wz2)) == BlockId::Water {
-                                            has_water = true;
-                                            break 'water_search;
-                                        }
-                                    }
-                                }
-                            }
-                            if has_water {
-                                self.set_block(pos, BlockId::FarmlandWet);
-                            } else if !matches!(self.get_block(pos + IVec3::new(0, 1, 0)), BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop) && next_rand() % 6 == 0 {
-                                self.set_block(pos, BlockId::Dirt);
-                            }
-                        }
-                        BlockId::Sapling if next_rand() % 35 == 0 => {
-                            self.set_block(pos, BlockId::Air);
-                            self.grow_tree_at(pos);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
-
     pub fn explode(&mut self, center: IVec3, radius: f32) {
         let r_int = radius.ceil() as i32;
         let r_sq = radius * radius;

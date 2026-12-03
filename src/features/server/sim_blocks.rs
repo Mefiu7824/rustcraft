@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{ServerPacket, WORLD_EVENT_DOOR_TOGGLE};
-use crate::features::world::{DimensionId, CARDINAL_OFFSETS};
+use crate::features::world::{DimensionId, CARDINAL_OFFSETS, CHUNK_SIZE_Y};
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::portals::broadcast_dim_block_change;
@@ -48,7 +48,6 @@ pub(super) fn update_ruststone_network(
             }
         }
     }
-
     let mut wire_power: HashMap<IVec3, u8> = HashMap::new();
     let mut powered_lamps = HashSet::new();
     let mut powered_doors = HashSet::new();
@@ -194,73 +193,154 @@ pub(super) fn tick_materials_and_farming(core: &mut ServerCore) {
             )
         })
         .collect();
+    let mut farming_rng =
+        core.config.level_seed ^ (core.sim.sim_tick as u32).wrapping_mul(0x9E37_79B9);
+    for (dim, center) in &centers {
+        tick_farming_near_player(core, *dim, *center, &mut farming_rng);
+    }
     for (dim, center) in centers {
         if core.sim.sim_tick % 5 == 0 {
-            tick_leaf_decay(core, dim, center);
+            super::sim_leaves::tick_leaf_decay(core, dim, center);
+        }
+    }
+}
+fn tick_farming_near_player(
+    core: &mut ServerCore,
+    dim: DimensionId,
+    center: IVec3,
+    rng_state: &mut u32,
+) {
+    let pcx = center.x >> 4;
+    let pcz = center.z >> 4;
+    for _ in 0..4 {
+        let cx = pcx + (next_farming_random(rng_state) % 5) as i32 - 2;
+        let cz = pcz + (next_farming_random(rng_state) % 5) as i32 - 2;
+        if !core.world.has_chunk(dim, cx, cz) {
+            continue;
+        }
+        for _ in 0..3 {
+            let pos = IVec3::new(
+                cx * 16 + (next_farming_random(rng_state) % 16) as i32,
+                20 + (next_farming_random(rng_state) % 35) as i32,
+                cz * 16 + (next_farming_random(rng_state) % 16) as i32,
+            );
+            tick_farming_block(core, dim, pos, &mut || next_farming_random(rng_state));
         }
     }
 }
 
-fn tick_leaf_decay(core: &mut ServerCore, dim: DimensionId, center: IVec3) {
-    let mut visited = HashSet::new();
-    let mut unsupported = HashSet::new();
+fn next_farming_random(state: &mut u32) -> u32 {
+    *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    *state
+}
 
-    for dy in -10..=10 {
-        for dz in -6..=6 {
-            for dx in -6..=6 {
-                let pos = center + IVec3::new(dx, dy, dz);
-                if !core.world.get_block(dim, pos).is_leaves() {
+pub(super) fn tick_farming_block(
+    core: &mut ServerCore,
+    dim: DimensionId,
+    pos: IVec3,
+    random: &mut impl FnMut() -> u32,
+) {
+    match core.world.get_block(dim, pos) {
+        block @ (BlockId::Farmland | BlockId::FarmlandWet) => {
+            let Some(has_water) = has_water_nearby(&core.world, dim, pos) else {
+                return;
+            };
+            let next = if has_water && block == BlockId::Farmland {
+                Some(BlockId::FarmlandWet)
+            } else if !has_water && block == BlockId::FarmlandWet {
+                Some(BlockId::Farmland)
+            } else if !has_water
+                && !matches!(
+                    core.world.get_block(dim, pos + IVec3::new(0, 1, 0)),
+                    BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop
+                )
+                && random() % 6 == 0
+            {
+                Some(BlockId::Dirt)
+            } else {
+                None
+            };
+            if let Some(next) = next {
+                if core.world.set_block(dim, pos, next) {
+                    broadcast_dim_block_change(core, dim, pos, next);
+                }
+            }
+        }
+        BlockId::Sapling if random() % 35 == 0 => grow_sapling_tree(core, dim, pos),
+        _ => {}
+    }
+}
+
+fn has_water_nearby(
+    world: &super::world_store::ServerWorld,
+    dim: DimensionId,
+    pos: IVec3,
+) -> Option<bool> {
+    let mut unknown_chunk = false;
+    for dx in -4..=4 {
+        for dz in -4..=4 {
+            for dy in 0..=1 {
+                let check = pos + IVec3::new(dx, dy, dz);
+                if !(0..CHUNK_SIZE_Y).contains(&check.y) {
                     continue;
                 }
-                visited.clear();
-                let mut queue = VecDeque::from([(pos, 0i32)]);
-                let mut supported = false;
-                while let Some((p, dist)) = queue.pop_front() {
-                    if core.world.get_block(dim, p).is_wood() {
-                        supported = true;
-                        break;
-                    }
-                    if dist >= 5 {
-                        continue;
-                    }
-                    for off in [
-                        IVec3::new(1, 0, 0),
-                        IVec3::new(-1, 0, 0),
-                        IVec3::new(0, 1, 0),
-                        IVec3::new(0, -1, 0),
-                        IVec3::new(0, 0, 1),
-                        IVec3::new(0, 0, -1),
-                    ] {
-                        let next = p + off;
-                        if visited.insert(next) {
-                            let block = core.world.get_block(dim, next);
-                            if block.is_wood() {
-                                supported = true;
-                                break;
-                            }
-                            if block.is_leaves() {
-                                queue.push_back((next, dist + 1));
-                            }
-                        }
-                    }
-                    if supported {
-                        break;
-                    }
+                if !world.has_chunk(dim, check.x >> 4, check.z >> 4) {
+                    unknown_chunk = true;
+                    continue;
                 }
-                if !supported {
-                    unsupported.insert(pos);
+                if world.get_block(dim, check) == BlockId::Water {
+                    return Some(true);
                 }
             }
         }
     }
+    (!unknown_chunk).then_some(false)
+}
 
-    let mut decay: Vec<IVec3> = unsupported.into_iter().collect();
-    decay.sort_unstable_by_key(|p| (p.y, p.z, p.x));
-    for pos in decay {
-        if core.world.get_block(dim, pos).is_leaves()
-            && core.world.set_block(dim, pos, BlockId::Air)
-        {
-            broadcast_dim_block_change(core, dim, pos, BlockId::Air);
+fn grow_sapling_tree(core: &mut ServerCore, dim: DimensionId, pos: IVec3) {
+    let trunk_height = 4 + (pos.x.wrapping_mul(7) ^ pos.z.wrapping_mul(13)).rem_euclid(2);
+    if pos.y + trunk_height + 1 >= CHUNK_SIZE_Y
+        || core.world.get_block(dim, pos) != BlockId::Sapling
+    {
+        return;
+    }
+    let min_cx = (pos.x - 2) >> 4;
+    let max_cx = (pos.x + 2) >> 4;
+    let min_cz = (pos.z - 2) >> 4;
+    let max_cz = (pos.z + 2) >> 4;
+    for cx in min_cx..=max_cx {
+        for cz in min_cz..=max_cz {
+            if !core.world.has_chunk(dim, cx, cz) {
+                return;
+            }
+        }
+    }
+    for dy in 1..trunk_height {
+        if core.world.get_block(dim, pos + IVec3::new(0, dy, 0)) != BlockId::Air {
+            return;
+        }
+    }
+    for dy in 0..trunk_height {
+        let trunk = pos + IVec3::new(0, dy, 0);
+        if !core.world.set_block(dim, trunk, BlockId::Wood) {
+            crate::log_warn!("WORLD", "Could not grow sapling tree at {:?}", pos);
+            return;
+        }
+        broadcast_dim_block_change(core, dim, trunk, BlockId::Wood);
+    }
+    for dx in -2..=2 {
+        for dz in -2..=2 {
+            for dy in 0..=2 {
+                if dx * dx + dz * dz + (dy - 1) * (dy - 1) * 2 > 6 {
+                    continue;
+                }
+                let leaf = IVec3::new(pos.x + dx, pos.y + trunk_height - 1 + dy, pos.z + dz);
+                if core.world.get_block(dim, leaf) == BlockId::Air
+                    && core.world.set_block(dim, leaf, BlockId::Leaves)
+                {
+                    broadcast_dim_block_change(core, dim, leaf, BlockId::Leaves);
+                }
+            }
         }
     }
 }

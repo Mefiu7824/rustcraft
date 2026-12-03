@@ -43,7 +43,10 @@ mod quest_actions;
 mod quest_actions_tests;
 mod replication;
 mod sim_blocks;
+#[cfg(test)]
+mod sim_blocks_tests;
 mod sim_fluids;
+mod sim_leaves;
 mod sim_interact;
 mod sim_pressure_plates;
 mod simulation;
