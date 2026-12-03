@@ -1,7 +1,7 @@
 # Plan refaktoru: Unified `ServerCore` (Singleplayer = Lokalny Serwer) + naprawa 5 błędów `rustcraft-server`
 
 > **Lokalizacja pliku:** `SERVER_REFACTOR_PLAN.md` (trwały plik w katalogu głównym repozytorium).  
-> **Status ogólny:** `W TOKU (ukończono Faza 7, następna: Faza 8)`.
+> **Status ogólny:** `GOTOWE (ukończono Fazy 0–10)`.
 
 ---
 
@@ -30,9 +30,9 @@
 | **Faza 5** | Symulacja świata, mobów, itemów i strzał w `ServerCore` (**Błąd #5** + usunięcie `mob_authority_id`) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 6** | Przepięcie Singleplayera na `LocalInProcess(ServerCore)` + ujednolicenie Host LAN/Relay | `GOTOWE` | `(zacommitowane)` |
 | **Faza 7** | Autorytatywny ekwipunek, crafting, zużycie bloków/narzędzi i transakcje kontenerów (**Anti-Item/Inventory Spoof**) | `GOTOWE` | `(zacommitowane)` |
-| **Faza 8** | Autorytatywne zdrowie, głód, śmierć i walka na serwerze (**Anti-GodMode & Anti-Damage Spoof**) | `W TOKU` | — |
-| **Faza 9** | Walidacja ruchu (Anti-Fly/Speed/NoClip), przejść wymiarów, rate-limiting i ochrona OP (`/auth`) | `TODO` | — |
-| **Faza 10** | Testy bezpieczeństwa (`tests_anti_spoof`) + integracyjne E2E, weryfikacja wszystkich targetów i aktualizacja `AGENTS.md` | `TODO` | — |
+| **Faza 8** | Autorytatywne zdrowie, głód, śmierć i walka na serwerze (**Anti-GodMode & Anti-Damage Spoof**) | `GOTOWE` | `a644583` |
+| **Faza 9** | Walidacja ruchu (Anti-Fly/Speed/NoClip), przejść wymiarów, rate-limiting i ochrona OP (`/auth`) | `GOTOWE` | `a644583` |
+| **Faza 10** | Testy bezpieczeństwa i integracyjne E2E, weryfikacja targetów i aktualizacja `AGENTS.md` | `GOTOWE` | `a644583` |
 
 ---
 
@@ -182,42 +182,42 @@ flowchart TB
   - Zlikwidować możliwość nadpisania skrzyni/pieca dowolnym snapshotem od klienta; każda operacja przenosi wyłącznie realnie istniejące przedmioty między `ServerPlayer.inventory` a `core.sim.chests`/`furnaces` (zasada zachowania masy przedmiotów — zero duplikacji i wyczarowywania itemów).
 
 ### Faza 8: Autorytatywne zdrowie, głód, śmierć i walka w `ServerCore` (Anti-GodMode & Anti-Combat Spoof)
-- [~] Przenieść `health`, `max_health`, `hunger`, `saturation`, `exhaustion`, `air`, `invulnerability_timer`, `attack_cooldown` do `ServerPlayer` i synchronizować je do klienta pakietem `ServerPacket::PlayerVitalsSync` (klient nie może już zignorować `PlayerHurt` ani nadpisać `health = 20.0`).
-- [ ] **Serwerowa śmierć i zrzut ekwipunku:** gdy `health <= 0.0` na serwerze (od PvP, moba, strzały, wybuchu TNT/Reapera, pioruna, upadku, lawy, utonięcia, głodu lub `/kill`), `ServerCore` sam ustawia `is_dead = true`, wyrzuca zawartość serwerowego ekwipunku gracza jako `ServerItemEntity` (w `Survival`), czyści ekwipunek i rozgłasza `PlayerState { is_dead: true }` (usunięcie zaufania do `ClientPacket::PlayerDeath`).
-- [ ] **Serwerowa kalkulacja obrażeń walki (`AttackPlayer` / `AttackMob`):**
-  - Usunąć/zignorować pole `damage` przysyłane przez klienta w `AttackPlayer` i `AttackMob`.
-  - Wyliczać obrażenia na serwerze z aktualnie trzymanej broni w `ServerPlayer.inventory`, egzekwować cooldown ataku, i-frames (`0.45s`), zasięg (`<= 4.5` bloku), **raycast linii wzroku (LOS)** na `ServerWorld` (brak bicia przez ściany!) oraz redukcję obrażeń z serwerowego pancerza (`armor`) i bloku tarczą (`Shield`).
-- [ ] **Serwerowe obrażenia środowiskowe i jedzenie:**
-  - Śledzić na `ServerWorld` dystans spadania (fall damage), kontakt z `Lava`, wypadnięcie do voidu (`y < -16`), powietrze pod wodą (`Water` na wysokości oczu) oraz regenerację/głód.
-  - Jedzenie (`ConsumeItem`) walidować i rozliczać po stronie `ServerCore` (odejmowanie jedzenia z ekwipunku + wzrost `hunger`/`saturation`).
+- [x] Przenieść `health`, `max_health`, `hunger`, `saturation`, `exhaustion`, `air`, `invulnerability_timer`, `attack_cooldown` do `ServerPlayer` i synchronizować je do klienta pakietem `ServerPacket::PlayerVitalsSync` (klient nie może już zignorować `PlayerHurt` ani nadpisać `health = 20.0`).
+- [x] **Serwerowa śmierć i zrzut ekwipunku:** gdy `health <= 0.0` na serwerze (od PvP, moba, strzały, wybuchu TNT/Reapera, pioruna, upadku, lawy, utonięcia, głodu lub `/kill`), `ServerCore` sam ustawia `is_dead = true`, wyrzuca zawartość serwerowego ekwipunku gracza jako `ServerItemEntity` (w `Survival`), czyści ekwipunek i rozgłasza `PlayerState { is_dead: true }` (usunięcie zaufania do `ClientPacket::PlayerDeath`).
+- [x] **Serwerowa kalkulacja obrażeń walki (`AttackPlayer` / `AttackMob`):**
+  - [x] Usunąć/zignorować pole `damage` przysyłane przez klienta w `AttackPlayer` i `AttackMob`.
+  - [x] Wyliczać obrażenia na serwerze z aktualnie trzymanej broni w `ServerPlayer.inventory`, egzekwować cooldown ataku, i-frames (`0.45s`), zasięg (`<= 4.5` bloku), **raycast linii wzroku (LOS)** na `ServerWorld` (brak bicia przez ściany!) oraz redukcję obrażeń z serwerowego pancerza (`armor`) i bloku tarczą (`Shield`).
+- [x] **Serwerowe obrażenia środowiskowe i jedzenie:**
+  - [x] Śledzić na `ServerWorld` dystans spadania (fall damage), kontakt z `Lava`, wypadnięcie do voidu (`y < -16`), powietrze pod wodą (`Water` na wysokości oczu) oraz regenerację/głód.
+  - [x] Jedzenie (`ConsumeItem`) walidować i rozliczać po stronie `ServerCore` (odejmowanie jedzenia z ekwipunku + wzrost `hunger`/`saturation`).
 
 ### Faza 9: Walidacja ruchu (Anti-Fly/Speed/NoClip), przejść wymiarów i ochrona protokołu / kont OP
-- [ ] **Autorytatywna zmiana wymiaru (Anti-Dimension Spoof):** zablokować zmianę `dimension` w `ClientPacket::PlayerMove`; zmiana wymiaru następuje wyłącznie na serwerze po wejściu `ServerPlayer` w aktywną ramkę zarejestrowanego `PortalLink` (1:8 przelicznik + `ServerPacket::Teleport`) albo po `/tp` / `PlayerRespawn`.
-- [ ] **Walidacja prędkości i teleportacji (Anti-Speed / Anti-Teleport):** ograniczyć maksymalne przemieszczenie poziome i pionowe na sekundę w `PlayerMove` (z uwzględnieniem sprintu, `JumpBoost`, serwerowego impulsu `knockback` oraz `allow_fly || gamemode == Creative`); przy przekroczeniu limitu cofać gracza pakietem `ServerPacket::Teleport` (rubber-band).
-- [ ] **Anti-Fly i Anti-NoClip w `Survival`:**
-  - Gdy `gamemode == Survival && !allow_fly`, zliczać czas unoszenia/wznoszenia bez podparcia (`!box_collides`, brak `Water`/`Lava`/`Ladder` wokół AABB gracza) — po przekroczeniu progu (~1.5s) cofać gracza na ostatnią bezpieczną pozycję (lub rozłączać przy recydywie).
-  - Sprawdzać kolizję AABB docelowej pozycji `PlayerMove` z pełnymi solidnymi blokami w załadowanych chunkach `ServerWorld` (blokada przechodzenia przez ściany — NoClip).
-- [ ] **Ochrona kont OP i twarde limity sieciowe (`net/server/`):**
-  - Dodać opcjonalne hasło/sekret administratora `op-password` w `server.properties` i komendę `/auth <hasło>` — dopóki gracz po TCP nie uwierzytelni sesji (poza lokalnym `LocalServerSession` / hostem loopback), wpis w `ops.txt` nie aktywuje uprawnień `PermissionLevel >= 1` (ochrona przed podszyciem się pod nick admina na publicznym serwerze anarchy).
-  - Dodać rate-limiting pakietów/sekundę na połączenie, limit wiadomości czatu (cooldown + sanityzacja znaków kontrolnych i długości `<= 256`), timeout nieuwierzytelnionego połączenia TCP (`5s` na `Handshake`) oraz limit połączeń na IP.
+- [x] **Autorytatywna zmiana wymiaru (Anti-Dimension Spoof):** zablokować zmianę `dimension` w `ClientPacket::PlayerMove`; zmiana wymiaru następuje wyłącznie na serwerze po wejściu `ServerPlayer` w aktywną ramkę zarejestrowanego `PortalLink` (1:8 przelicznik + `ServerPacket::Teleport`) albo po `/tp` / `PlayerRespawn`.
+- [x] **Walidacja prędkości i teleportacji (Anti-Speed / Anti-Teleport):** ograniczyć maksymalne przemieszczenie poziome i pionowe na sekundę w `PlayerMove` (z uwzględnieniem sprintu, `JumpBoost`, serwerowego impulsu `knockback` oraz `allow_fly || gamemode == Creative`); przy przekroczeniu limitu cofać gracza pakietem `ServerPacket::Teleport` (rubber-band).
+- [x] **Anti-Fly i Anti-NoClip w `Survival`:**
+  - [x] Gdy `gamemode == Survival && !allow_fly`, zliczać czas unoszenia/wznoszenia bez podparcia (`!box_collides`, brak `Water`/`Lava`/`Ladder` wokół AABB gracza) — po przekroczeniu progu (~1.5s) cofać gracza na ostatnią bezpieczną pozycję (lub rozłączać przy recydywie).
+  - [x] Sprawdzać kolizję AABB docelowej pozycji `PlayerMove` z pełnymi solidnymi blokami w załadowanych chunkach `ServerWorld` (blokada przechodzenia przez ściany — NoClip).
+- [x] **Ochrona kont OP i twarde limity sieciowe (`net/server/`):**
+  - [x] Dodać opcjonalne hasło/sekret administratora `op-password` w `server.properties` i komendę `/auth <hasło>` — dopóki gracz po TCP nie uwierzytelni sesji (poza lokalnym `LocalServerSession` / hostem loopback), wpis w `ops.txt` nie aktywuje uprawnień `PermissionLevel >= 1` (ochrona przed podszyciem się pod nick admina na publicznym serwerze anarchy).
+  - [x] Dodać rate-limiting pakietów/sekundę na połączenie, limit wiadomości czatu (cooldown + sanityzacja znaków kontrolnych i długości `<= 256`), timeout nieuwierzytelnionego połączenia TCP (`5s` na `Handshake`) oraz limit połączeń na IP.
 
 ### Faza 10: Testy bezpieczeństwa (`tests_anti_spoof`), testy integracyjne E2E, weryfikacja wszystkich targetów i `AGENTS.md`
-- [ ] Utworzyć dedykowane testy bezpieczeństwa i integracyjne (`tests_anti_spoof.rs`, `tests_permissions.rs`, `tests_world_stream.rs`, `tests_portals.rs`, `tests_death.rs`, `tests_arrows_and_mobs.rs`, `tests_singleplayer_parity.rs`) weryfikujące odrzucenie:
-  - podrobionego ekwipunku / stawiania bloków bez itemu / wyczarowania itemów w skrzyni / instamine bez kilofa,
-  - `AttackPlayer { damage: 9999 }` i bicia przez ścianę,
-  - klienta ignorującego obrażenia (God-mode -> serwer i tak zabija i wyrzuca drop),
-  - fly-hacka, teleport-hacka, NoClipa i fałszywego `dimension: 1` w `PlayerMove` (rubber-band `Teleport`),
-  - podszycia się pod nick OP bez `/auth` oraz floodu czatu/pakietów.
-- [ ] Zweryfikować kompilację i testy na wszystkich targetach z `AGENTS.md`:
-  - `cargo check --all-targets`
-  - `cargo test --lib`
-  - `cargo test --bin rustcraft-server`
-  - `cargo check --target x86_64-pc-windows-gnu --all-targets`
-  - `VITASDK=/usr/local/vitasdk RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C target-cpu=cortex-a9" cargo check --target armv7-sony-vita-newlibeabihf -Z build-std=std,panic_abort --bin rustcraft`
-  - `cargo check --target aarch64-linux-android --lib`
-  - `cargo check --target wasm32-unknown-unknown --lib`
-  - `cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation`
-- [ ] Zaktualizować mapę `src/` w `AGENTS.md` (w tym `block_drops.rs` oraz nowe moduły z Faz 7–9).
+- [x] Dodać testy bezpieczeństwa i integracyjne w istniejących zestawach (`inventory_tests.rs`, testy `client_io.rs`/`runner.rs`, `tests_a.rs`–`tests_d.rs`), obejmujące:
+  - [x] podrobiony ekwipunek / stawianie bloków bez itemu / wyczarowanie itemów w skrzyni / instamine bez kilofa,
+  - [x] `AttackPlayer { damage: 9999 }` i bicia przez ścianę,
+  - [x] fałszywą śmierć klienta i serwerowe obrażenia/zrzut ekwipunku,
+  - [x] fly-hack, teleport-hack, NoClip i fałszywy `dimension: 1` w `PlayerMove` (rubber-band `Teleport`),
+  - [x] podszycie się pod nick OP bez `/auth` oraz flood czatu/pakietów.
+- [x] Zweryfikować kompilację i testy na wszystkich targetach z `AGENTS.md`:
+  - [x] `cargo check --all-targets`
+  - [x] `cargo test --lib`
+  - [x] `cargo test --bin rustcraft-server`
+  - [x] `cargo check --target x86_64-pc-windows-gnu --all-targets`
+  - [x] `VITASDK=/usr/local/vitasdk RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C target-cpu=cortex-a9" cargo check --target armv7-sony-vita-newlibeabihf -Z build-std=std,panic_abort --bin rustcraft`
+  - [x] `cargo check --target aarch64-linux-android --lib`
+  - [x] `cargo check --target wasm32-unknown-unknown --lib`
+  - [x] `cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation`
+- [x] Sprawdzić mapę `src/` w `AGENTS.md`; obejmuje już `block_drops.rs` oraz moduły dodane w Fazach 7–9.
 
 ---
 
@@ -234,6 +234,7 @@ Zatwierdzono domyślne ustawienia planu:
 
 ## Dziennik postępu (aktualizowany na bieżąco przez model)
 
+- **2026-12-03 (Fazy 8–10, commit `a644583`):** Ukończono autorytatywne vitals, obrażenia, śmierć/drop ekwipunku i walkę w `ServerCore`; dodano synchronizację `PlayerVitalsSync`, walidację ruchu/AABB, prędkości i przejść przez portale, korektę pozycji, Jump Boost po stronie serwera, uwierzytelnianie OP przez `/auth`, limity pakietów/czatu/handshake/połączeń oraz testy anty-spoof i E2E w istniejących modułach testowych. Kluczowe pliki: `src/features/server/{core.rs,player_state.rs,commands_effects.rs}`, `src/features/net/protocol/{types.rs,codec.rs}`, `src/features/net/server/{client_io.rs,config.rs,runner.rs,tests_a.rs,tests_b.rs,tests_c.rs,tests_d.rs}`, `src/app/gameplay/{net_sync.rs,net_sync_events.rs,vitals.rs}` i `src/features/server/inventory_tests.rs`. Zaktualizowano testy sieciowe do autorytatywnego `/kill` i teleportacji serwerowej oraz sprawdzono mapę `src/` w `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**365 passed**), `cargo test --bin rustcraft-server` (**3 passed**), targety Windows/Android/WASM/PS Vita oraz test GPU Vulkan (**1 passed**). `cargo fmt -- --check` nadal zgłasza istniejące różnice formatowania w wielu plikach repozytorium (m.in. `build.rs`); nie uruchamiano formatowania globalnego.
 - **2026-12-03 (Faza 7):** Wdrożono autorytatywny ekwipunek, crafting i walidację akcji w `ServerCore`: dodano `InventorySnapshot`, `ContainerAction` (`0x16`), `SelectHotbarSlot` (`0x18`), `StartMining` (`0x19`), `CraftRecipe` (`0x1A`), `InteractMob` (`0x1B`), `VillagerTrade` (`0x1C`), `FishingAction` (`0x1D`), `ConsumeHeldItem` (`0x1E`) i `ServerPacket::InventorySync` (`0xA5`) w `src/features/net/protocol/`. Przeniesiono pełne `Inventory` do `ServerPlayer` (`src/features/server/{inventory_auth.rs,inventory_containers.rs,inventory_use.rs,inventory_actions.rs,core.rs,chunk_stream.rs,entities.rs,entities_arrows.rs,portals.rs,sim_interact.rs}`): zasada zachowania masy przedmiotów dla `PlayerData` i `ContainerAction` (z blokadą wkładania itemów w slot wynikowy pieca), autorytatywne receptury (`RecipeBook`), ochrona przed instamine i nieposiadanym stawianiem bloków, weryfikacja `Bow`/`Arrow`, `FlintAndSteel`, strzyżenia/barwienia/karmienia mobów, handlu z osadnikami, wędkowania i jedzenia oraz wsparcie `Inventory::add_stack` z zachowaniem trwałości narzędzi (`player/inventory/ops.rs`). Przepięto `LocalServerSession`, `NetworkClient`, `net/server/` oraz klienta (`session_bridge.rs`, `net_sync.rs`, `mining.rs`, `interact.rs`, `world_interact.rs`, `containers/{inventory.rs,chest_furnace.rs,villager.rs}`). Dodano testy anti-spoof w `inventory_tests.rs` i zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**340 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 8**.
 - **2026-12-03 (Hotfix `edf49ff` + rozszerzenie planu):** Dodano autorytatywne dropy z bloków w `src/features/server/block_drops.rs` oraz ucięcie `DropItem.count` od klienta do 1 (`edf49ff`). Dopisano Fazy 7–10 (pełny serwerowy ekwipunek, zdrowie/walka, walidacja ruchu/portali, `/auth` dla OP, rate-limiting i testy anti-spoof) do zatwierdzenia przez użytkownika przed implementacją.
 - **2026-12-03 (Faza 6):** Wdrożono `LocalServerSession` (`src/features/server/local_session.rs`) uruchamiający `ServerCore` in-process dla Singleplayera z zero-copy `LocalSessionEvent::ChunkArc` (`Arc<Vec<u8>>` / `Arc<[u8; 256]>`), hydratacją `ServerWorld::hydrate_from_loaded_world` (`world_store.rs`) oraz synchronizacją powrotną `sync_into_world_for_save` kompatybilną z `RUSTCRAFT9`. Dodano `ActiveSessionMode` (`types.rs`) i zunifikowany mostek `src/app/session_bridge.rs` spinający SP (`LocalServerSession`) i MP (`NetworkClient`). Przepięto ładowanie/tworzenie świata, pauzę (brak `tick` przy `GameState::Paused`), zapis, śmierć/respawn oraz Host LAN/Relay (`create_world.rs`, `saves.rs`, `pause.rs`, `progress.rs`, `overlays.rs`, `session.rs`) i przekierowano akcje w `gameplay/{net_sync.rs,interact.rs,mining.rs,projectiles.rs,simulation.rs,world_interact.rs,chat_shortcuts.rs,movement.rs}` oraz `containers/chest_furnace.rs` (z fallbackiem dla `autotest`/testów jednostkowych). Zaktualizowano `AGENTS.md`. Zweryfikowano `cargo check --all-targets`, `cargo test --lib` (**334 passed, 0 failed**), `x86_64-pc-windows-gnu`, `aarch64-linux-android`, `wasm32-unknown-unknown` i `armv7-sony-vita-newlibeabihf`. Następny krok: **Faza 7**.
