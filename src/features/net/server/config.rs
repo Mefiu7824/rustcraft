@@ -44,6 +44,14 @@ impl ConnectedClient {
         if bytes.len().saturating_sub(4) > MAX_PACKET_SIZE
             || pending_bytes.saturating_add(bytes.len()) > MAX_QUEUED_BYTES
         {
+            crate::server_warn!(
+                "[NETWORK] Dropping/failing output for '{}' (ID {}, {}): packet={}B, queued={}B",
+                self.nickname,
+                self.id,
+                self.addr,
+                bytes.len().saturating_sub(4),
+                pending_bytes
+            );
             self.output_failed = true;
             return false;
         }
@@ -61,11 +69,28 @@ impl ConnectedClient {
         }
         while self.tx_offset < self.tx_buffer.len() {
             match self.stream.write(&self.tx_buffer[self.tx_offset..]) {
-                Ok(0) => return false,
+                Ok(0) => {
+                    crate::server_warn!(
+                        "[NETWORK] Socket write returned EOF for '{}' (ID {}, {})",
+                        self.nickname,
+                        self.id,
+                        self.addr
+                    );
+                    return false;
+                }
                 Ok(written) => self.tx_offset += written,
                 Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => return true,
                 Err(ref error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => return false,
+                Err(error) => {
+                    crate::server_warn!(
+                        "[NETWORK] Socket write error for '{}' (ID {}, {}): {}",
+                        self.nickname,
+                        self.id,
+                        self.addr,
+                        error
+                    );
+                    return false;
+                }
             }
         }
         self.tx_buffer.clear();
@@ -340,7 +365,7 @@ pub fn bind_server_listener(preferred_port: u16) -> Result<(TcpListener, u16), S
             }
             Err(err) => {
                 if port == preferred_port {
-                    crate::server_info!(
+                    crate::server_warn!(
                         "[SERVER] Port {} is in use ({}), checking next available port...",
                         preferred_port,
                         err
@@ -426,10 +451,10 @@ pub(super) fn persist_client_player_data(client: &ConnectedClient, core: &Server
         if let Err(error) =
             save_player_data(std::path::Path::new("playerdata"), &client.nickname, &data)
         {
-            crate::log_error!(
-                "SERVER",
-                "Could not save player data for '{}': {}",
+            crate::server_error!(
+                "[SERVER] Could not save player data for '{}' (ID {}): {}",
                 client.nickname,
+                client.id,
                 error
             );
         }

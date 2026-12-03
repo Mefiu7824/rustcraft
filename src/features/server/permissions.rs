@@ -68,15 +68,14 @@ impl OpsStore {
                 const DEFAULT_OPS: &str =
                     "# RustCraft operators\n# Format: nickname or nickname:permission_level (1-4)\n";
                 if let Err(error) = std::fs::write(&path, DEFAULT_OPS) {
-                    crate::log_warn!(
-                        "SERVER",
-                        "Could not create operator file {}: {error}",
-                        path.display()
+                    crate::server_warn!(
+                        "[SERVER] Could not create operator file {}: {}",
+                        path.display(),
+                        error
                     );
                 } else {
-                    crate::log_info!(
-                        "SERVER",
-                        "Created default operator file: {}",
+                    crate::server_info!(
+                        "[SERVER] Created default operator file: {}",
                         path.display()
                     );
                 }
@@ -130,7 +129,7 @@ impl OpsStore {
             .collect::<Vec<_>>()
             .join("\n");
         if let Err(error) = std::fs::write(path, text) {
-            crate::server_info!("[SERVER] Could not save {}: {}", path.display(), error);
+            crate::server_error!("[SERVER] Could not save {}: {}", path.display(), error);
         }
     }
 

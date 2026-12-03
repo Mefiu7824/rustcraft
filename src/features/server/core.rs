@@ -295,7 +295,9 @@ impl ServerCore {
         self.auto_save_accum += dt;
         if self.auto_save_accum >= interval {
             self.auto_save_accum = 0.0;
-            let _ = self.save_world_async();
+            if let Err(err) = self.save_world_async() {
+                crate::server_error!("[SERVER] Periodic autosave failed: {}", err);
+            }
             self.emit(ServerOutgoing::RequestSaveAll);
         }
         flush_replication(self);

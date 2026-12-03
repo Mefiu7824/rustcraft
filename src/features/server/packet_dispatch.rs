@@ -162,7 +162,8 @@ impl ServerCore {
                 );
             }
             ClientPacket::BlockChange { x, y, z, block, dimension } => {
-                let _ = self.handle_block_change(player_id, dimension, x, y, z, block);
+                let res = self.handle_block_change(player_id, dimension, x, y, z, block);
+                self.log_action_result(player_id, "BlockChange", res);
             }
             ClientPacket::ViewDistance { chunks } => {
                 self.set_player_view_distance(player_id, chunks);
@@ -171,12 +172,20 @@ impl ServerCore {
                 self.handle_chat_message(player_id, text, op_password, is_loopback);
             }
             ClientPacket::AttackPlayer { target_id, damage: _ } => {
-                if !self.is_player_dead(player_id) && self.config.pvp {
-                    let _ = self.handle_attack_player(player_id, target_id);
+                if !self.is_player_dead(player_id)
+                    && self.config.pvp
+                    && !self.handle_attack_player(player_id, target_id)
+                {
+                    self.log_action_result::<()>(
+                        player_id,
+                        "AttackPlayer",
+                        Err("target unreachable, dead, or attack on cooldown"),
+                    );
                 }
             }
             ClientPacket::AttackMob { mob_id, damage: _ } => {
-                let _ = self.handle_attack_mob(player_id, mob_id, 0.0);
+                let res = self.handle_attack_mob(player_id, mob_id, 0.0);
+                self.log_action_result(player_id, "AttackMob", res);
             }
             ClientPacket::SpawnMob { kind, x, y, z } => {
                 if MobKind::ALL.get(kind as usize).is_none()
@@ -189,7 +198,9 @@ impl ServerCore {
                     .get(&player_id)
                     .and_then(|p| p.held_block())
                     .map(|b| b.to_u8());
-                if let Err(err) = self.handle_spawn_mob(player_id, kind, x, y, z, held_block) {
+                let res = self.handle_spawn_mob(player_id, kind, x, y, z, held_block);
+                self.log_action_result(player_id, "SpawnMob", res);
+                if let Err(err) = res {
                     if err.contains("permissions") {
                         self.send_system(
                             Some(player_id),
@@ -202,33 +213,44 @@ impl ServerCore {
                 self.send_vitals(player_id);
             }
             ClientPacket::PlayerRespawn => {
-                let _ = self.handle_player_respawn(player_id);
+                if self.handle_player_respawn(player_id).is_none() {
+                    self.log_action_result::<()>(
+                        player_id,
+                        "PlayerRespawn",
+                        Err("player unknown or not dead"),
+                    );
+                }
             }
             ClientPacket::InventoryRearrange { base_rev: _, inv } => {
                 self.apply_client_inventory_rearrange(player_id, &inv);
             }
             ClientPacket::PortalIgniteRequest { dimension, x, y, z } => {
-                let _ = self.handle_portal_ignite_request(player_id, dimension, x, y, z);
+                let res = self.handle_portal_ignite_request(player_id, dimension, x, y, z);
+                self.log_action_result(player_id, "PortalIgniteRequest", res);
             }
             ClientPacket::ShootArrow { dimension, x, y, z, vx, vy, vz, damage } => {
-                let _ = self.handle_shoot_arrow(player_id, dimension, x, y, z, vx, vy, vz, damage);
+                let res = self.handle_shoot_arrow(player_id, dimension, x, y, z, vx, vy, vz, damage);
+                self.log_action_result(player_id, "ShootArrow", res);
             }
             ClientPacket::PickupArrow { arrow_id } => {
                 self.handle_pickup_arrow(player_id, arrow_id);
             }
             ClientPacket::DropItem { dimension, x, y, z, vx, vy, vz, block, count } => {
-                let _ = self.handle_drop_item(player_id, dimension, x, y, z, vx, vy, vz, block, count);
+                let res = self.handle_drop_item(player_id, dimension, x, y, z, vx, vy, vz, block, count);
+                self.log_action_result(player_id, "DropItem", res);
             }
             ClientPacket::PickupItem { item_id } => {
                 self.handle_pickup_item(player_id, item_id);
             }
             ClientPacket::ContainerAction { base_rev, inv_rev, dimension, kind, x, y, z, inv, chest, furnace } => {
-                let _ = self.handle_container_action(
+                let res = self.handle_container_action(
                     player_id, base_rev, inv_rev, dimension, kind, x, y, z, inv, chest, furnace,
                 );
+                self.log_action_result(player_id, "ContainerAction", res);
             }
             ClientPacket::InteractBlock { dimension, x, y, z } => {
-                let _ = self.handle_interact_block(player_id, dimension, x, y, z);
+                let res = self.handle_interact_block(player_id, dimension, x, y, z);
+                self.log_action_result(player_id, "InteractBlock", res);
             }
             ClientPacket::SelectHotbarSlot { slot } => {
                 self.handle_select_hotbar_slot(player_id, slot);
@@ -237,19 +259,24 @@ impl ServerCore {
                 self.handle_start_mining(player_id, dimension, x, y, z);
             }
             ClientPacket::CraftRecipe { grid_size, pattern, times } => {
-                let _ = self.handle_craft_recipe(player_id, grid_size, &pattern, times);
+                let res = self.handle_craft_recipe(player_id, grid_size, &pattern, times);
+                self.log_action_result(player_id, "CraftRecipe", res);
             }
             ClientPacket::InteractMob { mob_id } => {
-                let _ = self.handle_interact_mob(player_id, mob_id);
+                let res = self.handle_interact_mob(player_id, mob_id);
+                self.log_action_result(player_id, "InteractMob", res);
             }
             ClientPacket::VillagerTrade { mob_id, trade_idx } => {
-                let _ = self.handle_villager_trade(player_id, mob_id, trade_idx);
+                let res = self.handle_villager_trade(player_id, mob_id, trade_idx);
+                self.log_action_result(player_id, "VillagerTrade", res);
             }
             ClientPacket::FishingAction { action, dimension, x, y, z } => {
-                let _ = self.handle_fishing_action(player_id, action, dimension, x, y, z);
+                let res = self.handle_fishing_action(player_id, action, dimension, x, y, z);
+                self.log_action_result(player_id, "FishingAction", res);
             }
             ClientPacket::ConsumeHeldItem => {
-                let _ = self.handle_consume_held_item(player_id);
+                let res = self.handle_consume_held_item(player_id);
+                self.log_action_result(player_id, "ConsumeHeldItem", res);
             }
             ClientPacket::Handshake { .. }
             | ClientPacket::Ping { .. }
@@ -257,6 +284,22 @@ impl ServerCore {
             | ClientPacket::Disconnect { .. } => {}
         }
         Ok(())
+    }
+
+    fn log_action_result<T>(&self, player_id: u32, action: &str, res: Result<T, &str>) {
+        if let Err(err) = res {
+            let nick = self
+                .players
+                .get(&player_id)
+                .map_or("<unknown>", |p| p.nickname.as_str());
+            crate::server_warn!(
+                "[PLAYER] Player '{}' (ID {}) {} rejected: {}",
+                nick,
+                player_id,
+                action,
+                err
+            );
+        }
     }
 
     fn handle_chat_message(

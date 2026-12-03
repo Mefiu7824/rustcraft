@@ -36,7 +36,18 @@ pub(super) fn validate_player_move(
 
     if let Some(pending) = player.pending_teleport_id {
         if last_teleport_id != pending {
-            if core.sim_time - player.pending_teleport_since > 2.0 {
+            let unack_elapsed = core.sim_time - player.pending_teleport_since;
+            if unack_elapsed > 2.0 {
+                crate::server_warn!(
+                    "[DESYNC] Player '{}' (ID {}) teleport #{} unacknowledged for {:.1}s; re-sending ({:.2}, {:.2}, {:.2})",
+                    player.nickname,
+                    player_id,
+                    pending,
+                    unack_elapsed,
+                    player.x,
+                    player.y,
+                    player.z
+                );
                 let sim_time = core.sim_time;
                 if let Some(p) = core.players.get_mut(&player_id) {
                     p.pending_teleport_since = sim_time;
@@ -66,7 +77,7 @@ pub(super) fn validate_player_move(
     let current_dim = DimensionId::from_u8(player.dimension);
     let target_pos = Vec3::new(x, y, z);
     if dimension > 1 {
-        correct_movement(core, &player, None);
+        correct_movement(core, &player, target_pos, "invalid dimension", None);
         return;
     }
     let target_dim = DimensionId::from_u8(dimension);
@@ -76,7 +87,13 @@ pub(super) fn validate_player_move(
         let Some(translation) =
             find_portal_translation(core, current_dim, target_dim, old_pos, target_pos)
         else {
-            correct_movement(core, &player, None);
+            correct_movement(
+                core,
+                &player,
+                target_pos,
+                "unauthorized dimension/portal transition",
+                None,
+            );
             return;
         };
         source_end = target_pos - translation;
@@ -140,7 +157,10 @@ pub(super) fn validate_player_move(
     };
 
     if horizontal_distance > horizontal_budget || !vert_ok {
-        correct_movement(core, &player, None);
+        let reason = format!(
+            "speed/budget exceeded: horiz={horizontal_distance:.2}/{horizontal_budget:.2}, vert={vert_distance:.2}/{active_vert_budget:.2}, fly={can_fly}"
+        );
+        correct_movement(core, &player, target_pos, &reason, None);
         return;
     }
 
@@ -148,7 +168,7 @@ pub(super) fn validate_player_move(
         World::world_to_chunk(target_pos.x.floor() as i32, target_pos.z.floor() as i32);
     let chunk_loaded = core.world.has_chunk(target_dim, target_cx, target_cz);
     if chunk_loaded && core.player_position_collides(dimension, target_pos, is_sneaking) {
-        correct_movement(core, &player, None);
+        correct_movement(core, &player, target_pos, "block collision", None);
         return;
     }
 
@@ -209,7 +229,7 @@ pub(super) fn validate_player_move(
                         next_last_safe_pos.1,
                         next_last_safe_pos.2,
                     );
-                    correct_movement(core, &player, Some(safe));
+                    correct_movement(core, &player, target_pos, "airborne/hover timeout", Some(safe));
                     return;
                 }
                 next_airborne_since = Some(now);
@@ -318,8 +338,27 @@ fn find_portal_translation(
     })
 }
 
-fn correct_movement(core: &mut ServerCore, player: &ServerPlayer, correction: Option<Vec3>) {
+fn correct_movement(
+    core: &mut ServerCore,
+    player: &ServerPlayer,
+    attempted: Vec3,
+    reason: &str,
+    correction: Option<Vec3>,
+) {
     let destination = correction.unwrap_or(Vec3::new(player.x, player.y, player.z));
+    crate::server_warn!(
+        "[DESYNC] Player '{}' (ID {}) movement corrected ({}): attempted ({:.2}, {:.2}, {:.2}) -> ({:.2}, {:.2}, {:.2}) [dim={}]",
+        player.nickname,
+        player.id,
+        reason,
+        attempted.x,
+        attempted.y,
+        attempted.z,
+        destination.x,
+        destination.y,
+        destination.z,
+        player.dimension
+    );
     let changed = (destination.x - player.x).abs() > 0.001
         || (destination.y - player.y).abs() > 0.001
         || (destination.z - player.z).abs() > 0.001;

@@ -412,6 +412,10 @@ impl ServerWorld {
                             self.persistence.save_chunk(dim, &sc.chunk)?;
                         }
                     } else if self.workers.try_enqueue_save(job).is_err() {
+                        crate::server_warn!(
+                            "[SERVER] Background chunk save queue full after queuing {} chunks; deferring remaining dirty chunks",
+                            queued
+                        );
                         return Ok(queued);
                     }
                     sc.dirty_disk = false;
@@ -488,7 +492,15 @@ impl ServerWorld {
                         precompressed: sc.compressed_cache.as_ref().map(Arc::clone),
                     };
                     if workers.try_enqueue_save(job).is_err() {
-                        let _ = persistence.save_chunk(dim, &sc.chunk);
+                        if let Err(err) = persistence.save_chunk(dim, &sc.chunk) {
+                            crate::server_error!(
+                                "[SERVER] Failed to save unloaded dirty chunk ({}, {}, {:?}): {}",
+                                cx,
+                                cz,
+                                dim,
+                                err
+                            );
+                        }
                     }
                 }
                 unloaded += 1;

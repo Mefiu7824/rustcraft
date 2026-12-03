@@ -300,6 +300,7 @@ fn run_server(
     }
 
     let mut last_fps_check = Instant::now();
+    let mut last_overrun_warn: Option<Instant> = None;
     let mut ticks_in_second = 0;
     let mut current_tps = 20.0;
     let mut tick_work_ms_total = 0.0;
@@ -313,17 +314,18 @@ fn run_server(
                 clients.values().map(|client| client.addr.ip()),
                 addr.ip(),
             ) {
-                crate::log_warn!(
-                    "SERVER",
-                    "Rejected connection from {addr}: per-IP connection limit reached"
+                crate::server_warn!(
+                    "[SERVER] Rejected connection from {}: per-IP connection limit reached",
+                    addr
                 );
                 continue;
             }
 
             if let Err(error) = stream.set_nonblocking(true) {
-                crate::log_warn!(
-                    "SERVER",
-                    "Could not configure client socket {addr}: {error}"
+                crate::server_warn!(
+                    "[SERVER] Could not configure client socket {}: {}",
+                    addr,
+                    error
                 );
                 continue;
             }
@@ -430,7 +432,11 @@ fn run_server(
                 client.pending_ping_seq = Some(seq);
                 client.last_ping_sent = Instant::now();
                 if !client.send_packet(&ServerPacket::Ping { seq }) {
-                    crate::log_warn!("SERVER", "Failed to send ping to '{}'", client.nickname);
+                    crate::server_warn!(
+                        "[NETWORK] Failed to send ping to '{}' (ID {})",
+                        client.nickname,
+                        client.id
+                    );
                 }
             }
         }
@@ -501,13 +507,27 @@ fn run_server(
         }
 
         let elapsed = frame_start.elapsed();
+        let tick_ms = elapsed.as_secs_f32() * 1000.0;
+        if tick_ms >= 100.0
+            && last_overrun_warn.is_none_or(|t| t.elapsed() >= Duration::from_secs(5))
+        {
+            crate::server_warn!(
+                "[SERVER] Can't keep up! Tick took {:.1}ms (TPS: {:.1}, MSPT: {:.1}ms)",
+                tick_ms,
+                current_tps,
+                current_mspt
+            );
+            last_overrun_warn = Some(Instant::now());
+        }
         if elapsed < tick_duration {
             std::thread::sleep(tick_duration - elapsed);
         }
     }
 
     crate::server_info!("[SERVER] Server shutting down... Disconnecting all active players.");
-    let _ = core.save_world();
+    if let Err(err) = core.save_world() {
+        crate::server_error!("[SERVER] Shutdown world save failed: {}", err);
+    }
     for client in clients.values_mut() {
         persist_client_player_data(client, &core);
         let _ = client.send_packet(&ServerPacket::LoginDisconnect {
@@ -540,12 +560,25 @@ fn disconnect_client(
         if embedded && embedded_host_id == Some(id) {
             running.store(false, Ordering::Release);
         }
-        crate::server_info!(
-            "[SERVER] Player '{}' (ID {}) disconnected: {}",
-            client.nickname,
-            id,
-            reason
+        let normal_disconnect = matches!(
+            reason.as_str(),
+            "Client disconnected" | "Disconnected" | "HTTP health check" | "Quit"
         );
+        if normal_disconnect {
+            crate::server_info!(
+                "[SERVER] Player '{}' (ID {}) disconnected: {}",
+                client.nickname,
+                id,
+                reason
+            );
+        } else {
+            crate::server_warn!(
+                "[SERVER] Player '{}' (ID {}) disconnected abnormally: {}",
+                client.nickname,
+                id,
+                reason
+            );
+        }
         if was_authenticated {
             broadcast_packets.push(ServerPacket::PlayerLeft {
                 id,

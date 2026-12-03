@@ -296,6 +296,11 @@ impl ServerCore {
         }
 
         if !valid_armor_slots(&new_armor) {
+            crate::server_warn!(
+                "[DESYNC] Player '{}' (ID {}) inventory rearrange rejected (invalid armor slot); resyncing inventory",
+                p.nickname,
+                id
+            );
             emit_inventory_sync(self, id);
             return false;
         }
@@ -324,6 +329,11 @@ impl ServerCore {
             p.cursor_item = new_cursor;
             true
         } else {
+            crate::server_warn!(
+                "[DESYNC] Player '{}' (ID {}) inventory rearrange rejected (item conservation mismatch); resyncing inventory",
+                p.nickname,
+                id
+            );
             emit_inventory_sync(self, id);
             false
         }

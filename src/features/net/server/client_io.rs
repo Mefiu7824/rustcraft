@@ -83,12 +83,25 @@ pub(super) fn read_client_packets(
         let raw_packets = match extract_packets(&mut client.rx_buffer) {
             Ok(packets) => packets,
             Err(err) => {
+                crate::server_warn!(
+                    "[NETWORK] Invalid packet frame from '{}' (ID {}, {}): {}",
+                    client.nickname,
+                    id,
+                    client.addr,
+                    err
+                );
                 out.disconnected_clients.push((id, format!("Invalid packet frame: {err}")));
                 continue;
             }
         };
         for raw in raw_packets {
             if !client.record_packet() {
+                crate::server_warn!(
+                    "[PLAYER] Disconnecting '{}' (ID {}, {}): packet rate limit exceeded",
+                    client.nickname,
+                    id,
+                    client.addr
+                );
                 out.disconnected_clients.push((id, "Packet rate limit exceeded".to_string()));
                 break;
             }
@@ -131,6 +144,11 @@ pub(super) fn read_client_packets(
                 }
                 Ok(packet) => {
                     if !client.authenticated {
+                        crate::server_warn!(
+                            "[NETWORK] Unauthenticated packet from {} (ID {}): Login required",
+                            client.addr,
+                            id
+                        );
                         out.disconnected_clients.push((id, "Login required".to_string()));
                         break;
                     }
@@ -140,6 +158,11 @@ pub(super) fn read_client_packets(
                                 .last_chat_at
                                 .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(750))
                             {
+                                crate::server_warn!(
+                                    "[PLAYER] Chat rate limit exceeded by '{}' (ID {})",
+                                    client.nickname,
+                                    id
+                                );
                                 core.send_system(
                                     Some(id),
                                     "Please wait before sending another chat message.",
@@ -155,6 +178,13 @@ pub(super) fn read_client_packets(
                         config.op_password.as_deref(),
                         client.addr.ip().is_loopback(),
                     ) {
+                        crate::server_warn!(
+                            "[NETWORK] Packet error from '{}' (ID {}, {}): {}",
+                            client.nickname,
+                            id,
+                            client.addr,
+                            err
+                        );
                         out.disconnected_clients.push((id, err.to_string()));
                         break;
                     }
@@ -218,6 +248,14 @@ fn handle_handshake(
     out: &mut TickClientInputs,
 ) -> bool {
     let reject = |client: &mut ConnectedClient, out: &mut TickClientInputs, msg: String, log: &str| {
+        crate::server_warn!(
+            "[SERVER] Rejected login from {} (ID {}, nick='{}'): {} ({})",
+            client.addr,
+            id,
+            nickname,
+            log,
+            msg
+        );
         let _ = client.send_packet(&ServerPacket::LoginDisconnect { reason: msg });
         out.disconnected_clients.push((id, log.to_string()));
         false
@@ -266,7 +304,12 @@ fn handle_handshake(
         None
     } else {
         load_player_data(std::path::Path::new("playerdata"), &nickname).unwrap_or_else(|err| {
-            crate::log_warn!("SERVER", "Could not load player data for '{}': {}", nickname, err);
+            crate::server_error!(
+                "[SERVER] Could not load player data for '{}' (ID {}): {}",
+                nickname,
+                id,
+                err
+            );
             None
         })
     };

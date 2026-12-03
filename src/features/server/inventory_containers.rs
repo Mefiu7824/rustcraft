@@ -136,6 +136,17 @@ impl ServerCore {
         let dim = DimensionId::from_u8(dimension);
         let current_rev = self.sim.container_rev(dim, pos);
         if base_rev != 0 && current_rev != 0 && base_rev != current_rev {
+            crate::server_warn!(
+                "[DESYNC] Player '{}' (ID {}) stale container rev at ({}, {}, {}, dim={}): client base_rev={} vs server rev={}; resyncing",
+                p.nickname,
+                id,
+                x,
+                y,
+                z,
+                dimension,
+                base_rev,
+                current_rev
+            );
             emit_inventory_sync(self, id);
             if kind == 1 {
                 let cur = self.sim.chests.get(&(dim, pos)).cloned().unwrap_or_else(ChestData::new);
@@ -206,6 +217,19 @@ impl ServerCore {
                     let after =
                         multiset_signature(after_player.iter().chain(new_chest.items.iter()));
                     if !valid_armor_slots(&new_armor) || before != after {
+                        let nick = self
+                            .players
+                            .get(&id)
+                            .map_or("<unknown>", |pl| pl.nickname.as_str());
+                        crate::server_warn!(
+                            "[DESYNC] Player '{}' (ID {}) chest conservation/armor check failed at ({}, {}, {}, dim={}); resyncing chest & inventory",
+                            nick,
+                            id,
+                            x,
+                            y,
+                            z,
+                            dimension
+                        );
                         emit_inventory_sync(self, id);
                         let resync = chest_to_snapshot(pos, &ChestData { items: cur_chest });
                         self.emit(ServerOutgoing::ToPlayer(
@@ -262,6 +286,19 @@ impl ServerCore {
                         (None, Some(_)) => false,
                     };
                     if !valid_armor_slots(&new_armor) || !output_valid || before != after {
+                        let nick = self
+                            .players
+                            .get(&id)
+                            .map_or("<unknown>", |pl| pl.nickname.as_str());
+                        crate::server_warn!(
+                            "[DESYNC] Player '{}' (ID {}) furnace conservation/output/armor check failed at ({}, {}, {}, dim={}); resyncing furnace & inventory",
+                            nick,
+                            id,
+                            x,
+                            y,
+                            z,
+                            dimension
+                        );
                         emit_inventory_sync(self, id);
                         let resync = furnace_to_snapshot(pos, &existing);
                         self.emit(ServerOutgoing::ToPlayer(

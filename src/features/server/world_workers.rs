@@ -115,13 +115,23 @@ impl WorldWorkerPool {
                                             dim,
                                         )
                                     });
-                                let compressed = encode_chunk_payload(
+                                let compressed = match encode_chunk_payload(
                                     &chunk.blocks,
                                     &chunk.biomes,
                                     chunk.fluid_meta.as_deref().map(Vec::as_slice),
-                                )
-                                .ok()
-                                .map(Arc::new);
+                                ) {
+                                    Ok(bytes) => Some(Arc::new(bytes)),
+                                    Err(err) => {
+                                        crate::server_error!(
+                                            "[SERVER] Failed to pre-compress loaded chunk ({}, {}, {:?}): {}",
+                                            cx,
+                                            cz,
+                                            dim,
+                                            err
+                                        );
+                                        None
+                                    }
+                                };
                                 Some(ChunkWorkerResult::Loaded {
                                     dim,
                                     chunk,
@@ -136,19 +146,29 @@ impl WorldWorkerPool {
                                 blocks,
                                 biomes,
                                 fluid_meta,
-                            } => encode_chunk_payload(
+                            } => match encode_chunk_payload(
                                 &blocks,
                                 &biomes,
                                 fluid_meta.as_deref().map(Vec::as_slice),
-                            )
-                            .ok()
-                            .map(|bytes| ChunkWorkerResult::Compressed {
-                                dim,
-                                cx,
-                                cz,
-                                edit_seq,
-                                compressed: Arc::new(bytes),
-                            }),
+                            ) {
+                                Ok(bytes) => Some(ChunkWorkerResult::Compressed {
+                                    dim,
+                                    cx,
+                                    cz,
+                                    edit_seq,
+                                    compressed: Arc::new(bytes),
+                                }),
+                                Err(err) => {
+                                    crate::server_error!(
+                                        "[SERVER] Failed to re-compress chunk ({}, {}, {:?}): {}",
+                                        cx,
+                                        cz,
+                                        dim,
+                                        err
+                                    );
+                                    None
+                                }
+                            },
                         };
                         if let Some(res) = result {
                             if tx_clone.send(res).is_err() {
@@ -173,6 +193,10 @@ impl WorldWorkerPool {
                     match job {
                         SaveWorkerJob::LevelMeta(meta) => {
                             if let Err(err) = save_persistence.save_level_meta(&meta) {
+                                crate::server_error!(
+                                    "[SERVER] Background save_level_meta failed: {}",
+                                    err
+                                );
                                 if pending_err.is_none() {
                                     pending_err = Some(err);
                                 }
@@ -196,6 +220,13 @@ impl WorldWorkerPool {
                                 fluid_meta.as_deref().map(Vec::as_slice),
                                 precompressed.as_deref().map(Vec::as_slice),
                             ) {
+                                crate::server_error!(
+                                    "[SERVER] Background save_chunk ({}, {}, {:?}) failed: {}",
+                                    cx,
+                                    cz,
+                                    dim,
+                                    err
+                                );
                                 if pending_err.is_none() {
                                     pending_err = Some(err);
                                 }
