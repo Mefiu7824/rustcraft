@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
+use crate::audio::SoundId;
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
-use crate::features::entities::MobKind;
+use crate::features::entities::{MobKind, MobSoundCue};
 use crate::features::net::protocol::{ServerPacket, WORLD_EVENT_EXPLOSION, WORLD_EVENT_MOB_KILLED};
 use crate::features::world::DimensionId;
 
@@ -166,6 +169,85 @@ fn melee_kill_emits_attributed_mob_event() {
             }
         )
     )));
+}
+
+#[test]
+fn server_mob_sounds_are_only_sent_to_nearby_players() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "Listener".into(), Some(0), true, (8.5, 50.0, 8.5), 0);
+    core.add_player(2, "Distant".into(), Some(0), false, (100.5, 50.0, 100.5), 0);
+    let mob_id = core.entities.spawn_mob(
+        DimensionId::Overworld,
+        MobKind::Zombie,
+        Vec3::new(8.5, 50.0, 10.0),
+    );
+    core.entities
+        .mob_manager_mut(DimensionId::Overworld)
+        .mobs
+        .iter_mut()
+        .find(|mob| mob.id == mob_id)
+        .unwrap()
+        .pending_sound = Some(SoundId::ZombieHurt);
+
+    core.tick(0.05);
+
+    let outgoing = core.drain_outgoing();
+    let expected_param = MobKind::Zombie as u32 | ((MobSoundCue::Hurt as u32) << 8);
+    assert!(outgoing.iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::WorldEvent {
+                event_kind: crate::features::net::protocol::WORLD_EVENT_MOB_SOUND,
+                param,
+                ..
+            }
+        ) if *param == expected_param
+    )));
+    assert!(!outgoing.iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(
+            2,
+            ServerPacket::WorldEvent {
+                event_kind: crate::features::net::protocol::WORLD_EVENT_MOB_SOUND,
+                ..
+            }
+        )
+    )));
+}
+
+#[test]
+fn mob_footsteps_use_the_surface_sound_cue() {
+    let mut core = test_core();
+    let dim = DimensionId::Overworld;
+    core.world.ensure_chunk_sync(dim, 0, 0);
+    core.world
+        .set_block(dim, IVec3::new(8, 49, 8), BlockId::Wood);
+    let mob_id = core
+        .entities
+        .spawn_mob(dim, MobKind::Pig, Vec3::new(8.5, 50.0, 8.5));
+    let mob = core
+        .entities
+        .mob_manager_mut(dim)
+        .mobs
+        .iter_mut()
+        .find(|mob| mob.id == mob_id)
+        .unwrap();
+    mob.on_ground = true;
+    mob.walk_phase = std::f32::consts::PI + 0.1;
+    let previous_walk_phases =
+        HashMap::from([(mob_id, std::f32::consts::PI - 0.1)]);
+    let sound_events = super::entities_audio::collect_mob_sound_events(
+        &mut core.entities.mob_manager_mut(dim).mobs,
+        &previous_walk_phases,
+        &core.world,
+        dim,
+    );
+
+    assert_eq!(sound_events.len(), 1);
+    assert_eq!(sound_events[0].0, MobKind::Pig);
+    assert_eq!(sound_events[0].2, MobSoundCue::StepWood);
 }
 
 #[test]

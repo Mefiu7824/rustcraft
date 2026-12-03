@@ -19,15 +19,4 @@ impl RustCraftApp {
         let occlusion = self.world.calculate_acoustic_occlusion(self.camera.position, pos);
         self.audio.play_sound_3d_varied_occluded(sound_id, pos, volume, occlusion);
     }
-
-    /// Flushes and plays any pending mob sound effects (ambient vocalizations, hurt cries, death sounds)
-    /// spatialized in 3D with acoustic voxel occlusion.
-    pub fn process_mob_sounds(&mut self) {
-        for i in 0..self.mob_manager.mobs.len() {
-            if let Some(snd) = self.mob_manager.mobs[i].pending_sound.take() {
-                let pos = self.mob_manager.mobs[i].center_pos();
-                self.play_world_sound_varied(snd, pos, 0.90);
-            }
-        }
-    }
 }

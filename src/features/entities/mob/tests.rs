@@ -2,6 +2,7 @@
 
 use super::kind::MobKind;
 use super::manager::{MobManager, MobPlayerContext};
+use super::sound_cue::MobSoundCue;
 use super::state::Mob;
 use crate::audio::{SoundCategory, SoundId};
 use crate::core::math::{IVec3, Vec3};
@@ -117,6 +118,39 @@ fn test_all_mob_kinds_sound_mapping() {
         mob.take_damage(999.0, Vec3::zero());
         assert_eq!(mob.pending_sound, Some(kind.death_sound()));
     }
+}
+
+#[test]
+fn mob_sound_cues_roundtrip_species_and_step_sounds() {
+    for kind in MobKind::ALL {
+        let sounds = [kind.idle_sound(), Some(kind.hurt_sound()), Some(kind.death_sound())];
+        for sound in sounds.into_iter().flatten() {
+            let cue = MobSoundCue::from_sound(kind, sound).expect("mob sound should have a cue");
+            assert_eq!(MobSoundCue::from_u8(cue as u8), Some(cue));
+            assert_eq!(cue.sound(kind), Some(sound));
+        }
+    }
+
+    for sound in [
+        SoundId::StepGrass,
+        SoundId::StepDirt,
+        SoundId::StepStone,
+        SoundId::StepWood,
+        SoundId::StepSand,
+        SoundId::StepGravel,
+        SoundId::StepWater,
+        SoundId::ReaperHiss,
+        SoundId::IronGolemAttack,
+        SoundId::DolphinJump,
+        SoundId::FishFlop,
+        SoundId::BowShoot,
+    ] {
+        let cue =
+            MobSoundCue::from_sound(MobKind::Pig, sound).expect("special sound should have a cue");
+        assert_eq!(MobSoundCue::from_u8(cue as u8), Some(cue));
+        assert_eq!(cue.sound(MobKind::Pig), Some(sound));
+    }
+    assert_eq!(MobSoundCue::from_u8(u8::MAX), None);
 }
 
 #[test]

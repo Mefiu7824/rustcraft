@@ -1,6 +1,7 @@
 //! Obsługa zdarzeń synchronizacji encji, kontenerów, TNT, trafień strzał i `WORLD_EVENT_*` z serwera.
 
 use crate::core::math::{IVec3, Vec3};
+use crate::features::entities::{MobKind, MobSoundCue};
 use crate::features::net::protocol::ServerPacket;
 use crate::features::player::{GameMode, QuestProgress};
 use crate::gameplay::inventory::ItemStack;
@@ -218,6 +219,33 @@ impl RustCraftApp {
             }
             crate::net::protocol::WORLD_EVENT_MOB_KILLED => {
                 self.record_authoritative_mob_kill();
+            }
+            crate::net::protocol::WORLD_EVENT_MOB_SOUND => {
+                if param > u16::MAX as u32 {
+                    crate::log_warn!("AUDIO", "Rejected mob-sound event with payload {}", param);
+                } else if let Some(kind) = MobKind::ALL.get((param & 0xFF) as usize).copied() {
+                    let cue_code = ((param >> 8) & 0xFF) as u8;
+                    if let Some(sound) =
+                        MobSoundCue::from_u8(cue_code).and_then(|cue| cue.sound(kind))
+                    {
+                        if dist <= 32.0 {
+                            self.play_world_sound_varied(sound, pos, 0.75);
+                        }
+                    } else {
+                        crate::log_warn!(
+                            "AUDIO",
+                            "Rejected unknown mob-sound cue {} for kind {}",
+                            cue_code,
+                            kind as u8
+                        );
+                    }
+                } else {
+                    crate::log_warn!(
+                        "AUDIO",
+                        "Rejected unknown mob kind in sound event {}",
+                        param & 0xFF
+                    );
+                }
             }
             _ => {}
         }

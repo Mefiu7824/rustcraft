@@ -9,6 +9,7 @@ mod commands_admin;
 mod commands_effects;
 mod core;
 mod entities;
+mod entities_audio;
 mod entities_arrows;
 mod entities_tick;
 #[cfg(test)]

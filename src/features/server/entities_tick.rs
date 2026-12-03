@@ -1,5 +1,7 @@
 //! Pętla symulacji mobów, dropniętych itemów, strzał i rozgłaszania stanów w `ServerCore`.
 
+use std::collections::HashMap;
+
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::entities::{MobKind, MobPlayerContext, MobWorldView};
@@ -11,6 +13,7 @@ use crate::features::world::{DimensionId, CHUNK_SIZE_Y};
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::entities::{emit_world_event, ServerWorldView};
+use super::entities_audio::{collect_mob_sound_events, emit_mob_sound_events};
 use super::entities_arrows::{tick_arrows, ServerArrow};
 use super::portals::broadcast_dim_block_change;
 use super::simulation::explode;
@@ -136,14 +139,22 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
         })
         .collect();
     if players_ctx.is_empty() {
+        for mob in &mut core.entities.mob_manager_mut(dim).mobs {
+            mob.pending_sound = None;
+        }
         return;
     }
 
-    let (block_changes, explosions, poofs, drops, skel_arrows, melee_hits) = {
+    let (block_changes, explosions, poofs, drops, skel_arrows, melee_hits, mob_sounds) = {
         let mut mgr = match dim {
             DimensionId::Overworld => std::mem::take(&mut core.entities.overworld_mobs),
             DimensionId::Rether => std::mem::take(&mut core.entities.rether_mobs),
         };
+        let previous_walk_phases: HashMap<u32, f32> = mgr
+            .mobs
+            .iter()
+            .map(|mob| (mob.id, mob.walk_phase))
+            .collect();
         let view = ServerWorldView {
             world: &core.world,
             dim,
@@ -158,6 +169,12 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
         let drops: Vec<_> = mgr.dying_drops.drain(..).collect();
         let skel_arrows: Vec<_> = mgr.pending_arrows.drain(..).collect();
         let is_day = view.is_daytime();
+        let mob_sounds = collect_mob_sound_events(
+            &mut mgr.mobs,
+            &previous_walk_phases,
+            &core.world,
+            dim,
+        );
 
         let mut melee_hits = Vec::new();
         for mob in &mut mgr.mobs {
@@ -212,8 +229,18 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
             DimensionId::Overworld => core.entities.overworld_mobs = mgr,
             DimensionId::Rether => core.entities.rether_mobs = mgr,
         }
-        (block_changes, explosions, poofs, drops, skel_arrows, melee_hits)
+        (
+            block_changes,
+            explosions,
+            poofs,
+            drops,
+            skel_arrows,
+            melee_hits,
+            mob_sounds,
+        )
     };
+
+    emit_mob_sound_events(core, dim, mob_sounds);
 
     for (bpos, bid) in block_changes {
         if core.world.set_block(dim, bpos, bid) {

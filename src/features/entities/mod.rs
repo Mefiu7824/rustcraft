@@ -10,6 +10,7 @@ pub use item::{
     emit_torch_boxes, ArrowEntity, ItemEntity,
 };
 pub use mob::{
-    emit_mob_boxes, Mob, MobBox, MobDrop, MobKind, MobManager, MobPlayerContext, MobWorldView,
+    emit_mob_boxes, Mob, MobBox, MobDrop, MobKind, MobManager, MobPlayerContext, MobSoundCue,
+    MobWorldView,
 };
 pub use particles::{Particle, ParticleSystem};

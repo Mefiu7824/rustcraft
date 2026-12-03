@@ -12,6 +12,7 @@ mod models;
 mod models_hostile;
 mod models_passive;
 mod spawning;
+mod sound_cue;
 mod state;
 
 #[cfg(test)]
@@ -59,4 +60,5 @@ impl MobWorldView for World {
 pub use kind::MobKind;
 pub use manager::{MobDrop, MobManager, MobPlayerContext};
 pub use models::{emit_mob_boxes, MobBox};
+pub use sound_cue::MobSoundCue;
 pub use state::Mob;

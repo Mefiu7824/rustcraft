@@ -27,6 +27,7 @@ pub const WORLD_EVENT_CLICK: u8 = 9;
 pub const WORLD_EVENT_DOOR_TOGGLE: u8 = 10;
 pub const WORLD_EVENT_BLOCK_MINED: u8 = 11;
 pub const WORLD_EVENT_MOB_KILLED: u8 = 12;
+pub const WORLD_EVENT_MOB_SOUND: u8 = 13;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientPacket {
