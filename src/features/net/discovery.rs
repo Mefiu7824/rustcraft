@@ -49,6 +49,7 @@ pub struct DiscoveredServer {
     pub player_count: u32,
     pub max_players: u32,
     pub last_seen: f64,
+    pub ping_ms: u32,
 }
 
 impl DiscoveredServer {
@@ -110,7 +111,11 @@ impl LanDiscoveryHost {
                     if text.trim().starts_with(LAN_PING_PREFIX) {
                         let payload = format!(
                             "{}:{}:{}:{}:{}",
-                            LAN_SERVER_PREFIX, self.server_port, self.motd, player_count, self.max_players
+                            LAN_SERVER_PREFIX,
+                            self.server_port,
+                            self.motd,
+                            player_count,
+                            self.max_players
                         );
                         let _ = socket.send_to(payload.as_bytes(), src_addr);
                     }
@@ -182,7 +187,10 @@ impl LanDiscoveryClient {
             match socket.recv_from(&mut buf) {
                 Ok((n, src_addr)) => {
                     let text = String::from_utf8_lossy(&buf[..n]);
-                    if let Some(server) = parse_announcement(&text, src_addr) {
+                    if let Some(mut server) = parse_announcement(&text, src_addr) {
+                        server.ping_ms = ((now - self.last_refresh) * 1000.0)
+                            .round()
+                            .clamp(0.0, 9999.0) as u32;
                         if let Some(existing) = self
                             .servers
                             .iter_mut()
@@ -192,6 +200,10 @@ impl LanDiscoveryClient {
                             existing.player_count = server.player_count;
                             existing.max_players = server.max_players;
                             existing.last_seen = monotonic_seconds();
+                            existing.ping_ms = ((now - self.last_refresh) * 1000.0)
+                                .round()
+                                .clamp(0.0, 9999.0)
+                                as u32;
                         } else {
                             self.servers.push(server);
                         }
@@ -242,6 +254,7 @@ pub fn parse_announcement(text: &str, src_addr: SocketAddr) -> Option<Discovered
         player_count,
         max_players,
         last_seen: monotonic_seconds(),
+        ping_ms: 0,
     })
 }
 

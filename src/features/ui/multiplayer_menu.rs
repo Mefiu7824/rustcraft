@@ -10,7 +10,10 @@ pub const MAX_LAN_SERVERS_DISPLAY: usize = 4;
 pub const MULTIPLAYER_RECT_COUNT: usize = 6 + MAX_LAN_SERVERS_DISPLAY;
 
 /// Calculates layout bounding boxes for interactive multiplayer menu elements.
-pub fn multiplayer_menu_rects(width: usize, _height: usize) -> [(i32, i32, i32, i32); MULTIPLAYER_RECT_COUNT] {
+pub fn multiplayer_menu_rects(
+    width: usize,
+    _height: usize,
+) -> [(i32, i32, i32, i32); MULTIPLAYER_RECT_COUNT] {
     let cx = width as i32 / 2;
     let card_w = 600;
     let x_left = cx - card_w / 2;
@@ -145,7 +148,14 @@ pub fn draw_multiplayer_menu(
         "[+] SERVERS AVAILABLE"
     };
 
-    ui.text(lan_title, addr_rect.x, 180, 1, 1, pack_color(0.95, 0.85, 0.40));
+    ui.text(
+        lan_title,
+        addr_rect.x,
+        180,
+        1,
+        1,
+        pack_color(0.95, 0.85, 0.40),
+    );
     let sh_col = if is_refreshing {
         pack_color(0.35, 0.85, 1.0)
     } else if total_visible == 0 {
@@ -169,7 +179,14 @@ pub fn draw_multiplayer_menu(
         } else {
             crate::core::i18n::t("multiplayer.lan_empty")
         };
-        ui.text_centered_x(msg1, cx, empty_rect.y + 80, 1, 1, pack_color(0.80, 0.85, 0.95));
+        ui.text_centered_x(
+            msg1,
+            cx,
+            empty_rect.y + 80,
+            1,
+            1,
+            pack_color(0.80, 0.85, 0.95),
+        );
         ui.text_centered_x(
             "Dedicated servers broadcast automatically on UDP port 26655.",
             cx,
@@ -203,8 +220,22 @@ pub fn draw_multiplayer_menu(
 
             ui.bordered_box(card, 2, card_bg, border_col);
             let badge = format!("[{}]", server.tag);
-            ui.text(&badge, card.x + 12, card.y + 10, 1, 1, pack_color(1.0, 0.78, 0.25));
-            ui.text(server.name, card.x + 88, card.y + 9, 2, 1, pack_color(1.0, 1.0, 1.0));
+            ui.text(
+                &badge,
+                card.x + 12,
+                card.y + 10,
+                1,
+                1,
+                pack_color(1.0, 0.78, 0.25),
+            );
+            ui.text(
+                server.name,
+                card.x + 88,
+                card.y + 9,
+                2,
+                1,
+                pack_color(1.0, 1.0, 1.0),
+            );
             ui.text_right(
                 server.description,
                 card.right() - 14,
@@ -215,7 +246,14 @@ pub fn draw_multiplayer_menu(
             );
 
             let addr_line = format!("Server: {}", server.addr());
-            ui.text(&addr_line, card.x + 14, card.y + 32, 1, 1, pack_color(0.65, 0.72, 0.85));
+            ui.text(
+                &addr_line,
+                card.x + 14,
+                card.y + 32,
+                1,
+                1,
+                pack_color(0.65, 0.72, 0.85),
+            );
 
             let (status_tag, tag_col) = if is_selected {
                 (
@@ -246,14 +284,28 @@ pub fn draw_multiplayer_menu(
             };
 
             ui.bordered_box(card, 2, card_bg, border_col);
-            ui.text("[LAN]", card.x + 12, card.y + 10, 1, 1, pack_color(0.35, 0.85, 1.0));
+            ui.text(
+                "[LAN]",
+                card.x + 12,
+                card.y + 10,
+                1,
+                1,
+                pack_color(0.35, 0.85, 1.0),
+            );
 
             let motd_display = if server.motd.is_empty() {
                 "RustCraft World"
             } else {
                 &server.motd
             };
-            ui.text(motd_display, card.x + 65, card.y + 9, 2, 1, pack_color(1.0, 1.0, 1.0));
+            ui.text(
+                motd_display,
+                card.x + 65,
+                card.y + 9,
+                2,
+                1,
+                pack_color(1.0, 1.0, 1.0),
+            );
 
             let player_txt = format!("{}/{} players", server.player_count, server.max_players);
             let p_col = if server.player_count >= server.max_players {
@@ -262,9 +314,25 @@ pub fn draw_multiplayer_menu(
                 pack_color(0.40, 0.95, 0.55)
             };
             ui.text_right(&player_txt, card.right() - 14, card.y + 10, 1, 1, p_col);
+            let ping_txt = format!("{}ms", server.ping_ms);
+            ui.text_right(
+                &ping_txt,
+                card.right() - 150,
+                card.y + 10,
+                1,
+                1,
+                pack_color(0.55, 0.85, 1.0),
+            );
 
             let addr_line = format!("Server: {}", server.addr());
-            ui.text(&addr_line, card.x + 14, card.y + 32, 1, 1, pack_color(0.65, 0.72, 0.85));
+            ui.text(
+                &addr_line,
+                card.x + 14,
+                card.y + 32,
+                1,
+                1,
+                pack_color(0.65, 0.72, 0.85),
+            );
 
             let (status_tag, tag_col) = if is_selected {
                 (
