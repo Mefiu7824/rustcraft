@@ -5,7 +5,6 @@ use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 
 use super::super::item::ArrowEntity;
-use super::MobWorldView;
 use super::combat::try_skeleton_shoot;
 use super::constants::{
     DESPAWN_DISTANCE_SQ, HOSTILE_TARGET_RANGE_SQ, HOSTILE_TARGET_Y_RANGE, MOB_SNAPSHOT_CAP,
@@ -14,6 +13,7 @@ use super::constants::{
 use super::drops::collect_mob_drops;
 use super::kind::MobKind;
 use super::state::Mob;
+use super::MobWorldView;
 
 #[derive(Clone, Copy, Debug)]
 pub struct MobPlayerContext {
@@ -79,7 +79,10 @@ impl MobManager {
         self.network_snapshot_for_dim(0)
     }
 
-    pub fn network_snapshot_for_dim(&self, dimension: u8) -> Vec<crate::net::protocol::MobSyncEntry> {
+    pub fn network_snapshot_for_dim(
+        &self,
+        dimension: u8,
+    ) -> Vec<crate::net::protocol::MobSyncEntry> {
         self.mobs
             .iter()
             .map(|mob| crate::net::protocol::MobSyncEntry {
@@ -125,7 +128,15 @@ impl MobManager {
                 .get(entry.kind as usize)
                 .copied()
                 .ok_or_else(|| format!("Unknown mob kind {} in server snapshot", entry.kind))?;
-            let mut mob = Mob::new(entry.id, kind, Vec3::new(entry.x, entry.y, entry.z));
+            let target = Vec3::new(entry.x, entry.y, entry.z);
+            let mut mob = self
+                .mobs
+                .iter()
+                .find(|existing| existing.id == entry.id)
+                .cloned()
+                .unwrap_or_else(|| Mob::new(entry.id, kind, target));
+            mob.network_target_pos = Some(target);
+            mob.network_interp_timer = 0.12;
             mob.yaw = entry.yaw;
             mob.health = entry.health;
             mob.is_dead = entry.is_dead;
@@ -138,7 +149,13 @@ impl MobManager {
             mob.is_ignited = entry.is_ignited;
             mobs.push(mob);
         }
-        self.next_mob_id = mobs.iter().map(|m| m.id).max().unwrap_or(0).wrapping_add(1).max(1);
+        self.next_mob_id = mobs
+            .iter()
+            .map(|m| m.id)
+            .max()
+            .unwrap_or(0)
+            .wrapping_add(1)
+            .max(1);
         self.mobs = mobs;
         Ok(())
     }
@@ -154,7 +171,11 @@ impl MobManager {
         self.update_for_players(
             dt,
             world,
-            &[MobPlayerContext { position: player_pos, held_item: player_held, is_creative }],
+            &[MobPlayerContext {
+                position: player_pos,
+                held_item: player_held,
+                is_creative,
+            }],
         );
     }
 
@@ -165,9 +186,16 @@ impl MobManager {
         players: &[MobPlayerContext],
     ) {
         let is_daytime = world.is_daytime();
-        let fallback_player =
-            MobPlayerContext { position: Vec3::zero(), held_item: None, is_creative: false };
-        let players = if players.is_empty() { std::slice::from_ref(&fallback_player) } else { players };
+        let fallback_player = MobPlayerContext {
+            position: Vec3::zero(),
+            held_item: None,
+            is_creative: false,
+        };
+        let players = if players.is_empty() {
+            std::slice::from_ref(&fallback_player)
+        } else {
+            players
+        };
         let mut rng = self.rng_state;
         self.breeding_hearts.clear();
         self.love_hearts.clear();
@@ -182,9 +210,27 @@ impl MobManager {
         let mut zombie_attacks = Vec::new();
 
         for (mob_index, mob) in self.mobs.iter_mut().enumerate() {
-            let target_player = nearest_target_player(mob, players).copied().unwrap_or(fallback_player);
-            let (player_pos, player_held, is_creative) =
-                (target_player.position, target_player.held_item, target_player.is_creative);
+            if let Some(target) = mob.network_target_pos {
+                let alpha = if mob.network_interp_timer > 0.0 {
+                    (dt / mob.network_interp_timer).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                mob.pos = mob.pos + (target - mob.pos) * alpha;
+                mob.network_interp_timer = (mob.network_interp_timer - dt).max(0.0);
+                if mob.network_interp_timer <= 0.0 {
+                    mob.pos = target;
+                    mob.network_target_pos = None;
+                }
+            }
+            let target_player = nearest_target_player(mob, players)
+                .copied()
+                .unwrap_or(fallback_player);
+            let (player_pos, player_held, is_creative) = (
+                target_player.position,
+                target_player.held_item,
+                target_player.is_creative,
+            );
 
             if mob.kind == MobKind::IronGolem || mob.kind == MobKind::Spider {
                 mob.player_anger_timer = (mob.player_anger_timer - dt).max(0.0);
@@ -203,7 +249,8 @@ impl MobManager {
             }
 
             let was_exploding = mob.kind == MobKind::Reaper && mob.fuse >= REAPER_FUSE_DURATION;
-            let target_pos = resolve_visible_target(mob, player_pos, player_held, is_creative, is_daytime);
+            let target_pos =
+                resolve_visible_target(mob, player_pos, player_held, is_creative, is_daytime);
             if is_creative && mob.kind == MobKind::Reaper && mob.is_ignited {
                 mob.is_ignited = false;
                 mob.fuse = 0.0;
@@ -211,7 +258,11 @@ impl MobManager {
 
             if try_sheep_graze(mob, world, rng) {
                 self.pending_block_changes.push((
-                    IVec3::new(mob.pos.x.floor() as i32, (mob.pos.y - 0.2).floor() as i32, mob.pos.z.floor() as i32),
+                    IVec3::new(
+                        mob.pos.x.floor() as i32,
+                        (mob.pos.y - 0.2).floor() as i32,
+                        mob.pos.z.floor() as i32,
+                    ),
                     BlockId::Dirt,
                 ));
             }
@@ -225,7 +276,8 @@ impl MobManager {
                 mob.love_particle_timer -= dt;
                 if mob.love_particle_timer <= 0.0 {
                     mob.love_particle_timer = 0.45;
-                    self.love_hearts.push(mob.center_pos() + Vec3::new(0.0, mob.kind.height() * 0.45, 0.0));
+                    self.love_hearts
+                        .push(mob.center_pos() + Vec3::new(0.0, mob.kind.height() * 0.45, 0.0));
                 }
             }
 
@@ -258,7 +310,11 @@ impl MobManager {
 
         self.spawn_timer -= dt;
         if self.spawn_timer <= 0.0 {
-            self.spawn_timer = if world.sunlight_factor() < 0.50 { 2.0 } else { 4.0 };
+            self.spawn_timer = if world.sunlight_factor() < 0.50 {
+                2.0
+            } else {
+                4.0
+            };
             let spawn_player = players[self.spawn_center_cursor % players.len()];
             self.spawn_center_cursor = self.spawn_center_cursor.wrapping_add(1);
             self.try_natural_spawn(world, spawn_player.position, &mut rng);
@@ -295,20 +351,34 @@ fn nearest_target_player<'a>(
         .iter()
         .filter(|player| !mob.kind.is_hostile() || !player.is_creative)
         .min_by(|a, b| dist_sq(a).total_cmp(&dist_sq(b)))
-        .or_else(|| players.iter().min_by(|a, b| dist_sq(a).total_cmp(&dist_sq(b))))
+        .or_else(|| {
+            players
+                .iter()
+                .min_by(|a, b| dist_sq(a).total_cmp(&dist_sq(b)))
+        })
 }
 
-fn find_nearest_villager_target(mob: &Mob, villagers: &[(usize, Vec3)]) -> Option<(usize, Vec3, f32)> {
+fn find_nearest_villager_target(
+    mob: &Mob,
+    villagers: &[(usize, Vec3)],
+) -> Option<(usize, Vec3, f32)> {
     if mob.kind != MobKind::Zombie || mob.is_dead {
         return None;
     }
     villagers
         .iter()
         .filter_map(|&(villager_index, pos)| {
-            let (dx, dz, dy) = (pos.x - mob.pos.x, pos.z - mob.pos.z, (pos.y - mob.pos.y).abs());
+            let (dx, dz, dy) = (
+                pos.x - mob.pos.x,
+                pos.z - mob.pos.z,
+                (pos.y - mob.pos.y).abs(),
+            );
             let dist_sq = dx * dx + dz * dz;
-            (dist_sq < HOSTILE_TARGET_RANGE_SQ && dy < HOSTILE_TARGET_Y_RANGE)
-                .then_some((villager_index, pos, dist_sq))
+            (dist_sq < HOSTILE_TARGET_RANGE_SQ && dy < HOSTILE_TARGET_Y_RANGE).then_some((
+                villager_index,
+                pos,
+                dist_sq,
+            ))
         })
         .min_by(|a, b| a.2.total_cmp(&b.2))
 }
@@ -346,8 +416,11 @@ fn try_sheep_graze<W: MobWorldView + ?Sized>(mob: &mut Mob, world: &W, rng: u32)
     if graze_roll >= threshold {
         return false;
     }
-    let under_pos =
-        IVec3::new(mob.pos.x.floor() as i32, (mob.pos.y - 0.2).floor() as i32, mob.pos.z.floor() as i32);
+    let under_pos = IVec3::new(
+        mob.pos.x.floor() as i32,
+        (mob.pos.y - 0.2).floor() as i32,
+        mob.pos.z.floor() as i32,
+    );
     if world.get_block(under_pos) == BlockId::Grass {
         mob.eat_grass_timer = 2.0;
         mob.ai_state_is_moving = false;

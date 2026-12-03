@@ -53,6 +53,8 @@ pub struct Mob {
     pub attack_cooldown: f32,
     pub home_pos: Option<Vec3>,
     pub player_anger_timer: f32,
+    pub network_target_pos: Option<Vec3>,
+    pub network_interp_timer: f32,
 }
 
 impl Mob {
@@ -77,7 +79,11 @@ impl Mob {
         } else {
             0
         };
-        let villager_profession = if kind == MobKind::Villager { (id % 5) as u8 } else { 0 };
+        let villager_profession = if kind == MobKind::Villager {
+            (id % 5) as u8
+        } else {
+            0
+        };
         let trades = if kind == MobKind::Villager {
             VillagerProfession::from_u8(villager_profession).default_trades()
         } else {
@@ -124,6 +130,8 @@ impl Mob {
             attack_cooldown: 0.0,
             home_pos: (kind == MobKind::Villager).then_some(pos),
             player_anger_timer: 0.0,
+            network_target_pos: None,
+            network_interp_timer: 0.0,
         }
     }
 
@@ -152,7 +160,11 @@ impl Mob {
 
     /// Center of mass / torso for particle effects and targeting.
     pub fn center_pos(&self) -> Vec3 {
-        Vec3::new(self.pos.x, self.pos.y + self.kind.height() * 0.5, self.pos.z)
+        Vec3::new(
+            self.pos.x,
+            self.pos.y + self.kind.height() * 0.5,
+            self.pos.z,
+        )
     }
 
     pub(super) fn navigation_yaw<W: MobWorldView + ?Sized>(
@@ -171,7 +183,11 @@ impl Mob {
             let next_x = self.pos.x + yaw.sin() * look_ahead;
             let next_z = self.pos.z + yaw.cos() * look_ahead;
             let min = Vec3::new(next_x - half_width, self.pos.y, next_z - half_width);
-            let max = Vec3::new(next_x + half_width, self.pos.y + height, next_z + half_width);
+            let max = Vec3::new(
+                next_x + half_width,
+                self.pos.y + height,
+                next_z + half_width,
+            );
             if world.box_collides(min, max) {
                 continue;
             }
@@ -184,7 +200,9 @@ impl Mob {
                 (next_x + half_width - 0.05, next_z + half_width - 0.05),
             ];
             if !support.iter().any(|&(x, z)| {
-                world.get_block(IVec3::new(x.floor() as i32, support_y, z.floor() as i32)).is_solid()
+                world
+                    .get_block(IVec3::new(x.floor() as i32, support_y, z.floor() as i32))
+                    .is_solid()
             }) {
                 continue;
             }
@@ -211,8 +229,11 @@ impl Mob {
         } else {
             Vec3::new(0.0, 1.0, 0.0)
         };
-        let (kb_horiz, kb_vert) =
-            if self.kind == MobKind::IronGolem { (0.4, 0.4) } else { (2.2, 1.6) };
+        let (kb_horiz, kb_vert) = if self.kind == MobKind::IronGolem {
+            (0.4, 0.4)
+        } else {
+            (2.2, 1.6)
+        };
         self.velocity.x += kb.x * kb_horiz;
         self.velocity.z += kb.z * kb_horiz;
         self.velocity.y = kb_vert;
@@ -232,7 +253,10 @@ impl Mob {
         let hw = self.kind.half_width();
         let h = self.kind.height();
         let aabb_at = |p: Vec3| -> (Vec3, Vec3) {
-            (Vec3::new(p.x - hw, p.y, p.z - hw), Vec3::new(p.x + hw, p.y + h, p.z + hw))
+            (
+                Vec3::new(p.x - hw, p.y, p.z - hw),
+                Vec3::new(p.x + hw, p.y + h, p.z + hw),
+            )
         };
 
         let mut hit_wall = false;
@@ -243,9 +267,17 @@ impl Mob {
             let test_x = Vec3::new(self.pos.x + dx, self.pos.y, self.pos.z);
             let (min_x, max_x) = aabb_at(test_x);
             if world.box_collides(min_x, max_x) {
-                let (head_min, head_max) = aabb_at(Vec3::new(self.pos.x, self.pos.y + step_height, self.pos.z));
-                let (step_min, step_max) = aabb_at(Vec3::new(self.pos.x + dx, self.pos.y + step_height, self.pos.z));
-                if self.on_ground && !world.box_collides(head_min, head_max) && !world.box_collides(step_min, step_max) {
+                let (head_min, head_max) =
+                    aabb_at(Vec3::new(self.pos.x, self.pos.y + step_height, self.pos.z));
+                let (step_min, step_max) = aabb_at(Vec3::new(
+                    self.pos.x + dx,
+                    self.pos.y + step_height,
+                    self.pos.z,
+                ));
+                if self.on_ground
+                    && !world.box_collides(head_min, head_max)
+                    && !world.box_collides(step_min, step_max)
+                {
                     self.pos.x += dx;
                     self.pos.y += 1.0;
                 } else {
@@ -262,9 +294,17 @@ impl Mob {
             let test_z = Vec3::new(self.pos.x, self.pos.y, self.pos.z + dz);
             let (min_z, max_z) = aabb_at(test_z);
             if world.box_collides(min_z, max_z) {
-                let (head_min, head_max) = aabb_at(Vec3::new(self.pos.x, self.pos.y + step_height, self.pos.z));
-                let (step_min, step_max) = aabb_at(Vec3::new(self.pos.x, self.pos.y + step_height, self.pos.z + dz));
-                if self.on_ground && !world.box_collides(head_min, head_max) && !world.box_collides(step_min, step_max) {
+                let (head_min, head_max) =
+                    aabb_at(Vec3::new(self.pos.x, self.pos.y + step_height, self.pos.z));
+                let (step_min, step_max) = aabb_at(Vec3::new(
+                    self.pos.x,
+                    self.pos.y + step_height,
+                    self.pos.z + dz,
+                ));
+                if self.on_ground
+                    && !world.box_collides(head_min, head_max)
+                    && !world.box_collides(step_min, step_max)
+                {
                     self.pos.z += dz;
                     self.pos.y += 1.0;
                 } else {
