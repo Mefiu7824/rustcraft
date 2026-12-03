@@ -18,8 +18,7 @@ impl RustCraftApp {
         let mouse_pos = input.mouse_pos;
         let left_down = input.mouse_left;
 
-        self.world.update_furnaces(dt);
-
+        let _ = dt;
         if self.is_close_container_pressed(input) {
             self.state = GameState::Playing;
             self.audio
@@ -127,7 +126,7 @@ impl RustCraftApp {
                     }
                 }
             }
-            if traded_server && self.has_server_session() {
+            if traded_server {
                 self.send_session_villager_trade(mob_id, selected_trade as u8);
             }
         }

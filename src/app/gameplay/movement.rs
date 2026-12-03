@@ -111,32 +111,20 @@ impl RustCraftApp {
         }
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::ToggleGamemode) {
-            if self.is_multiplayer || self.has_server_session() {
-                if self.permission_level >= 2 {
-                    let target_cmd = if self.player.gamemode == GameMode::Survival {
-                        "/gamemode creative"
-                    } else {
-                        "/gamemode survival"
-                    };
-                    self.send_session_chat(target_cmd);
+            if self.permission_level >= 2 {
+                let target_cmd = if self.player.gamemode == GameMode::Survival {
+                    "/gamemode creative"
                 } else {
-                    self.chat
-                        .add_error("You do not have permission to change game mode.");
-                }
-            } else {
-                self.player.gamemode = if self.player.gamemode == GameMode::Survival {
-                    GameMode::Creative
-                } else {
-                    if !self.allow_fly {
-                        self.fly_mode = false;
-                    }
-                    GameMode::Survival
+                    "/gamemode survival"
                 };
-                crate::log_info!("PLAYER", "Gamemode changed to {:?}", self.player.gamemode);
+                self.send_session_chat(target_cmd);
+            } else {
+                self.chat
+                    .add_error("You do not have permission to change game mode.");
             }
         }
 
-        if (self.is_multiplayer || self.has_server_session()) && self.fly_mode && !self.can_fly() {
+        if self.fly_mode && !self.can_fly() {
             self.fly_mode = false;
             self.fly_velocity = Vec3::zero();
         }
@@ -147,6 +135,7 @@ impl RustCraftApp {
                 &mut self.player.inventory.hotbar[sel],
                 &mut self.player.inventory.offhand,
             );
+            self.send_session_inventory_layout();
         }
 
         // F5 / D-Pad Up Camera Perspective cycling (First Person -> Third Person Back -> Third Person Front)
@@ -310,7 +299,6 @@ impl RustCraftApp {
                 BlockId::Water | BlockId::Kelp | BlockId::Seagrass
             );
             self.player.air = self.player.max_air;
-            self.drown_damage_timer = 0.0;
             self.check_seamless_portal_crossing();
             return;
         }
@@ -333,6 +321,8 @@ impl RustCraftApp {
         );
         let feet_block = self.world.get_block(feet_pos.floor_to_ivec());
         let eye_block = self.world.get_block(self.camera.position.floor_to_ivec());
+        self.player.head_underwater =
+            matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass);
         let in_water = matches!(feet_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass)
             || matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass);
         let in_lava = feet_block == BlockId::Lava || eye_block == BlockId::Lava;
@@ -479,7 +469,7 @@ impl RustCraftApp {
             self.audio
                 .play_sound(crate::audio::SoundId::PlayerLand, 0.85, 1.0);
         }
-        if self.on_ground && self.has_server_session() {
+        if self.on_ground {
             self.player.fall_distance = 0.0;
         } else if self.vertical_velocity < 0.0 && !self.fly_mode && !in_water && !in_lava {
             self.player.fall_distance += old_y - self.camera.position.y;
@@ -489,7 +479,7 @@ impl RustCraftApp {
 
         self.check_seamless_portal_crossing();
         self.update_ambient_and_biome(dt, is_sprinting, in_water);
-        self.update_player_vitals(dt, wish_dir, is_sprinting, feet_pos, eye_block, in_water, in_lava, out);
+        let _ = out;
     }
 
     fn check_seamless_portal_crossing(&mut self) {
@@ -558,30 +548,6 @@ impl RustCraftApp {
         }
         if self.damage_tilt_timer > 0.0 {
             self.damage_tilt_timer = (self.damage_tilt_timer - dt).max(0.0);
-        }
-
-        if self.camera.position.y < -32.0
-            && (!self.world.is_remote_world
-                || self.world.is_chunk_loaded_at(
-                    self.camera.position.x.floor() as i32,
-                    self.camera.position.z.floor() as i32,
-                ))
-        {
-            if self.take_player_damage(20.0, crate::features::player::DeathCause::Void) {
-                self.damage_tilt_timer = 0.4;
-                self.request_rumble(1.0, 1.0, 300);
-                crate::log_info!(
-                    "PLAYER",
-                    "Player took 20.0 void damage at y={:.1} (health: {:.1}/{:.1})",
-                    self.camera.position.y,
-                    self.player.health,
-                    self.player.max_health
-                );
-            }
-            if !self.player.is_dead() {
-                self.camera.position.y = 80.0;
-                self.vertical_velocity = 0.0;
-            }
         }
         if self.camera.position.y > 250.0 {
             self.camera.position.y = 250.0;

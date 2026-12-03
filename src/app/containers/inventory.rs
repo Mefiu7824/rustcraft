@@ -43,8 +43,7 @@ impl RustCraftApp {
         let left_down = input.mouse_left;
         let right_down = input.mouse_right;
 
-        self.world.update_furnaces(dt);
-
+        let _ = dt;
         let in_creative_catalog = self.player.gamemode == GameMode::Creative
             && self.player.creative_tab < crate::ui::CREATIVE_TABS.len() - 1;
 
@@ -116,9 +115,7 @@ impl RustCraftApp {
             if self.player.gamemode == GameMode::Creative {
                 self.player.inventory.held_item = None;
             }
-            if self.has_server_session() {
-                self.send_session_inventory_layout();
-            }
+            self.send_session_inventory_layout();
             self.creative_search_focused = false;
             self.crafting_table_open = false;
             self.recipe_book_open = false;
@@ -725,9 +722,7 @@ impl RustCraftApp {
             } else {
                 RecipeBook::consume_grid(&mut self.player.inventory.crafting_2x2);
             }
-            if self.has_server_session() {
-                self.send_session_craft_recipe(grid_size, &pattern, 1);
-            }
+            self.send_session_craft_recipe(grid_size, &pattern, 1);
             return;
         }
         let can_take = match self.player.inventory.held_item {
@@ -753,8 +748,6 @@ impl RustCraftApp {
         } else {
             RecipeBook::consume_grid(&mut self.player.inventory.crafting_2x2);
         }
-        if self.has_server_session() {
-            self.send_session_craft_recipe(grid_size, &pattern, 1);
-        }
+        self.send_session_craft_recipe(grid_size, &pattern, 1);
     }
 }

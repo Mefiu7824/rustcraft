@@ -1,10 +1,8 @@
-//! Right-click combat/tool/mob/food interactions: bow, shield, armor equip, fishing rod, villagers, animals, eating.
-//! Mutates player inventory, bow draw/blocking state, fishing bobber, arrows, mobs, and `GameState`.
-//! Delegates farming and world-block right-click/placement to `world_interact.rs`.
+//! Kliencka obsługa prawego kliku na przedmiotach i mobach: łuk, tarcza, zakładanie zbroi, wędka, osadnik, zwierzęta, jedzenie.
+//! Wszystkie mutacje stanu świata, dropów, trwałości i głodu potwierdza autorytatywny `ServerCore`.
 
 use crate::core::controls::Action;
 use crate::core::math::Vec3;
-use crate::gameplay::item::ItemEntity;
 use crate::gameplay::player::GameMode;
 use crate::world::block::{BlockId, Face};
 
@@ -33,12 +31,11 @@ impl RustCraftApp {
         let held_item = self.player.inventory.hotbar[self.player.selected_hotbar_slot as usize]
             .map(|s| s.block);
         let offhand_item = self.player.inventory.offhand.map(|s| s.block);
-        let has_shield = held_item.map_or(false, |b| b.is_shield())
-            || offhand_item.map_or(false, |b| b.is_shield());
+        let has_shield = held_item.is_some_and(|b| b.is_shield())
+            || offhand_item.is_some_and(|b| b.is_shield());
         let has_bow = held_item == Some(BlockId::Bow);
         let use_active = !self.chat.is_open && self.controls.is_active(Action::UsePlace);
 
-        // Bow drawing & release
         if has_bow {
             if use_active {
                 self.player.bow_draw_time += dt;
@@ -56,16 +53,7 @@ impl RustCraftApp {
                             self.camera.position + forward * 0.4 + Vec3::new(0.0, -0.08, 0.0);
                         let vel = forward * speed;
                         let dim = self.world.active_dimension.to_u8();
-                        if self.has_server_session() {
-                            self.send_session_shoot_arrow(dim, spawn_pos, vel, damage);
-                        } else {
-                            self.arrows.push(crate::gameplay::ArrowEntity::new(
-                                spawn_pos,
-                                vel,
-                                true,
-                                damage,
-                            ));
-                        }
+                        self.send_session_shoot_arrow(dim, spawn_pos, vel, damage);
                         self.audio.play_sound(
                             crate::audio::SoundId::BowShoot,
                             0.9,
@@ -97,7 +85,6 @@ impl RustCraftApp {
             self.player.bow_draw_time = 0.0;
         }
 
-        // Shield blocking
         if has_shield && !has_bow && use_active {
             self.player.is_blocking = true;
             self.horiz_velocity.x *= 0.55;
@@ -116,11 +103,11 @@ impl RustCraftApp {
 
         let mut handled = false;
 
-        // Quick auto-equip armor / shield from hotbar on right-click
         if let Some(item) = held_item {
             if item.is_armor() || item.is_shield() {
                 let curr_slot = self.player.selected_hotbar_slot as usize;
                 if self.player.inventory.try_auto_equip_hotbar(curr_slot) {
+                    self.send_session_inventory_layout();
                     self.audio
                         .play_sound(crate::audio::SoundId::ArmorEquip, 0.85, 1.0);
                     self.hand_animation = 0.5;
@@ -129,28 +116,19 @@ impl RustCraftApp {
             }
         }
 
-        // 0. Fishing Rod casting / reeling
         if !handled && held_item == Some(BlockId::FishingRod) {
             self.handle_fishing_rod_use();
             handled = true;
         }
-
-        // 1. Villager trading & animal interaction (shearing, dyeing, feeding/breeding)
         if !handled {
             handled = self.try_interact_mob(held_item, out);
         }
-
-        // 2. Farming tool and block interactions (Hoe, BoneMeal, Planting)
         if !handled {
             handled = self.try_farming_interaction(held_item);
         }
-
-        // 3. Food consumption
         if !handled {
             handled = self.try_eat_held_food(held_item);
         }
-
-        // 4. World block interaction & placement
         if !handled {
             self.try_world_block_use_or_place(is_crouching, selected_block_id, out);
         }
@@ -172,41 +150,12 @@ impl RustCraftApp {
                 }
             }
             if bobber.in_water && bobber.bite_timer <= 0.0 && bobber.bite_window > 0.0 {
-                let seed = (self.total_time * 1000.0) as u32;
-                let roll = seed % 100;
-                let caught_item = if roll < 55 {
-                    BlockId::RawCod
-                } else if roll < 80 {
-                    BlockId::RawSalmon
-                } else if roll < 92 {
-                    BlockId::TropicalFish
-                } else if roll < 97 {
-                    BlockId::Pufferfish
-                } else if roll % 2 == 0 {
-                    BlockId::GoldOunce
-                } else {
-                    BlockId::Bone
-                };
-
-                let pull_dir = (self.camera.position - bobber.pos).normalized();
-                let pull_vel = pull_dir * 9.0 + Vec3::new(0.0, 4.5, 0.0);
-                let spawn_pos = bobber.pos + Vec3::new(0.0, 0.2, 0.0);
                 let dim = self.world.active_dimension.to_u8();
-                if self.has_server_session() {
-                    self.send_session_fishing_action(1, dim, bobber.pos);
-                } else {
-                    self.items.push(ItemEntity::new(
-                        spawn_pos,
-                        pull_vel,
-                        caught_item,
-                        1,
-                    ));
-                }
+                self.send_session_fishing_action(1, dim, bobber.pos);
                 self.audio
                     .play_sound(crate::audio::SoundId::FishCatch, 1.0, 1.0);
                 self.particles
                     .spawn_block_break(bobber.pos, [0.2, 0.5, 0.9]);
-                crate::log_info!("GAMEPLAY", "Caught fish {:?} via fishing rod!", caught_item);
             }
         } else {
             let eye_pos = self.camera.position;
@@ -226,13 +175,11 @@ impl RustCraftApp {
             self.audio
                 .play_sound(crate::audio::SoundId::FishingCast, 0.9, 1.0);
             self.hand_animation = 1.0;
-            if self.has_server_session() {
-                self.send_session_fishing_action(
-                    0,
-                    self.world.active_dimension.to_u8(),
-                    spawn_pos,
-                );
-            }
+            self.send_session_fishing_action(
+                0,
+                self.world.active_dimension.to_u8(),
+                spawn_pos,
+            );
         }
     }
 
@@ -270,19 +217,7 @@ impl RustCraftApp {
             && !mob.is_baby
         {
             mob.is_sheared = true;
-            let wool_block = BlockId::wool_block_from_color(mob.wool_color);
-            let wool_count = 1 + (mob.id % 3) as u8;
             let center = mob.center_pos();
-            let rx = ((mob.id as f32 * 11.0).sin()) * 1.2;
-            let rz = ((mob.id as f32 * 19.0).cos()) * 1.2;
-            if !self.has_server_session() {
-                self.items.push(ItemEntity::new(
-                    center,
-                    Vec3::new(rx, 3.2, rz),
-                    wool_block,
-                    wool_count,
-                ));
-            }
             self.audio
                 .play_sound(crate::audio::SoundId::SheepShear, 0.9, 1.0);
             self.particles.spawn_growth(center);
@@ -297,9 +232,7 @@ impl RustCraftApp {
                     }
                 }
             }
-            if self.has_server_session() {
-                self.send_session_interact_mob(mob_id);
-            }
+            self.send_session_interact_mob(mob_id);
             return true;
         }
 
@@ -314,9 +247,7 @@ impl RustCraftApp {
                 self.particles.spawn_growth(sound_pos);
                 self.consume_selected_hotbar_one();
                 self.hand_animation = 1.0;
-                if self.has_server_session() {
-                    self.send_session_interact_mob(mob_id);
-                }
+                self.send_session_interact_mob(mob_id);
                 return true;
             }
         } else if mob.kind.is_tempting_item(item) {
@@ -328,9 +259,7 @@ impl RustCraftApp {
                     .play_sound(crate::audio::SoundId::PlayerEat, 0.7, 1.3);
                 self.consume_selected_hotbar_one();
                 self.hand_animation = 1.0;
-                if self.has_server_session() {
-                    self.send_session_interact_mob(mob_id);
-                }
+                self.send_session_interact_mob(mob_id);
                 return true;
             } else if mob.breed_cooldown <= 0.0 && mob.in_love <= 0.0 {
                 mob.in_love = 30.0;
@@ -339,9 +268,7 @@ impl RustCraftApp {
                     .play_sound(crate::audio::SoundId::PlayerEat, 0.8, 1.2);
                 self.consume_selected_hotbar_one();
                 self.hand_animation = 1.0;
-                if self.has_server_session() {
-                    self.send_session_interact_mob(mob_id);
-                }
+                self.send_session_interact_mob(mob_id);
                 return true;
             }
         }
@@ -370,21 +297,9 @@ impl RustCraftApp {
             self.audio
                 .play_sound(crate::audio::SoundId::PlayerHurt, 0.8, 1.0);
             self.damage_tilt_timer = 0.25;
-            crate::log_info!("PLAYER", "Player pricked/poisoned by eating Pufferfish!");
         }
-        crate::log_info!(
-            "PLAYER",
-            "Player consumed {:?} (health: {:.1}/{:.1}, hunger: {:.1}/{:.1})",
-            food_id,
-            self.player.health,
-            self.player.max_health,
-            self.player.hunger,
-            self.player.max_hunger
-        );
         self.consume_selected_hotbar_one();
-        if self.has_server_session() {
-            self.send_session_consume_held_item();
-        }
+        self.send_session_consume_held_item();
         true
     }
 }

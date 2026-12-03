@@ -99,7 +99,6 @@ impl RustCraftApp {
                     .close_hit_test(mx as i32, my as i32)
             });
 
-        self.world.update_furnaces(dt);
         self.world.update_chest_animations(dt, Some(pos));
         self.cycle_hotbar_scroll(input);
 
@@ -236,9 +235,6 @@ impl RustCraftApp {
                     .close_hit_test(mx as i32, my as i32)
             });
 
-        if !self.has_server_session() {
-            self.world.update_furnaces(dt);
-        }
         self.world.update_chest_animations(dt, None);
         self.cycle_hotbar_scroll(input);
 
@@ -460,24 +456,15 @@ impl RustCraftApp {
                 }
                 if left.count > 0 {
                     let forward = self.camera.forward().normalized();
-                    if self.has_server_session() {
-                        let dim = self.world.active_dimension.to_u8();
-                        self.send_session_drop_item(
-                            dim,
-                            self.camera.position,
-                            forward * 4.0,
-                            left.block.to_u8(),
-                            left.count,
-                        );
-                        dropped = true;
-                    } else {
-                        self.items.push(crate::gameplay::item::ItemEntity::new(
-                            self.camera.position,
-                            forward * 4.0,
-                            left.block,
-                            left.count,
-                        ));
-                    }
+                    let dim = self.world.active_dimension.to_u8();
+                    self.send_session_drop_item(
+                        dim,
+                        self.camera.position,
+                        forward * 4.0,
+                        left.block.to_u8(),
+                        left.count,
+                    );
+                    dropped = true;
                 }
             }
         }
@@ -492,9 +479,6 @@ impl RustCraftApp {
     }
 
     fn send_container_sync_if_mp(&mut self, kind: u8, pos: IVec3) {
-        if !self.has_server_session() {
-            return;
-        }
         let dim = self.world.active_dimension.to_u8();
         let to_net = |stack: Option<ItemStack>| {
             stack.map(|s| crate::net::protocol::PlayerItemStack {

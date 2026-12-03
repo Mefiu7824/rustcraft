@@ -94,10 +94,10 @@ impl RustCraftApp {
                                     && command_parts
                                         .get(1)
                                         .is_some_and(|a| a.eq_ignore_ascii_case("chat")));
-                            if self.has_server_session() && !is_local_visual {
+                            if !is_local_visual {
                                 self.send_session_chat(&text);
                             } else {
-                                crate::log_info!("COMMAND", "Executing: {}", text);
+                                crate::log_info!("COMMAND", "Executing client command: {}", text);
                                 let mut chunks_reloaded = false;
                                 let mut ctx = crate::gameplay::chat::CommandContext {
                                     player: &mut self.player,
@@ -112,9 +112,6 @@ impl RustCraftApp {
                                     reload_chunks_requested: &mut chunks_reloaded,
                                 };
                                 self.chat.execute_command(&text, &mut ctx);
-                                if cmd_lower == "/fly" {
-                                    self.allow_fly = self.fly_mode;
-                                }
                                 if chunks_reloaded {
                                     self.renderer.clear_mesh_cache();
                                     crate::log_info!(
@@ -125,11 +122,7 @@ impl RustCraftApp {
                             }
                         } else {
                             crate::log_info!("CHAT", "<{}> {}", self.settings.nickname, text);
-                            if self.has_server_session() {
-                                self.send_session_chat(&text);
-                            } else {
-                                self.chat.add_player_chat(&self.settings.nickname, &text);
-                            }
+                            self.send_session_chat(&text);
                         }
                     }
                 }

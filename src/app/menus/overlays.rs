@@ -300,14 +300,12 @@ impl RustCraftApp {
                     self.player.head_underwater = false;
                     self.player.fire_timer = 0.0;
                     self.player.fire_damage_timer = 0.0;
-                    self.drown_damage_timer = 0.0;
                     if self.world.active_dimension != DimensionId::Overworld {
                         self.world.swap_active_dimension();
                         self.renderer.swap_dimension_caches();
                     }
-                    let has_session = self.has_server_session();
                     let spawn_pos = if let Some(sp) = self.player.spawn_point {
-                        if !has_session || self.world.get_block(sp) == BlockId::Bed {
+                        if self.world.get_block(sp) == BlockId::Bed {
                             Vec3::new(
                                 sp.x as f32 + 0.5,
                                 sp.y as f32 + 1.0 + STANDING_EYE_OFFSET,
@@ -316,10 +314,8 @@ impl RustCraftApp {
                         } else {
                             self.server_spawn_pos
                         }
-                    } else if has_session {
-                        self.server_spawn_pos
                     } else {
-                        self.world.player_position
+                        self.server_spawn_pos
                     };
                     self.send_session_player_respawn();
                     self.camera.position = spawn_pos;
