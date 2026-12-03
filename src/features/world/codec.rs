@@ -55,10 +55,28 @@ impl World {
             }
         };
 
-        bytes.extend_from_slice(&(self.fluid_levels.len() as u32).to_le_bytes());
-        for (pos, &level) in &self.fluid_levels {
+        let mut active_fluids = Vec::new();
+        for chunk in self.chunks.values() {
+            if let Some(fm) = &chunk.fluid_meta {
+                for lx in 0..CHUNK_SIZE_X {
+                    for y in 0..CHUNK_SIZE_Y {
+                        for lz in 0..CHUNK_SIZE_Z {
+                            let m = fm[Chunk::index(lx, y, lz)];
+                            if m != 0 {
+                                active_fluids.push((
+                                    IVec3::new(chunk.cx * CHUNK_SIZE_X + lx, y, chunk.cz * CHUNK_SIZE_Z + lz),
+                                    Chunk::unpack_fluid_meta(m).0,
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        bytes.extend_from_slice(&(active_fluids.len() as u32).to_le_bytes());
+        for (pos, level) in &active_fluids {
             push_pos(&mut bytes, pos);
-            bytes.push(level);
+            bytes.push(*level);
         }
 
         bytes.extend_from_slice(&(self.chests.len() as u32).to_le_bytes());
@@ -112,10 +130,28 @@ impl World {
             bytes.extend_from_slice(&chunk.blocks);
         }
 
-        bytes.extend_from_slice(&(self.other_dim.fluid_levels.len() as u32).to_le_bytes());
-        for (pos, &level) in &self.other_dim.fluid_levels {
+        let mut other_fluids = Vec::new();
+        for chunk in self.other_dim.chunks.values() {
+            if let Some(fm) = &chunk.fluid_meta {
+                for lx in 0..CHUNK_SIZE_X {
+                    for y in 0..CHUNK_SIZE_Y {
+                        for lz in 0..CHUNK_SIZE_Z {
+                            let m = fm[Chunk::index(lx, y, lz)];
+                            if m != 0 {
+                                other_fluids.push((
+                                    IVec3::new(chunk.cx * CHUNK_SIZE_X + lx, y, chunk.cz * CHUNK_SIZE_Z + lz),
+                                    Chunk::unpack_fluid_meta(m).0,
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        bytes.extend_from_slice(&(other_fluids.len() as u32).to_le_bytes());
+        for (pos, level) in &other_fluids {
             push_pos(&mut bytes, pos);
-            bytes.push(level);
+            bytes.push(*level);
         }
 
         bytes.extend_from_slice(&(self.other_dim.chests.len() as u32).to_le_bytes());
@@ -253,7 +289,7 @@ impl World {
             for _ in 0..fluid_count {
                 let pos = IVec3::new(read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_i32(&mut cursor)?);
                 let level = read_bytes(&bytes, &mut cursor, 1)?[0].clamp(1, 8);
-                world.fluid_levels.insert(pos, level);
+                world.set_fluid_level(pos, level);
             }
         }
 
@@ -370,7 +406,12 @@ impl World {
             for _ in 0..other_fluid_count {
                 let pos = IVec3::new(read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_i32(&mut cursor)?);
                 let level = read_bytes(&bytes, &mut cursor, 1)?[0].clamp(1, 8);
-                world.other_dim.fluid_levels.insert(pos, level);
+                if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
+                    let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
+                    if let Some(chunk) = world.other_dim.chunks.get_mut(&(cx, cz)) {
+                        chunk.set_fluid_meta(lx, pos.y, lz, Chunk::pack_fluid_meta(level, false));
+                    }
+                }
             }
 
             let other_chest_count = read_u32(&mut cursor)? as usize;

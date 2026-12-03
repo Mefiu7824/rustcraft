@@ -31,7 +31,6 @@ impl World {
             pending_network_changes: HashMap::new(),
             seed: 0,
             player_position: Vec3::new(8.5, 65.0, 8.5),
-            fluid_levels: HashMap::new(),
             active_sand: HashSet::new(),
             chests: HashMap::new(),
             chest_positions: HashSet::new(),
@@ -142,7 +141,6 @@ impl World {
             pending_network_changes: HashMap::new(),
             seed,
             player_position: spawn_pos,
-            fluid_levels: HashMap::new(),
             active_sand: HashSet::new(),
             chests: HashMap::new(),
             chest_positions: HashSet::new(),
@@ -221,7 +219,6 @@ impl World {
             &self.chunks,
             &self.torches,
             &self.ruststone_lights,
-            &self.fluid_levels,
             self.seed,
             self.generator_type,
         )
@@ -234,7 +231,6 @@ impl World {
             &self.other_dim.chunks,
             &self.other_dim.torches,
             &self.other_dim.ruststone_lights,
-            &self.other_dim.fluid_levels,
             self.seed,
             self.generator_type,
         )
@@ -247,7 +243,6 @@ impl World {
         chunks: &HashMap<(i32, i32), Chunk>,
         torches: &HashSet<crate::core::math::IVec3>,
         ruststone_lights: &HashMap<crate::core::math::IVec3, (f32, f32)>,
-        fluid_levels: &HashMap<crate::core::math::IVec3, u8>,
         seed: u32,
         generator_type: WorldGeneratorType,
     ) -> Option<ChunkMeshJob> {
@@ -277,15 +272,6 @@ impl World {
                 .get(&(cx + dx, cz + dz))
                 .and_then(|c| c.fluid_meta.as_ref().map(Arc::clone))
         };
-        let fluid_map: HashMap<_, _> = if fluid_levels.is_empty() {
-            HashMap::new()
-        } else {
-            fluid_levels
-                .iter()
-                .filter(|(pos, _)| (pos.x - center_x).abs() <= 10 && (pos.z - center_z).abs() <= 10)
-                .map(|(&pos, &lvl)| (pos, lvl))
-                .collect()
-        };
 
         Some(ChunkMeshJob {
             key,
@@ -308,7 +294,6 @@ impl World {
             generator_type,
             dimension,
             lights,
-            fluid_map,
         })
     }
 

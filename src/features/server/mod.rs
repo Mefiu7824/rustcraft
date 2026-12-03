@@ -37,6 +37,7 @@ mod portal_tests;
 mod portals;
 mod replication;
 mod sim_blocks;
+mod sim_fluids;
 mod sim_interact;
 mod simulation;
 mod world_store;

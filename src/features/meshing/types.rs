@@ -1,7 +1,6 @@
 //! Pure CPU mesh geometry data types (`Vertex`, `Triangle`, `LightSource`, `ChunkMeshJob`).
 //! Thread-safe snapshot structures decoupled from GPU buffers and OS threading.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::core::math::{IVec3, Vec3};
@@ -78,7 +77,6 @@ pub struct ChunkMeshJob {
     pub generator_type: WorldGeneratorType,
     pub dimension: DimensionId,
     pub lights: Vec<LightSource>,
-    pub fluid_map: std::collections::HashMap<IVec3, u8>,
 }
 
 impl ChunkMeshJob {
@@ -132,7 +130,6 @@ impl ChunkMeshJob {
             generator_type: world.generator_type,
             dimension: world.active_dimension,
             lights,
-            fluid_map: HashMap::new(),
         }
     }
 }

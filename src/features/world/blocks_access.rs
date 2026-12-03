@@ -164,13 +164,10 @@ impl World {
         if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
             let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
             if let Some(chunk) = self.chunks.get(&(cx, cz)) {
-                let meta = chunk.get_fluid_meta(lx, pos.y, lz);
-                if meta != 0 {
-                    return Chunk::unpack_fluid_meta(meta).0;
-                }
+                return chunk.fluid_level_at(lx, pos.y, lz);
             }
         }
-        self.fluid_levels.get(&pos).copied().unwrap_or(8)
+        8
     }
 
     pub fn is_falling_fluid(&self, pos: IVec3) -> bool {
@@ -184,12 +181,10 @@ impl World {
     }
 
     pub(super) fn set_fluid_level(&mut self, pos: IVec3, level: u8) {
-        let clamped = level.clamp(1, 8);
-        self.fluid_levels.insert(pos, clamped);
         if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
             let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
             if let Some(chunk) = self.chunks.get_mut(&(cx, cz)) {
-                chunk.set_fluid_meta(lx, pos.y, lz, Chunk::pack_fluid_meta(clamped, false));
+                chunk.set_fluid_meta(lx, pos.y, lz, Chunk::pack_fluid_meta(level, false));
             }
         }
     }
@@ -224,7 +219,7 @@ impl World {
                 self.invalidate_portals_touching(pos);
             }
 
-            if matches!(block, BlockId::Water | BlockId::Lava) { self.set_fluid_level(pos, 8); } else { self.fluid_levels.remove(&pos); }
+            if matches!(block, BlockId::Water | BlockId::Lava) { self.set_fluid_level(pos, 8); }
             if block == BlockId::Sand { self.active_sand.insert(pos); } else { self.active_sand.remove(&pos); }
             if block == BlockId::Torch { self.torches.insert(pos); } else { self.torches.remove(&pos); }
             if let Some(params) = ruststone_light_params(block) { self.ruststone_lights.insert(pos, params); } else { self.ruststone_lights.remove(&pos); }
@@ -294,8 +289,6 @@ impl World {
             if let Some(chunk) = self.chunks.get_mut(&(cx, cz)) {
                 if chunk.get_fluid_meta(lx, pos.y, lz) != meta {
                     chunk.set_fluid_meta(lx, pos.y, lz, meta);
-                    self.fluid_levels
-                        .insert(pos, Chunk::unpack_fluid_meta(meta).0);
                 }
             }
             return;
@@ -305,8 +298,6 @@ impl World {
             if let Some(chunk) = self.chunks.get_mut(&(cx, cz)) {
                 chunk.set_fluid_meta(lx, pos.y, lz, meta);
             }
-            self.fluid_levels
-                .insert(pos, Chunk::unpack_fluid_meta(meta).0);
         }
     }
 

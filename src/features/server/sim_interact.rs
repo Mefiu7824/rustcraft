@@ -13,6 +13,7 @@ use super::inventory_auth::{
 };
 use super::portals::broadcast_dim_block_change;
 use super::sim_blocks::update_ruststone_network;
+use super::sim_fluids::schedule_fluid_and_neighbors;
 use super::simulation::prime_tnt;
 
 pub(super) fn chest_to_snapshot(pos: IVec3, chest: &ChestData) -> ChestSnapshot {
@@ -51,10 +52,9 @@ pub(super) fn on_block_changed(
         core.sim.active_sand.remove(&(dim, pos));
     }
     if matches!(new_block, BlockId::Water | BlockId::Lava) {
-        core.sim.fluid_levels.insert((dim, pos), 8);
-    } else {
-        core.sim.fluid_levels.remove(&(dim, pos));
+        core.world.set_fluid_meta(dim, pos, 0);
     }
+    schedule_fluid_and_neighbors(core, dim, pos);
     if prev_block == BlockId::Chest && new_block != BlockId::Chest {
         if let Some(chest) = core.sim.chests.remove(&(dim, pos)) {
             let center = Vec3::new(pos.x as f32 + 0.5, pos.y as f32 + 0.5, pos.z as f32 + 0.5);

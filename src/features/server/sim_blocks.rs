@@ -5,10 +5,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{ServerPacket, WORLD_EVENT_DOOR_TOGGLE};
-use crate::features::world::{DimensionId, CARDINAL_OFFSETS, CHUNK_SIZE_Y};
+use crate::features::world::{DimensionId, CARDINAL_OFFSETS};
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::portals::broadcast_dim_block_change;
+use super::sim_fluids::schedule_fluid_and_neighbors;
 use super::simulation::prime_tnt;
 
 pub(super) fn update_ruststone_network(
@@ -168,9 +169,11 @@ pub(super) fn tick_materials_and_farming(core: &mut ServerCore) {
             {
                 if core.world.set_block(dim, from, BlockId::Air) {
                     broadcast_dim_block_change(core, dim, from, BlockId::Air);
+                    schedule_fluid_and_neighbors(core, dim, from);
                 }
                 if core.world.set_block(dim, below, BlockId::Sand) {
                     broadcast_dim_block_change(core, dim, below, BlockId::Sand);
+                    schedule_fluid_and_neighbors(core, dim, below);
                 }
                 core.sim.active_sand.remove(&(dim, from));
                 core.sim.active_sand.insert((dim, below));
@@ -191,12 +194,10 @@ pub(super) fn tick_materials_and_farming(core: &mut ServerCore) {
             )
         })
         .collect();
-    let sim_lava = core.sim.sim_tick % 3 == 0;
     for (dim, center) in centers {
-        if core.sim.sim_tick % 20 == 0 {
+        if core.sim.sim_tick % 5 == 0 {
             tick_leaf_decay(core, dim, center);
         }
-        tick_fluids_around(core, dim, center, sim_lava);
     }
 }
 
@@ -260,110 +261,6 @@ fn tick_leaf_decay(core: &mut ServerCore, dim: DimensionId, center: IVec3) {
             && core.world.set_block(dim, pos, BlockId::Air)
         {
             broadcast_dim_block_change(core, dim, pos, BlockId::Air);
-        }
-    }
-}
-
-fn tick_fluids_around(core: &mut ServerCore, dim: DimensionId, center: IVec3, sim_lava: bool) {
-    let (min_y, max_y) = ((center.y - 10).max(1), (center.y + 8).min(CHUNK_SIZE_Y - 1));
-    let mut spawns = Vec::new();
-    let mut solidifies = Vec::new();
-    let mut despawns = Vec::new();
-    let mut tnts = Vec::new();
-    for y in (min_y..=max_y).rev() {
-        for z in (center.z - 8)..=(center.z + 8) {
-            for x in (center.x - 8)..=(center.x + 8) {
-                let pos = IVec3::new(x, y, z);
-                let block = core.world.get_block(dim, pos);
-                if block == BlockId::Tnt
-                    && CARDINAL_OFFSETS
-                        .iter()
-                        .any(|&o| core.world.get_block(dim, pos + o) == BlockId::Lava)
-                {
-                    tnts.push(pos);
-                    continue;
-                }
-                if !matches!(block, BlockId::Water | BlockId::Lava)
-                    || (block == BlockId::Lava && !sim_lava)
-                {
-                    continue;
-                }
-                let level = core.sim.fluid_levels.get(&(dim, pos)).copied().unwrap_or(8);
-                let below = IVec3::new(x, y - 1, z);
-                let below_blk = core.world.get_block(dim, below);
-                if below.y >= 0 && below_blk == BlockId::Air {
-                    spawns.push((below, block, level));
-                } else if block == BlockId::Water && below_blk == BlockId::Lava {
-                    solidifies.push((below, BlockId::Stone));
-                } else {
-                    let step = if block == BlockId::Lava { 4 } else { 2 };
-                    if level > step {
-                        for off in [
-                            IVec3::new(1, 0, 0),
-                            IVec3::new(-1, 0, 0),
-                            IVec3::new(0, 0, 1),
-                            IVec3::new(0, 0, -1),
-                        ] {
-                            let np = pos + off;
-                            let nb = core.world.get_block(dim, np);
-                            if nb == BlockId::Air {
-                                spawns.push((np, block, level - step));
-                            } else if block == BlockId::Water && nb == BlockId::Lava {
-                                solidifies.push((np, BlockId::Stone));
-                            }
-                        }
-                    }
-                    if level < 8 {
-                        let has_higher_or_source_neighbor = [
-                            IVec3::new(1, 0, 0),
-                            IVec3::new(-1, 0, 0),
-                            IVec3::new(0, 0, 1),
-                            IVec3::new(0, 0, -1),
-                            IVec3::new(0, 1, 0),
-                        ]
-                        .iter()
-                        .any(|&off| {
-                            let neighbor = pos + off;
-                            core.world.get_block(dim, neighbor) == block
-                                && core
-                                    .sim
-                                    .fluid_levels
-                                    .get(&(dim, neighbor))
-                                    .copied()
-                                    .unwrap_or(8)
-                                    > level
-                        });
-                        if !has_higher_or_source_neighbor {
-                            despawns.push(pos);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    for tpos in tnts {
-        prime_tnt(core, dim, tpos);
-    }
-    for (pos, blk) in solidifies {
-        if core.world.set_block(dim, pos, blk) {
-            broadcast_dim_block_change(core, dim, pos, blk);
-        }
-    }
-    for (pos, blk, lvl) in spawns {
-        if core.world.get_block(dim, pos) == BlockId::Air && core.world.set_block(dim, pos, blk) {
-            core.sim.fluid_levels.insert((dim, pos), lvl.clamp(1, 8));
-            broadcast_dim_block_change(core, dim, pos, blk);
-        }
-    }
-    for pos in despawns {
-        if matches!(
-            core.world.get_block(dim, pos),
-            BlockId::Water | BlockId::Lava
-        ) {
-            if core.world.set_block(dim, pos, BlockId::Air) {
-                core.sim.fluid_levels.remove(&(dim, pos));
-                broadcast_dim_block_change(core, dim, pos, BlockId::Air);
-            }
         }
     }
 }

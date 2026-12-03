@@ -167,15 +167,16 @@ fn server_tick_decays_unsupported_leaves_and_broadcasts_change() {
 fn server_tick_spreads_levelled_water() {
     let mut core = test_core();
     core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
-    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.add_player(1, "Alice".to_string(), Some(1), false, (8.5, 50.0, 8.5), 0);
     core.world
-        .set_block(DimensionId::Overworld, IVec3::new(8, 51, 8), BlockId::Water);
-    core.sim
-        .fluid_levels
-        .insert((DimensionId::Overworld, IVec3::new(8, 51, 8)), 8);
+        .set_block(DimensionId::Overworld, IVec3::new(8, 50, 8), BlockId::Stone);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(9, 50, 8), BlockId::Stone);
+    core.handle_block_change(1, 0, 8, 51, 8, BlockId::Water.to_u8())
+        .unwrap();
 
-    for _ in 0..20 {
-        core.tick(0.25);
+    for _ in 0..10 {
+        core.tick(0.05);
     }
 
     let side = IVec3::new(9, 51, 8);
@@ -184,7 +185,10 @@ fn server_tick_spreads_levelled_water() {
         BlockId::Water
     );
     assert_eq!(
-        core.sim.fluid_levels.get(&(DimensionId::Overworld, side)),
-        Some(&6)
+        crate::features::world::Chunk::unpack_fluid_meta(
+            core.world.get_fluid_meta(DimensionId::Overworld, side)
+        )
+        .0,
+        7
     );
 }

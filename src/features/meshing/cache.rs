@@ -37,7 +37,6 @@ pub struct ChunkNeighborCache<'a> {
     pub leaf_heightmap: [u8; 18 * 18],
     pub max_non_air_y: u8,
     pub lights: Vec<LightSource>,
-    pub fluid_map: Option<&'a std::collections::HashMap<IVec3, u8>>,
     block_light_cache: RefCell<Vec<f32>>,
 }
 
@@ -116,7 +115,6 @@ impl<'a> ChunkNeighborCache<'a> {
             leaf_heightmap: [0u8; 18 * 18],
             max_non_air_y: 0,
             lights,
-            fluid_map: None,
             block_light_cache: RefCell::new(block_light_cache),
         };
 
@@ -159,7 +157,6 @@ impl<'a> ChunkNeighborCache<'a> {
             leaf_heightmap: [0u8; 18 * 18],
             max_non_air_y: 0,
             lights: job.lights.clone(),
-            fluid_map: Some(&job.fluid_map),
             block_light_cache: RefCell::new(block_light_cache),
         };
 
@@ -233,10 +230,7 @@ impl<'a> ChunkNeighborCache<'a> {
     #[inline(always)]
     pub fn fluid_level(&self, pos: IVec3) -> u8 {
         let meta = self.fluid_meta_at(pos.x - self.base_x, pos.y, pos.z - self.base_z);
-        if meta != 0 {
-            return Chunk::unpack_fluid_meta(meta).0;
-        }
-        self.fluid_map.and_then(|fm| fm.get(&pos).copied()).unwrap_or(8)
+        Chunk::unpack_fluid_meta(meta).0
     }
 
     #[inline(always)]

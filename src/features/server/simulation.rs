@@ -1,6 +1,6 @@
 //! Autorytatywna symulacja świata w `ServerCore`: czas, pogoda, płyny, piasek, farming, TNT, piece i ruststone.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
@@ -15,6 +15,7 @@ use crate::features::world::{
 use super::core::{ServerCore, ServerOutgoing};
 use super::portals::broadcast_dim_block_change;
 use super::sim_blocks::{tick_materials_and_farming, update_ruststone_network};
+use super::sim_fluids::{schedule_fluid_and_neighbors, tick_scheduled_fluids};
 
 pub struct ServerSimulation {
     pub weather: WeatherState,
@@ -23,7 +24,8 @@ pub struct ServerSimulation {
     pub furnaces: HashMap<(DimensionId, IVec3), FurnaceData>,
     pub container_revs: HashMap<(DimensionId, IVec3), u32>,
     pub button_timers: HashMap<(DimensionId, IVec3), f32>,
-    pub fluid_levels: HashMap<(DimensionId, IVec3), u8>,
+    pub fluid_queue: VecDeque<(u64, DimensionId, IVec3)>,
+    pub fluid_queued: HashSet<(u64, DimensionId, IVec3)>,
     pub active_sand: HashSet<(DimensionId, IVec3)>,
     material_timer: f32,
     time_sync_timer: f32,
@@ -48,7 +50,8 @@ impl ServerSimulation {
             furnaces: HashMap::new(),
             container_revs: HashMap::new(),
             button_timers: HashMap::new(),
-            fluid_levels: HashMap::new(),
+            fluid_queue: VecDeque::new(),
+            fluid_queued: HashSet::new(),
             active_sand: HashSet::new(),
             material_timer: 0.0,
             time_sync_timer: 0.0,
@@ -122,15 +125,16 @@ pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
         core.replication.mark_world(super::replication::WorldDirty::TIME);
     }
 
+    core.sim.sim_tick = core.sim.sim_tick.wrapping_add(1);
     tick_weather(core, dt);
     tick_primed_tnts(core, dt);
     tick_furnaces(core, dt);
     tick_buttons(core, dt);
+    tick_scheduled_fluids(core);
 
     core.sim.material_timer += dt;
     if core.sim.material_timer >= 0.25 {
         core.sim.material_timer = 0.0;
-        core.sim.sim_tick = core.sim.sim_tick.wrapping_add(1);
         tick_materials_and_farming(core);
     }
 }
@@ -244,6 +248,7 @@ pub(super) fn explode(core: &mut ServerCore, dim: DimensionId, center: IVec3, ra
                             tnts_to_prime.push(target_pos);
                         } else if core.world.set_block(dim, target_pos, BlockId::Air) {
                             broadcast_dim_block_change(core, dim, target_pos, BlockId::Air);
+                            schedule_fluid_and_neighbors(core, dim, target_pos);
                         }
                     }
                 }
