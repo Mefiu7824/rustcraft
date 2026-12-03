@@ -252,7 +252,12 @@ pub(super) fn handle_attack_mob(
         return Err("Target mob is blocked");
     }
 
-    let kb = delta.normalized() + Vec3::new(0.0, 0.25, 0.0);
+    let horiz = Vec3::new(delta.x, 0.0, delta.z);
+    let kb = if horiz.length_sq() > 1e-6 {
+        horiz.normalized()
+    } else {
+        Vec3::new(0.0, 0.0, 1.0)
+    };
     let mgr = core.entities.mob_manager_mut(dim);
     let Some(mob_idx) = mgr.mobs.iter().position(|m| m.id == mob_id && !m.is_dead) else {
         return Err("Target mob not found");

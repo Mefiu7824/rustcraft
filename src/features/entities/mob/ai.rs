@@ -338,7 +338,10 @@ impl Mob {
             0.0
         };
 
-        if self.on_ground {
+        if self.hurt_timer > 0.15 {
+            self.velocity.x *= (1.0 - 3.0 * dt).max(0.0);
+            self.velocity.z *= (1.0 - 3.0 * dt).max(0.0);
+        } else if self.on_ground {
             let forward = Vec3::new(self.yaw.sin(), 0.0, self.yaw.cos());
             let accel = if self.ai_state_is_moving || pursuing_player { 12.0 } else { 16.0 };
             self.velocity.x += (forward.x * move_speed - self.velocity.x) * (accel * dt).min(1.0);

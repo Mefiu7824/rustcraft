@@ -15,7 +15,7 @@ use super::kind::MobKind;
 use super::state::Mob;
 use super::MobWorldView;
 
-const NETWORK_MOB_INTERPOLATION_SECONDS: f32 = 0.1;
+const NETWORK_MOB_INTERPOLATION_SECONDS: f32 = 0.05;
 
 #[derive(Clone, Copy, Debug)]
 pub struct MobPlayerContext {

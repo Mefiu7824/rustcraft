@@ -102,11 +102,12 @@ pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
         core.entities.sync_accum = 0.0;
     }
 
-    if periodic || core.entities.mobs_dirty {
+    let has_active_mobs =
+        !core.entities.overworld_mobs.mobs.is_empty() || !core.entities.rether_mobs.mobs.is_empty();
+    if has_active_mobs || core.entities.mobs_dirty || periodic {
         core.entities.mobs_dirty = false;
         let mobs = core.entities.mob_snapshot_entries();
         if !mobs.is_empty() || periodic {
-            core.entities.sync_accum = 0.0;
             core.emit(ServerOutgoing::Broadcast(ServerPacket::MobSnapshot { mobs }));
         }
     }

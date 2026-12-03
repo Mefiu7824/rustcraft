@@ -69,9 +69,9 @@ fn network_mob_positions_interpolate_during_authoritative_sessions() {
     }];
 
     manager.apply_network_snapshot(&snapshot).unwrap();
-    manager.tick_network_interpolation(0.05);
+    manager.tick_network_interpolation(0.025);
     assert!((manager.mobs[0].pos.x - 5.0).abs() < 0.001);
-    manager.tick_network_interpolation(0.05);
+    manager.tick_network_interpolation(0.025);
     assert!((manager.mobs[0].pos.x - 10.0).abs() < 0.001);
     assert!(manager.mobs[0].network_target_pos.is_none());
 }
@@ -503,7 +503,7 @@ fn network_mob_interpolates_yaw_walk_phase_and_advances_hurt_and_death_timers() 
     manager.apply_network_snapshot(&damaged).unwrap();
     assert!(manager.mobs[0].hurt_timer > 0.3);
 
-    manager.tick_network_interpolation(0.05);
+    manager.tick_network_interpolation(0.025);
     assert!((manager.mobs[0].walk_phase - 2.0).abs() < 0.01);
     assert!(manager.mobs[0].yaw > 3.0 && manager.mobs[0].yaw < 3.2);
     assert!(manager.mobs[0].hurt_timer < 0.4);
@@ -517,4 +517,46 @@ fn network_mob_interpolates_yaw_walk_phase_and_advances_hurt_and_death_timers() 
     manager.apply_network_snapshot(&died).unwrap();
     manager.tick_network_interpolation(0.25);
     assert!((manager.mobs[0].death_timer - 0.25).abs() < 0.001);
+}
+
+#[test]
+fn mob_knockback_launches_backward_and_upward_even_when_charging() {
+    let mut world = World::new_with_seed(42);
+    world.chunks.clear();
+    let chunk = Chunk::new(0, 0, vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false);
+    world.chunks.insert((0, 0), chunk);
+    for x in 0..16 {
+        for z in 0..16 {
+            for y in 0..5 {
+                world.set_block(IVec3::new(x, y, z), BlockId::Stone);
+            }
+            for y in 5..12 {
+                world.set_block(IVec3::new(x, y, z), BlockId::Air);
+            }
+        }
+    }
+
+    let mut manager = MobManager::new();
+    let id = manager.spawn_mob(MobKind::Zombie, Vec3::new(8.5, 5.0, 8.5));
+    manager.mobs[0].on_ground = true;
+    manager.mobs[0].velocity = Vec3::new(-2.6, 0.0, 0.0); // szarża w stronę gracza (-X)
+
+    // Gracz stoi przy x=6.0 i uderza w stronę +X
+    manager.mobs[0].take_damage(4.0, Vec3::new(1.0, 0.0, 0.0));
+    let mut max_y = 5.0f32;
+    for _ in 0..12 {
+        manager.update(0.05, &world, Vec3::new(6.0, 5.0, 8.5), None, false);
+        let z = manager.mobs.iter().find(|m| m.id == id).unwrap();
+        max_y = max_y.max(z.pos.y);
+    }
+    let z = manager.mobs.iter().find(|m| m.id == id).unwrap();
+    assert!(
+        z.pos.x > 10.0,
+        "knocked-back charging zombie must move noticeably away (+X > 10.0), got x={}",
+        z.pos.x
+    );
+    assert!(
+        max_y > 5.5,
+        "knocked-back zombie must rise in an arc (max_y={max_y})"
+    );
 }

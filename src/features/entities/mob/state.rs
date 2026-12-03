@@ -234,18 +234,22 @@ impl Mob {
         self.hurt_timer = 0.35;
         self.panic_timer = 5.0;
 
-        let kb = if knockback_dir.length_sq() > 1e-4 {
-            knockback_dir.normalized()
+        let horiz_sq = knockback_dir.x * knockback_dir.x + knockback_dir.z * knockback_dir.z;
+        let (hx, hz) = if horiz_sq > 1e-4 {
+            let inv = horiz_sq.sqrt().recip();
+            (knockback_dir.x * inv, knockback_dir.z * inv)
         } else {
-            Vec3::new(0.0, 1.0, 0.0)
+            (0.0, 1.0)
         };
         let (kb_horiz, kb_vert) = if self.kind == MobKind::IronGolem {
-            (0.4, 0.4)
+            (2.0, 2.6)
         } else {
-            (2.2, 1.6)
+            (7.2, 6.2)
         };
-        self.velocity.x += kb.x * kb_horiz;
-        self.velocity.z += kb.z * kb_horiz;
+        // DLACZEGO: Przy grawitacji MOB_GRAVITY = 22.0 poprzedni impuls (2.2 / 1.6) trwał ~0.14 s
+        // i był natychmiast tłumiony przez AI pościgu. Zerowanie części starego pędu daje wyraźny łuk odrzutu.
+        self.velocity.x = self.velocity.x * 0.25 + hx * kb_horiz;
+        self.velocity.z = self.velocity.z * 0.25 + hz * kb_horiz;
         self.velocity.y = kb_vert;
         self.on_ground = false;
 
