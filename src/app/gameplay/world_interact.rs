@@ -46,7 +46,16 @@ impl RustCraftApp {
                 hit.block_pos.z as f32 + 0.5,
             );
             if targeted_block == BlockId::Sapling {
-                self.world.grow_tree_at(hit.block_pos);
+                if self.has_server_session() {
+                    self.send_session_interact_block(
+                        self.world.active_dimension.to_u8(),
+                        hit.block_pos.x,
+                        hit.block_pos.y,
+                        hit.block_pos.z,
+                    );
+                } else {
+                    self.world.grow_tree_at(hit.block_pos);
+                }
                 self.particles.spawn_growth(center);
                 self.play_world_sound_varied(crate::audio::SoundId::DigGrass, center, 0.85);
                 self.consume_selected_hotbar_one();
@@ -58,25 +67,34 @@ impl RustCraftApp {
                 BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop
             ) {
                 self.particles.spawn_growth(center);
-                let drop_vel = Vec3::new(0.0, 2.5, 0.0);
-                match targeted_block {
-                    BlockId::WheatCrop => {
-                        self.items
-                            .push(ItemEntity::new(center, drop_vel, BlockId::Wheat, 1));
-                        self.items
-                            .push(ItemEntity::new(center, drop_vel, BlockId::WheatSeeds, 2));
+                if self.has_server_session() {
+                    self.send_session_interact_block(
+                        self.world.active_dimension.to_u8(),
+                        hit.block_pos.x,
+                        hit.block_pos.y,
+                        hit.block_pos.z,
+                    );
+                } else {
+                    let drop_vel = Vec3::new(0.0, 2.5, 0.0);
+                    match targeted_block {
+                        BlockId::WheatCrop => {
+                            self.items
+                                .push(ItemEntity::new(center, drop_vel, BlockId::Wheat, 1));
+                            self.items
+                                .push(ItemEntity::new(center, drop_vel, BlockId::WheatSeeds, 2));
+                        }
+                        BlockId::CarrotCrop => {
+                            self.items
+                                .push(ItemEntity::new(center, drop_vel, BlockId::Carrot, 2));
+                        }
+                        BlockId::PotatoCrop => {
+                            self.items
+                                .push(ItemEntity::new(center, drop_vel, BlockId::Potato, 2));
+                        }
+                        _ => {}
                     }
-                    BlockId::CarrotCrop => {
-                        self.items
-                            .push(ItemEntity::new(center, drop_vel, BlockId::Carrot, 2));
-                    }
-                    BlockId::PotatoCrop => {
-                        self.items
-                            .push(ItemEntity::new(center, drop_vel, BlockId::Potato, 2));
-                    }
-                    _ => {}
+                    self.world.set_block(hit.block_pos, BlockId::Air);
                 }
-                self.world.set_block(hit.block_pos, BlockId::Air);
                 self.consume_selected_hotbar_one();
                 self.play_world_sound_varied(crate::audio::SoundId::DigGrass, center, 0.85);
                 self.hand_animation = 1.0;

@@ -82,6 +82,7 @@ fn embedded_server_hydrates_initial_state_and_syncs_late_joiners() {
     assert!(host_received_weather, "host should receive server weather state");
 
     let host_position = Vec3::new(31.0, 58.0, -8.0);
+    client.send_chat("/gamemode creative");
     client.send_position(host_position, 0.3, -0.1, false, true, 0);
     thread::sleep(Duration::from_millis(100));
     client.update(0.05);

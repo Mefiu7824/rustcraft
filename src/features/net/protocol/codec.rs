@@ -29,6 +29,7 @@ impl_struct_codec! {
     PlayerPosUpdate { id, x, y, z, yaw, pitch, is_sneaking, is_sprinting, dimension, is_dead },
     MobSyncEntry { id, kind, x, y, z, yaw, health, is_dead, walk_phase, is_baby, wool_color, is_sheared, is_puffed, fuse, is_ignited, dimension },
     PlayerItemStack { block, count, durability },
+    InventorySnapshot { selected_hotbar_slot, hotbar, main, armor, offhand, cursor },
     PlayerData { x, y, z, health, max_health, hunger, max_hunger, saturation, exhaustion, air, selected_hotbar_slot, hotbar, main, armor, offhand, spawn_point, dimension, gamemode },
     WorldItemEntry { id, dimension, x, y, z, velocity_x, velocity_y, velocity_z, block, count, pickup_delay, age },
     ChestSnapshot { x, y, z, items },
@@ -224,8 +225,15 @@ impl_packet_codec! {
     0x13 => PickupArrow { arrow_id },
     0x14 => DropItem { dimension, x, y, z, vx, vy, vz, block, count },
     0x15 => PickupItem { item_id },
-    0x16 => ContainerUpdate { dimension, kind, x, y, z, chest, furnace },
+    0x16 => ContainerAction { dimension, kind, x, y, z, inv, chest, furnace },
     0x17 => InteractBlock { dimension, x, y, z },
+    0x18 => SelectHotbarSlot { slot },
+    0x19 => StartMining { dimension, x, y, z },
+    0x1A => CraftRecipe { grid_size, pattern, times },
+    0x1B => InteractMob { mob_id },
+    0x1C => VillagerTrade { mob_id, trade_idx },
+    0x1D => FishingAction { action, dimension, x, y, z },
+    0x1E => ConsumeHeldItem,
 }
 
 impl_packet_codec! {
@@ -262,6 +270,7 @@ impl_packet_codec! {
     0xA2 => ContainerSync { dimension, kind, x, y, z, chest, furnace },
     0xA3 => WeatherSync { weather },
     0xA4 => TntSync { tnts },
+    0xA5 => InventorySync { inv },
 }
 
 pub fn extract_packets(buffer: &mut Vec<u8>) -> Result<Vec<Vec<u8>>, &'static str> {

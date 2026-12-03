@@ -1,0 +1,83 @@
+//! Testy jednostkowe sesji lokalnej `LocalServerSession`.
+
+use crate::core::math::Vec3;
+use crate::features::blocks::BlockId;
+use crate::features::entities::MobKind;
+use crate::features::net::protocol::{InventorySnapshot, PlayerItemStack, ServerPacket};
+use crate::features::world::{DimensionId, World, WorldGeneratorType};
+
+use super::local_session::{LocalServerSession, LocalSessionEvent};
+
+fn empty_inv() -> InventorySnapshot {
+    InventorySnapshot {
+        selected_hotbar_slot: 0,
+        hotbar: [None; 10],
+        main: [None; 27],
+        armor: [None; 4],
+        offhand: None,
+        cursor: None,
+    }
+}
+
+#[test]
+fn local_session_streams_zero_copy_chunk_arcs_and_pauses_when_not_ticked() {
+    let mut world = World::new_with_generator(4242, WorldGeneratorType::Superflat);
+    world.name = "LocalTest".into();
+    let pos = world.player_position;
+    let (mut session, mut client_world) =
+        LocalServerSession::from_world(1, world, pos, "Single".into(), 3, empty_inv());
+    let initial = session.drain_pending();
+    for ev in initial {
+        if let LocalSessionEvent::ChunkArc {
+            dimension,
+            cx,
+            cz,
+            blocks,
+            biomes,
+        } = ev
+        {
+            client_world.apply_local_chunk_arc(
+                DimensionId::from_u8(dimension),
+                cx,
+                cz,
+                blocks,
+                biomes,
+            );
+        }
+    }
+    assert!(
+        client_world
+            .chunks
+            .contains_key(&(pos.x as i32 >> 4, pos.z as i32 >> 4)),
+        "client thin world should receive spawn chunk zero-copy Arc"
+    );
+    let t0 = session.core.time_of_day;
+    assert_eq!(session.core.time_of_day, t0);
+    let _ = session.tick(1.0);
+    assert!(session.core.time_of_day > t0);
+}
+
+#[test]
+fn local_session_runs_commands_mobs_and_syncs_back_for_save() {
+    let world = World::new_with_generator(9001, WorldGeneratorType::Superflat);
+    let pos = world.player_position;
+    let mut inv = empty_inv();
+    inv.hotbar[0] = Some(PlayerItemStack {
+        block: BlockId::CowSpawnEgg.to_u8(),
+        count: 1,
+        durability: 0,
+    });
+    let (mut session, mut thin_world) =
+        LocalServerSession::from_world(1, world, pos, "Single".into(), 2, inv);
+    session.send_chat("/time set night");
+    session.send_spawn_mob(MobKind::Cow, Vec3::new(pos.x + 1.0, pos.y, pos.z));
+    let events = session.tick(0.1);
+    assert!(events.iter().any(|ev| matches!(
+        ev,
+        LocalSessionEvent::Packet(ServerPacket::MobSnapshot { mobs })
+            if mobs.iter().any(|m| m.kind == MobKind::Cow as u8)
+    )));
+    session.sync_into_world_for_save(&mut thin_world);
+    assert!((thin_world.time_of_day - session.core.time_of_day).abs() < 0.01);
+    assert!(!thin_world.chunks.is_empty());
+}

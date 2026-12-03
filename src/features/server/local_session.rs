@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use crate::core::math::Vec3;
 use crate::features::entities::MobKind;
-use crate::features::net::protocol::{ChestSnapshot, FurnaceSnapshot, ServerPacket};
-use crate::features::player::GameMode;
-use crate::features::world::{Chunk, WeatherType, World};
+use crate::features::net::protocol::{
+    ChestSnapshot, FurnaceSnapshot, InventorySnapshot, PlayerData, ServerPacket,
+};
+use crate::features::world::{WeatherType, World};
 use crate::platform::system::monotonic_seconds;
 
 use super::core::{ServerCore, ServerCoreConfig, ServerOutgoing};
@@ -44,6 +45,7 @@ impl LocalServerSession {
         start_pos: Vec3,
         nickname: String,
         view_distance: u8,
+        initial_inv: InventorySnapshot,
     ) -> (Self, World) {
         let active_dim = loaded_world.active_dimension;
         let other_dim = loaded_world.other_dim.dimension;
@@ -123,6 +125,8 @@ impl LocalServerSession {
         );
         core.set_player_local(local_id, true);
         core.set_player_view_distance(local_id, view_dist);
+        core.hydrate_player_inventory_from_snapshot(local_id, &initial_inv);
+        let init_inv_snap = core.player_inventory_snapshot(local_id).unwrap_or(initial_inv);
         core.tick(0.0);
 
         let mut thin_world = World::new_client(active_dim);
@@ -138,6 +142,7 @@ impl LocalServerSession {
         thin_world.next_portal_id = core.next_portal_id;
 
         let mut pending_events = vec![
+            LocalSessionEvent::Packet(ServerPacket::InventorySync { inv: init_inv_snap }),
             LocalSessionEvent::Packet(ServerPacket::PortalSync {
                 portals: core.portal_sync_entries(),
             }),
@@ -300,26 +305,68 @@ impl LocalServerSession {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn send_container_update(
+    pub fn send_container_action(
         &mut self,
         dimension: u8,
         kind: u8,
         x: i32,
         y: i32,
         z: i32,
+        inv: InventorySnapshot,
         chest: Option<ChestSnapshot>,
         furnace: Option<FurnaceSnapshot>,
     ) {
-        let _ = self.core.handle_container_update(
+        let _ = self.core.handle_container_action(
             self.local_player_id,
             dimension,
             kind,
             x,
             y,
             z,
+            inv,
             chest,
             furnace,
         );
+    }
+
+    pub fn send_select_hotbar_slot(&mut self, slot: u8) {
+        let _ = self.core.handle_select_hotbar_slot(self.local_player_id, slot);
+    }
+
+    pub fn apply_inventory_layout(&mut self, data: &PlayerData) {
+        let _ = self.core.apply_client_inventory_layout(self.local_player_id, data);
+    }
+
+    pub fn send_start_mining(&mut self, dimension: u8, x: i32, y: i32, z: i32) {
+        let _ = self
+            .core
+            .handle_start_mining(self.local_player_id, dimension, x, y, z);
+    }
+
+    pub fn send_craft_recipe(&mut self, grid_size: u8, pattern: &[u8], times: u8) {
+        let _ = self
+            .core
+            .handle_craft_recipe(self.local_player_id, grid_size, pattern, times);
+    }
+
+    pub fn send_interact_mob(&mut self, mob_id: u32) {
+        let _ = self.core.handle_interact_mob(self.local_player_id, mob_id);
+    }
+
+    pub fn send_villager_trade(&mut self, mob_id: u32, trade_idx: u8) {
+        let _ = self
+            .core
+            .handle_villager_trade(self.local_player_id, mob_id, trade_idx);
+    }
+
+    pub fn send_fishing_action(&mut self, action: u8, dimension: u8, x: f32, y: f32, z: f32) {
+        let _ = self
+            .core
+            .handle_fishing_action(self.local_player_id, action, dimension, x, y, z);
+    }
+
+    pub fn send_consume_held_item(&mut self) {
+        let _ = self.core.handle_consume_held_item(self.local_player_id);
     }
 
     pub fn send_portal_ignite(&mut self, dimension: u8, x: i32, y: i32, z: i32) {
@@ -348,65 +395,6 @@ impl LocalServerSession {
         }
         self.pickup_cooldowns.insert((kind, id), now);
         true
-    }
-
-    /// Synchronizuje stan chunków, portali, pogody i kontenerów z powrotem do `World` na potrzeby zapisu `RUSTCRAFT9`.
-    pub fn sync_into_world_for_save(&self, world: &mut World) {
-        world.time_of_day = self.core.time_of_day;
-        world.weather = self.core.sim.weather.clone();
-        world.portals = self.core.portals.clone();
-        world.next_portal_id = self.core.next_portal_id;
-        world.gamemode = if self.core.authoritative_gamemode(self.local_player_id) == 1 {
-            GameMode::Creative
-        } else {
-            GameMode::Survival
-        };
-
-        let active_dim = world.active_dimension;
-        let other_dim = world.other_dim.dimension;
-        for (&key, sc) in self.core.world.dim_map(active_dim) {
-            if sc.dirty_disk || sc.chunk.dirty || !world.chunks.contains_key(&key) {
-                let copy = Chunk::from_arcs(
-                    sc.chunk.cx,
-                    sc.chunk.cz,
-                    Arc::clone(&sc.chunk.blocks),
-                    Arc::clone(&sc.chunk.biomes),
-                    sc.chunk.dirty,
-                );
-                world.chunks.insert(key, copy);
-            }
-        }
-        for (&key, sc) in self.core.world.dim_map(other_dim) {
-            if sc.dirty_disk || sc.chunk.dirty || !world.other_dim.chunks.contains_key(&key) {
-                let copy = Chunk::from_arcs(
-                    sc.chunk.cx,
-                    sc.chunk.cz,
-                    Arc::clone(&sc.chunk.blocks),
-                    Arc::clone(&sc.chunk.biomes),
-                    sc.chunk.dirty,
-                );
-                world.other_dim.chunks.insert(key, copy);
-            }
-        }
-
-        world.chests.clear();
-        world.other_dim.chests.clear();
-        for (&(dim, pos), chest) in &self.core.sim.chests {
-            if dim == active_dim {
-                world.chests.insert(pos, chest.clone());
-            } else {
-                world.other_dim.chests.insert(pos, chest.clone());
-            }
-        }
-        world.furnaces.clear();
-        world.other_dim.furnaces.clear();
-        for (&(dim, pos), furnace) in &self.core.sim.furnaces {
-            if dim == active_dim {
-                world.furnaces.insert(pos, furnace.clone());
-            } else {
-                world.other_dim.furnaces.insert(pos, furnace.clone());
-            }
-        }
     }
 }
 
@@ -440,66 +428,4 @@ fn drain_core_to_local(core: &mut ServerCore, local_id: u32) -> Vec<LocalSession
         }
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::features::world::{DimensionId, WorldGeneratorType};
-
-    #[test]
-    fn local_session_streams_zero_copy_chunk_arcs_and_pauses_when_not_ticked() {
-        let mut world = World::new_with_generator(4242, WorldGeneratorType::Superflat);
-        world.name = "LocalTest".into();
-        let pos = world.player_position;
-        let (mut session, mut client_world) =
-            LocalServerSession::from_world(1, world, pos, "Single".into(), 3);
-        let initial = session.drain_pending();
-        for ev in initial {
-            if let LocalSessionEvent::ChunkArc {
-                dimension,
-                cx,
-                cz,
-                blocks,
-                biomes,
-            } = ev
-            {
-                client_world.apply_local_chunk_arc(
-                    DimensionId::from_u8(dimension),
-                    cx,
-                    cz,
-                    blocks,
-                    biomes,
-                );
-            }
-        }
-        assert!(
-            client_world.chunks.contains_key(&(pos.x as i32 >> 4, pos.z as i32 >> 4)),
-            "client thin world should receive spawn chunk zero-copy Arc"
-        );
-        let t0 = session.core.time_of_day;
-        // Brak wywołania session.tick() (pauza) utrzymuje dokładnie zatrzymany czas świata
-        assert_eq!(session.core.time_of_day, t0);
-        let _ = session.tick(1.0);
-        assert!(session.core.time_of_day > t0);
-    }
-
-    #[test]
-    fn local_session_runs_commands_mobs_and_syncs_back_for_save() {
-        let world = World::new_with_generator(9001, WorldGeneratorType::Superflat);
-        let pos = world.player_position;
-        let (mut session, mut thin_world) =
-            LocalServerSession::from_world(1, world, pos, "Single".into(), 2);
-        session.send_chat("/time set night");
-        session.send_spawn_mob(MobKind::Cow, Vec3::new(pos.x + 1.0, pos.y, pos.z));
-        let events = session.tick(0.1);
-        assert!(events.iter().any(|ev| matches!(
-            ev,
-            LocalSessionEvent::Packet(ServerPacket::MobSnapshot { mobs })
-                if mobs.iter().any(|m| m.kind == MobKind::Cow as u8)
-        )));
-        session.sync_into_world_for_save(&mut thin_world);
-        assert!((thin_world.time_of_day - session.core.time_of_day).abs() < 0.01);
-        assert!(!thin_world.chunks.is_empty());
-    }
 }

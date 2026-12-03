@@ -193,7 +193,7 @@ impl RustCraftApp {
                 let spawn_pos = bobber.pos + Vec3::new(0.0, 0.2, 0.0);
                 let dim = self.world.active_dimension.to_u8();
                 if self.has_server_session() {
-                    self.send_session_drop_item(dim, spawn_pos, pull_vel, caught_item.to_u8(), 1);
+                    self.send_session_fishing_action(1, dim, bobber.pos);
                 } else {
                     self.items.push(ItemEntity::new(
                         spawn_pos,
@@ -226,6 +226,13 @@ impl RustCraftApp {
             self.audio
                 .play_sound(crate::audio::SoundId::FishingCast, 0.9, 1.0);
             self.hand_animation = 1.0;
+            if self.has_server_session() {
+                self.send_session_fishing_action(
+                    0,
+                    self.world.active_dimension.to_u8(),
+                    spawn_pos,
+                );
+            }
         }
     }
 
@@ -237,6 +244,7 @@ impl RustCraftApp {
             return false;
         };
 
+        let mob_id = self.mob_manager.mobs[mob_idx].id;
         let mob = &mut self.mob_manager.mobs[mob_idx];
         if mob.kind == crate::gameplay::mob::MobKind::Villager && !mob.is_dead {
             self.state = GameState::VillagerTrade {
@@ -267,12 +275,14 @@ impl RustCraftApp {
             let center = mob.center_pos();
             let rx = ((mob.id as f32 * 11.0).sin()) * 1.2;
             let rz = ((mob.id as f32 * 19.0).cos()) * 1.2;
-            self.items.push(ItemEntity::new(
-                center,
-                Vec3::new(rx, 3.2, rz),
-                wool_block,
-                wool_count,
-            ));
+            if !self.has_server_session() {
+                self.items.push(ItemEntity::new(
+                    center,
+                    Vec3::new(rx, 3.2, rz),
+                    wool_block,
+                    wool_count,
+                ));
+            }
             self.audio
                 .play_sound(crate::audio::SoundId::SheepShear, 0.9, 1.0);
             self.particles.spawn_growth(center);
@@ -286,6 +296,9 @@ impl RustCraftApp {
                             .play_sound(crate::audio::SoundId::ToolBreak, 1.0, 1.0);
                     }
                 }
+            }
+            if self.has_server_session() {
+                self.send_session_interact_mob(mob_id);
             }
             return true;
         }
@@ -301,6 +314,9 @@ impl RustCraftApp {
                 self.particles.spawn_growth(sound_pos);
                 self.consume_selected_hotbar_one();
                 self.hand_animation = 1.0;
+                if self.has_server_session() {
+                    self.send_session_interact_mob(mob_id);
+                }
                 return true;
             }
         } else if mob.kind.is_tempting_item(item) {
@@ -312,6 +328,9 @@ impl RustCraftApp {
                     .play_sound(crate::audio::SoundId::PlayerEat, 0.7, 1.3);
                 self.consume_selected_hotbar_one();
                 self.hand_animation = 1.0;
+                if self.has_server_session() {
+                    self.send_session_interact_mob(mob_id);
+                }
                 return true;
             } else if mob.breed_cooldown <= 0.0 && mob.in_love <= 0.0 {
                 mob.in_love = 30.0;
@@ -320,6 +339,9 @@ impl RustCraftApp {
                     .play_sound(crate::audio::SoundId::PlayerEat, 0.8, 1.2);
                 self.consume_selected_hotbar_one();
                 self.hand_animation = 1.0;
+                if self.has_server_session() {
+                    self.send_session_interact_mob(mob_id);
+                }
                 return true;
             }
         }
@@ -360,6 +382,9 @@ impl RustCraftApp {
             self.player.max_hunger
         );
         self.consume_selected_hotbar_one();
+        if self.has_server_session() {
+            self.send_session_consume_held_item();
+        }
         true
     }
 }

@@ -48,6 +48,16 @@ pub struct PlayerItemStack {
     pub durability: u16,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InventorySnapshot {
+    pub selected_hotbar_slot: u8,
+    pub hotbar: [Option<PlayerItemStack>; 10],
+    pub main: [Option<PlayerItemStack>; 27],
+    pub armor: [Option<PlayerItemStack>; 4],
+    pub offhand: Option<PlayerItemStack>,
+    pub cursor: Option<PlayerItemStack>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerData {
     pub x: f32,

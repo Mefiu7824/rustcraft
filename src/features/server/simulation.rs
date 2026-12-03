@@ -300,7 +300,7 @@ fn tick_primed_tnts(core: &mut ServerCore, dt: f32) {
         tnt.velocity.y -= 20.0 * dt;
         let mut new_pos = tnt.pos;
         new_pos.y += tnt.velocity.y * dt;
-        if super::entities::box_collides_server_world(
+        if super::entities_tick::box_collides_server_world(
             &core.world,
             *dim,
             Vec3::new(new_pos.x - 0.49, new_pos.y, new_pos.z - 0.49),

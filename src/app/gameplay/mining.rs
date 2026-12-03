@@ -144,7 +144,16 @@ impl RustCraftApp {
         let broken_block = self.world.get_block(target);
 
         if broken_block == BlockId::Tnt && interact_left_just {
-            self.world.prime_tnt(target);
+            if self.has_server_session() {
+                self.send_session_interact_block(
+                    self.world.active_dimension.to_u8(),
+                    target.x,
+                    target.y,
+                    target.z,
+                );
+            } else {
+                self.world.prime_tnt(target);
+            }
             self.break_target = None;
             self.break_progress = 0.0;
             self.dig_sound_timer = 0.0;
@@ -162,6 +171,14 @@ impl RustCraftApp {
             self.break_target = Some(target);
             self.break_progress = 0.0;
             self.dig_sound_timer = 0.0;
+            if self.has_server_session() {
+                self.send_session_start_mining(
+                    self.world.active_dimension.to_u8(),
+                    target.x,
+                    target.y,
+                    target.z,
+                );
+            }
         }
 
         let sound_pos = Vec3::new(

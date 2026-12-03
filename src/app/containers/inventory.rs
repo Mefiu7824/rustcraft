@@ -116,6 +116,9 @@ impl RustCraftApp {
             if self.player.gamemode == GameMode::Creative {
                 self.player.inventory.held_item = None;
             }
+            if self.has_server_session() {
+                self.send_session_inventory_layout();
+            }
             self.creative_search_focused = false;
             self.crafting_table_open = false;
             self.recipe_book_open = false;
@@ -672,16 +675,34 @@ impl RustCraftApp {
     }
 
     fn take_crafting_output(&mut self, shift_held: bool) {
-        let result = if self.crafting_table_open {
-            self.recipe_book
-                .match_grid(&self.player.inventory.crafting_3x3, 3, 3)
+        let (grid_size, pattern, result) = if self.crafting_table_open {
+            (
+                3u8,
+                self.player
+                    .inventory
+                    .crafting_3x3
+                    .iter()
+                    .map(|s| s.map_or(0, |st| st.block.to_u8()))
+                    .collect::<Vec<_>>(),
+                self.recipe_book
+                    .match_grid(&self.player.inventory.crafting_3x3, 3, 3),
+            )
         } else {
-            self.recipe_book
-                .match_grid(&self.player.inventory.crafting_2x2, 2, 2)
+            (
+                2u8,
+                self.player
+                    .inventory
+                    .crafting_2x2
+                    .iter()
+                    .map(|s| s.map_or(0, |st| st.block.to_u8()))
+                    .collect::<Vec<_>>(),
+                self.recipe_book
+                    .match_grid(&self.player.inventory.crafting_2x2, 2, 2),
+            )
         };
         let Some(res) = result else { return };
         if shift_held {
-            let rem = self.player.inventory.add_item(res.block, res.count);
+            let rem = self.player.inventory.add_stack(res);
             let added = res.count.saturating_sub(rem);
             if added == 0 {
                 return;
@@ -704,11 +725,14 @@ impl RustCraftApp {
             } else {
                 RecipeBook::consume_grid(&mut self.player.inventory.crafting_2x2);
             }
+            if self.has_server_session() {
+                self.send_session_craft_recipe(grid_size, &pattern, 1);
+            }
             return;
         }
         let can_take = match self.player.inventory.held_item {
             None => true,
-            Some(h) => h.block == res.block && h.count + res.count <= 64,
+            Some(h) => !res.block.is_damageable() && h.block == res.block && h.count + res.count <= 64,
         };
         if !can_take {
             return;
@@ -728,6 +752,9 @@ impl RustCraftApp {
             RecipeBook::consume_grid(&mut self.player.inventory.crafting_3x3);
         } else {
             RecipeBook::consume_grid(&mut self.player.inventory.crafting_2x2);
+        }
+        if self.has_server_session() {
+            self.send_session_craft_recipe(grid_size, &pattern, 1);
         }
     }
 }

@@ -51,6 +51,8 @@ fn authoritative_portal_ignite_prestream_late_sync_and_removal() {
 
     client_a.send_position(Vec3::new(8.5, 42.0, 10.0), 0.0, 0.0, false, false, 0);
     client_b.send_position(Vec3::new(10.5, 42.0, 10.0), 0.0, 0.0, false, false, 0);
+    client_a.send_chat("/gamemode creative");
+    thread::sleep(Duration::from_millis(80));
 
     // Build 2x3 Obsidian frame at origin (8, 42, 8), Axis::X
     let origin = IVec3::new(8, 42, 8);
@@ -219,6 +221,7 @@ fn player_death_hides_from_pvp_syncs_to_late_joiner_and_respawns_at_spawn() {
     // Dead player cannot be PvP-damaged and cannot place/break blocks.
     client_b.send_attack_player(a_id, 5.0);
     client_a.send_block_change(12, 40, 12, BlockId::Dirt.to_u8(), 0);
+    client_a.send_chat("/gamemode creative");
     thread::sleep(Duration::from_millis(120));
     for ev in client_a.update(0.05) {
         assert!(
@@ -324,6 +327,7 @@ fn authoritative_arrows_items_and_mobs_sync_without_mob_authority() {
     let mut alice = connect_and_wait_chunk(server.port, "Alice");
     let mut bob = connect_and_wait_chunk(server.port, "Bob");
     alice.send_position(Vec3::new(8.5, 54.0, 8.5), 0.0, 0.0, false, false, 0);
+    alice.send_chat("/gamemode creative");
     bob.send_position(Vec3::new(8.5, 54.0, 8.5), 0.0, 0.0, false, false, 0);
     thread::sleep(Duration::from_millis(80));
     alice.update(0.05);

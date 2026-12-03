@@ -50,6 +50,12 @@ fn arrow_hits_mob_sticks_in_block_and_unsticks_when_block_mined() {
     core.world
         .set_block(DimensionId::Overworld, IVec3::new(12, 53, 8), BlockId::Stone);
     core.add_player(1, "Archer".into(), Some(0), true, (8.5, 53.5, 8.5), 0);
+    core.set_player_held_item(1, Some(BlockId::Bow.to_u8()));
+    core.players
+        .get_mut(&1)
+        .unwrap()
+        .inventory
+        .add_item(BlockId::Arrow, 4);
 
     let arrow_id = core
         .handle_shoot_arrow(1, 0, 10.0, 53.5, 8.5, 14.0, 0.2, 0.0, 6.0)
@@ -65,6 +71,8 @@ fn arrow_hits_mob_sticks_in_block_and_unsticks_when_block_mined() {
     assert!(stuck.in_ground, "arrow should stick in stone wall");
     let stuck_y = stuck.y;
 
+    core.players.get_mut(&1).unwrap().mining_state =
+        Some((DimensionId::Overworld, IVec3::new(12, 53, 8), -100.0));
     core.handle_block_change(1, 0, 12, 53, 8, BlockId::Air.to_u8())
         .expect("mining support stone should succeed");
     for _ in 0..4 {
@@ -85,6 +93,7 @@ fn arrow_hits_mob_sticks_in_block_and_unsticks_when_block_mined() {
         MobKind::Zombie,
         Vec3::new(8.5, 50.0, 12.5),
     );
+    core.players.get_mut(&1).unwrap().last_bow_shot_time = -10.0;
     core.handle_shoot_arrow(1, 0, 8.5, 50.8, 10.0, 0.0, 0.2, 16.0, 8.0)
         .expect("shoot arrow at zombie");
     for _ in 0..12 {
@@ -176,6 +185,7 @@ fn atomic_item_pickup_prevents_duplication() {
         .set_block(DimensionId::Overworld, IVec3::new(8, 50, 8), BlockId::Air);
     core.add_player(1, "P1".into(), Some(0), true, (8.5, 50.0, 8.5), 0);
     core.add_player(2, "P2".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.set_player_held_item(1, Some(BlockId::Diamond.to_u8()));
 
     let item_id = core
         .handle_drop_item(1, 0, 8.5, 50.2, 8.5, 0.0, 0.0, 0.0, BlockId::Diamond.to_u8(), 1)
@@ -255,20 +265,27 @@ fn server_decides_block_break_drops_from_held_tool_not_from_client() {
     core.add_player(1, "Miner".into(), Some(0), true, (8.5, 51.0, 8.5), 0);
 
     // Bez kilofa kamien nie daje dropa.
+    core.players.get_mut(&1).unwrap().mining_state =
+        Some((DimensionId::Overworld, IVec3::new(9, 50, 8), -100.0));
     core.handle_block_change(1, 0, 9, 50, 8, BlockId::Air.to_u8()).unwrap();
     assert!(core.item_sync_entries().is_empty(), "stone without pickaxe must not drop");
 
     // Z kilofem serwer sam dobiera Cobblestone.
     core.set_player_held_item(1, Some(BlockId::WoodenPickaxe.to_u8()));
+    core.players.get_mut(&1).unwrap().mining_state =
+        Some((DimensionId::Overworld, IVec3::new(10, 50, 8), -100.0));
     core.handle_block_change(1, 0, 10, 50, 8, BlockId::Air.to_u8()).unwrap();
     let items = core.item_sync_entries();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].block, BlockId::Cobblestone.to_u8());
 
-    // Klient nie moze juz zrzucic stosu 64 sztuk diamentow: serwer tnie do 1.
+    // Klient nie moze juz zrzucic stosu 64 sztuk diamentow: serwer tnie do 1 i pobiera z ekwipunku.
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(crate::features::player::ItemStack::new(BlockId::Diamond, 64));
     let id = core
         .handle_drop_item(1, 0, 8.5, 51.0, 8.5, 0.0, 0.0, 0.0, BlockId::Diamond.to_u8(), 64)
         .unwrap();
     let dropped = core.item_sync_entries().into_iter().find(|i| i.id == id).unwrap();
     assert_eq!(dropped.count, 1);
+    assert_eq!(core.players[&1].inventory.hotbar[0].unwrap().count, 63);
 }

@@ -397,6 +397,9 @@ impl NetworkClient {
                 Ok(ServerPacket::TntSync { tnts }) => {
                     events.push(NetworkEvent::TntSync { tnts });
                 }
+                Ok(ServerPacket::InventorySync { inv }) => {
+                    events.push(NetworkEvent::InventorySync { inv });
+                }
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);

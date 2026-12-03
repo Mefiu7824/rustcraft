@@ -4,11 +4,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{
-    ArrowEntry, ChestSnapshot, FurnaceSnapshot, MobSyncEntry, PortalLinkEntry, ServerPacket,
-    WeatherSnapshot, WorldItemEntry, PrimedTntEntry,
+    ArrowEntry, MobSyncEntry, PortalLinkEntry, PrimedTntEntry, ServerPacket, WeatherSnapshot,
+    WorldItemEntry,
 };
+use crate::features::player::{Inventory, ItemStack, RecipeBook};
 use crate::features::world::{DimensionId, PortalLink, WorldGeneratorType};
 
 use super::chunk_stream::{handle_block_change, tick_chunk_streaming};
@@ -24,7 +26,7 @@ use super::player_state::{handle_player_death, handle_player_respawn};
 use super::portals::{
     handle_portal_ignite_request, portal_link_from_entry, portal_link_to_entry, portal_sync_entries,
 };
-use super::sim_interact::{handle_container_update, handle_interact_block};
+use super::sim_interact::handle_interact_block;
 use super::simulation::{tick_simulation, ServerSimulation};
 use super::world_store::ServerWorld;
 
@@ -68,8 +70,25 @@ pub struct ServerPlayer {
     pub is_local: bool,
     pub view_distance: u8,
     pub spawn_point: Option<(i32, i32, i32)>,
-    pub held_block: Option<BlockId>,
+    pub inventory: Inventory,
+    pub selected_hotbar_slot: u8,
+    pub cursor_item: Option<ItemStack>,
+    pub mining_state: Option<(DimensionId, IVec3, f64)>,
+    pub fishing_cast_time: Option<f64>,
+    pub last_bow_shot_time: f64,
     pub loaded_chunks: HashSet<(DimensionId, i32, i32)>,
+}
+
+impl ServerPlayer {
+    pub fn held_block(&self) -> Option<BlockId> {
+        let slot = self.selected_hotbar_slot as usize;
+        self.inventory
+            .hotbar
+            .get(slot)
+            .copied()
+            .flatten()
+            .map(|s| s.block)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -106,6 +125,7 @@ pub struct ServerCore {
     pub modified_block_count: usize,
     pub portals: Vec<PortalLink>,
     pub next_portal_id: u32,
+    pub recipe_book: RecipeBook,
     pub(super) portals_dirty: bool,
     auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
@@ -141,6 +161,8 @@ impl ServerCore {
 
         let world = ServerWorld::new(config.level_seed, generator_type, persistence);
         let sim = ServerSimulation::new(config.level_seed, weather_type, weather_timer);
+        let mut recipe_book = RecipeBook::new();
+        crate::features::modding::ModManager::load_mods(&mut recipe_book);
         Self {
             config,
             ops,
@@ -157,6 +179,7 @@ impl ServerCore {
             modified_block_count: 0,
             portals,
             next_portal_id,
+            recipe_book,
             portals_dirty: false,
             auto_save_accum: 0.0,
             outgoing: Vec::new(),
@@ -241,7 +264,12 @@ impl ServerCore {
             is_local: false,
             view_distance: self.config.view_distance,
             spawn_point: None,
-            held_block: None,
+            inventory: Inventory::new(),
+            selected_hotbar_slot: 0,
+            cursor_item: None,
+            mining_state: None,
+            fishing_cast_time: None,
+            last_bow_shot_time: -10.0,
             loaded_chunks: HashSet::new(),
         };
         self.players.insert(id, player.clone());
@@ -252,75 +280,11 @@ impl ServerCore {
         self.players.remove(&id)
     }
 
-    pub fn set_player_held_item(&mut self, id: u32, block: Option<u8>) {
-        if let Some(p) = self.players.get_mut(&id) {
-            p.held_block = block.map(BlockId::from_u8).filter(|b| *b != BlockId::Air);
-        }
-    }
-
-    pub fn set_player_local(&mut self, id: u32, is_local: bool) {
-        if let Some(p) = self.players.get_mut(&id) {
-            p.is_local = is_local;
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn update_player_pos(
-        &mut self,
-        id: u32,
-        x: f32,
-        y: f32,
-        z: f32,
-        yaw: f32,
-        pitch: f32,
-        is_sneaking: bool,
-        is_sprinting: bool,
-        dimension: u8,
-    ) {
-        if let Some(p) = self.players.get_mut(&id) {
-            p.x = x;
-            p.y = y;
-            p.z = z;
-            p.yaw = yaw;
-            p.pitch = pitch;
-            p.is_sneaking = is_sneaking;
-            p.is_sprinting = is_sprinting;
-            p.dimension = dimension;
-        }
-    }
-
-    pub fn set_player_view_distance(&mut self, id: u32, chunks: u8) {
-        if let Some(p) = self.players.get_mut(&id) {
-            p.view_distance = chunks.clamp(2, self.config.view_distance.max(2));
-        }
-    }
-
-    pub fn set_player_ping(&mut self, id: u32, ping_ms: u32) {
-        if let Some(p) = self.players.get_mut(&id) {
-            p.ping_ms = ping_ms;
-        }
-    }
-
-    pub fn handle_block_change(
-        &mut self,
-        player_id: u32,
-        dimension: u8,
-        x: i32,
-        y: i32,
-        z: i32,
-        block: u8,
-    ) -> Result<(), &'static str> {
+    pub fn handle_block_change(&mut self, player_id: u32, dimension: u8, x: i32, y: i32, z: i32, block: u8) -> Result<(), &'static str> {
         handle_block_change(self, player_id, dimension, x, y, z, block)
     }
 
-    pub fn handle_portal_ignite_request(
-        &mut self,
-        player_id: u32,
-        dimension: u8,
-        x: i32,
-        y: i32,
-        z: i32,
-    ) -> Result<u32, &'static str> {
+    pub fn handle_portal_ignite_request(&mut self, player_id: u32, dimension: u8, x: i32, y: i32, z: i32) -> Result<u32, &'static str> {
         handle_portal_ignite_request(self, player_id, dimension, x, y, z)
     }
 
@@ -328,59 +292,24 @@ impl ServerCore {
         portal_sync_entries(&self.portals)
     }
 
-    pub fn is_player_dead(&self, id: u32) -> bool {
-        self.players.get(&id).is_some_and(|p| p.is_dead)
-    }
-
-    pub fn player_dimension(&self, id: u32) -> Option<u8> {
-        self.players.get(&id).map(|p| p.dimension)
-    }
-
-    pub fn set_player_spawn_point(&mut self, id: u32, spawn_point: Option<(i32, i32, i32)>) {
-        if let Some(p) = self.players.get_mut(&id) {
-            p.spawn_point = spawn_point;
-        }
-    }
-
-    pub fn handle_player_death(&mut self, id: u32) -> bool {
-        handle_player_death(self, id)
-    }
-
-    pub fn handle_player_respawn(&mut self, id: u32) -> Option<(f32, f32, f32, u8)> {
-        handle_player_respawn(self, id)
-    }
-
+    pub fn handle_player_death(&mut self, id: u32) -> bool { handle_player_death(self, id) }
+    pub fn handle_player_respawn(&mut self, id: u32) -> Option<(f32, f32, f32, u8)> { handle_player_respawn(self, id) }
     pub fn handle_attack_mob(&mut self, pid: u32, mob_id: u32, dmg: f32) -> Result<(), &'static str> {
         handle_attack_mob(self, pid, mob_id, dmg)
     }
-
     pub fn handle_spawn_mob(&mut self, pid: u32, kind: u8, x: f32, y: f32, z: f32, held: Option<u8>) -> Result<u32, &'static str> {
         handle_spawn_mob(self, pid, kind, x, y, z, held)
     }
-
     #[allow(clippy::too_many_arguments)]
     pub fn handle_shoot_arrow(&mut self, pid: u32, dim: u8, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, dmg: f32) -> Result<u32, &'static str> {
         handle_shoot_arrow(self, pid, dim, x, y, z, vx, vy, vz, dmg)
     }
-
-    pub fn handle_pickup_arrow(&mut self, pid: u32, arrow_id: u32) -> bool {
-        handle_pickup_arrow(self, pid, arrow_id)
-    }
-
+    pub fn handle_pickup_arrow(&mut self, pid: u32, arrow_id: u32) -> bool { handle_pickup_arrow(self, pid, arrow_id) }
     #[allow(clippy::too_many_arguments)]
     pub fn handle_drop_item(&mut self, pid: u32, dim: u8, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, blk: u8, cnt: u8) -> Result<u32, &'static str> {
         handle_drop_item(self, pid, dim, x, y, z, vx, vy, vz, blk, cnt)
     }
-
-    pub fn handle_pickup_item(&mut self, pid: u32, item_id: u32) -> bool {
-        handle_pickup_item(self, pid, item_id)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn handle_container_update(&mut self, pid: u32, dim: u8, kind: u8, x: i32, y: i32, z: i32, chest: Option<ChestSnapshot>, furnace: Option<FurnaceSnapshot>) -> Result<(), &'static str> {
-        handle_container_update(self, pid, dim, kind, x, y, z, chest, furnace)
-    }
-
+    pub fn handle_pickup_item(&mut self, pid: u32, item_id: u32) -> bool { handle_pickup_item(self, pid, item_id) }
     pub fn handle_interact_block(&mut self, pid: u32, dim: u8, x: i32, y: i32, z: i32) -> Result<(), &'static str> {
         handle_interact_block(self, pid, dim, x, y, z)
     }

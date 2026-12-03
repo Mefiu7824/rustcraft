@@ -129,6 +129,16 @@ pub(super) fn cmd_player_effect(
                 _ => (2u8, "Cleared inventory of"),
             };
             let tnick = core.players[&target_id].nickname.clone();
+            if effect == 2 {
+                if let Some(tp) = core.players.get_mut(&target_id) {
+                    tp.inventory.hotbar = [None; 10];
+                    tp.inventory.main = [None; 27];
+                    tp.inventory.armor = [None; 4];
+                    tp.inventory.offhand = None;
+                    tp.cursor_item = None;
+                }
+                super::inventory_auth::emit_inventory_sync(core, target_id);
+            }
             core.emit(ServerOutgoing::ToPlayer(
                 target_id,
                 ServerPacket::PlayerCommandEffect {

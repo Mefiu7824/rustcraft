@@ -22,9 +22,9 @@ impl Inventory {
         }
 
         for stack in to_return {
-            let rem = self.add_item(stack.block, stack.count);
+            let rem = self.add_stack(stack);
             if rem > 0 {
-                self.held_item = Some(ItemStack::new(stack.block, rem));
+                self.held_item = Some(ItemStack::with_durability(stack.block, rem, stack.durability));
             }
         }
     }
@@ -176,7 +176,36 @@ impl Inventory {
         }
     }
 
+    /// Adds an `ItemStack` to inventory, splitting damageable items (`max_durability > 0`) into 1-count slots with preserved durability.
+    pub fn add_stack(&mut self, stack: ItemStack) -> u8 {
+        if stack.block == BlockId::Air || stack.count == 0 {
+            return 0;
+        }
+        let max_dur = stack.block.max_durability();
+        if max_dur > 0 {
+            let mut rem = stack.count;
+            let dur = stack.durability.clamp(1, max_dur);
+            for slot in self.hotbar.iter_mut().chain(self.main.iter_mut()) {
+                if slot.is_none() {
+                    *slot = Some(ItemStack::with_durability(stack.block, 1, dur));
+                    rem -= 1;
+                    if rem == 0 {
+                        return 0;
+                    }
+                }
+            }
+            return rem;
+        }
+        self.add_item(stack.block, stack.count)
+    }
+
     pub fn add_item(&mut self, block: BlockId, mut count: u8) -> u8 {
+        if block == BlockId::Air || count == 0 {
+            return 0;
+        }
+        if block.max_durability() > 0 {
+            return self.add_stack(ItemStack::new(block, count));
+        }
         for slot in self.hotbar.iter_mut().chain(self.main.iter_mut()) {
             if let Some(stack) = slot {
                 if stack.block == block && stack.count < 64 {

@@ -111,12 +111,24 @@ fn test_client_packets_roundtrip() {
         count: 16,
     });
     assert_client_roundtrip(ClientPacket::PickupItem { item_id: 99 });
-    assert_client_roundtrip(ClientPacket::ContainerUpdate {
+    assert_client_roundtrip(ClientPacket::ContainerAction {
         dimension: 0,
         kind: 1,
         x: 1,
         y: 64,
         z: 2,
+        inv: InventorySnapshot {
+            selected_hotbar_slot: 2,
+            hotbar: [None; 10],
+            main: [None; 27],
+            armor: [None; 4],
+            offhand: None,
+            cursor: Some(PlayerItemStack {
+                block: 3,
+                count: 5,
+                durability: 0,
+            }),
+        },
         chest: Some(ChestSnapshot {
             x: 1,
             y: 64,
@@ -131,6 +143,31 @@ fn test_client_packets_roundtrip() {
         y: 63,
         z: -12,
     });
+    assert_client_roundtrip(ClientPacket::SelectHotbarSlot { slot: 4 });
+    assert_client_roundtrip(ClientPacket::StartMining {
+        dimension: 0,
+        x: 5,
+        y: 42,
+        z: -3,
+    });
+    assert_client_roundtrip(ClientPacket::CraftRecipe {
+        grid_size: 2,
+        pattern: vec![5, 0, 0, 0],
+        times: 1,
+    });
+    assert_client_roundtrip(ClientPacket::InteractMob { mob_id: 14 });
+    assert_client_roundtrip(ClientPacket::VillagerTrade {
+        mob_id: 18,
+        trade_idx: 2,
+    });
+    assert_client_roundtrip(ClientPacket::FishingAction {
+        action: 1,
+        dimension: 0,
+        x: 12.5,
+        y: 20.0,
+        z: -4.25,
+    });
+    assert_client_roundtrip(ClientPacket::ConsumeHeldItem);
 }
 
 #[test]
@@ -308,6 +345,16 @@ fn test_server_packets_roundtrip() {
         damage: 4.0,
         knockback_x: 0.4,
         knockback_z: -0.2,
+    });
+    assert_server_roundtrip(ServerPacket::InventorySync {
+        inv: InventorySnapshot {
+            selected_hotbar_slot: 1,
+            hotbar: [None; 10],
+            main: [None; 27],
+            armor: [None; 4],
+            offhand: None,
+            cursor: None,
+        },
     });
     assert_server_roundtrip(ServerPacket::ItemSync {
         items: vec![WorldItemEntry {

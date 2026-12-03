@@ -5,9 +5,79 @@ use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{PlayerPosUpdate, ServerPacket};
 use crate::features::physics::STANDING_EYE_OFFSET;
+use crate::features::player::ItemStack;
 use crate::features::world::DimensionId;
 
 use super::core::{ServerCore, ServerOutgoing};
+
+impl ServerCore {
+    pub fn set_player_held_item(&mut self, id: u32, block: Option<u8>) {
+        if let Some(p) = self.players.get_mut(&id) {
+            let slot = (p.selected_hotbar_slot as usize).min(9);
+            p.inventory.hotbar[slot] = block
+                .map(BlockId::from_u8)
+                .filter(|&b| b != BlockId::Air)
+                .map(|b| ItemStack::new(b, 1));
+        }
+    }
+
+    pub fn set_player_local(&mut self, id: u32, is_local: bool) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.is_local = is_local;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_player_pos(
+        &mut self,
+        id: u32,
+        x: f32,
+        y: f32,
+        z: f32,
+        yaw: f32,
+        pitch: f32,
+        is_sneaking: bool,
+        is_sprinting: bool,
+        dimension: u8,
+    ) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.x = x;
+            p.y = y;
+            p.z = z;
+            p.yaw = yaw;
+            p.pitch = pitch;
+            p.is_sneaking = is_sneaking;
+            p.is_sprinting = is_sprinting;
+            p.dimension = dimension;
+        }
+    }
+
+    pub fn set_player_view_distance(&mut self, id: u32, chunks: u8) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.view_distance = chunks.clamp(2, self.config.view_distance.max(2));
+        }
+    }
+
+    pub fn set_player_ping(&mut self, id: u32, ping_ms: u32) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.ping_ms = ping_ms;
+        }
+    }
+
+    pub fn is_player_dead(&self, id: u32) -> bool {
+        self.players.get(&id).is_some_and(|p| p.is_dead)
+    }
+
+    pub fn player_dimension(&self, id: u32) -> Option<u8> {
+        self.players.get(&id).map(|p| p.dimension)
+    }
+
+    pub fn set_player_spawn_point(&mut self, id: u32, spawn_point: Option<(i32, i32, i32)>) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.spawn_point = spawn_point;
+        }
+    }
+}
 
 pub(super) fn handle_player_death(core: &mut ServerCore, player_id: u32) -> bool {
     let (dim, nickname) = {

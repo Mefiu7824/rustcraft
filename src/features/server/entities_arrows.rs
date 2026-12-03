@@ -10,7 +10,8 @@ use crate::features::physics::{STANDING_EYE_OFFSET, STANDING_HEIGHT};
 use crate::features::world::DimensionId;
 
 use super::core::{ServerCore, ServerOutgoing};
-use super::entities::{box_collides_server_world, emit_world_event};
+use super::entities::emit_world_event;
+use super::entities_tick::box_collides_server_world;
 
 #[derive(Clone, Debug)]
 pub struct ServerArrow {
@@ -61,24 +62,55 @@ pub(super) fn handle_shoot_arrow(
     if ![x, y, z, vx, vy, vz, damage].iter().all(|v| v.is_finite()) {
         return Err("Non-finite arrow parameters");
     }
-    let Some(p) = core.players.get(&player_id) else {
-        return Err("Unknown player");
+    let now = crate::platform::system::monotonic_seconds();
+    let (gm, dist_sq, held, offhand, last_shot) = {
+        let Some(p) = core.players.get(&player_id) else {
+            return Err("Unknown player");
+        };
+        if p.is_dead {
+            return Err("Dead player cannot shoot arrows");
+        }
+        if p.dimension != dimension {
+            return Err("Arrow dimension mismatch");
+        }
+        let pos = Vec3::new(x, y, z);
+        (
+            p.gamemode,
+            (pos - Vec3::new(p.x, p.y, p.z)).length_sq(),
+            p.held_block(),
+            p.inventory.offhand.map(|s| s.block),
+            p.last_bow_shot_time,
+        )
     };
-    if p.is_dead {
-        return Err("Dead player cannot shoot arrows");
-    }
-    if p.dimension != dimension {
-        return Err("Arrow dimension mismatch");
-    }
-    let pos = Vec3::new(x, y, z);
-    let dist_sq = (pos - Vec3::new(p.x, p.y, p.z)).length_sq();
     if dist_sq > 4.5 * 4.5 {
         return Err("Arrow origin out of range");
     }
+    if gm == 0 {
+        if held != Some(BlockId::Bow) && offhand != Some(BlockId::Bow) {
+            super::inventory_auth::emit_inventory_sync(core, player_id);
+            return Err("Must hold Bow to shoot arrows");
+        }
+        if now - last_shot < 0.20 {
+            return Err("Bow shot too quickly");
+        }
+        let consumed = core
+            .players
+            .get_mut(&player_id)
+            .is_some_and(|p| p.inventory.consume_item(BlockId::Arrow));
+        if !consumed {
+            super::inventory_auth::emit_inventory_sync(core, player_id);
+            return Err("No arrows in inventory");
+        }
+        let _ = super::inventory_auth::damage_held_tool(core, player_id, 1);
+    }
+    if let Some(p) = core.players.get_mut(&player_id) {
+        p.last_bow_shot_time = now;
+    }
+    let pos = Vec3::new(x, y, z);
     let mut vel = Vec3::new(vx, vy, vz);
     let speed = vel.length();
-    if speed > 45.0 && speed > 0.001 {
-        vel = vel * (45.0 / speed);
+    if speed > 36.5 && speed > 0.001 {
+        vel = vel * (36.5 / speed);
     }
 
     let dim = DimensionId::from_u8(dimension);
@@ -93,7 +125,7 @@ pub(super) fn handle_shoot_arrow(
         in_ground: false,
         stuck_block: None,
         lifetime: 0.0,
-        damage: damage.clamp(0.5, 20.0),
+        damage: damage.clamp(0.5, 11.5),
     });
     core.entities.arrows_dirty = true;
     emit_world_event(core, WORLD_EVENT_BOW_SHOOT, dim, pos, player_id);
@@ -121,6 +153,12 @@ pub(super) fn handle_pickup_arrow(
         return false;
     };
 
+    let rem = core.players.get_mut(&player_id).map_or(1, |p| {
+        super::inventory_auth::add_server_item(&mut p.inventory, BlockId::Arrow, 1, 0)
+    });
+    if rem > 0 {
+        return false;
+    }
     let arrow = core.entities.arrows.remove(idx);
     core.entities.arrows_dirty = true;
     core.emit(ServerOutgoing::ToPlayer(

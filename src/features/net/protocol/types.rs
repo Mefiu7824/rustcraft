@@ -115,12 +115,13 @@ pub enum ClientPacket {
     PickupItem {
         item_id: u32,
     },
-    ContainerUpdate {
+    ContainerAction {
         dimension: u8,
         kind: u8,
         x: i32,
         y: i32,
         z: i32,
+        inv: InventorySnapshot,
         chest: Option<ChestSnapshot>,
         furnace: Option<FurnaceSnapshot>,
     },
@@ -130,6 +131,35 @@ pub enum ClientPacket {
         y: i32,
         z: i32,
     },
+    SelectHotbarSlot {
+        slot: u8,
+    },
+    StartMining {
+        dimension: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+    },
+    CraftRecipe {
+        grid_size: u8,
+        pattern: Vec<u8>,
+        times: u8,
+    },
+    InteractMob {
+        mob_id: u32,
+    },
+    VillagerTrade {
+        mob_id: u32,
+        trade_idx: u8,
+    },
+    FishingAction {
+        action: u8,
+        dimension: u8,
+        x: f32,
+        y: f32,
+        z: f32,
+    },
+    ConsumeHeldItem,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -281,5 +311,8 @@ pub enum ServerPacket {
     },
     TntSync {
         tnts: Vec<PrimedTntEntry>,
+    },
+    InventorySync {
+        inv: InventorySnapshot,
     },
 }

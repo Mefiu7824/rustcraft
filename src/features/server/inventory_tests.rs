@@ -1,0 +1,234 @@
+//! Testy jednostkowe autorytatywnego ekwipunku, craftingu, kopania, stawiania i kontenerów (Faza 7).
+
+use crate::core::math::IVec3;
+use crate::features::blocks::BlockId;
+use crate::features::net::protocol::{
+    ChestSnapshot, FurnaceSnapshot, InventorySnapshot, PlayerData, PlayerItemStack, ServerPacket,
+};
+use crate::features::player::ItemStack;
+use crate::features::world::DimensionId;
+
+use super::{OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence};
+
+fn test_core() -> ServerCore {
+    let cfg = ServerCoreConfig {
+        level_seed: 133742,
+        motd: String::new(),
+        max_players: 8,
+        pvp: true,
+        default_gamemode: 0,
+        force_gamemode: false,
+        op_permission_level: PermissionLevel::Owner,
+        allow_spawn_command: false,
+        difficulty: "normal".to_string(),
+        view_distance: 4,
+        spawn_pos: (8.5, 50.0, 8.5),
+        level_name: "test".to_string(),
+        auto_save_interval_secs: 60,
+        skeleton_arrows_pickup: true,
+        arrow_despawn_seconds: 30.0,
+    };
+    ServerCore::new(
+        cfg,
+        OpsStore::memory(PermissionLevel::Owner),
+        WorldPersistence::Memory,
+    )
+}
+
+fn net_item(block: BlockId, count: u8) -> Option<PlayerItemStack> {
+    Some(PlayerItemStack {
+        block: block.to_u8(),
+        count,
+        durability: block.max_durability(),
+    })
+}
+
+fn empty_player_data() -> PlayerData {
+    PlayerData {
+        x: 8.5,
+        y: 50.0,
+        z: 8.5,
+        health: 20.0,
+        max_health: 20.0,
+        hunger: 20.0,
+        max_hunger: 20.0,
+        saturation: 5.0,
+        exhaustion: 0.0,
+        air: 10.0,
+        selected_hotbar_slot: 0,
+        hotbar: [None; 10],
+        main: [None; 27],
+        armor: [None; 4],
+        offhand: None,
+        spawn_point: None,
+        dimension: 0,
+        gamemode: 0,
+    }
+}
+
+#[test]
+fn forged_player_data_layout_cannot_conjure_items_or_invalid_armor() {
+    let mut core = test_core();
+    core.add_player(1, "Spoofer".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] = Some(ItemStack::new(BlockId::Dirt, 1));
+    core.drain_outgoing();
+
+    let mut forged = empty_player_data();
+    forged.hotbar[0] = net_item(BlockId::Diamond, 64);
+    assert!(!core.apply_client_inventory_layout(1, &forged));
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Diamond), 0);
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Dirt), 1);
+    assert!(core
+        .drain_outgoing()
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::InventorySync { .. }))));
+
+    let mut armor_spoof = empty_player_data();
+    armor_spoof.armor[0] = net_item(BlockId::Dirt, 1);
+    assert!(!core.apply_client_inventory_layout(1, &armor_spoof));
+
+    let mut valid_move = empty_player_data();
+    valid_move.main[5] = net_item(BlockId::Dirt, 1);
+    assert!(core.apply_client_inventory_layout(1, &valid_move));
+    assert_eq!(core.players[&1].inventory.hotbar[0], None);
+    assert_eq!(
+        core.players[&1].inventory.main[5].map(|s| (s.block, s.count)),
+        Some((BlockId::Dirt, 1))
+    );
+}
+
+#[test]
+fn container_action_enforces_item_conservation_and_furnace_output_lock() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(9, 50, 8), BlockId::Chest);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(10, 50, 8), BlockId::Furnace);
+    core.add_player(1, "Mover".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(ItemStack::new(BlockId::Cobblestone, 2));
+    core.drain_outgoing();
+
+    let mut inv_after = core.player_inventory_snapshot(1).unwrap();
+    inv_after.hotbar[0] = net_item(BlockId::Cobblestone, 1);
+    let mut chest_items = [None; 27];
+    chest_items[0] = net_item(BlockId::Cobblestone, 1);
+    core.handle_container_action(
+        1,
+        0,
+        1,
+        9,
+        50,
+        8,
+        inv_after.clone(),
+        Some(ChestSnapshot {
+            x: 9,
+            y: 50,
+            z: 8,
+            items: chest_items,
+        }),
+        None,
+    )
+    .expect("valid chest move must pass conservation");
+
+    let mut conjure_chest = chest_items;
+    conjure_chest[1] = net_item(BlockId::Diamond, 64);
+    assert!(core
+        .handle_container_action(
+            1,
+            0,
+            1,
+            9,
+            50,
+            8,
+            inv_after,
+            Some(ChestSnapshot {
+                x: 9,
+                y: 50,
+                z: 8,
+                items: conjure_chest,
+            }),
+            None,
+        )
+        .is_err());
+    assert_eq!(
+        core.sim.chests[&(DimensionId::Overworld, IVec3::new(9, 50, 8))].items[1],
+        None
+    );
+
+    let mut empty_inv: InventorySnapshot = core.player_inventory_snapshot(1).unwrap();
+    empty_inv.hotbar[0] = None;
+    assert!(core
+        .handle_container_action(
+            1,
+            0,
+            2,
+            10,
+            50,
+            8,
+            empty_inv,
+            None,
+            Some(FurnaceSnapshot {
+                x: 10,
+                y: 50,
+                z: 8,
+                input: None,
+                fuel: None,
+                output: net_item(BlockId::Cobblestone, 1),
+                burn_time_remaining: 0.0,
+                burn_time_total: 0.0,
+                cook_progress: 0.0,
+            }),
+        )
+        .is_err());
+}
+
+#[test]
+fn survival_unowned_placement_instamine_and_craft_validation() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(9, 50, 8), BlockId::Air);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(10, 50, 8), BlockId::Obsidian);
+    core.add_player(1, "Surv".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.drain_outgoing();
+
+    // Nie można postawić bloku bez przedmiotu w ekwipunku.
+    assert!(core
+        .handle_block_change(1, 0, 9, 50, 8, BlockId::DiamondBlock.to_u8())
+        .is_err());
+    assert_eq!(
+        core.world.get_block(DimensionId::Overworld, IVec3::new(9, 50, 8)),
+        BlockId::Air
+    );
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::ToPlayer(1, ServerPacket::BlockChange { x: 9, y: 50, z: 8, block, .. })
+            if *block == BlockId::Air.to_u8()
+    )));
+
+    // 0 ms instamine Obsidianu odrzucone.
+    core.handle_start_mining(1, 0, 10, 50, 8);
+    assert!(core
+        .handle_block_change(1, 0, 10, 50, 8, BlockId::Air.to_u8())
+        .is_err());
+    assert_eq!(
+        core.world.get_block(DimensionId::Overworld, IVec3::new(10, 50, 8)),
+        BlockId::Obsidian
+    );
+
+    // Crafting bez składników odrzucony; z Wood -> Planks x4 po stronie serwera.
+    let pat = [BlockId::Wood.to_u8(), 0, 0, 0];
+    assert!(core.handle_craft_recipe(1, 2, &pat, 1).is_err());
+    core.players
+        .get_mut(&1)
+        .unwrap()
+        .inventory
+        .add_item(BlockId::Wood, 1);
+    core.handle_craft_recipe(1, 2, &pat, 1).unwrap();
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Wood), 0);
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Planks), 4);
+}

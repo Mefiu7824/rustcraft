@@ -269,6 +269,7 @@ pub(super) fn read_client_packets(
                             if let Some(ref mut data) = client.player_data {
                                 data.gamemode = sp.gamemode;
                                 data.dimension = sp.dimension;
+                                core.hydrate_player_inventory_from_data(id, data);
                             }
                             crate::server_info!(
                                 "[SERVER] Player '{}' (ID {}) logged in from {} (perm={}, gm={})",
@@ -340,6 +341,9 @@ pub(super) fn read_client_packets(
                             let _ = client.send_packet(&ServerPacket::PlayerData {
                                 data: client.player_data.clone(),
                             });
+                            if let Some(inv) = core.player_inventory_snapshot(id) {
+                                let _ = client.send_packet(&ServerPacket::InventorySync { inv });
+                            }
 
                             if !config.motd.is_empty() {
                                 let _ = client.send_packet(&ServerPacket::ChatMessage {
@@ -594,14 +598,8 @@ pub(super) fn read_client_packets(
                             }
                             data.gamemode = core.authoritative_gamemode(id);
                             core.set_player_spawn_point(id, data.spawn_point);
-                            core.set_player_held_item(
-                                id,
-                                data.hotbar
-                                    .get(data.selected_hotbar_slot as usize)
-                                    .copied()
-                                    .flatten()
-                                    .map(|s| s.block),
-                            );
+                            core.apply_client_inventory_layout(id, &data);
+                            core.write_server_inventory_into_player_data(id, &mut data);
                             if core.is_player_dead(id) {
                                 data.x = client.x;
                                 data.y = client.y;
@@ -702,12 +700,13 @@ pub(super) fn read_client_packets(
                             }
                             core.handle_pickup_item(id, item_id);
                         }
-                        Ok(ClientPacket::ContainerUpdate {
+                        Ok(ClientPacket::ContainerAction {
                             dimension,
                             kind,
                             x,
                             y,
                             z,
+                            inv,
                             chest,
                             furnace,
                         }) => {
@@ -716,7 +715,7 @@ pub(super) fn read_client_packets(
                                     .push((id, "Login required".to_string()));
                                 break;
                             }
-                            let _ = core.handle_container_update(id, dimension, kind, x, y, z, chest, furnace);
+                            let _ = core.handle_container_action(id, dimension, kind, x, y, z, inv, chest, furnace);
                         }
                         Ok(ClientPacket::InteractBlock {
                             dimension,
@@ -730,6 +729,62 @@ pub(super) fn read_client_packets(
                                 break;
                             }
                             let _ = core.handle_interact_block(id, dimension, x, y, z);
+                        }
+                        Ok(ClientPacket::SelectHotbarSlot { slot }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            core.handle_select_hotbar_slot(id, slot);
+                        }
+                        Ok(ClientPacket::StartMining { dimension, x, y, z }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            core.handle_start_mining(id, dimension, x, y, z);
+                        }
+                        Ok(ClientPacket::CraftRecipe { grid_size, pattern, times }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            let _ = core.handle_craft_recipe(id, grid_size, &pattern, times);
+                        }
+                        Ok(ClientPacket::InteractMob { mob_id }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            let _ = core.handle_interact_mob(id, mob_id);
+                        }
+                        Ok(ClientPacket::VillagerTrade { mob_id, trade_idx }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            let _ = core.handle_villager_trade(id, mob_id, trade_idx);
+                        }
+                        Ok(ClientPacket::FishingAction { action, dimension, x, y, z }) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            let _ = core.handle_fishing_action(id, action, dimension, x, y, z);
+                        }
+                        Ok(ClientPacket::ConsumeHeldItem) => {
+                            if !client.authenticated {
+                                out.disconnected_clients
+                                    .push((id, "Login required".to_string()));
+                                break;
+                            }
+                            let _ = core.handle_consume_held_item(id);
                         }
                         Err(err) => {
                             crate::server_error!(

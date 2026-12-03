@@ -63,10 +63,12 @@ fn ignite_creates_linked_rether_portal_and_break_destroys_both() {
     build_ow_frame(&mut core, origin);
     core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 40.0, 10.0), 0);
 
-    // Wrong dimension / out of range rejected
+    // Wrong dimension / out of range / missing FlintAndSteel rejected
     assert!(core.handle_portal_ignite_request(1, 1, 8, 40, 8).is_err());
     assert!(core.handle_portal_ignite_request(1, 0, 40, 40, 8).is_err());
+    assert!(core.handle_portal_ignite_request(1, 0, 8, 40, 8).is_err());
 
+    core.set_player_held_item(1, Some(BlockId::FlintAndSteel.to_u8()));
     let portal_id = core.handle_portal_ignite_request(1, 0, 8, 40, 8).unwrap();
     assert_eq!(core.portals.len(), 1);
     let link = core.portals[0];
@@ -82,6 +84,8 @@ fn ignite_creates_linked_rether_portal_and_break_destroys_both() {
     )));
 
     // Breaking one Obsidian block destroys portal in Rether and emits PortalRemoved
+    core.players.get_mut(&1).unwrap().mining_state =
+        Some((DimensionId::Overworld, IVec3::new(8, 39, 8), -100.0));
     core.handle_block_change(1, 0, 8, 39, 8, BlockId::Air.to_u8())
         .unwrap();
     assert!(core.portals.is_empty());
@@ -100,6 +104,7 @@ fn chunk_streaming_prestreams_other_dim_around_nearby_portal() {
     let mut core = test_core();
     build_ow_frame(&mut core, IVec3::new(8, 40, 8));
     core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 40.0, 10.0), 0);
+    core.set_player_held_item(1, Some(BlockId::FlintAndSteel.to_u8()));
     core.handle_portal_ignite_request(1, 0, 8, 40, 8).unwrap();
     core.drain_outgoing();
 

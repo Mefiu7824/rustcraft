@@ -13,7 +13,16 @@ mod entities_arrows;
 mod entities_tick;
 #[cfg(test)]
 mod entity_tests;
+mod inventory_actions;
+mod inventory_auth;
+mod inventory_containers;
+#[cfg(test)]
+mod inventory_tests;
+mod inventory_use;
 mod local_session;
+mod local_session_save;
+#[cfg(test)]
+mod local_session_tests;
 mod permissions;
 mod persistence;
 mod player_state;

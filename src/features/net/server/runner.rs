@@ -391,6 +391,13 @@ fn run_server(
         }
 
         for (id, reason) in inputs.disconnected_clients {
+            if let Some(client) = clients.get_mut(&id) {
+                if client.authenticated {
+                    if let Some(ref mut data) = client.player_data {
+                        core.write_server_inventory_into_player_data(id, data);
+                    }
+                }
+            }
             core.remove_player(id);
             if let Some(mut client) = clients.remove(&id) {
                 let _ = client.flush_outgoing();
@@ -518,6 +525,9 @@ fn run_server(
     let _ = core.save_world();
     for client in clients.values_mut() {
         if client.authenticated {
+            if let Some(ref mut data) = client.player_data {
+                core.write_server_inventory_into_player_data(client.id, data);
+            }
             persist_client_player_data(client);
         }
         let _ = client.send_packet(&ServerPacket::LoginDisconnect {

@@ -3,31 +3,17 @@
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{
-    ChestSnapshot, FurnaceSnapshot, PlayerItemStack, ServerPacket, WORLD_EVENT_CLICK,
-    WORLD_EVENT_DOOR_TOGGLE,
+    ChestSnapshot, FurnaceSnapshot, ServerPacket, WORLD_EVENT_CLICK, WORLD_EVENT_DOOR_TOGGLE,
 };
-use crate::features::player::ItemStack;
 use crate::features::world::{ChestData, DimensionId, FurnaceData, WeatherType, CARDINAL_OFFSETS};
 
 use super::core::{ServerCore, ServerOutgoing};
+use super::inventory_auth::{
+    consume_prefer_selected, damage_held_tool, emit_inventory_sync, stack_to_net,
+};
 use super::portals::broadcast_dim_block_change;
 use super::sim_blocks::update_ruststone_network;
-
-fn stack_to_net(stack: Option<ItemStack>) -> Option<PlayerItemStack> {
-    stack.map(|s| PlayerItemStack {
-        block: s.block.to_u8(),
-        count: s.count,
-        durability: s.durability,
-    })
-}
-
-fn stack_from_net(stack: Option<PlayerItemStack>) -> Option<ItemStack> {
-    stack.and_then(|s| {
-        let block = BlockId::from_u8(s.block);
-        (block != BlockId::Air && s.count > 0)
-            .then(|| ItemStack::with_durability(block, s.count.min(64), s.durability))
-    })
-}
+use super::simulation::prime_tnt;
 
 pub(super) fn chest_to_snapshot(pos: IVec3, chest: &ChestData) -> ChestSnapshot {
     ChestSnapshot {
@@ -245,74 +231,72 @@ pub(super) fn handle_interact_block(
                 core.emit(ServerOutgoing::Broadcast(ServerPacket::WeatherSync { weather }));
             }
         }
+        BlockId::Tnt => {
+            let (gm, held) = (p.gamemode, p.held_block());
+            if gm == 1 || held == Some(BlockId::FlintAndSteel) {
+                prime_tnt(core, dim, pos);
+                if gm == 0 {
+                    let _ = damage_held_tool(core, player_id, 1);
+                }
+            }
+        }
+        BlockId::Sapling => {
+            if p.gamemode == 1 || p.held_block() == Some(BlockId::BoneMeal) {
+                let mut changes = Vec::new();
+                let trunk_h = 4 + (pos.x.wrapping_mul(7) ^ pos.z.wrapping_mul(13)).rem_euclid(2);
+                for i in 0..trunk_h {
+                    changes.push((IVec3::new(pos.x, pos.y + i, pos.z), BlockId::Wood));
+                }
+                for dx in -2..=2 {
+                    for dz in -2..=2 {
+                        for dy in 0..=2 {
+                            if dx * dx + dz * dz + (dy - 1) * (dy - 1) * 2 <= 6 {
+                                let lp = IVec3::new(pos.x + dx, pos.y + trunk_h - 1 + dy, pos.z + dz);
+                                if core.world.get_block(dim, lp) == BlockId::Air {
+                                    changes.push((lp, BlockId::Leaves));
+                                }
+                            }
+                        }
+                    }
+                }
+                for (bp, bid) in changes {
+                    if core.world.set_block(dim, bp, bid) {
+                        broadcast_dim_block_change(core, dim, bp, bid);
+                    }
+                }
+                if core.players.get(&player_id).is_some_and(|pl| pl.gamemode == 0)
+                    && consume_prefer_selected(core, player_id, BlockId::BoneMeal)
+                {
+                    emit_inventory_sync(core, player_id);
+                }
+            }
+        }
+        crop @ (BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop) => {
+            if p.gamemode == 1 || p.held_block() == Some(BlockId::BoneMeal) {
+                if core.world.set_block(dim, pos, BlockId::Air) {
+                    broadcast_dim_block_change(core, dim, pos, BlockId::Air);
+                    let vel = Vec3::new(0.0, 2.5, 0.0);
+                    match crop {
+                        BlockId::WheatCrop => {
+                            core.entities.spawn_item(dim, center, vel, BlockId::Wheat, 1);
+                            core.entities.spawn_item(dim, center, vel, BlockId::WheatSeeds, 2);
+                        }
+                        BlockId::CarrotCrop => {
+                            core.entities.spawn_item(dim, center, vel, BlockId::Carrot, 2);
+                        }
+                        _ => {
+                            core.entities.spawn_item(dim, center, vel, BlockId::Potato, 2);
+                        }
+                    }
+                    if core.players.get(&player_id).is_some_and(|pl| pl.gamemode == 0)
+                        && consume_prefer_selected(core, player_id, BlockId::BoneMeal)
+                    {
+                        emit_inventory_sync(core, player_id);
+                    }
+                }
+            }
+        }
         _ => {}
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn handle_container_update(
-    core: &mut ServerCore,
-    player_id: u32,
-    dimension: u8,
-    kind: u8,
-    x: i32,
-    y: i32,
-    z: i32,
-    chest: Option<ChestSnapshot>,
-    furnace: Option<FurnaceSnapshot>,
-) -> Result<(), &'static str> {
-    let p = core.players.get(&player_id).ok_or("Unknown player")?;
-    if p.is_dead || p.dimension != dimension {
-        return Err("Invalid container updater state");
-    }
-    let pos = IVec3::new(x, y, z);
-    let center = Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5);
-    if (center - Vec3::new(p.x, p.y, p.z)).length_sq() > 8.0 * 8.0 {
-        return Err("Container out of reach");
-    }
-    let dim = DimensionId::from_u8(dimension);
-    match kind {
-        1 if core.world.get_block(dim, pos) == BlockId::Chest => {
-            let snap = chest.ok_or("Missing chest payload")?;
-            let data = ChestData {
-                items: snap.items.map(stack_from_net),
-            };
-            let out_snap = chest_to_snapshot(pos, &data);
-            core.sim.chests.insert((dim, pos), data);
-            core.emit(ServerOutgoing::Broadcast(ServerPacket::ContainerSync {
-                dimension,
-                kind: 1,
-                x,
-                y,
-                z,
-                chest: Some(out_snap),
-                furnace: None,
-            }));
-        }
-        2 if matches!(core.world.get_block(dim, pos), BlockId::Furnace | BlockId::FurnaceLit) => {
-            let snap = furnace.ok_or("Missing furnace payload")?;
-            let data = FurnaceData {
-                input: stack_from_net(snap.input),
-                fuel: stack_from_net(snap.fuel),
-                output: stack_from_net(snap.output),
-                burn_time_remaining: snap.burn_time_remaining.max(0.0),
-                burn_time_total: snap.burn_time_total.max(0.0),
-                cook_progress: snap.cook_progress.max(0.0),
-            };
-            let out_snap = furnace_to_snapshot(pos, &data);
-            core.sim.furnaces.insert((dim, pos), data);
-            core.emit(ServerOutgoing::Broadcast(ServerPacket::ContainerSync {
-                dimension,
-                kind: 2,
-                x,
-                y,
-                z,
-                chest: None,
-                furnace: Some(out_snap),
-            }));
-        }
-        _ => return Err("Container block mismatch"),
     }
     Ok(())
 }

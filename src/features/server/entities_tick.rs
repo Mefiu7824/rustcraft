@@ -7,13 +7,76 @@ use crate::features::net::protocol::{
     ServerPacket, WORLD_EVENT_BOW_SHOOT, WORLD_EVENT_DEATH_POOF, WORLD_EVENT_LAVA_BURN,
 };
 use crate::features::physics::GRAVITY;
-use crate::features::world::DimensionId;
+use crate::features::world::{DimensionId, CHUNK_SIZE_Y};
 
 use super::core::{ServerCore, ServerOutgoing};
-use super::entities::{box_collides_server_world, emit_world_event, ServerWorldView};
+use super::entities::{emit_world_event, ServerWorldView};
 use super::entities_arrows::{tick_arrows, ServerArrow};
 use super::portals::broadcast_dim_block_change;
 use super::simulation::explode;
+use super::world_store::ServerWorld;
+
+pub(super) fn box_collides_server_world(
+    world: &ServerWorld,
+    dim: DimensionId,
+    min: Vec3,
+    max: Vec3,
+) -> bool {
+    let eps = 1e-4;
+    let (x0, x1) = (min.x.floor() as i32, (max.x - eps).floor() as i32);
+    let (y0, y1) = (
+        (min.y.floor() as i32).max(0),
+        ((max.y - eps).floor() as i32).min(CHUNK_SIZE_Y - 1),
+    );
+    let (z0, z1) = (min.z.floor() as i32, (max.z - eps).floor() as i32);
+    if y0 > y1 {
+        return false;
+    }
+    let map = world.dim_map(dim);
+    let (mut last_cx, mut last_cz, mut cached) = (i32::MIN, i32::MIN, None);
+    for x in x0..=x1 {
+        for z in z0..=z1 {
+            let (cx, cz, lx, lz) = crate::features::world::World::world_to_chunk(x, z);
+            if cx != last_cx || cz != last_cz {
+                (last_cx, last_cz) = (cx, cz);
+                cached = map.get(&(cx, cz));
+            }
+            if let Some(sc) = cached {
+                for y in y0..=y1 {
+                    let b = sc.chunk.get_local(lx, y, lz);
+                    if b.is_solid() && (!b.is_half_block() || min.y < y as f32 + 0.5) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+pub(super) fn raycast_server_world_dist(
+    world: &ServerWorld,
+    dim: DimensionId,
+    origin: Vec3,
+    dir: Vec3,
+    max_dist: f32,
+) -> f32 {
+    let len = dir.length();
+    if len < 1e-8 {
+        return max_dist;
+    }
+    let step_dir = dir * (0.2 / len);
+    let mut traveled = 0.0f32;
+    let mut pos = origin;
+    while traveled < max_dist {
+        pos += step_dir;
+        traveled += 0.2;
+        if world.get_block(dim, pos.floor_to_ivec()).is_solid() {
+            return (traveled - 0.25).max(0.25);
+        }
+    }
+    max_dist
+}
 
 pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
     tick_mobs_in_dim(core, DimensionId::Overworld, dt);

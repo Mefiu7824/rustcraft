@@ -156,6 +156,9 @@ pub enum NetworkEvent {
     TntSync {
         tnts: Vec<PrimedTntEntry>,
     },
+    InventorySync {
+        inv: InventorySnapshot,
+    },
 }
 
 pub struct NetworkClient {
@@ -172,6 +175,7 @@ pub struct NetworkClient {
     pub last_move_sent: f64,
     pub ping_ms: u32,
     pub last_sent_view_distance: u8,
+    pub last_sent_hotbar_slot: u8,
     pub(super) last_player_data_sent: f64,
     pub(super) pickup_cooldowns: HashMap<(u8, u32), f64>,
 }
@@ -195,6 +199,7 @@ impl NetworkClient {
             last_move_sent: now,
             ping_ms: 0,
             last_sent_view_distance: 0,
+            last_sent_hotbar_slot: 255,
             last_player_data_sent: now,
             pickup_cooldowns: HashMap::new(),
         };
@@ -424,25 +429,27 @@ impl NetworkClient {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn send_container_update(
+    pub fn send_container_action(
         &mut self,
         dimension: u8,
         kind: u8,
         x: i32,
         y: i32,
         z: i32,
+        inv: InventorySnapshot,
         chest: Option<ChestSnapshot>,
         furnace: Option<FurnaceSnapshot>,
     ) {
         if !self.is_connected {
             return;
         }
-        let _ = self.send_packet(&ClientPacket::ContainerUpdate {
+        let _ = self.send_packet(&ClientPacket::ContainerAction {
             dimension,
             kind,
             x,
             y,
             z,
+            inv,
             chest,
             furnace,
         });
@@ -458,6 +465,62 @@ impl NetworkClient {
             y,
             z,
         });
+    }
+
+    pub fn send_select_hotbar_slot(&mut self, slot: u8) {
+        if !self.is_connected {
+            return;
+        }
+        self.last_sent_hotbar_slot = slot;
+        let _ = self.send_packet(&ClientPacket::SelectHotbarSlot { slot });
+    }
+
+    pub fn send_start_mining(&mut self, dimension: u8, x: i32, y: i32, z: i32) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::StartMining { dimension, x, y, z });
+    }
+
+    pub fn send_craft_recipe(&mut self, grid_size: u8, pattern: Vec<u8>, times: u8) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::CraftRecipe { grid_size, pattern, times });
+    }
+
+    pub fn send_interact_mob(&mut self, mob_id: u32) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::InteractMob { mob_id });
+    }
+
+    pub fn send_villager_trade(&mut self, mob_id: u32, trade_idx: u8) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::VillagerTrade { mob_id, trade_idx });
+    }
+
+    pub fn send_fishing_action(&mut self, action: u8, dimension: u8, pos: Vec3) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::FishingAction {
+            action,
+            dimension,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+        });
+    }
+
+    pub fn send_consume_held_item(&mut self) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::ConsumeHeldItem);
     }
 
     fn allow_pickup(&mut self, kind: u8, id: u32) -> bool {

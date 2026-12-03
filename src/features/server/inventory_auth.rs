@@ -1,0 +1,265 @@
+//! Autorytatywny ekwipunek `ServerPlayer`, crafting, transakcje kontenerów oraz zasada zachowania masy przedmiotów.
+
+use std::collections::HashMap;
+
+use crate::features::blocks::BlockId;
+use crate::features::net::protocol::{InventorySnapshot, PlayerData, PlayerItemStack, ServerPacket};
+use crate::features::player::{Inventory, ItemStack};
+
+use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
+
+pub(super) fn stack_to_net(stack: Option<ItemStack>) -> Option<PlayerItemStack> {
+    stack.map(|s| PlayerItemStack {
+        block: s.block.to_u8(),
+        count: s.count,
+        durability: s.durability,
+    })
+}
+
+pub(super) fn stack_from_net(stack: Option<PlayerItemStack>) -> Option<ItemStack> {
+    stack.and_then(|s| {
+        let block = BlockId::from_u8(s.block);
+        if block == BlockId::Air || s.count == 0 {
+            return None;
+        }
+        let max_dur = block.max_durability();
+        let (count, durability) = if max_dur > 0 {
+            (1, s.durability.clamp(1, max_dur))
+        } else {
+            (s.count.min(64), 0)
+        };
+        Some(ItemStack::with_durability(block, count, durability))
+    })
+}
+
+pub(super) fn snapshot_from_server_player(p: &ServerPlayer) -> InventorySnapshot {
+    InventorySnapshot {
+        selected_hotbar_slot: p.selected_hotbar_slot.min(9),
+        hotbar: p.inventory.hotbar.map(stack_to_net),
+        main: p.inventory.main.map(stack_to_net),
+        armor: p.inventory.armor.map(stack_to_net),
+        offhand: stack_to_net(p.inventory.offhand),
+        cursor: stack_to_net(p.cursor_item),
+    }
+}
+
+pub(super) fn emit_inventory_sync(core: &mut ServerCore, id: u32) {
+    if let Some(p) = core.players.get(&id) {
+        let inv = snapshot_from_server_player(p);
+        core.emit(ServerOutgoing::ToPlayer(id, ServerPacket::InventorySync { inv }));
+    }
+}
+
+/// Dodaje przedmioty do serwerowego ekwipunku z poszanowaniem limitu 1/slot dla narzędzi/zbroi.
+pub(super) fn add_server_item(
+    inv: &mut Inventory,
+    block: BlockId,
+    mut count: u8,
+    durability: u16,
+) -> u8 {
+    if block == BlockId::Air || count == 0 {
+        return count;
+    }
+    let max_dur = block.max_durability();
+    if max_dur > 0 {
+        let dur = if durability == 0 { max_dur } else { durability.min(max_dur) };
+        while count > 0 {
+            let Some(empty) = inv.hotbar.iter_mut().chain(inv.main.iter_mut()).find(|s| s.is_none()) else {
+                break;
+            };
+            *empty = Some(ItemStack::with_durability(block, 1, dur));
+            count -= 1;
+        }
+        return count;
+    }
+    for slot in inv.hotbar.iter_mut().chain(inv.main.iter_mut()) {
+        if let Some(st) = slot {
+            if st.block == block && st.count < 64 {
+                let space = 64 - st.count;
+                if count <= space {
+                    st.count += count;
+                    return 0;
+                }
+                st.count = 64;
+                count -= space;
+            }
+        }
+    }
+    for slot in inv.hotbar.iter_mut().chain(inv.main.iter_mut()) {
+        if slot.is_none() {
+            let put = count.min(64);
+            *slot = Some(ItemStack::new(block, put));
+            count -= put;
+            if count == 0 {
+                return 0;
+            }
+        }
+    }
+    count
+}
+
+pub(super) fn damage_held_tool(core: &mut ServerCore, id: u32, amount: u16) -> bool {
+    let Some(p) = core.players.get_mut(&id) else {
+        return false;
+    };
+    if p.gamemode != 0 {
+        return false;
+    }
+    let slot = (p.selected_hotbar_slot as usize).min(9);
+    let mut changed = false;
+    if let Some(st) = &mut p.inventory.hotbar[slot] {
+        if st.block.is_damageable() {
+            changed = true;
+            if st.damage(amount) {
+                p.inventory.hotbar[slot] = None;
+            }
+        }
+    }
+    if changed {
+        emit_inventory_sync(core, id);
+    }
+    changed
+}
+
+pub(super) fn consume_prefer_selected(core: &mut ServerCore, id: u32, block: BlockId) -> bool {
+    let Some(p) = core.players.get_mut(&id) else {
+        return false;
+    };
+    let slot = (p.selected_hotbar_slot as usize).min(9);
+    if let Some(st) = &mut p.inventory.hotbar[slot] {
+        if st.block == block {
+            if st.count > 1 {
+                st.count -= 1;
+            } else {
+                p.inventory.hotbar[slot] = None;
+            }
+            return true;
+        }
+    }
+    p.inventory.consume_item(block)
+}
+
+pub(super) fn multiset_signature<'a>(
+    items: impl Iterator<Item = &'a Option<ItemStack>>,
+) -> (HashMap<BlockId, u32>, HashMap<(BlockId, u16), u32>) {
+    let mut stackables: HashMap<BlockId, u32> = HashMap::new();
+    let mut damageables: HashMap<(BlockId, u16), u32> = HashMap::new();
+    for st in items.flatten() {
+        if st.block == BlockId::Air || st.count == 0 {
+            continue;
+        }
+        if st.block.max_durability() > 0 {
+            *damageables.entry((st.block, st.durability)).or_insert(0) += st.count as u32;
+        } else {
+            *stackables.entry(st.block).or_insert(0) += st.count as u32;
+        }
+    }
+    (stackables, damageables)
+}
+
+pub(super) fn valid_armor_slots(armor: &[Option<ItemStack>; 4]) -> bool {
+    armor.iter().enumerate().all(|(idx, slot)| {
+        slot.is_none_or(|st| st.block.armor_slot().is_some_and(|a| a as usize == idx))
+    })
+}
+
+impl ServerCore {
+    pub fn player_inventory_snapshot(&self, id: u32) -> Option<InventorySnapshot> {
+        self.players.get(&id).map(snapshot_from_server_player)
+    }
+
+    pub fn hydrate_player_inventory_from_snapshot(&mut self, id: u32, inv: &InventorySnapshot) {
+        let Some(p) = self.players.get_mut(&id) else {
+            return;
+        };
+        p.selected_hotbar_slot = inv.selected_hotbar_slot.min(9);
+        p.inventory.hotbar = inv.hotbar.map(stack_from_net);
+        p.inventory.main = inv.main.map(stack_from_net);
+        p.inventory.armor = inv.armor.map(stack_from_net);
+        p.inventory.offhand = stack_from_net(inv.offhand);
+        p.cursor_item = stack_from_net(inv.cursor);
+    }
+
+    pub fn hydrate_player_inventory_from_data(&mut self, id: u32, data: &PlayerData) {
+        let Some(p) = self.players.get_mut(&id) else {
+            return;
+        };
+        p.selected_hotbar_slot = data.selected_hotbar_slot.min(9);
+        p.inventory.hotbar = data.hotbar.map(stack_from_net);
+        p.inventory.main = data.main.map(stack_from_net);
+        p.inventory.armor = data.armor.map(stack_from_net);
+        p.inventory.offhand = stack_from_net(data.offhand);
+        p.cursor_item = None;
+    }
+
+    pub fn write_server_inventory_into_player_data(&self, id: u32, data: &mut PlayerData) {
+        let Some(p) = self.players.get(&id) else {
+            return;
+        };
+        data.selected_hotbar_slot = p.selected_hotbar_slot.min(9);
+        data.hotbar = p.inventory.hotbar.map(stack_to_net);
+        data.main = p.inventory.main.map(stack_to_net);
+        data.armor = p.inventory.armor.map(stack_to_net);
+        data.offhand = stack_to_net(p.inventory.offhand);
+    }
+
+    pub fn handle_select_hotbar_slot(&mut self, id: u32, slot: u8) {
+        if let Some(p) = self.players.get_mut(&id) {
+            p.selected_hotbar_slot = slot.min(9);
+            p.mining_state = None;
+        }
+    }
+
+    /// Przyjmuje przesunięcie slotów przez klienta wyłącznie jeśli wielozbiór przedmiotów się nie zmienił.
+    pub fn apply_client_inventory_layout(&mut self, id: u32, data: &PlayerData) -> bool {
+        let Some(p) = self.players.get_mut(&id) else {
+            return false;
+        };
+        p.selected_hotbar_slot = data.selected_hotbar_slot.min(9);
+        let new_hotbar = data.hotbar.map(stack_from_net);
+        let new_main = data.main.map(stack_from_net);
+        let new_armor = data.armor.map(stack_from_net);
+        let new_offhand = stack_from_net(data.offhand);
+
+        if p.gamemode == 1 {
+            p.inventory.hotbar = new_hotbar;
+            p.inventory.main = new_main;
+            p.inventory.armor = new_armor;
+            p.inventory.offhand = new_offhand;
+            p.cursor_item = None;
+            return true;
+        }
+
+        if !valid_armor_slots(&new_armor) {
+            emit_inventory_sync(self, id);
+            return false;
+        }
+        let before = multiset_signature(
+            p.inventory
+                .hotbar
+                .iter()
+                .chain(p.inventory.main.iter())
+                .chain(p.inventory.armor.iter())
+                .chain(std::iter::once(&p.inventory.offhand))
+                .chain(std::iter::once(&p.cursor_item)),
+        );
+        let after = multiset_signature(
+            new_hotbar
+                .iter()
+                .chain(new_main.iter())
+                .chain(new_armor.iter())
+                .chain(std::iter::once(&new_offhand)),
+        );
+        if before == after {
+            p.inventory.hotbar = new_hotbar;
+            p.inventory.main = new_main;
+            p.inventory.armor = new_armor;
+            p.inventory.offhand = new_offhand;
+            p.cursor_item = None;
+            true
+        } else {
+            emit_inventory_sync(self, id);
+            false
+        }
+    }
+}

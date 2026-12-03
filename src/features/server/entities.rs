@@ -9,10 +9,11 @@ use crate::features::net::protocol::{
     ArrowEntry, MobSyncEntry, ServerPacket, WorldItemEntry, MAX_SYNCED_PROJECTILES,
     MAX_SYNCED_WORLD_ITEMS, WORLD_EVENT_ITEM_POP, WORLD_EVENT_MOB_HIT,
 };
-use crate::features::world::{DimensionId, WeatherState, CHUNK_SIZE_Y};
+use crate::features::world::{DimensionId, WeatherState};
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::entities_arrows::ServerArrow;
+use super::entities_tick::{box_collides_server_world, raycast_server_world_dist};
 use super::world_store::ServerWorld;
 
 pub(super) struct ServerWorldView<'a> {
@@ -248,6 +249,14 @@ pub(super) fn handle_attack_mob(
     if kind == MobKind::Villager {
         mgr.anger_golems_at_villager_attack(mpos);
     }
+    let tool_cost = match core.players.get(&player_id).and_then(|p| p.held_block()) {
+        Some(b) if b.is_sword() => 1,
+        Some(b) if b.is_damageable() => 2,
+        _ => 0,
+    };
+    if tool_cost > 0 {
+        let _ = super::inventory_auth::damage_held_tool(core, player_id, tool_cost);
+    }
     core.entities.mobs_dirty = true;
     emit_world_event(core, WORLD_EVENT_MOB_HIT, dim, mob_center, mob_id);
     Ok(())
@@ -260,7 +269,7 @@ pub(super) fn handle_spawn_mob(
     x: f32,
     y: f32,
     z: f32,
-    held_block: Option<u8>,
+    _held_block: Option<u8>,
 ) -> Result<u32, &'static str> {
     if ![x, y, z].iter().all(|v| v.is_finite()) {
         return Err("Invalid mob spawn coords");
@@ -269,19 +278,32 @@ pub(super) fn handle_spawn_mob(
         .get(kind_id as usize)
         .copied()
         .ok_or("Unknown mob kind")?;
-    let (dim, ppos) = {
+    let (dim, ppos, gm, server_held) = {
         let p = core.players.get(&player_id).ok_or("Unknown player")?;
         if p.is_dead {
             return Err("Dead player cannot spawn mobs");
         }
-        (DimensionId::from_u8(p.dimension), Vec3::new(p.x, p.y, p.z))
+        (
+            DimensionId::from_u8(p.dimension),
+            Vec3::new(p.x, p.y, p.z),
+            p.gamemode,
+            p.held_block(),
+        )
     };
-    if !core.can_spawn_mob(player_id, kind_id, held_block) {
+    let held_u8 = server_held.map(|b| b.to_u8());
+    if !core.can_spawn_mob(player_id, kind_id, held_u8) {
         return Err("Insufficient permissions to spawn mobs");
     }
     let pos = Vec3::new(x, y, z);
     if (pos - ppos).length_sq() > 12.0 * 12.0 {
         return Err("Mob spawn position out of range");
+    }
+    if gm == 0 {
+        if let Some(egg) = server_held.filter(|b| b.spawn_mob_kind() == Some(kind)) {
+            if super::inventory_auth::consume_prefer_selected(core, player_id, egg) {
+                super::inventory_auth::emit_inventory_sync(core, player_id);
+            }
+        }
     }
     let id = core.entities.spawn_mob(dim, kind, pos);
     emit_world_event(core, WORLD_EVENT_MOB_HIT, dim, pos, id);
@@ -305,22 +327,42 @@ pub(super) fn handle_drop_item(
     if ![x, y, z, vx, vy, vz].iter().all(|v| v.is_finite()) || count == 0 {
         return Err("Invalid dropped item");
     }
-    let block_id = BlockId::from_u8(block);
-    if block_id == BlockId::Air {
-        return Err("Cannot drop Air");
-    }
-    let p = core.players.get(&player_id).ok_or("Unknown player")?;
-    if p.is_dead || p.dimension != dimension {
-        return Err("Invalid dropper state");
-    }
+    let (gm, server_held, pdim, ppos) = {
+        let p = core.players.get(&player_id).ok_or("Unknown player")?;
+        if p.is_dead || p.dimension != dimension {
+            return Err("Invalid dropper state");
+        }
+        (p.gamemode, p.held_block(), p.dimension, Vec3::new(p.x, p.y, p.z))
+    };
+    let _ = pdim;
     let pos = Vec3::new(x, y, z);
-    if (pos - Vec3::new(p.x, p.y, p.z)).length_sq() > 6.0 * 6.0 {
+    if (pos - ppos).length_sq() > 6.0 * 6.0 {
         return Err("Drop position out of range");
     }
-    // Klient wyrzuca zawsze 1 sztuke (Q / lowienie); drop z blokow liczy serwer w `block_drops.rs`.
-    Ok(core
-        .entities
-        .spawn_item(DimensionId::from_u8(dimension), pos, Vec3::new(vx, vy, vz), block_id, 1))
+    let drop_block = if gm == 1 {
+        let b = BlockId::from_u8(block);
+        if b == BlockId::Air {
+            return Err("Cannot drop Air");
+        }
+        b
+    } else {
+        let Some(held) = server_held else {
+            super::inventory_auth::emit_inventory_sync(core, player_id);
+            return Err("Nothing in active hotbar slot to drop");
+        };
+        if !super::inventory_auth::consume_prefer_selected(core, player_id, held) {
+            return Err("Failed to consume dropped item");
+        }
+        super::inventory_auth::emit_inventory_sync(core, player_id);
+        held
+    };
+    Ok(core.entities.spawn_item(
+        DimensionId::from_u8(dimension),
+        pos,
+        Vec3::new(vx, vy, vz),
+        drop_block,
+        1,
+    ))
 }
 
 pub(super) fn handle_pickup_item(core: &mut ServerCore, player_id: u32, item_id: u32) -> bool {
@@ -338,78 +380,34 @@ pub(super) fn handle_pickup_item(core: &mut ServerCore, player_id: u32, item_id:
         return false;
     };
 
-    let item = core.entities.items.remove(idx);
+    let (block, count, ipos) = (
+        core.entities.items[idx].block,
+        core.entities.items[idx].count,
+        core.entities.items[idx].pos,
+    );
+    let rem = if let Some(p) = core.players.get_mut(&player_id) {
+        super::inventory_auth::add_server_item(&mut p.inventory, block, count, block.max_durability())
+    } else {
+        return false;
+    };
+    let picked = count.saturating_sub(rem);
+    if picked == 0 {
+        return false;
+    }
+    if rem == 0 {
+        core.entities.items.remove(idx);
+    } else {
+        core.entities.items[idx].count = rem;
+    }
     core.entities.items_dirty = true;
     core.emit(ServerOutgoing::ToPlayer(
         player_id,
         ServerPacket::GrantItem {
-            block: item.block.to_u8(),
-            count: item.count,
-            durability: 0,
+            block: block.to_u8(),
+            count: picked,
+            durability: block.max_durability(),
         },
     ));
-    emit_world_event(core, WORLD_EVENT_ITEM_POP, pdim, item.pos, 0);
+    emit_world_event(core, WORLD_EVENT_ITEM_POP, pdim, ipos, 0);
     true
-}
-
-pub(super) fn box_collides_server_world(
-    world: &ServerWorld,
-    dim: DimensionId,
-    min: Vec3,
-    max: Vec3,
-) -> bool {
-    let eps = 1e-4;
-    let (x0, x1) = (min.x.floor() as i32, (max.x - eps).floor() as i32);
-    let (y0, y1) = (
-        (min.y.floor() as i32).max(0),
-        ((max.y - eps).floor() as i32).min(CHUNK_SIZE_Y - 1),
-    );
-    let (z0, z1) = (min.z.floor() as i32, (max.z - eps).floor() as i32);
-    if y0 > y1 {
-        return false;
-    }
-    let map = world.dim_map(dim);
-    let (mut last_cx, mut last_cz, mut cached) = (i32::MIN, i32::MIN, None);
-    for x in x0..=x1 {
-        for z in z0..=z1 {
-            let (cx, cz, lx, lz) = crate::features::world::World::world_to_chunk(x, z);
-            if cx != last_cx || cz != last_cz {
-                (last_cx, last_cz) = (cx, cz);
-                cached = map.get(&(cx, cz));
-            }
-            if let Some(sc) = cached {
-                for y in y0..=y1 {
-                    let b = sc.chunk.get_local(lx, y, lz);
-                    if b.is_solid() && (!b.is_half_block() || min.y < y as f32 + 0.5) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
-}
-
-fn raycast_server_world_dist(
-    world: &ServerWorld,
-    dim: DimensionId,
-    origin: Vec3,
-    dir: Vec3,
-    max_dist: f32,
-) -> f32 {
-    let len = dir.length();
-    if len < 1e-8 {
-        return max_dist;
-    }
-    let step_dir = dir * (0.2 / len);
-    let mut traveled = 0.0f32;
-    let mut pos = origin;
-    while traveled < max_dist {
-        pos += step_dir;
-        traveled += 0.2;
-        if world.get_block(dim, pos.floor_to_ivec()).is_solid() {
-            return (traveled - 0.25).max(0.25);
-        }
-    }
-    max_dist
 }

@@ -100,7 +100,14 @@ impl RustCraftApp {
         if self.is_close_container_pressed(input) {
             if self.player.gamemode == GameMode::Creative {
                 self.player.inventory.held_item = None;
+            } else if let Some(held) = self.player.inventory.held_item.take() {
+                let rem = self.player.inventory.add_stack(held);
+                if rem > 0 {
+                    self.player.inventory.held_item =
+                        Some(ItemStack::with_durability(held.block, rem, held.durability));
+                }
             }
+            self.send_container_sync_if_mp(1, pos);
             crate::log_info!("MENU", "Closed chest container, returning to Playing");
             self.state = GameState::Playing;
             self.audio
@@ -230,7 +237,14 @@ impl RustCraftApp {
         if self.is_close_container_pressed(input) {
             if self.player.gamemode == GameMode::Creative {
                 self.player.inventory.held_item = None;
+            } else if let Some(held) = self.player.inventory.held_item.take() {
+                let rem = self.player.inventory.add_stack(held);
+                if rem > 0 {
+                    self.player.inventory.held_item =
+                        Some(ItemStack::with_durability(held.block, rem, held.durability));
+                }
             }
+            self.send_container_sync_if_mp(2, pos);
             crate::log_info!("MENU", "Closed furnace container, returning to Playing");
             self.state = GameState::Playing;
             out.request_capture_mouse = true;
@@ -455,6 +469,7 @@ impl RustCraftApp {
             ),
             _ => return,
         };
-        self.send_session_container_update(dim, kind, pos.x, pos.y, pos.z, chest, furnace);
+        let inv = self.inventory_snapshot_from_player();
+        self.send_session_container_action(dim, kind, pos.x, pos.y, pos.z, inv, chest, furnace);
     }
 }

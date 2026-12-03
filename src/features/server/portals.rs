@@ -86,6 +86,14 @@ pub(super) fn handle_portal_ignite_request(
     if dx * dx + dy * dy + dz * dz > MAX_PORTAL_IGNITE_RANGE_SQ {
         return Err("Portal ignite out of range");
     }
+    let has_flint = p.gamemode == 1
+        || p.held_block() == Some(BlockId::FlintAndSteel)
+        || p.inventory.offhand.map(|s| s.block) == Some(BlockId::FlintAndSteel);
+    if !has_flint {
+        super::inventory_auth::emit_inventory_sync(core, player_id);
+        return Err("Igniting portal requires FlintAndSteel");
+    }
+    let gm = p.gamemode;
     if core.portals.len() >= MAX_SYNCED_PORTALS {
         return Err("Server portal limit reached");
     }
@@ -102,6 +110,9 @@ pub(super) fn handle_portal_ignite_request(
         .any(|p| p.frame_for(src_dim).overlaps_with_margin(&src, 0, 0))
     {
         return Err("Portal overlaps existing portal");
+    }
+    if gm == 0 {
+        let _ = super::inventory_auth::damage_held_tool(core, player_id, 1);
     }
 
     let dst_dim = src_dim.opposite();

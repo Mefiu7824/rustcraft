@@ -111,6 +111,7 @@ impl RustCraftApp {
         }
 
         if executed_trade {
+            let mut traded_server = false;
             if let Some(mob) = self.mob_manager.mobs.iter_mut().find(|m| m.id == mob_id) {
                 if let Some(trade) = mob.trades.get_mut(selected_trade) {
                     if trade.execute(&mut self.player) {
@@ -119,11 +120,15 @@ impl RustCraftApp {
                         let q_trade = self.quests.record_trade();
                         self.process_quest_completions(q_trade);
                         self.particles.spawn_growth(mob_pos);
+                        traded_server = true;
                     } else {
                         self.audio
                             .play_sound(crate::audio::SoundId::VillagerNo, 1.0, 1.0);
                     }
                 }
+            }
+            if traded_server && self.has_server_session() {
+                self.send_session_villager_trade(mob_id, selected_trade as u8);
             }
         }
 

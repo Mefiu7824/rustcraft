@@ -205,6 +205,9 @@ pub(super) fn handle_block_change(
     let pos = IVec3::new(x, y, z);
     let prev_block = core.world.get_block(dim, pos);
     let new_block = BlockId::from_u8(block);
+    if !super::inventory_use::validate_block_change(core, player_id, dim, pos, prev_block, new_block)? {
+        return Ok(());
+    }
     if !core.world.set_block(dim, pos, new_block) {
         return Err("Target chunk not loaded on server");
     }
@@ -232,5 +235,10 @@ pub(super) fn handle_block_change(
     }
     super::sim_interact::on_block_changed(core, dim, pos, prev_block, new_block);
     super::block_drops::spawn_break_drops(core, player_id, dim, pos, prev_block, new_block);
+    if matches!(new_block, BlockId::Air | BlockId::Water)
+        && !matches!(prev_block, BlockId::Air | BlockId::Water)
+    {
+        super::inventory_use::cascade_broken_blocks(core, player_id, dim, pos, prev_block);
+    }
     Ok(())
 }

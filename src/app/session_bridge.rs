@@ -2,8 +2,10 @@
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::entities::{MobKind, MobManager};
-use crate::features::net::protocol::{ChestSnapshot, FurnaceSnapshot, ServerPacket};
-use crate::features::player::{Camera, GameMode};
+use crate::features::net::protocol::{
+    ChestSnapshot, FurnaceSnapshot, InventorySnapshot, PlayerItemStack, ServerPacket,
+};
+use crate::features::player::{Camera, GameMode, ItemStack};
 use crate::features::server::{LocalServerSession, LocalSessionEvent};
 use crate::features::world::{DimensionId, World};
 use crate::world::block::BlockId;
@@ -32,14 +34,50 @@ impl RustCraftApp {
             || (self.is_multiplayer && self.net_client.as_ref().is_some_and(|c| c.is_connected))
     }
 
+    pub(crate) fn inventory_snapshot_from_player(&self) -> InventorySnapshot {
+        let to_net = |stack: Option<ItemStack>| {
+            stack.map(|s| PlayerItemStack {
+                block: s.block.to_u8(),
+                count: s.count,
+                durability: s.durability,
+            })
+        };
+        InventorySnapshot {
+            selected_hotbar_slot: self.player.selected_hotbar_slot.min(9),
+            hotbar: self.player.inventory.hotbar.map(to_net),
+            main: self.player.inventory.main.map(to_net),
+            armor: self.player.inventory.armor.map(to_net),
+            offhand: to_net(self.player.inventory.offhand),
+            cursor: to_net(self.player.inventory.held_item),
+        }
+    }
+
+    pub(crate) fn apply_inventory_sync(&mut self, inv: InventorySnapshot) {
+        let from_net = |item: Option<PlayerItemStack>| {
+            item.and_then(|s| {
+                let bid = BlockId::from_u8(s.block);
+                (bid != BlockId::Air && s.count > 0)
+                    .then_some(ItemStack::with_durability(bid, s.count, s.durability))
+            })
+        };
+        self.player.selected_hotbar_slot = inv.selected_hotbar_slot.min(9);
+        self.player.inventory.hotbar = inv.hotbar.map(from_net);
+        self.player.inventory.main = inv.main.map(from_net);
+        self.player.inventory.armor = inv.armor.map(from_net);
+        self.player.inventory.offhand = from_net(inv.offhand);
+        self.player.inventory.held_item = from_net(inv.cursor);
+    }
+
     pub(crate) fn enter_local_server_world(&mut self, loaded_world: World, start_pos: Vec3) {
         let view_distance = self.settings.render_distance.clamp(2, 16) as u8;
+        let initial_inv = self.inventory_snapshot_from_player();
         let (mut session, thin_world) = LocalServerSession::from_world(
             self.save_slot,
             loaded_world,
             start_pos,
             self.settings.nickname.clone(),
             view_distance,
+            initial_inv,
         );
         let initial_events = session.drain_pending();
         self.world = thin_world;
@@ -230,10 +268,18 @@ impl RustCraftApp {
                     self.fly_velocity = Vec3::zero();
                 }
             }
-            ServerPacket::GrantItem { block, count, .. } => {
+            ServerPacket::GrantItem {
+                block,
+                count,
+                durability,
+            } => {
                 let block_id = BlockId::from_u8(block);
                 if block_id != BlockId::Air && count > 0 {
-                    let leftover = self.player.inventory.add_item(block_id, count);
+                    let leftover = self.player.inventory.add_stack(ItemStack::with_durability(
+                        block_id,
+                        count,
+                        durability,
+                    ));
                     if count > leftover {
                         self.record_collected_item(block_id);
                     }
@@ -244,6 +290,7 @@ impl RustCraftApp {
                     }
                 }
             }
+            ServerPacket::InventorySync { inv } => self.apply_inventory_sync(inv),
             ServerPacket::PlayerCommandEffect {
                 effect,
                 amplifier,
@@ -336,20 +383,78 @@ impl RustCraftApp {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn send_session_container_update(
+    pub(crate) fn send_session_container_action(
         &mut self,
         dim: u8,
         kind: u8,
         x: i32,
         y: i32,
         z: i32,
+        inv: InventorySnapshot,
         chest: Option<ChestSnapshot>,
         furnace: Option<FurnaceSnapshot>,
     ) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
-            c.send_container_update(dim, kind, x, y, z, chest, furnace);
+            c.send_container_action(dim, kind, x, y, z, inv, chest, furnace);
         } else if let Some(s) = &mut self.local_session {
-            s.send_container_update(dim, kind, x, y, z, chest, furnace);
+            s.send_container_action(dim, kind, x, y, z, inv, chest, furnace);
+        }
+    }
+
+    pub(crate) fn send_session_inventory_layout(&mut self) {
+        let data = self.multiplayer_player_data();
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_player_data(data, true);
+        } else if let Some(s) = &mut self.local_session {
+            s.apply_inventory_layout(&data);
+        }
+    }
+
+    pub(crate) fn send_session_start_mining(&mut self, dim: u8, x: i32, y: i32, z: i32) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_start_mining(dim, x, y, z);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_start_mining(dim, x, y, z);
+        }
+    }
+
+    pub(crate) fn send_session_craft_recipe(&mut self, grid_size: u8, pattern: &[u8], times: u8) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_craft_recipe(grid_size, pattern.to_vec(), times);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_craft_recipe(grid_size, pattern, times);
+        }
+    }
+
+    pub(crate) fn send_session_interact_mob(&mut self, mob_id: u32) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_interact_mob(mob_id);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_interact_mob(mob_id);
+        }
+    }
+
+    pub(crate) fn send_session_villager_trade(&mut self, mob_id: u32, trade_idx: u8) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_villager_trade(mob_id, trade_idx);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_villager_trade(mob_id, trade_idx);
+        }
+    }
+
+    pub(crate) fn send_session_fishing_action(&mut self, action: u8, dim: u8, pos: Vec3) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_fishing_action(action, dim, pos);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_fishing_action(action, dim, pos.x, pos.y, pos.z);
+        }
+    }
+
+    pub(crate) fn send_session_consume_held_item(&mut self) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_consume_held_item();
+        } else if let Some(s) = &mut self.local_session {
+            s.send_consume_held_item();
         }
     }
 

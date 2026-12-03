@@ -173,14 +173,23 @@ pub(super) fn cmd_give(core: &mut ServerCore, sender_id: Option<u32>, args: &[&s
         .map(|p| p.nickname.clone())
         .unwrap_or_default();
 
-    core.emit(ServerOutgoing::ToPlayer(
-        target_id,
-        ServerPacket::GrantItem {
-            block: block.to_u8(),
-            count,
-            durability: block.max_durability(),
-        },
-    ));
+    let rem = if let Some(tp) = core.players.get_mut(&target_id) {
+        super::inventory_auth::add_server_item(&mut tp.inventory, block, count, block.max_durability())
+    } else {
+        count
+    };
+    let granted = count.saturating_sub(rem);
+    if granted > 0 {
+        core.emit(ServerOutgoing::ToPlayer(
+            target_id,
+            ServerPacket::GrantItem {
+                block: block.to_u8(),
+                count: granted,
+                durability: block.max_durability(),
+            },
+        ));
+    }
+    super::inventory_auth::emit_inventory_sync(core, target_id);
     core.send_system(
         sender_id,
         format!("Gave {} [{}] to {}", count, block.name(), target_nick),

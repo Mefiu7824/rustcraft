@@ -82,7 +82,7 @@ cargo test --lib platform::ota
   - `ui/` — `draw`, `widgets`, `hud`, `inventory/`, `minimap/`, `worldmap`, `chat/`, menus (`main_menu`, `pause`, `settings`, `saves`, `multiplayer`, `questbook`, `death`, `loading`, `overlay`).
   - `audio/` — procedural `synth/`, `mixer/`, `engine/`, `spatial`, `sound/` (WAV/OGG/Opus), `soundtrack/`.
   - `net/` — multiplayer `protocol/`, `client/`, `server/`, `relay/`, `discovery`, `server_log`, `websocket`.
-  - `server/` — authoritative `ServerCore`, `world_store`, `persistence`, `chunk_stream`, `portals`, `portal_build`, `player_state`, `entities` (`entities_tick`, `entities_arrows`), `simulation` (`sim_blocks`, `sim_interact`), `local_session`, permissions (`PermissionLevel 0..4`, `OpsStore`), unified commands.
+  - `server/` — authoritative `ServerCore`, `world_store`, `persistence`, `chunk_stream`, `portals`, `portal_build`, `player_state`, `block_drops`, `inventory_auth`, `inventory_containers`, `inventory_use`, `inventory_actions`, `entities` (`entities_tick`, `entities_arrows`), `simulation` (`sim_blocks`, `sim_interact`), `local_session` (`local_session_save`), permissions (`PermissionLevel 0..4`, `OpsStore`), unified commands.
   - `modding/` — custom blocks/items/recipes/commands, JSON parser, procedural mod texture synthesis.
   - `autotest/` — automated gameplay smoke-test runner & HUD overlay.
 - `src/app/` — top-level game loop & state machine (`init`, `frame`, `gamepad_ui`, `progress`, `session_bridge`, `types`, `helpers`, `profiler`, `gameplay/`, `containers/`, `multiplayer/`, `menus/`).

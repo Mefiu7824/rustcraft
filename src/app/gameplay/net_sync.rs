@@ -36,9 +36,10 @@ impl RustCraftApp {
     }
 
     pub(super) fn sync_playing_network(&mut self, dt: f32, out: &mut AppOutput) {
-        let player_data = self.net_client.is_some().then(|| self.multiplayer_player_data());
         let network_block_changes = self.world.take_network_changes().collect::<Vec<_>>();
         let mut received_player_data = None;
+        let mut received_inventory_sync = None;
+        let mut granted_blocks = Vec::new();
         let mut received_weather_sync = None;
         let mut received_item_sync = None;
         let mut received_arrow_sync = None;
@@ -252,16 +253,32 @@ impl RustCraftApp {
                             self.fly_velocity = Vec3::zero();
                         }
                     }
-                    crate::net::NetworkEvent::GrantItem { block, count, .. } => {
+                    crate::net::NetworkEvent::GrantItem {
+                        block,
+                        count,
+                        durability,
+                    } => {
                         let block_id = BlockId::from_u8(block);
                         if block_id != BlockId::Air && count > 0 {
-                            let leftover = self.player.inventory.add_item(block_id, count);
+                            let leftover = self.player.inventory.add_stack(
+                                crate::gameplay::inventory::ItemStack::with_durability(
+                                    block_id,
+                                    count,
+                                    durability,
+                                ),
+                            );
+                            if count > leftover {
+                                granted_blocks.push(block_id);
+                            }
                             if leftover > 0 {
                                 self.chat.add_error(format!(
                                     "Inventory full! Could not receive {leftover} items."
                                 ));
                             }
                         }
+                    }
+                    crate::net::NetworkEvent::InventorySync { inv } => {
+                        received_inventory_sync = Some(inv);
                     }
                     crate::net::NetworkEvent::CommandEffect {
                         effect,
@@ -300,11 +317,11 @@ impl RustCraftApp {
                     _ => {}
                 }
             }
+            if client.is_connected && client.last_sent_hotbar_slot != self.player.selected_hotbar_slot {
+                client.send_select_hotbar_slot(self.player.selected_hotbar_slot);
+            }
             for &(pos, block) in &network_block_changes {
                 client.send_block_change(pos.x, pos.y, pos.z, block, active_dim);
-            }
-            if let Some(data) = player_data.clone() {
-                client.send_player_data(data, false);
             }
             if !pending_mods.is_empty() {
                 self.sync_server_mods(pending_mods);
@@ -413,10 +430,14 @@ impl RustCraftApp {
                     self.sprint_toggled,
                     active_dim,
                 );
-                let held = self.player.inventory.hotbar
-                    [self.player.selected_hotbar_slot as usize]
-                    .map(|s| s.block.to_u8());
-                session.core.set_player_held_item(session.local_player_id, held);
+                if session
+                    .core
+                    .players
+                    .get(&session.local_player_id)
+                    .is_some_and(|p| p.selected_hotbar_slot != self.player.selected_hotbar_slot)
+                {
+                    session.send_select_hotbar_slot(self.player.selected_hotbar_slot);
+                }
                 for (pos, block) in network_block_changes {
                     session.send_block_change(pos.x, pos.y, pos.z, block, active_dim);
                 }
@@ -429,11 +450,24 @@ impl RustCraftApp {
                 match data {
                     Some(data) => self.apply_multiplayer_player_data(data),
                     None => {
-                        if let (Some(client), Some(data)) = (&mut self.net_client, player_data) {
+                        let data = self.multiplayer_player_data();
+                        if let Some(client) = &mut self.net_client {
                             client.send_player_data(data, true);
                         }
                     }
                 }
+            }
+        }
+        if let Some(inv) = received_inventory_sync {
+            self.apply_inventory_sync(inv);
+        }
+        for b in granted_blocks {
+            self.record_collected_item(b);
+        }
+        if matches!(self.state, crate::app::GameState::Playing) && self.net_client.is_some() {
+            let data = self.multiplayer_player_data();
+            if let Some(client) = &mut self.net_client {
+                client.send_player_data(data, false);
             }
         }
     }

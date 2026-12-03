@@ -95,7 +95,7 @@ pub(super) fn spawn_break_drops(
     if p.gamemode != 0 {
         return;
     }
-    let held = p.held_block;
+    let held = p.held_block();
 
     // Lozka i drzwi to dwa bloki: drop tylko za pierwsza polowke (druga nie ma juz sasiada).
     let has_mate = match prev_block {

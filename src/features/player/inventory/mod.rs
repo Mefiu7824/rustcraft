@@ -55,6 +55,7 @@ impl ItemStack {
     }
 }
 
+#[derive(Clone, Debug)]
 pub struct Inventory {
     pub hotbar: [Option<ItemStack>; 10],
     pub main: [Option<ItemStack>; 27],
