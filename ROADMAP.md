@@ -10,7 +10,7 @@
 - [x] **Tree leaves do not decay automatically:** Fixed in commit `f74f207` by adding server-side unsupported-leaf decay and `BlockChange` broadcasting in `ServerCore`.
 - [x] **Water lacks fluid spread levels on the server:** Fixed in commit `f9bdef2` by tracking spread levels in server fluid ticks, adding level-aware spreading/stale-fluid cleanup, and focused tests.
 - [x] **Hard to exit Chest UI on Web (WASM):** Fixed in commit `4b58089` with explicit chest/furnace `X` close targets and existing edge-triggered `Esc` close handling.
-- [ ] **Remote player models missing on some browsers (WASM):** Other players' models fail to render on certain browsers in the WebAssembly/WebGL backend. *(Audit WebGL shaders, buffer bindings, and dynamic entity passes in `src/platform/web/webgl/`.)*
+- [x] **Remote player models missing on some browsers (WASM):** Fixed in commit `0b5299c` by passing entity texture-array layers as flat integer vertex attributes in the WebGL2 shader and buffer layout.
 
 ---
 
