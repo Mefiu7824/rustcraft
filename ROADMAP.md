@@ -1,6 +1,6 @@
 # RustCraft Bugfix & Stabilization Roadmap
 
-> **Policy for AI Agents & Contributors:** Prioritize resolving the open bugs below **before implementing any new features**. Mark items `[x]` and note the fixing commit once verified.
+> **Policy for AI Agents & Contributors:** Prioritize resolving the open bugs below **before implementing any new features**. Between every change, verify that the code compiles cleanly (`cargo check` on supported targets) and create a `git commit` before moving on to the next item. Mark items `[x]` and note the fixing commit once verified.
 
 ---
 

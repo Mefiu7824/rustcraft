@@ -9,7 +9,7 @@
      - `//!` (2–3 lines) at the top of key files: responsibility, state mutated, inputs/outputs.
      - `// DLACZEGO:` only for non-obvious invariants (CCW winding, AO diagonal flip, Vita RAM/CDRAM/affinity, WGPU layer limits, WASM/WebGL constraints).
      - Update the `src/` map below whenever files move; do NOT create extra `.md` docs or "what" comments.
-4. **Git Checkpoint Discipline:** Never keep more than **1 module** uncommitted. Run `cargo check` on supported targets before every `git commit`.
+4. **Git Checkpoint Discipline:** Never keep more than **1 module** or **1 change/fix** uncommitted — make a `git commit` between every change. The code must compile cleanly (run `cargo check` on supported targets and relevant tests) before every `git commit`.
 5. **Never Run `cargo run` in Headless Mode:** Launches an interactive `minifb` window and blocks. Use `cargo check` / `cargo test` / `cargo build`.
 
 ---
