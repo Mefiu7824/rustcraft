@@ -3,7 +3,9 @@ use crate::features::blocks::BlockId;
 use crate::features::net::protocol::ServerPacket;
 use crate::features::world::{DimensionId, PortalAxis, PortalFrame};
 
-use super::{OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence};
+use super::{
+    OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence,
+};
 
 fn test_core() -> ServerCore {
     let cfg = ServerCoreConfig {
@@ -75,7 +77,10 @@ fn ignite_creates_linked_rether_portal_and_break_destroys_both() {
     assert_eq!(link.rether.origin.x, 1);
     assert_eq!(link.rether.origin.z, 1);
     for rp in link.rether.perimeter_positions() {
-        assert_eq!(core.world.get_block(DimensionId::Rether, rp), BlockId::Obsidian);
+        assert_eq!(
+            core.world.get_block(DimensionId::Rether, rp),
+            BlockId::Obsidian
+        );
     }
     let out = core.drain_outgoing();
     assert!(out.iter().any(|o| matches!(
@@ -112,16 +117,37 @@ fn chunk_streaming_prestreams_other_dim_around_nearby_portal() {
     for _ in 0..8 {
         core.tick(0.05);
         for o in core.drain_outgoing() {
-            if let ServerOutgoing::ToPlayer(
-                1,
-                ServerPacket::ChunkData { dimension: 1, .. },
-            ) = o
-            {
+            if let ServerOutgoing::ToPlayer(1, ServerPacket::ChunkData { dimension: 1, .. }) = o {
                 sent_rether = true;
             }
         }
     }
-    assert!(sent_rether, "expected Rether chunks near portal to be pre-streamed");
+    assert!(
+        sent_rether,
+        "expected Rether chunks near portal to be pre-streamed"
+    );
     let p = core.players.get(&1).unwrap();
     assert!(p.loaded_chunks.contains(&(DimensionId::Rether, 0, 0)));
+}
+
+#[test]
+fn server_tick_decays_unsupported_leaves_and_broadcasts_change() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.world.set_block(
+        DimensionId::Overworld,
+        IVec3::new(8, 52, 8),
+        BlockId::Leaves,
+    );
+
+    for _ in 0..20 {
+        core.tick(0.25);
+    }
+
+    assert_eq!(
+        core.world
+            .get_block(DimensionId::Overworld, IVec3::new(8, 52, 8)),
+        BlockId::Air
+    );
 }
