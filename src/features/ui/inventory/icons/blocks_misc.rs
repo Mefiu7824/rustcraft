@@ -1,7 +1,7 @@
 //! Proceduralne ikony minerałów, mechanizmów RustStone, płyt, schodów i domyślnych bloków.
 
 use crate::features::blocks::{BlockId, Face};
-use crate::features::ui::draw::{fill_rect, pack_color};
+use crate::features::ui::draw::pack_color;
 
 use super::IconGrid;
 
@@ -373,39 +373,6 @@ pub(super) fn draw_block_or_misc_icon(g: &mut IconGrid<'_>, block: BlockId) {
                     g.px(lx, ly, if ly == 10 { hi } else if ly == 13 || lx == 2 || lx == 13 { border } else { base });
                 }
             }
-        }
-        BlockId::WoodenSlab | BlockId::StoneSlab => {
-            let color = block.face_color(Face::Top);
-            let packed = pack_color(color[0], color[1], color[2]);
-            let top_highlight = pack_color((color[0] * 1.25).min(1.0), (color[1] * 1.25).min(1.0), (color[2] * 1.25).min(1.0));
-            let shadow = pack_color(color[0] * 0.65, color[1] * 0.65, color[2] * 0.65);
-            let dark_border = pack_color(color[0] * 0.40, color[1] * 0.40, color[2] * 0.40);
-            let half_h = g.size / 2;
-            let start_y = g.y + half_h;
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, start_y, g.size, half_h, packed);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, start_y, g.size, 2, top_highlight);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, start_y, 2, half_h, top_highlight);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, start_y + half_h - 2, g.size, 2, shadow);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x + g.size - 2, start_y, 2, half_h, shadow);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, start_y + half_h - 1, g.size, 1, dark_border);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x + g.size - 1, start_y, 1, half_h, dark_border);
-        }
-        BlockId::WoodenStairs | BlockId::StoneStairs => {
-            let color = block.face_color(Face::Top);
-            let packed = pack_color(color[0], color[1], color[2]);
-            let top_highlight = pack_color((color[0] * 1.25).min(1.0), (color[1] * 1.25).min(1.0), (color[2] * 1.25).min(1.0));
-            let shadow = pack_color(color[0] * 0.65, color[1] * 0.65, color[2] * 0.65);
-            let dark_border = pack_color(color[0] * 0.40, color[1] * 0.40, color[2] * 0.40);
-            let half = g.size / 2;
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y + half, g.size, half, packed);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y, half, half, packed);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y, half, 2, top_highlight);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y, 2, g.size, top_highlight);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x + half, g.y + half, half, 2, top_highlight);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x + half - 2, g.y, 2, half, shadow);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x + g.size - 2, g.y + half, 2, half, shadow);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y + g.size - 1, g.size, 1, dark_border);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x + g.size - 1, g.y + half, 1, half, dark_border);
         }
         _ => {
             draw_voxel_icon(g, block);

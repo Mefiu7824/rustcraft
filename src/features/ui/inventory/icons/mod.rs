@@ -11,8 +11,6 @@ pub(super) struct IconGrid<'a> {
     pub buffer: &'a mut [u32],
     pub buf_w: usize,
     pub buf_h: usize,
-    pub x: i32,
-    pub y: i32,
     pub size: i32,
     pub ox: i32,
     pub oy: i32,
@@ -56,8 +54,6 @@ pub fn draw_item_icon(buffer: &mut [u32], buf_w: usize, buf_h: usize, block: Blo
         buffer,
         buf_w,
         buf_h,
-        x,
-        y,
         size,
         ox,
         oy,
@@ -95,5 +91,22 @@ mod tests {
         pixels.sort_unstable();
         pixels.dedup();
         assert!(pixels.iter().filter(|&&pixel| pixel != 0).count() >= 4);
+    }
+
+    #[test]
+    fn slabs_and_stairs_use_the_shaded_voxel_icon_style() {
+        for block in [
+            BlockId::WoodenSlab,
+            BlockId::StoneSlab,
+            BlockId::WoodenStairs,
+            BlockId::StoneStairs,
+        ] {
+            let mut pixels = vec![0; 16 * 16];
+            draw_item_icon(&mut pixels, 16, 16, block, 0, 0, 16);
+            assert_ne!(pixels[3 * 16 + 8], 0, "{block:?} should have a shaded top face");
+            let colors: std::collections::HashSet<_> =
+                pixels.iter().copied().filter(|pixel| *pixel != 0).collect();
+            assert!(colors.len() >= 4, "{block:?} should use multiple face shades");
+        }
     }
 }
