@@ -479,7 +479,9 @@ impl RustCraftApp {
             self.audio
                 .play_sound(crate::audio::SoundId::PlayerLand, 0.85, 1.0);
         }
-        if self.vertical_velocity < 0.0 && !self.fly_mode && !in_water && !in_lava {
+        if self.on_ground && self.has_server_session() {
+            self.player.fall_distance = 0.0;
+        } else if self.vertical_velocity < 0.0 && !self.fly_mode && !in_water && !in_lava {
             self.player.fall_distance += old_y - self.camera.position.y;
         } else if self.vertical_velocity > 0.0 || self.fly_mode || in_water || in_lava {
             self.player.fall_distance = 0.0;
