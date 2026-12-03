@@ -24,6 +24,8 @@ mod local_session_save;
 #[cfg(test)]
 mod local_session_tests;
 mod movement_auth;
+#[cfg(test)]
+mod movement_auth_tests;
 mod packet_dispatch;
 mod permissions;
 mod persistence;

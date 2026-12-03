@@ -235,7 +235,13 @@ impl RustCraftApp {
                 }
             }
             ServerPacket::TimeSync { time_of_day } => self.world.time_of_day = time_of_day,
-            ServerPacket::Teleport { x, y, z, dimension, teleport_id: _ } => {
+            ServerPacket::Teleport { x, y, z, dimension, teleport_id } => {
+                if let Some(client) = &mut self.net_client {
+                    client.last_acknowledged_teleport_id = teleport_id;
+                }
+                if let Some(session) = &mut self.local_session {
+                    session.last_acknowledged_teleport_id = teleport_id;
+                }
                 let target_dim = DimensionId::from_u8(dimension);
                 if target_dim != self.world.active_dimension {
                     self.world.swap_active_dimension();
@@ -244,6 +250,9 @@ impl RustCraftApp {
                 self.camera.position = Vec3::new(x, y, z);
                 self.prev_camera_pos = self.camera.position;
                 self.world.player_position = self.camera.position;
+                self.vertical_velocity = 0.0;
+                self.horiz_velocity = Vec3::zero();
+                self.fly_velocity = Vec3::zero();
             }
             ServerPacket::PlayerHurt { victim_id, attacker_id, damage, knockback_x, knockback_z } => {
                 if local_player_id == Some(victim_id) && !self.player.is_dead() && damage > 0.0 {

@@ -16,7 +16,9 @@ pub struct RemotePlayer {
     pub pos: Vec3,
     pub target_pos: Vec3,
     pub yaw: f32,
+    pub target_yaw: f32,
     pub pitch: f32,
+    pub target_pitch: f32,
     pub is_sneaking: bool,
     pub is_sprinting: bool,
     pub walk_phase: f32,
@@ -186,6 +188,7 @@ pub struct NetworkClient {
     pub ping_ms: u32,
     pub last_sent_view_distance: u8,
     pub last_sent_hotbar_slot: u8,
+    pub last_acknowledged_teleport_id: u32,
     pub(super) pickup_cooldowns: HashMap<(u8, u32), f64>,
 }
 
@@ -209,6 +212,7 @@ impl NetworkClient {
             ping_ms: 0,
             last_sent_view_distance: 0,
             last_sent_hotbar_slot: 255,
+            last_acknowledged_teleport_id: 0,
             pickup_cooldowns: HashMap::new(),
         };
 
@@ -278,7 +282,7 @@ impl NetworkClient {
             is_sprinting,
             is_blocking,
             dimension,
-            last_teleport_id: 0,
+            last_teleport_id: self.last_acknowledged_teleport_id,
         };
         let _ = self.send_packet(&packet);
     }

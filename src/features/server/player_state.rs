@@ -219,6 +219,9 @@ pub(super) fn apply_player_damage(
         knockback_x,
         knockback_z,
     }));
+    if !died && (knockback_x.abs() > 0.0 || knockback_z.abs() > 0.0) {
+        core.grant_knockback_credit(victim_id, 4.0, 2.0);
+    }
     core.send_vitals(victim_id);
     if died {
         handle_player_death(core, victim_id, cause);
@@ -355,9 +358,14 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
         let dimension = DimensionId::from_u8(player.dimension);
         let eye_pos = Vec3::new(player.x, player.y, player.z);
         let eye_block = core.world.get_block(dimension, eye_pos.floor_to_ivec());
+        let eye_offset = if player.is_sneaking {
+            crate::features::physics::CROUCH_EYE_OFFSET
+        } else {
+            STANDING_EYE_OFFSET
+        };
         let feet_pos = Vec3::new(
             player.x,
-            player.y - STANDING_EYE_OFFSET,
+            player.y - eye_offset,
             player.z,
         );
         let feet_block = core.world.get_block(dimension, feet_pos.floor_to_ivec());
@@ -584,17 +592,7 @@ pub(super) fn handle_player_respawn(
         }
     }
     core.reset_player_movement_state(player_id, (rx, ry, rz));
-
-    core.emit(ServerOutgoing::ToPlayer(
-        player_id,
-        ServerPacket::Teleport {
-            x: rx,
-            y: ry,
-            z: rz,
-            dimension: 0,
-            teleport_id: 0,
-        },
-    ));
+    core.emit_teleport(player_id, rx, ry, rz, 0);
     core.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerState {
         player_id,
         is_dead: false,

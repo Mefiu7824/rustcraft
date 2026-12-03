@@ -1,13 +1,16 @@
 //! Autorytatywna walidacja ruchu graczy, przejść przez portale i korekcja anty-cheat po stronie `ServerCore`.
 //! Operuje wyłącznie na stanie `ServerPlayer` i czasie symulacji `core.sim_time` (bez `Instant` ani kodu TCP).
 
-use crate::core::math::Vec3;
+use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{PlayerPosUpdate, ServerPacket};
-use crate::features::physics::STANDING_EYE_OFFSET;
-use crate::features::world::DimensionId;
+use crate::features::physics::{
+    CROUCH_EYE_OFFSET, CROUCH_HEIGHT, PLAYER_HALF_WIDTH, STANDING_EYE_OFFSET, STANDING_HEIGHT,
+};
+use crate::features::world::{DimensionId, World, CHUNK_SIZE_Y};
 
 use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
+use super::entities_tick::box_collides_server_world;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn validate_player_move(
@@ -22,12 +25,42 @@ pub(super) fn validate_player_move(
     is_sprinting: bool,
     is_blocking: bool,
     dimension: u8,
+    last_teleport_id: u32,
 ) {
-    let Some(player) = core.players.get(&player_id).cloned() else {
+    let Some(mut player) = core.players.get(&player_id).cloned() else {
         return;
     };
     if player.is_dead {
         return;
+    }
+
+    if let Some(pending) = player.pending_teleport_id {
+        if last_teleport_id != pending {
+            if core.sim_time - player.pending_teleport_since > 2.0 {
+                let sim_time = core.sim_time;
+                if let Some(p) = core.players.get_mut(&player_id) {
+                    p.pending_teleport_since = sim_time;
+                }
+                core.emit(ServerOutgoing::ToPlayer(
+                    player_id,
+                    ServerPacket::Teleport {
+                        x: player.x,
+                        y: player.y,
+                        z: player.z,
+                        dimension: player.dimension,
+                        teleport_id: pending,
+                    },
+                ));
+            }
+            return;
+        }
+        let sim_time = core.sim_time;
+        if let Some(p) = core.players.get_mut(&player_id) {
+            p.pending_teleport_id = None;
+            p.last_move_sim_time = sim_time;
+        }
+        player.pending_teleport_id = None;
+        player.last_move_sim_time = sim_time;
     }
 
     let current_dim = DimensionId::from_u8(player.dimension);
@@ -55,53 +88,109 @@ pub(super) fn validate_player_move(
     let displacement = source_end - old_pos;
     let horizontal_distance =
         (displacement.x * displacement.x + displacement.z * displacement.z).sqrt();
-    let vertical_distance = displacement.y.abs();
-    let elapsed = ((core.sim_time - player.last_move_sim_time).max(0.0) as f32).min(1.0);
+    let raw_dt = (core.sim_time - player.last_move_sim_time).max(0.0) as f32;
+    let elapsed = if raw_dt > 0.0 { raw_dt.clamp(0.05, 0.5) } else { 0.0 };
     let can_fly = player.allow_fly || player.gamemode == 1;
-    let horizontal_speed = if can_fly {
-        18.0
+    let horizontal_speed: f32 = if can_fly {
+        26.0
     } else if is_sprinting {
+        12.0
+    } else {
+        6.5
+    };
+    let jump_boost_bonus = player
+        .jump_boost_amplifier
+        .map_or(0.0, |amplifier| (amplifier.min(25) as f32 + 1.0) * 1.5);
+    let vertical_up_speed: f32 = if can_fly {
+        26.0
+    } else {
+        10.5 + jump_boost_bonus
+    };
+    let vertical_down_speed: f32 = if can_fly { 26.0 } else { 55.0 };
+
+    let in_kb_grace = core.sim_time <= player.knockback_grace_until;
+    let horiz_cap = if in_kb_grace {
+        12.0
+    } else {
+        (horizontal_speed * 0.5).max(2.5)
+    };
+    let vert_up_cap = if in_kb_grace {
         8.0
     } else {
-        5.5
+        (vertical_up_speed * 0.5).max(2.5)
     };
-    let vertical_speed = if can_fly {
-        18.0
+    let vert_down_cap = if can_fly {
+        13.0
     } else {
-        8.0 + player
-            .jump_boost_amplifier
-            .map_or(0.0, |amplifier| (amplifier.min(25) as f32 + 1.0) * 1.5)
+        (vertical_down_speed * 0.5).max(3.0)
     };
+
     let horizontal_budget =
-        (player.horizontal_move_budget + horizontal_speed * elapsed).min(1.0);
-    let vertical_budget = (player.vertical_move_budget + vertical_speed * elapsed).min(1.0);
-    if horizontal_distance > horizontal_budget || vertical_distance > vertical_budget {
-        correct_movement(core, &player, None);
-        return;
-    }
-    if core.player_position_collides(dimension, target_pos) {
+        (player.horizontal_move_budget + horizontal_speed * elapsed).min(horiz_cap);
+    let upward_budget =
+        (player.vertical_move_budget + vertical_up_speed * elapsed).min(vert_up_cap);
+    let downward_budget =
+        (player.vertical_move_budget + vertical_down_speed * elapsed).min(vert_down_cap);
+
+    let (active_vert_budget, vert_distance, vert_ok) = if displacement.y >= 0.0 {
+        (upward_budget, displacement.y, displacement.y <= upward_budget)
+    } else {
+        let fall = -displacement.y;
+        (downward_budget, fall, fall <= downward_budget)
+    };
+
+    if horizontal_distance > horizontal_budget || !vert_ok {
         correct_movement(core, &player, None);
         return;
     }
 
-    let feet = target_pos.y - STANDING_EYE_OFFSET;
-    let below = core.world.get_block(
+    let (target_cx, target_cz, _, _) =
+        World::world_to_chunk(target_pos.x.floor() as i32, target_pos.z.floor() as i32);
+    let chunk_loaded = core.world.has_chunk(target_dim, target_cx, target_cz);
+    if chunk_loaded && core.player_position_collides(dimension, target_pos, is_sneaking) {
+        correct_movement(core, &player, None);
+        return;
+    }
+
+    let eye_offset = if is_sneaking {
+        CROUCH_EYE_OFFSET
+    } else {
+        STANDING_EYE_OFFSET
+    };
+    let feet = target_pos.y - eye_offset;
+    let height = if is_sneaking {
+        CROUCH_HEIGHT
+    } else {
+        STANDING_HEIGHT
+    };
+    let supported = box_collides_server_world(
+        &core.world,
         target_dim,
-        Vec3::new(target_pos.x, feet - 0.06, target_pos.z).floor_to_ivec(),
+        Vec3::new(
+            target_pos.x - PLAYER_HALF_WIDTH,
+            feet - 0.08,
+            target_pos.z - PLAYER_HALF_WIDTH,
+        ),
+        Vec3::new(
+            target_pos.x + PLAYER_HALF_WIDTH,
+            feet + 0.01,
+            target_pos.z + PLAYER_HALF_WIDTH,
+        ),
     );
+    let in_ladder = aabb_touches_ladder(core, target_dim, target_pos, feet, height);
     let feet_block = core.world.get_block(
         target_dim,
-        Vec3::new(target_pos.x, feet, target_pos.z).floor_to_ivec(),
+        Vec3::new(target_pos.x, feet + 0.05, target_pos.z).floor_to_ivec(),
     );
     let eye_block = core.world.get_block(target_dim, target_pos.floor_to_ivec());
-    let supported = below.is_solid();
-    let in_safe_medium = matches!(feet_block, BlockId::Water | BlockId::Lava | BlockId::Ladder)
-        || matches!(eye_block, BlockId::Water | BlockId::Lava | BlockId::Ladder);
+    let in_safe_medium = in_ladder
+        || is_safe_fluid_or_climbable(feet_block)
+        || is_safe_fluid_or_climbable(eye_block);
 
     let mut next_last_safe_pos = player.last_safe_pos;
     let mut next_airborne_since = player.airborne_since_sim_time;
     let mut next_airborne_start_y = player.airborne_start_y;
-    if !can_fly {
+    if !can_fly && chunk_loaded {
         if supported {
             next_last_safe_pos = (x, y, z);
             next_airborne_since = None;
@@ -146,7 +235,7 @@ pub(super) fn validate_player_move(
     );
     if let Some(p) = core.players.get_mut(&player_id) {
         p.horizontal_move_budget = (horizontal_budget - horizontal_distance).max(0.0);
-        p.vertical_move_budget = (vertical_budget - vertical_distance).max(0.0);
+        p.vertical_move_budget = (active_vert_budget - vert_distance).max(0.0);
         p.last_move_sim_time = sim_time;
         p.last_safe_pos = next_last_safe_pos;
         p.airborne_since_sim_time = next_airborne_since;
@@ -165,17 +254,38 @@ pub(super) fn validate_player_move(
         is_dead: false,
     });
     if portal_transition {
-        core.emit(ServerOutgoing::ToPlayer(
-            player_id,
-            ServerPacket::Teleport {
-                x,
-                y,
-                z,
-                dimension,
-                teleport_id: 0,
-            },
-        ));
+        core.emit_teleport(player_id, x, y, z, dimension);
     }
+}
+
+fn is_safe_fluid_or_climbable(block: BlockId) -> bool {
+    matches!(
+        block,
+        BlockId::Water | BlockId::Lava | BlockId::Ladder | BlockId::Kelp | BlockId::Seagrass
+    )
+}
+
+fn aabb_touches_ladder(
+    core: &ServerCore,
+    dim: DimensionId,
+    pos: Vec3,
+    feet: f32,
+    height: f32,
+) -> bool {
+    let eps = 1e-4;
+    let x0 = (pos.x - PLAYER_HALF_WIDTH).floor() as i32;
+    let x1 = (pos.x + PLAYER_HALF_WIDTH - eps).floor() as i32;
+    let y0 = (feet.floor() as i32).clamp(0, CHUNK_SIZE_Y - 1);
+    let y1 = ((feet + height - eps).floor() as i32).clamp(0, CHUNK_SIZE_Y - 1);
+    let z0 = (pos.z - PLAYER_HALF_WIDTH).floor() as i32;
+    let z1 = (pos.z + PLAYER_HALF_WIDTH - eps).floor() as i32;
+    (x0..=x1).any(|bx| {
+        (y0..=y1).any(|by| {
+            (z0..=z1).any(|bz| {
+                core.world.get_block(dim, IVec3::new(bx, by, bz)) == BlockId::Ladder
+            })
+        })
+    })
 }
 
 fn find_portal_translation(
@@ -248,100 +358,16 @@ fn correct_movement(core: &mut ServerCore, player: &ServerPlayer, correction: Op
     let sim_time = core.sim_time;
     if let Some(p) = core.players.get_mut(&player.id) {
         p.last_move_sim_time = sim_time;
-        p.horizontal_move_budget = 0.0;
-        p.vertical_move_budget = 0.0;
+        p.horizontal_move_budget = p.horizontal_move_budget.max(1.5).min(3.0);
+        p.vertical_move_budget = p.vertical_move_budget.max(1.5).min(3.0);
         p.last_safe_pos = (destination.x, destination.y, destination.z);
         p.airborne_since_sim_time = None;
     }
-    core.emit(ServerOutgoing::ToPlayer(
+    core.emit_teleport(
         player.id,
-        ServerPacket::Teleport {
-            x: destination.x,
-            y: destination.y,
-            z: destination.z,
-            dimension: player.dimension,
-            teleport_id: 0,
-        },
-    ));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::math::IVec3;
-    use crate::features::server::{OpsStore, PermissionLevel, ServerCoreConfig, WorldPersistence};
-    use crate::features::world::{PortalAxis, PortalFrame, PortalLink};
-
-    fn test_core() -> ServerCore {
-        ServerCore::new(
-            ServerCoreConfig {
-                level_seed: 133742, motd: String::new(), max_players: 8, pvp: true,
-                default_gamemode: 0, force_gamemode: false,
-                op_permission_level: PermissionLevel::Owner, allow_spawn_command: false,
-                difficulty: "normal".to_string(), view_distance: 4,
-                spawn_pos: (8.5, 60.0, 8.5), level_name: "test".to_string(),
-                auto_save_interval_secs: 60, skeleton_arrows_pickup: true,
-                arrow_despawn_seconds: 30.0,
-            },
-            OpsStore::memory(PermissionLevel::Owner),
-            WorldPersistence::Memory,
-        )
-    }
-
-    #[test]
-    fn movement_rejects_spoofed_dimensions_and_teleports() {
-        let mut core = test_core();
-        core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
-
-        validate_player_move(&mut core, 1, 100.0, 60.0, 8.5, 0.0, 0.0, false, false, false, 1);
-
-        assert_eq!(core.players[&1].dimension, 0);
-        assert_eq!((core.players[&1].x, core.players[&1].y, core.players[&1].z), (8.5, 60.0, 8.5));
-        assert!(core.drain_outgoing().iter().any(|event| matches!(
-            event,
-            ServerOutgoing::ToPlayer(1, ServerPacket::Teleport { dimension: 0, .. })
-        )));
-
-        validate_player_move(&mut core, 1, 100.0, 60.0, 8.5, 0.0, 0.0, false, false, false, 0);
-        assert_eq!(core.players[&1].x, 8.5);
-    }
-
-    #[test]
-    fn movement_accepts_dimension_change_only_through_registered_portal() {
-        let mut core = test_core();
-        core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 51.5, 8.3), 0);
-        core.portals.push(PortalLink {
-            id: 1,
-            overworld: PortalFrame { dimension: DimensionId::Overworld, origin: IVec3::new(8, 50, 8), width: 2, height: 3, axis: PortalAxis::X },
-            rether: PortalFrame { dimension: DimensionId::Rether, origin: IVec3::new(80, 50, 80), width: 2, height: 3, axis: PortalAxis::X },
-        });
-
-        validate_player_move(&mut core, 1, 80.5, 51.5, 80.7, 0.0, 0.0, false, false, false, 1);
-
-        assert_eq!(core.players[&1].dimension, 1);
-        assert!((core.players[&1].z - 80.7).abs() < 0.001);
-        assert!(core.drain_outgoing().iter().any(|event| matches!(
-            event,
-            ServerOutgoing::ToPlayer(1, ServerPacket::Teleport { dimension: 1, .. })
-        )));
-    }
-
-    #[test]
-    fn movement_rejects_noclip_and_recovers_from_hovering() {
-        let mut core = test_core();
-        core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
-        core.world.set_block(DimensionId::Overworld, IVec3::new(9, 60, 8), BlockId::Stone);
-        core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
-
-        validate_player_move(&mut core, 1, 9.5, 60.0, 8.5, 0.0, 0.0, false, false, false, 0);
-        assert_eq!(core.players[&1].x, 8.5);
-
-        core.sim_time = 2.0;
-        let p = core.players.get_mut(&1).unwrap();
-        p.airborne_since_sim_time = Some(0.0);
-        p.airborne_start_y = 60.0;
-        p.last_safe_pos = (8.5, 50.0, 8.5);
-        validate_player_move(&mut core, 1, 8.5, 60.0, 8.5, 0.0, 0.0, false, false, false, 0);
-        assert_eq!(core.players[&1].y, 50.0);
-    }
+        destination.x,
+        destination.y,
+        destination.z,
+        player.dimension,
+    );
 }

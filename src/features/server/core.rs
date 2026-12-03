@@ -115,6 +115,10 @@ pub struct ServerPlayer {
     pub last_safe_pos: (f32, f32, f32),
     pub airborne_since_sim_time: Option<f64>,
     pub airborne_start_y: f32,
+    pub next_teleport_id: u32,
+    pub pending_teleport_id: Option<u32>,
+    pub pending_teleport_since: f64,
+    pub knockback_grace_until: f64,
     pub op_authenticated: bool,
 }
 
@@ -349,11 +353,15 @@ impl ServerCore {
             inv_rev: 0,
             vitals_rev: 0,
             last_move_sim_time: self.sim_time,
-            horizontal_move_budget: 1.0,
-            vertical_move_budget: 1.0,
+            horizontal_move_budget: 2.5,
+            vertical_move_budget: 2.5,
             last_safe_pos: pos,
             airborne_since_sim_time: None,
             airborne_start_y: pos.1,
+            next_teleport_id: 0,
+            pending_teleport_id: None,
+            pending_teleport_since: 0.0,
+            knockback_grace_until: 0.0,
             op_authenticated: true,
         };
         self.players.insert(id, player.clone());
@@ -364,11 +372,51 @@ impl ServerCore {
         let sim_time = self.sim_time;
         if let Some(p) = self.players.get_mut(&player_id) {
             p.last_move_sim_time = sim_time;
-            p.horizontal_move_budget = 1.0;
-            p.vertical_move_budget = 1.0;
+            p.horizontal_move_budget = 1.5;
+            p.vertical_move_budget = 1.5;
             p.last_safe_pos = pos;
             p.airborne_since_sim_time = None;
             p.airborne_start_y = pos.1;
+        }
+    }
+
+    pub fn emit_teleport(
+        &mut self,
+        player_id: u32,
+        x: f32,
+        y: f32,
+        z: f32,
+        dimension: u8,
+    ) -> u32 {
+        let sim_time = self.sim_time;
+        let teleport_id = if let Some(p) = self.players.get_mut(&player_id) {
+            p.next_teleport_id = p.next_teleport_id.wrapping_add(1).max(1);
+            let tid = p.next_teleport_id;
+            p.pending_teleport_id = Some(tid);
+            p.pending_teleport_since = sim_time;
+            tid
+        } else {
+            1
+        };
+        self.emit(ServerOutgoing::ToPlayer(
+            player_id,
+            ServerPacket::Teleport {
+                x,
+                y,
+                z,
+                dimension,
+                teleport_id,
+            },
+        ));
+        teleport_id
+    }
+
+    pub fn grant_knockback_credit(&mut self, player_id: u32, horiz: f32, vert: f32) {
+        let grace_until = self.sim_time + 1.0;
+        if let Some(p) = self.players.get_mut(&player_id) {
+            p.horizontal_move_budget = (p.horizontal_move_budget + horiz.max(0.0)).min(12.0);
+            p.vertical_move_budget = (p.vertical_move_budget + vert.max(0.0)).min(8.0);
+            p.knockback_grace_until = p.knockback_grace_until.max(grace_until);
         }
     }
 
@@ -568,21 +616,39 @@ impl ServerCore {
             .map_or(self.config.default_gamemode.min(1), |p| p.gamemode)
     }
 
-    pub fn player_position_collides(&self, dimension: u8, position: crate::core::math::Vec3) -> bool {
+    pub fn player_position_collides(
+        &self,
+        dimension: u8,
+        position: crate::core::math::Vec3,
+        _is_sneaking: bool,
+    ) -> bool {
         let dim = DimensionId::from_u8(dimension);
         let half_width = crate::features::physics::PLAYER_HALF_WIDTH;
-        let min = crate::core::math::Vec3::new(
-            position.x - half_width,
-            position.y - crate::features::physics::STANDING_EYE_OFFSET,
-            position.z - half_width,
+        let aabb_collides = |eye_offset: f32, height: f32| {
+            let feet_y = position.y - eye_offset;
+            let min = crate::core::math::Vec3::new(
+                position.x - half_width,
+                feet_y + 0.02,
+                position.z - half_width,
+            );
+            let max = crate::core::math::Vec3::new(
+                position.x + half_width,
+                feet_y + height - 0.02,
+                position.z + half_width,
+            );
+            box_collides_server_world(&self.world, dim, min, max)
+        };
+        let standing_collides = aabb_collides(
+            crate::features::physics::STANDING_EYE_OFFSET,
+            crate::features::physics::STANDING_HEIGHT,
         );
-        let max = crate::core::math::Vec3::new(
-            position.x + half_width,
-            position.y - crate::features::physics::STANDING_EYE_OFFSET
-                + crate::features::physics::STANDING_HEIGHT,
-            position.z + half_width,
-        );
-        box_collides_server_world(&self.world, dim, min, max)
+        if !standing_collides {
+            return false;
+        }
+        aabb_collides(
+            crate::features::physics::CROUCH_EYE_OFFSET,
+            crate::features::physics::CROUCH_HEIGHT,
+        )
     }
 
     pub fn can_spawn_mob(&self, id: u32, kind: u8, held_block: Option<u8>) -> bool {

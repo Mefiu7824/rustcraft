@@ -152,13 +152,13 @@ impl ServerCore {
         is_loopback: bool,
     ) -> Result<(), &'static str> {
         match packet {
-            ClientPacket::PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension, last_teleport_id: _ } => {
+            ClientPacket::PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension, last_teleport_id } => {
                 if ![x, y, z, yaw, pitch].iter().all(|v| v.is_finite()) {
                     return Err("Invalid player movement");
                 }
                 validate_player_move(
                     self, player_id, x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking,
-                    dimension,
+                    dimension, last_teleport_id,
                 );
             }
             ClientPacket::BlockChange { x, y, z, block, dimension } => {

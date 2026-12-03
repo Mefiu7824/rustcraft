@@ -1,0 +1,305 @@
+use crate::core::math::IVec3;
+use crate::features::blocks::BlockId;
+use crate::features::net::protocol::ServerPacket;
+use crate::features::physics::{CROUCH_EYE_OFFSET, STANDING_EYE_OFFSET};
+use crate::features::player::DeathCause;
+use crate::features::server::{OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence};
+use crate::features::world::{DimensionId, PortalAxis, PortalFrame, PortalLink};
+
+use super::movement_auth::validate_player_move;
+
+fn test_core() -> ServerCore {
+    ServerCore::new(
+        ServerCoreConfig {
+            level_seed: 133742,
+            motd: String::new(),
+            max_players: 8,
+            pvp: true,
+            default_gamemode: 0,
+            force_gamemode: false,
+            op_permission_level: PermissionLevel::Owner,
+            allow_spawn_command: false,
+            difficulty: "normal".to_string(),
+            view_distance: 4,
+            spawn_pos: (8.5, 60.0, 8.5),
+            level_name: "test".to_string(),
+            auto_save_interval_secs: 60,
+            skeleton_arrows_pickup: true,
+            arrow_despawn_seconds: 30.0,
+        },
+        OpsStore::memory(PermissionLevel::Owner),
+        WorldPersistence::Memory,
+    )
+}
+
+fn fill_floor(core: &mut ServerCore, cx: i32, cz: i32, floor_y: i32) {
+    core.world.ensure_chunk_sync(DimensionId::Overworld, cx, cz);
+    let base_x = cx * 16;
+    let base_z = cz * 16;
+    for lx in 0..16 {
+        for lz in 0..16 {
+            for y in (floor_y - 2)..=floor_y {
+                core.world.set_block(
+                    DimensionId::Overworld,
+                    IVec3::new(base_x + lx, y, base_z + lz),
+                    BlockId::Stone,
+                );
+            }
+            for y in (floor_y + 1)..=(floor_y + 8) {
+                core.world.set_block(
+                    DimensionId::Overworld,
+                    IVec3::new(base_x + lx, y, base_z + lz),
+                    BlockId::Air,
+                );
+            }
+        }
+    }
+}
+
+fn count_teleports(core: &mut ServerCore) -> Vec<u32> {
+    core.drain_outgoing()
+        .into_iter()
+        .filter_map(|ev| match ev {
+            ServerOutgoing::ToPlayer(1, ServerPacket::Teleport { teleport_id, .. }) => {
+                Some(teleport_id)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn movement_rejects_spoofed_dimensions_and_teleports() {
+    let mut core = test_core();
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+
+    validate_player_move(&mut core, 1, 100.0, 60.0, 8.5, 0.0, 0.0, false, false, false, 1, 0);
+
+    assert_eq!(core.players[&1].dimension, 0);
+    assert_eq!((core.players[&1].x, core.players[&1].y, core.players[&1].z), (8.5, 60.0, 8.5));
+    assert!(!count_teleports(&mut core).is_empty());
+
+    validate_player_move(&mut core, 1, 100.0, 60.0, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+    assert_eq!(core.players[&1].x, 8.5);
+}
+
+#[test]
+fn movement_accepts_dimension_change_only_through_registered_portal() {
+    let mut core = test_core();
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 51.5, 8.3), 0);
+    core.portals.push(PortalLink {
+        id: 1,
+        overworld: PortalFrame {
+            dimension: DimensionId::Overworld,
+            origin: IVec3::new(8, 50, 8),
+            width: 2,
+            height: 3,
+            axis: PortalAxis::X,
+        },
+        rether: PortalFrame {
+            dimension: DimensionId::Rether,
+            origin: IVec3::new(80, 50, 80),
+            width: 2,
+            height: 3,
+            axis: PortalAxis::X,
+        },
+    });
+
+    validate_player_move(&mut core, 1, 80.5, 51.5, 80.7, 0.0, 0.0, false, false, false, 1, 0);
+
+    assert_eq!(core.players[&1].dimension, 1);
+    assert!((core.players[&1].z - 80.7).abs() < 0.001);
+    assert!(core.drain_outgoing().iter().any(|event| matches!(
+        event,
+        ServerOutgoing::ToPlayer(1, ServerPacket::Teleport { dimension: 1, .. })
+    )));
+}
+
+#[test]
+fn movement_rejects_noclip_and_recovers_from_hovering() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(9, 60, 8), BlockId::Stone);
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+
+    validate_player_move(&mut core, 1, 9.5, 60.0, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+    assert_eq!(core.players[&1].x, 8.5);
+    let tids = count_teleports(&mut core);
+    let tid = *tids.last().unwrap();
+
+    core.sim_time = 2.0;
+    let p = core.players.get_mut(&1).unwrap();
+    p.pending_teleport_id = None;
+    p.airborne_since_sim_time = Some(0.0);
+    p.airborne_start_y = 60.0;
+    p.last_safe_pos = (8.5, 50.0, 8.5);
+    validate_player_move(&mut core, 1, 8.5, 60.0, 8.5, 0.0, 0.0, false, false, false, 0, tid);
+    assert_eq!(core.players[&1].y, 50.0);
+}
+
+#[test]
+fn sprint_jump_and_sprint_fly_are_not_rubberbanded() {
+    let mut core = test_core();
+    fill_floor(&mut core, 0, 0, 49);
+    fill_floor(&mut core, 1, 0, 49);
+    let mut y = 50.0 + STANDING_EYE_OFFSET;
+    let mut x = 2.5;
+    core.add_player(1, "Alice".to_string(), Some(0), false, (x, y, 8.5), 0);
+
+    // 15 ticks of sprint-jumping (10.3 m/s horizontal = 0.515 blocks/tick, +0.37 up).
+    for step in 0..15 {
+        core.sim_time += 0.05;
+        x += 0.515;
+        let dy = if step < 4 { 0.37 } else { 0.0 };
+        y += dy;
+        validate_player_move(&mut core, 1, x, y, 8.5, 0.0, 0.0, false, true, false, 0, 0);
+        assert!(count_teleports(&mut core).is_empty(), "sprint-jump tick {step} rubberbanded");
+    }
+    assert!((core.players[&1].x - x).abs() < 1e-3);
+
+    // Enable fly and sprint-fly at 24.0 m/s (1.2 blocks/tick).
+    core.players.get_mut(&1).unwrap().allow_fly = true;
+    for step in 0..15 {
+        core.sim_time += 0.05;
+        x += 1.2;
+        y += 0.4;
+        validate_player_move(&mut core, 1, x, y, 8.5, 0.0, 0.0, false, true, false, 0, 0);
+        assert!(count_teleports(&mut core).is_empty(), "sprint-fly tick {step} rubberbanded");
+    }
+    assert!((core.players[&1].x - x).abs() < 1e-3);
+}
+
+#[test]
+fn falling_at_terminal_velocity_is_not_rubberbanded() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    for x in 7..=9 {
+        for z in 7..=9 {
+            for by in 0..64 {
+                core.world.set_block(DimensionId::Overworld, IVec3::new(x, by, z), BlockId::Air);
+            }
+        }
+    }
+    let mut y = 62.0;
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, y, 8.5), 0);
+
+    for step in 0..16 {
+        core.sim_time += 0.05;
+        y -= 2.5; // 50 m/s terminal velocity
+        validate_player_move(&mut core, 1, 8.5, y, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+        assert!(count_teleports(&mut core).is_empty(), "fall tick {step} rubberbanded");
+    }
+    assert!((core.players[&1].y - y).abs() < 1e-3);
+}
+
+#[test]
+fn crouching_on_solid_ground_and_edges_does_not_trigger_noclip_or_hover() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(8, 49, 8), BlockId::Stone);
+    let y_stand = 50.0 + STANDING_EYE_OFFSET;
+    let y_crouch = 50.0 + CROUCH_EYE_OFFSET;
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, y_stand, 8.5), 0);
+
+    // Crouch on top of block and edge-sneak near (9.2, 8.5) where center is over Air (x=9) but AABB still overlaps x=8.
+    validate_player_move(&mut core, 1, 8.5, y_crouch, 8.5, 0.0, 0.0, true, false, false, 0, 0);
+    assert!(count_teleports(&mut core).is_empty());
+
+    for _ in 0..40 {
+        core.sim_time += 0.05;
+        validate_player_move(&mut core, 1, 9.15, y_crouch, 8.5, 0.0, 0.0, true, false, false, 0, 0);
+        assert!(count_teleports(&mut core).is_empty(), "edge-sneak triggered hover or noclip");
+    }
+    assert!((core.players[&1].x - 9.15).abs() < 1e-3);
+}
+
+#[test]
+fn in_flight_moves_during_pending_teleport_do_not_loop() {
+    let mut core = test_core();
+    fill_floor(&mut core, 0, 0, 49);
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 51.62, 8.5), 0);
+
+    // Trigger teleport by illegal jump of 20 blocks -> sets pending_teleport_id = Some(1).
+    validate_player_move(&mut core, 1, 28.5, 51.62, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+    let t1 = count_teleports(&mut core);
+    assert_eq!(t1.len(), 1);
+    let tid = t1[0];
+
+    // Simulate 5 stale in-flight moves carrying old last_teleport_id = 0 within < 2.0s.
+    for _ in 0..5 {
+        core.sim_time += 0.05;
+        validate_player_move(&mut core, 1, 9.0, 51.62, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+        assert!(count_teleports(&mut core).is_empty(), "stale packet must not re-emit Teleport");
+    }
+    assert_eq!(core.players[&1].pending_teleport_id, Some(tid));
+
+    // After > 2.0s without ack, re-emits the same teleport_id once.
+    core.sim_time += 2.1;
+    validate_player_move(&mut core, 1, 9.0, 51.62, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+    assert_eq!(count_teleports(&mut core), vec![tid]);
+
+    // Client acknowledges tid -> clears pending_teleport_id and accepts small move.
+    core.sim_time += 0.05;
+    validate_player_move(&mut core, 1, 8.7, 51.62, 8.5, 0.0, 0.0, false, false, false, 0, tid);
+    assert_eq!(core.players[&1].pending_teleport_id, None);
+    assert!((core.players[&1].x - 8.7).abs() < 1e-3);
+}
+
+#[test]
+fn knockback_grants_movement_credit_without_rubberband() {
+    let mut core = test_core();
+    fill_floor(&mut core, 0, 0, 49);
+    let y = 50.0 + STANDING_EYE_OFFSET;
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, y, 8.5), 0);
+
+    assert!(core.apply_player_damage(1, 0, 2.0, 1.0, 0.0, DeathCause::Player, None));
+    let _ = count_teleports(&mut core);
+
+    // Sudden 3.5-block knockback burst across 2 ticks within grace window should succeed.
+    core.sim_time += 0.05;
+    validate_player_move(&mut core, 1, 10.5, y + 1.2, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+    assert!(count_teleports(&mut core).is_empty());
+    assert!((core.players[&1].x - 10.5).abs() < 1e-3);
+}
+
+#[test]
+fn cheating_speed_fly_and_noclip_through_wall_still_rejected() {
+    let mut core = test_core();
+    fill_floor(&mut core, 0, 0, 49);
+    fill_floor(&mut core, 1, 0, 49);
+    let y = 50.0 + STANDING_EYE_OFFSET;
+    // Build a 2-block-thick stone wall at x = 10..=11, height 50..=52.
+    for wx in 10..=11 {
+        for wy in 50..=52 {
+            core.world.set_block(DimensionId::Overworld, IVec3::new(wx, wy, 8), BlockId::Stone);
+        }
+    }
+    core.add_player(1, "Cheater".to_string(), Some(0), false, (8.5, y, 8.5), 0);
+
+    // 1. Noclip straight into 2-block stone wall -> rejected.
+    core.sim_time += 0.05;
+    validate_player_move(&mut core, 1, 10.5, y, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+    assert!(!count_teleports(&mut core).is_empty());
+    assert_eq!(core.players[&1].x, 8.5);
+    let tid1 = core.players[&1].pending_teleport_id.unwrap();
+
+    // 2. Teleport 50 blocks -> rejected.
+    core.sim_time += 0.05;
+    validate_player_move(&mut core, 1, 58.5, y, 8.5, 0.0, 0.0, false, false, false, 0, tid1);
+    assert!(!count_teleports(&mut core).is_empty());
+    let tid2 = core.players[&1].pending_teleport_id.unwrap();
+
+    // 3. Flying/speed-hacking 40 m/s (2.0 blocks/tick) repeatedly -> rejected once initial credit drains.
+    let mut x = 8.5;
+    let mut rejected = false;
+    for _ in 0..8 {
+        core.sim_time += 0.05;
+        x += 2.0;
+        validate_player_move(&mut core, 1, x, y, 8.5, 0.0, 0.0, false, false, false, 0, tid2);
+        if !count_teleports(&mut core).is_empty() {
+            rejected = true;
+            break;
+        }
+    }
+    assert!(rejected, "40 m/s survival speed cheat must be rejected");
+}

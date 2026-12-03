@@ -22,6 +22,9 @@ impl NetworkClient {
             if rp.hurt_timer > 0.0 {
                 rp.hurt_timer = (rp.hurt_timer - dt).max(0.0);
             }
+            let rot_t = (dt * 14.0).clamp(0.0, 1.0);
+            rp.yaw = lerp_angle(rp.yaw, rp.target_yaw, rot_t);
+            rp.pitch += (rp.target_pitch - rp.pitch) * rot_t;
             let diff = rp.target_pos - rp.pos;
             let len = diff.length();
             if len > 0.001 {
@@ -126,7 +129,9 @@ impl NetworkClient {
                                 pos: Vec3::new(8.5, 65.0, 8.5),
                                 target_pos: Vec3::new(8.5, 65.0, 8.5),
                                 yaw: 0.0,
+                                target_yaw: 0.0,
                                 pitch: 0.0,
+                                target_pitch: 0.0,
                                 is_sneaking: false,
                                 is_sprinting: false,
                                 walk_phase: 0.0,
@@ -149,10 +154,12 @@ impl NetworkClient {
                             let new_target = Vec3::new(u.x, u.y, u.z);
                             if (rp.is_dead && !u.is_dead) || rp.dimension != u.dimension {
                                 rp.pos = new_target;
+                                rp.yaw = u.yaw;
+                                rp.pitch = u.pitch;
                             }
                             rp.target_pos = new_target;
-                            rp.yaw = u.yaw;
-                            rp.pitch = u.pitch;
+                            rp.target_yaw = u.yaw;
+                            rp.target_pitch = u.pitch;
                             rp.is_sneaking = u.is_sneaking;
                             rp.is_sprinting = u.is_sprinting;
                             rp.dimension = u.dimension;
@@ -172,7 +179,9 @@ impl NetworkClient {
                                     pos: Vec3::new(u.x, u.y, u.z),
                                     target_pos: Vec3::new(u.x, u.y, u.z),
                                     yaw: u.yaw,
+                                    target_yaw: u.yaw,
                                     pitch: u.pitch,
+                                    target_pitch: u.pitch,
                                     is_sneaking: u.is_sneaking,
                                     is_sprinting: u.is_sprinting,
                                     walk_phase: 0.0,
@@ -216,6 +225,7 @@ impl NetworkClient {
                     events.push(NetworkEvent::TimeSync { time_of_day });
                 }
                 Ok(ServerPacket::Teleport { x, y, z, dimension, teleport_id }) => {
+                    self.last_acknowledged_teleport_id = teleport_id;
                     events.push(NetworkEvent::Teleport { x, y, z, dimension, teleport_id });
                 }
                 Ok(ServerPacket::PlayerHurt {
@@ -435,4 +445,14 @@ impl NetworkClient {
         }
         events
     }
+}
+
+fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
+    let mut diff = (to - from) % std::f32::consts::TAU;
+    if diff > std::f32::consts::PI {
+        diff -= std::f32::consts::TAU;
+    } else if diff < -std::f32::consts::PI {
+        diff += std::f32::consts::TAU;
+    }
+    from + diff * t
 }

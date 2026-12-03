@@ -282,6 +282,10 @@ impl ServerWorld {
         Some(encoded)
     }
 
+    pub fn has_chunk(&self, dim: DimensionId, cx: i32, cz: i32) -> bool {
+        self.dim_map(dim).contains_key(&(cx, cz))
+    }
+
     pub fn get_chunk_arcs(
         &self,
         dim: DimensionId,

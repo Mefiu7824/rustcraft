@@ -34,6 +34,7 @@ pub struct LocalServerSession {
     pub local_player_id: u32,
     pub save_slot: u8,
     pub last_view_distance: u8,
+    pub last_acknowledged_teleport_id: u32,
     tick_accum: f32,
     pickup_cooldowns: HashMap<(u8, u32), f64>,
     pending_events: Vec<LocalSessionEvent>,
@@ -159,6 +160,7 @@ impl LocalServerSession {
             local_player_id: local_id,
             save_slot,
             last_view_distance: view_dist,
+            last_acknowledged_teleport_id: 0,
             tick_accum: 0.0,
             pickup_cooldowns: HashMap::new(),
             pending_events,
@@ -175,12 +177,22 @@ impl LocalServerSession {
         }
         let mut events = std::mem::take(&mut self.pending_events);
         events.extend(drain_core_to_local(&mut self.core, self.local_player_id));
+        for ev in &events {
+            if let LocalSessionEvent::Packet(ServerPacket::Teleport { teleport_id, .. }) = ev {
+                self.last_acknowledged_teleport_id = *teleport_id;
+            }
+        }
         events
     }
 
     pub fn drain_pending(&mut self) -> Vec<LocalSessionEvent> {
         let mut events = std::mem::take(&mut self.pending_events);
         events.extend(drain_core_to_local(&mut self.core, self.local_player_id));
+        for ev in &events {
+            if let LocalSessionEvent::Packet(ServerPacket::Teleport { teleport_id, .. }) = ev {
+                self.last_acknowledged_teleport_id = *teleport_id;
+            }
+        }
         events
     }
 
@@ -210,7 +222,7 @@ impl LocalServerSession {
             is_sprinting,
             is_blocking,
             dimension,
-            last_teleport_id: 0,
+            last_teleport_id: self.last_acknowledged_teleport_id,
         });
     }
 

@@ -121,7 +121,7 @@ fn embedded_server_hydrates_initial_state_and_syncs_late_joiners() {
         .get(&host_id)
         .expect("late joiner should receive existing players");
     assert_eq!(replicated_host.target_pos, host_position);
-    assert_eq!(replicated_host.yaw, 0.3);
+    assert_eq!(replicated_host.target_yaw, 0.3);
 
     let changed_block = (30, 58, -8, BlockId::Dirt.to_u8());
     client.send_block_change(
