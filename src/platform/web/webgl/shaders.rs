@@ -220,22 +220,26 @@ void main() {
 
 pub const ENTITY_VERT: &str = r#"#version 300 es
 precision highp float;
+precision highp int;
 
 layout(location = 0) in vec3 a_pos;
-layout(location = 1) in vec3 a_uv_layer;
-layout(location = 2) in vec4 a_color;
-layout(location = 3) in vec4 a_tint;
+layout(location = 1) in vec2 a_uv;
+layout(location = 2) in uint a_texture_layer;
+layout(location = 3) in vec4 a_color;
+layout(location = 4) in vec4 a_tint;
 
 uniform mat4 u_view_proj;
 
-out vec3 v_uv_layer;
+out vec2 v_uv;
+flat out uint v_texture_layer;
 out vec3 v_world_pos;
 out vec4 v_color;
 out vec4 v_tint;
 
 void main() {
     gl_Position = u_view_proj * vec4(a_pos, 1.0);
-    v_uv_layer = a_uv_layer;
+    v_uv = a_uv;
+    v_texture_layer = a_texture_layer;
     v_world_pos = a_pos;
     v_color = a_color;
     v_tint = a_tint;
@@ -244,9 +248,11 @@ void main() {
 
 pub const ENTITY_FRAG: &str = r#"#version 300 es
 precision highp float;
+precision highp int;
 precision highp sampler2DArray;
 
-in vec3 v_uv_layer;
+in vec2 v_uv;
+flat in uint v_texture_layer;
 in vec3 v_world_pos;
 in vec4 v_color;
 in vec4 v_tint;
@@ -258,8 +264,8 @@ uniform vec4 u_fog_color;  // (r, g, b, fog_enabled)
 out vec4 frag_color;
 
 void main() {
-    vec4 texel = (v_uv_layer.z >= 0.0)
-        ? texture(u_textures, vec3(v_uv_layer.xy, v_uv_layer.z))
+    vec4 texel = (v_texture_layer != 0xffffffffu)
+        ? texture(u_textures, vec3(v_uv, float(v_texture_layer)))
         : vec4(1.0);
     if (texel.a < 0.05) {
         discard;

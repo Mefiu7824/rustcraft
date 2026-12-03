@@ -9,15 +9,18 @@ use crate::graphics::atlas::TextureId;
 #[cfg(target_arch = "wasm32")]
 use web_sys::{WebGl2RenderingContext as GL, WebGlBuffer, WebGlVertexArrayObject};
 
-/// 32-byte transient vertex matching `ENTITY_VERT` attribute locations `0..=3`.
+/// 32-byte transient vertex matching `ENTITY_VERT` attribute locations `0..=4`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Pod, Zeroable)]
 pub struct WebGlEntityVertex {
     pub pos: [f32; 3],
-    pub uv_layer: [f32; 3],
+    pub uv: [f32; 2],
+    pub texture_layer: u32,
     pub color: [u8; 4],
     pub tint: [u8; 4],
 }
+
+const NO_TEXTURE_LAYER: u32 = u32::MAX;
 
 #[inline]
 fn color_to_u8(c: [f32; 4]) -> [u8; 4] {
@@ -49,7 +52,7 @@ impl WebGlEntityBatch {
         c2: Vec3,
         c3: Vec3,
         uvs: [(f32, f32); 4],
-        layer: f32,
+        texture_layer: u32,
         color: [f32; 4],
         tint: [u8; 4],
     ) {
@@ -57,25 +60,29 @@ impl WebGlEntityBatch {
         let rgba = color_to_u8(color);
         self.verts.push(WebGlEntityVertex {
             pos: [c0.x, c0.y, c0.z],
-            uv_layer: [uvs[0].0, uvs[0].1, layer],
+            uv: [uvs[0].0, uvs[0].1],
+            texture_layer,
             color: rgba,
             tint,
         });
         self.verts.push(WebGlEntityVertex {
             pos: [c1.x, c1.y, c1.z],
-            uv_layer: [uvs[1].0, uvs[1].1, layer],
+            uv: [uvs[1].0, uvs[1].1],
+            texture_layer,
             color: rgba,
             tint,
         });
         self.verts.push(WebGlEntityVertex {
             pos: [c2.x, c2.y, c2.z],
-            uv_layer: [uvs[2].0, uvs[2].1, layer],
+            uv: [uvs[2].0, uvs[2].1],
+            texture_layer,
             color: rgba,
             tint,
         });
         self.verts.push(WebGlEntityVertex {
             pos: [c3.x, c3.y, c3.z],
-            uv_layer: [uvs[3].0, uvs[3].1, layer],
+            uv: [uvs[3].0, uvs[3].1],
+            texture_layer,
             color: rgba,
             tint,
         });
@@ -95,7 +102,7 @@ impl EntityQuadSink for WebGlEntityBatch {
         color: [f32; 4],
         tint: [u8; 4],
     ) {
-        let layer = tex.layer() as f32;
+        let layer = tex.layer();
         self.push_quad_raw(
             c0,
             c1,
@@ -117,7 +124,16 @@ impl EntityQuadSink for WebGlEntityBatch {
         c3: Vec3,
         color: [f32; 4],
     ) {
-        self.push_quad_raw(c0, c1, c2, c3, [(0.0, 0.0); 4], -1.0, color, [0; 4]);
+        self.push_quad_raw(
+            c0,
+            c1,
+            c2,
+            c3,
+            [(0.0, 0.0); 4],
+            NO_TEXTURE_LAYER,
+            color,
+            [0; 4],
+        );
     }
 }
 
@@ -149,11 +165,13 @@ impl WebGlEntityDrawer {
         gl.enable_vertex_attrib_array(0);
         gl.vertex_attrib_pointer_with_i32(0, 3, GL::FLOAT, false, stride, 0);
         gl.enable_vertex_attrib_array(1);
-        gl.vertex_attrib_pointer_with_i32(1, 3, GL::FLOAT, false, stride, 12);
+        gl.vertex_attrib_pointer_with_i32(1, 2, GL::FLOAT, false, stride, 12);
         gl.enable_vertex_attrib_array(2);
-        gl.vertex_attrib_pointer_with_i32(2, 4, GL::UNSIGNED_BYTE, true, stride, 24);
+        gl.vertex_attrib_i_pointer_with_i32(2, 1, GL::UNSIGNED_INT, stride, 20);
         gl.enable_vertex_attrib_array(3);
-        gl.vertex_attrib_pointer_with_i32(3, 4, GL::UNSIGNED_BYTE, true, stride, 28);
+        gl.vertex_attrib_pointer_with_i32(3, 4, GL::UNSIGNED_BYTE, true, stride, 24);
+        gl.enable_vertex_attrib_array(4);
+        gl.vertex_attrib_pointer_with_i32(4, 4, GL::UNSIGNED_BYTE, true, stride, 28);
         gl.bind_buffer(GL::ELEMENT_ARRAY_BUFFER, Some(&ebo));
         gl.bind_vertex_array(None);
 
@@ -236,8 +254,14 @@ mod tests {
         );
         assert_eq!(batch.verts.len(), 8);
         assert_eq!(batch.indices.len(), 12);
-        assert_eq!(batch.verts[0].uv_layer[2], TextureId::Stone.layer() as f32);
-        assert_eq!(batch.verts[4].uv_layer[2], -1.0);
+        assert_eq!(batch.verts[0].texture_layer, TextureId::Stone.layer());
+        assert!(batch.verts[..4]
+            .iter()
+            .all(|vertex| vertex.texture_layer == TextureId::Stone.layer()));
+        assert_eq!(batch.verts[4].texture_layer, NO_TEXTURE_LAYER);
         assert_eq!(batch.verts[0].tint, [255, 0, 0, 128]);
+        assert_eq!(std::mem::offset_of!(WebGlEntityVertex, texture_layer), 20);
+        assert_eq!(std::mem::offset_of!(WebGlEntityVertex, color), 24);
+        assert_eq!(std::mem::offset_of!(WebGlEntityVertex, tint), 28);
     }
 }
