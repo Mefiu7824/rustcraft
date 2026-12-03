@@ -1,4 +1,4 @@
-//! Persystencja świata serwera (`WorldPersistence`): katalog `world/` dla serwera dedykowanego, slot `RUSTCRAFT9` dla SP oraz tryb `Memory`.
+//! Persystencja świata serwera (`WorldPersistence`): katalog `world/` dla serwera dedykowanego, slot `RUSTCRAFT10` dla SP oraz tryb `Memory`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use crate::core::math::IVec3;
 use crate::features::net::protocol::{PortalFrameEntry, PortalLinkEntry, MAX_SYNCED_PORTALS};
 use crate::features::world::{
     decode_chunk_payload, encode_chunk_payload, save_path, ChestData, Chunk, DimensionId,
-    FurnaceData, World, WorldGeneratorType,
+    FurnaceData, WeatherType, World, WorldGeneratorType,
 };
 
 use super::persistence_containers::{load_dir_containers, save_dir_containers};
@@ -53,7 +53,11 @@ impl WorldPersistence {
                         world.player_position.z,
                     ),
                     time_of_day: world.time_of_day,
-                    weather_type: 0,
+                    weather_type: match world.weather.current_type {
+                        WeatherType::Clear => 0,
+                        WeatherType::Rain => 1,
+                        WeatherType::Thunder => 2,
+                    },
                     weather_timer: world.weather.timer,
                 })
             }

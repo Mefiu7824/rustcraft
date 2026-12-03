@@ -1,4 +1,4 @@
-//! Binary world save/load serialization (`RUSTCRAFT1`..`RUSTCRAFT9`) and checked slice readers.
+//! Binary world save/load serialization (`RUSTCRAFT1`..`RUSTCRAFT10`) and checked slice readers.
 //! Serializes chunks, overrides, fluids, tile entities, saved player stats, and dimension/portal data.
 
 use std::collections::HashMap;
@@ -13,7 +13,10 @@ use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 use super::dimension::DimensionId;
 use super::portals::{PortalAxis, PortalFrame, PortalLink};
 use super::tile_entity::{ChestData, FurnaceData};
+use super::weather::{LightningStrike, WeatherType};
 use super::world_state::World;
+
+const WEATHER_SAVE_MAGIC: &[u8; 4] = b"WTH1";
 
 impl World {
     pub fn save(&self, path: &str) -> Result<(), String> {
@@ -191,6 +194,31 @@ impl World {
             bytes.extend_from_slice(&link.id.to_le_bytes());
             push_frame(&mut bytes, &link.overworld);
             push_frame(&mut bytes, &link.rether);
+        }
+
+        bytes.extend_from_slice(WEATHER_SAVE_MAGIC);
+        bytes.extend_from_slice(&self.time_of_day.to_le_bytes());
+        bytes.push(match self.weather.current_type {
+            WeatherType::Clear => 0,
+            WeatherType::Rain => 1,
+            WeatherType::Thunder => 2,
+        });
+        for value in [
+            self.weather.timer,
+            self.weather.rain_strength,
+            self.weather.thunder_strength,
+            self.weather.lightning_timer,
+            self.weather.lightning_flash,
+        ] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend_from_slice(&self.weather.network_rng_state().to_le_bytes());
+        bytes.extend_from_slice(&(self.weather.active_lightning.len() as u32).to_le_bytes());
+        for bolt in &self.weather.active_lightning {
+            for value in [bolt.pos.x, bolt.pos.y, bolt.pos.z, bolt.timer, bolt.max_duration] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+            bytes.extend_from_slice(&bolt.seed.to_le_bytes());
         }
 
         crate::platform::storage::write_file(std::path::Path::new(path), &bytes)
@@ -458,6 +486,86 @@ impl World {
                 world.portals.push(PortalLink { id, overworld, rether });
             }
         }
+
+        if version >= 10 && cursor < bytes.len() {
+            if read_bytes(&bytes, &mut cursor, WEATHER_SAVE_MAGIC.len())? != WEATHER_SAVE_MAGIC {
+                return Err("invalid world weather extension".to_owned());
+            }
+
+            let time_of_day = read_f32(&mut cursor)?;
+            let current_type = match read_bytes(&bytes, &mut cursor, 1)?[0] {
+                0 => WeatherType::Clear,
+                1 => WeatherType::Rain,
+                2 => WeatherType::Thunder,
+                _ => return Err("invalid weather type in world file".to_owned()),
+            };
+            let timer = read_f32(&mut cursor)?;
+            let rain_strength = read_f32(&mut cursor)?;
+            let thunder_strength = read_f32(&mut cursor)?;
+            let lightning_timer = read_f32(&mut cursor)?;
+            let lightning_flash = read_f32(&mut cursor)?;
+            let rng_state =
+                u64::from_le_bytes(read_bytes(&bytes, &mut cursor, 8)?.try_into().unwrap());
+            let lightning_count = read_u32(&mut cursor)? as usize;
+            if lightning_count > 64 || lightning_count > bytes.len().saturating_sub(cursor) / 24 {
+                return Err("invalid active lightning count in world file".to_owned());
+            }
+
+            let in_unit_range = |value: f32| value.is_finite() && (0.0..=1.0).contains(&value);
+            if !time_of_day.is_finite()
+                || !(0.0..480.0).contains(&time_of_day)
+                || !timer.is_finite()
+                || timer < 0.0
+                || !in_unit_range(rain_strength)
+                || !in_unit_range(thunder_strength)
+                || !lightning_timer.is_finite()
+                || lightning_timer < 0.0
+                || !in_unit_range(lightning_flash)
+            {
+                return Err("invalid weather state in world file".to_owned());
+            }
+
+            let mut active_lightning = Vec::with_capacity(lightning_count);
+            for _ in 0..lightning_count {
+                let pos = Vec3::new(read_f32(&mut cursor)?, read_f32(&mut cursor)?, read_f32(&mut cursor)?);
+                let timer = read_f32(&mut cursor)?;
+                let max_duration = read_f32(&mut cursor)?;
+                let seed = read_u32(&mut cursor)?;
+                if !pos.x.is_finite()
+                    || !pos.y.is_finite()
+                    || !pos.z.is_finite()
+                    || !timer.is_finite()
+                    || !max_duration.is_finite()
+                    || timer <= 0.0
+                    || max_duration <= 0.0
+                    || timer > max_duration
+                {
+                    return Err("invalid lightning strike in world file".to_owned());
+                }
+                active_lightning.push(LightningStrike {
+                    pos,
+                    timer,
+                    max_duration,
+                    seed,
+                });
+            }
+            if cursor != bytes.len() {
+                return Err("unexpected trailing data in world file".to_owned());
+            }
+
+            world.time_of_day = time_of_day;
+            world.weather.set_network_state(
+                current_type,
+                timer,
+                rain_strength,
+                thunder_strength,
+                lightning_timer,
+                lightning_flash,
+                rng_state,
+                active_lightning,
+            );
+        }
+
         crate::log_info!("SAVE", "Successfully loaded world '{}' (seed: {}, mode: {:?}, dim: {:?}, chunks: {}, portals: {})", world.name, world.seed, world.gamemode, world.active_dimension, world.chunks.len(), world.portals.len());
         Ok(world)
     }

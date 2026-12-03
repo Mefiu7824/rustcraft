@@ -154,9 +154,9 @@ fn rustcraft9_save_load_roundtrip_preserves_dimensions_and_portals() {
     let mut path = std::env::temp_dir();
     path.push(format!("rustcraft9_portal_test_{}.dat", std::process::id()));
     let path_str = path.to_string_lossy().to_string();
-    world.save(&path_str).expect("save RUSTCRAFT9 should succeed");
+    world.save(&path_str).expect("save RUSTCRAFT10 should succeed");
 
-    let loaded = World::load(&path_str).expect("load RUSTCRAFT9 should succeed");
+    let loaded = World::load(&path_str).expect("load RUSTCRAFT10 should succeed");
     let _ = std::fs::remove_file(&path);
 
     assert_eq!(loaded.active_dimension, DimensionId::Rether);

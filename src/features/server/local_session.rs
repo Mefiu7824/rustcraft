@@ -1,5 +1,5 @@
 //! Sesja lokalnego serwera in-process (`LocalServerSession`) łącząca Singleplayer z `ServerCore` bez TCP.
-//! Przekazuje chunki zero-copy przez `Arc` (`LocalChunkArc`), obsługuje akcje gracza oraz synchronizuje stan pod zapis `RUSTCRAFT9`.
+//! Przekazuje chunki zero-copy przez `Arc` (`LocalChunkArc`), obsługuje akcje gracza oraz synchronizuje stan pod zapis `RUSTCRAFT10`.
 
 use std::collections::HashMap;
 use std::sync::Arc;

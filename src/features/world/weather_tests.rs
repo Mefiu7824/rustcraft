@@ -5,6 +5,7 @@ use crate::core::math::Vec3;
 
 use super::biome::Biome;
 use super::weather::{LightningStrike, PrecipitationKind, WeatherState, WeatherType};
+use super::{World, WorldGeneratorType};
 
 #[test]
 fn test_client_weather_visuals_do_not_advance_authoritative_state() {
@@ -48,6 +49,69 @@ fn test_weather_timer_uses_full_random_range() {
     assert!(max_normalized < 1.0);
     assert!(min_normalized < 0.1);
     assert!(max_normalized > 0.9);
+}
+
+#[test]
+fn test_world_save_roundtrips_weather_and_day_time() {
+    let mut world = World::new_with_generator(77, WorldGeneratorType::Superflat);
+    world.time_of_day = 321.25;
+    world.weather.set_network_state(
+        WeatherType::Thunder,
+        123.5,
+        0.75,
+        0.5,
+        2.25,
+        0.4,
+        0x1234_5678_9ABC_DEF0,
+        vec![LightningStrike::new(Vec3::new(1.0, 64.0, -2.0), 0.2, 42)],
+    );
+
+    let path =
+        std::env::temp_dir().join(format!("rustcraft_weather_save_{}.dat", std::process::id()));
+    let path_str = path.to_string_lossy().to_string();
+    world.save(&path_str).expect("save should preserve weather");
+    let loaded = World::load(&path_str).expect("load should preserve weather");
+    let _ = std::fs::remove_file(path);
+
+    assert_eq!(loaded.time_of_day, 321.25);
+    assert_eq!(loaded.weather.current_type, WeatherType::Thunder);
+    assert_eq!(loaded.weather.timer, 123.5);
+    assert_eq!(loaded.weather.rain_strength, 0.75);
+    assert_eq!(loaded.weather.thunder_strength, 0.5);
+    assert_eq!(loaded.weather.lightning_timer, 2.25);
+    assert_eq!(loaded.weather.lightning_flash, 0.4);
+    assert_eq!(loaded.weather.network_rng_state(), 0x1234_5678_9ABC_DEF0);
+    assert_eq!(loaded.weather.active_lightning.len(), 1);
+    assert_eq!(
+        loaded.weather.active_lightning[0].pos,
+        Vec3::new(1.0, 64.0, -2.0)
+    );
+    assert_eq!(loaded.weather.active_lightning[0].timer, 0.2);
+}
+
+#[test]
+fn test_old_rustcraft10_save_loads_with_default_weather_state() {
+    let world = World::new_with_generator(78, WorldGeneratorType::Superflat);
+    let path = std::env::temp_dir().join(format!(
+        "rustcraft_old_weather_save_{}.dat",
+        std::process::id()
+    ));
+    let path_str = path.to_string_lossy().to_string();
+    world.save(&path_str).expect("save should succeed");
+
+    let mut bytes = std::fs::read(&path).expect("saved world should exist");
+    let extension_start = bytes
+        .windows(4)
+        .rposition(|window| window == b"WTH1")
+        .expect("weather extension should be present");
+    bytes.truncate(extension_start);
+    std::fs::write(&path, bytes).expect("old-format save should be writable");
+
+    let loaded = World::load(&path_str).expect("old RUSTCRAFT10 save should load");
+    let _ = std::fs::remove_file(path);
+
+    assert_eq!(loaded.time_of_day, 120.0);
+    assert_eq!(loaded.weather.current_type, WeatherType::Clear);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Synchronizacja stanu lokalnego serwera (`LocalServerSession`) z powrotem do `World` na potrzeby zapisu `RUSTCRAFT9`.
+//! Synchronizacja stanu lokalnego serwera (`LocalServerSession`) z powrotem do `World` na potrzeby zapisu `RUSTCRAFT10`.
 
 use std::sync::Arc;
 
@@ -8,7 +8,7 @@ use crate::features::world::{Chunk, World};
 use super::local_session::LocalServerSession;
 
 impl LocalServerSession {
-    /// Synchronizuje stan chunków, portali, pogody i kontenerów z powrotem do `World` na potrzeby zapisu `RUSTCRAFT9`.
+    /// Synchronizuje stan chunków, portali, pogody i kontenerów z powrotem do `World` na potrzeby zapisu `RUSTCRAFT10`.
     pub fn sync_into_world_for_save(&self, world: &mut World) {
         world.time_of_day = self.core.time_of_day;
         world.weather = self.core.sim.weather.clone();
