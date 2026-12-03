@@ -122,28 +122,74 @@ fn test_creative_layout_slot_detection() {
 
     let tab0_x = layout.start_x + 20;
     let tab0_y = layout.start_y - 10;
-    assert_eq!(layout.find_slot_at(tab0_x, tab0_y, &player), Some(InventorySlotTarget::CreativeTab(0)));
+    assert_eq!(
+        layout.find_slot_at(tab0_x, tab0_y, &player),
+        Some(InventorySlotTarget::CreativeTab(0))
+    );
 
     let tab1_x = layout.start_x + 90;
-    assert_eq!(layout.find_slot_at(tab1_x, tab0_y, &player), Some(InventorySlotTarget::CreativeTab(1)));
+    assert_eq!(
+        layout.find_slot_at(tab1_x, tab0_y, &player),
+        Some(InventorySlotTarget::CreativeTab(1))
+    );
 
     let block0_x = layout.start_x + 30;
     let block0_y = layout.start_y + 45;
-    assert_eq!(layout.find_slot_at(block0_x, block0_y, &player), Some(InventorySlotTarget::Creative(BlockId::Grass.to_u8())));
+    assert_eq!(
+        layout.find_slot_at(block0_x, block0_y, &player),
+        Some(InventorySlotTarget::Creative(BlockId::Grass.to_u8()))
+    );
 
     let sb_up_x = layout.start_x + 410;
     let sb_up_y = layout.start_y + 40;
-    assert_eq!(layout.find_slot_at(sb_up_x, sb_up_y, &player), Some(InventorySlotTarget::CreativeScrollUp));
+    assert_eq!(
+        layout.find_slot_at(sb_up_x, sb_up_y, &player),
+        Some(InventorySlotTarget::CreativeScrollUp)
+    );
     let sb_down_y = layout.start_y + 195;
-    assert_eq!(layout.find_slot_at(sb_up_x, sb_down_y, &player), Some(InventorySlotTarget::CreativeScrollDown));
+    assert_eq!(
+        layout.find_slot_at(sb_up_x, sb_down_y, &player),
+        Some(InventorySlotTarget::CreativeScrollDown)
+    );
 
     let hotbar0_x = layout.start_x + 25;
     let hotbar0_y = layout.start_y + 250;
-    assert_eq!(layout.find_slot_at(hotbar0_x, hotbar0_y, &player), Some(InventorySlotTarget::Hotbar(0)));
+    assert_eq!(
+        layout.find_slot_at(hotbar0_x, hotbar0_y, &player),
+        Some(InventorySlotTarget::Hotbar(0))
+    );
 
     let trash_x = layout.start_x + 430;
     let trash_y = layout.start_y + 250;
-    assert_eq!(layout.find_slot_at(trash_x, trash_y, &player), Some(InventorySlotTarget::Trash));
+    assert_eq!(
+        layout.find_slot_at(trash_x, trash_y, &player),
+        Some(InventorySlotTarget::Trash)
+    );
+}
+
+#[test]
+fn creative_inventory_crafting_and_trash_fit_inside_the_panel() {
+    let layout = InventoryLayout::new(960, 544, false);
+    let mut player = Player::new();
+    player.gamemode = GameMode::Creative;
+    player.creative_tab = CREATIVE_TABS.len() - 1;
+
+    let first_craft_slot = layout.crafting_2x2_grid(46).slot(0);
+    assert_eq!(
+        layout.find_slot_at(
+            first_craft_slot.x + first_craft_slot.w / 2,
+            first_craft_slot.y + first_craft_slot.h / 2,
+            &player
+        ),
+        Some(InventorySlotTarget::Crafting2x2(0))
+    );
+    assert_eq!(
+        layout.find_slot_at(layout.start_x + 371, layout.start_y + 85, &player),
+        Some(InventorySlotTarget::CraftingOutput)
+    );
+
+    let trash = layout.trash_rect(242);
+    assert!(trash.right() <= layout.start_x + 456);
 }
 
 #[test]
@@ -227,7 +273,9 @@ fn creative_all_tab_contains_every_vanilla_item_and_search_filters() {
     let cell0_y = layout.start_y + 45;
     assert_eq!(
         layout.find_slot_at_with_search(cell0_x, cell0_y, &player, "krzesiwo"),
-        Some(InventorySlotTarget::Creative(BlockId::FlintAndSteel.to_u8()))
+        Some(InventorySlotTarget::Creative(
+            BlockId::FlintAndSteel.to_u8()
+        ))
     );
 }
 
@@ -236,11 +284,23 @@ fn recipe_book_targets_only_exist_at_crafting_table() {
     let layout = InventoryLayout::new(640, 480, true);
     let recipes = [2, 7, 9];
     assert_eq!(
-        layout.find_recipe_book_target_at(layout.start_x + 195, layout.start_y + 40, false, &recipes, 0),
+        layout.find_recipe_book_target_at(
+            layout.start_x + 195,
+            layout.start_y + 40,
+            false,
+            &recipes,
+            0
+        ),
         Some(InventorySlotTarget::RecipeBookToggle)
     );
     assert_eq!(
-        layout.find_recipe_book_target_at(layout.start_x + 305, layout.start_y + 53, true, &recipes, 1),
+        layout.find_recipe_book_target_at(
+            layout.start_x + 305,
+            layout.start_y + 53,
+            true,
+            &recipes,
+            1
+        ),
         Some(InventorySlotTarget::RecipeEntry(7))
     );
     assert_eq!(
