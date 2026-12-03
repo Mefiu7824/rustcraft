@@ -248,7 +248,7 @@ impl<'a> UiCanvas<'a> {
         self.fill(r.inset(2), pack_color(0.12, 0.12, 0.14));
 
         if let Some(stack) = item {
-            let icon_size = (r.w - 12).max(16);
+            let icon_size = (r.w.min(r.h) - 6).max(16);
             let ix = r.x + (r.w - icon_size) / 2;
             let iy = r.y + (r.h - icon_size) / 2;
             draw_item_icon(self.buffer, self.width, self.height, stack.block, ix, iy, icon_size);

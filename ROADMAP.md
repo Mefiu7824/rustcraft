@@ -37,5 +37,5 @@
 
 ## P3 — Polish (UI Visual Clarity)
 
-- [ ] **Inventory block thumbnails are less detailed than hotbar icons:** Block previews inside the inventory grid render with lower detail than the same items on the hotbar; unify icon rendering quality.
-- [ ] **UI block icons are too low-detail to distinguish blocks:** Upgrade block/item icons across all UI screens (inventory, hotbar, chests, crafting, creative catalog) so each block is crisp and immediately recognizable.
+- [x] **Inventory block thumbnails are less detailed than hotbar icons:** Block previews inside the inventory grid render with lower detail than the same items on the hotbar; unify icon rendering quality.
+- [x] **UI block icons are too low-detail to distinguish blocks:** Upgrade block/item icons across all UI screens (inventory, hotbar, chests, crafting, creative catalog) so each block is crisp and immediately recognizable.

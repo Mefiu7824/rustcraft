@@ -5,6 +5,98 @@ use crate::features::ui::draw::{fill_rect, pack_color};
 
 use super::IconGrid;
 
+fn inside_triangle(point: (i32, i32), a: (i32, i32), b: (i32, i32), c: (i32, i32)) -> bool {
+    let cross = |p: (i32, i32), q: (i32, i32), r: (i32, i32)| {
+        (p.0 - r.0) * (q.1 - r.1) - (q.0 - r.0) * (p.1 - r.1)
+    };
+    let d1 = cross(point, a, b);
+    let d2 = cross(point, b, c);
+    let d3 = cross(point, c, a);
+    !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))
+}
+
+fn inside_quad(point: (i32, i32), corners: [(i32, i32); 4]) -> bool {
+    inside_triangle(point, corners[0], corners[1], corners[2])
+        || inside_triangle(point, corners[0], corners[2], corners[3])
+}
+
+fn shaded_color(color: [f32; 3], brightness: f32) -> u32 {
+    pack_color(
+        (color[0] * brightness).clamp(0.0, 1.0),
+        (color[1] * brightness).clamp(0.0, 1.0),
+        (color[2] * brightness).clamp(0.0, 1.0),
+    )
+}
+
+fn draw_edge(g: &mut IconGrid<'_>, from: (i32, i32), to: (i32, i32), color: u32) {
+    let (mut x, mut y) = from;
+    let dx = (to.0 - from.0).abs();
+    let sx = if from.0 < to.0 { 1 } else { -1 };
+    let dy = -(to.1 - from.1).abs();
+    let sy = if from.1 < to.1 { 1 } else { -1 };
+    let mut error = dx + dy;
+
+    loop {
+        g.px(x, y, color);
+        if (x, y) == to {
+            break;
+        }
+        let twice_error = 2 * error;
+        if twice_error >= dy {
+            error += dy;
+            x += sx;
+        }
+        if twice_error <= dx {
+            error += dx;
+            y += sy;
+        }
+    }
+}
+
+fn draw_voxel_icon(g: &mut IconGrid<'_>, block: BlockId) {
+    let top = [(8, 2), (14, 5), (8, 9), (2, 6)];
+    let left = [(2, 6), (8, 9), (8, 15), (2, 12)];
+    let right = [(8, 9), (14, 5), (14, 11), (8, 15)];
+    let id = block.to_u8() as i32;
+
+    for y in 2..=15 {
+        for x in 2..=14 {
+            let point = (x, y);
+            let (face, brightness) = if inside_quad(point, top) {
+                (Some(block.face_color(Face::Top)), 1.18)
+            } else if inside_quad(point, left) {
+                (Some(block.face_color(Face::North)), 0.88)
+            } else if inside_quad(point, right) {
+                (Some(block.face_color(Face::East)), 0.70)
+            } else {
+                (None, 1.0)
+            };
+            if let Some(face) = face {
+                let texture = (x * 7 + y * 13 + id * 3).rem_euclid(19);
+                let brightness = match texture {
+                    0 => brightness * 1.20,
+                    1 => brightness * 0.82,
+                    _ => brightness,
+                };
+                g.px(x, y, shaded_color(face, brightness));
+            }
+        }
+    }
+
+    let outline = shaded_color(block.face_color(Face::Bottom), 0.42);
+    for (from, to) in [
+        (top[0], top[1]),
+        (top[1], top[2]),
+        (top[2], top[3]),
+        (top[3], top[0]),
+        (left[2], left[3]),
+        (right[1], right[2]),
+        (left[2], right[2]),
+    ] {
+        draw_edge(g, from, to, outline);
+    }
+}
+
 pub(super) fn draw_block_or_misc_icon(g: &mut IconGrid<'_>, block: BlockId) {
     let wood_dark = pack_color(0.30, 0.18, 0.08);
 
@@ -316,18 +408,7 @@ pub(super) fn draw_block_or_misc_icon(g: &mut IconGrid<'_>, block: BlockId) {
             fill_rect(g.buffer, g.buf_w, g.buf_h, g.x + g.size - 1, g.y + half, 1, half, dark_border);
         }
         _ => {
-            let color = block.face_color(Face::Top);
-            let packed = pack_color(color[0], color[1], color[2]);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y, g.size, g.size, packed);
-            let top_highlight = pack_color((color[0] * 1.25).min(1.0), (color[1] * 1.25).min(1.0), (color[2] * 1.25).min(1.0));
-            let shadow = pack_color(color[0] * 0.65, color[1] * 0.65, color[2] * 0.65);
-            let dark_border = pack_color(color[0] * 0.40, color[1] * 0.40, color[2] * 0.40);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y, g.size, 2, top_highlight);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y, 2, g.size, top_highlight);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y + g.size - 2, g.size, 2, shadow);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x + g.size - 2, g.y, 2, g.size, shadow);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x, g.y + g.size - 1, g.size, 1, dark_border);
-            fill_rect(g.buffer, g.buf_w, g.buf_h, g.x + g.size - 1, g.y, 1, g.size, dark_border);
+            draw_voxel_icon(g, block);
         }
     }
 }
