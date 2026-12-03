@@ -166,6 +166,7 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
         "time" => cmd_time(core, sender_id, &caller_name, args),
         "weather" => cmd_weather(core, sender_id, args),
         "save-all" => {
+            let _ = core.save_world();
             core.emit(ServerOutgoing::RequestSaveAll);
             core.send_system(sender_id, "Saved player and world state.");
         }

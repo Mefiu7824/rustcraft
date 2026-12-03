@@ -317,6 +317,7 @@ fn run_server(
                 );
                 continue;
             }
+            let _ = stream.set_nodelay(true);
             let id = next_client_id;
             next_client_id += 1;
             crate::server_info!(
@@ -408,42 +409,16 @@ fn run_server(
         }
 
         for (id, reason) in inputs.disconnected_clients {
-            if let Some(client) = clients.get_mut(&id) {
-                if client.authenticated {
-                    if let Some(ref mut data) = client.player_data {
-                        core.write_server_inventory_into_player_data(id, data);
-                    }
-                }
-            }
-            core.remove_player(id);
-            if let Some(mut client) = clients.remove(&id) {
-                let _ = client.flush_outgoing();
-                let was_authenticated = client.authenticated;
-                if was_authenticated {
-                    persist_client_player_data(&mut client);
-                }
-                if embedded && embedded_host_id == Some(id) {
-                    running.store(false, Ordering::Release);
-                }
-                crate::server_info!(
-                    "[SERVER] Player '{}' (ID {}) disconnected: {}",
-                    client.nickname,
-                    id,
-                    reason
-                );
-                if was_authenticated {
-                    inputs.broadcast_packets.push(ServerPacket::PlayerLeft {
-                        id,
-                        nickname: client.nickname.clone(),
-                        reason,
-                    });
-                    inputs.broadcast_packets.push(ServerPacket::ChatMessage {
-                        sender: "Server".to_string(),
-                        text: format!("{} left the game", client.nickname),
-                        is_system: true,
-                    });
-                }
-            }
+            disconnect_client(
+                id,
+                reason,
+                &mut clients,
+                &mut core,
+                embedded,
+                embedded_host_id,
+                &running,
+                &mut inputs.broadcast_packets,
+            );
         }
 
         while let Ok(cmd_line) = cmd_rx.try_recv() {
@@ -514,6 +489,33 @@ fn run_server(
             }
         }
 
+        let failed_flush_ids: Vec<u32> = clients
+            .iter_mut()
+            .filter_map(|(&id, client)| (!client.flush_outgoing()).then_some(id))
+            .collect();
+        if !failed_flush_ids.is_empty() {
+            let mut late_broadcasts = Vec::new();
+            for id in failed_flush_ids {
+                disconnect_client(
+                    id,
+                    "Network write failed".to_string(),
+                    &mut clients,
+                    &mut core,
+                    embedded,
+                    embedded_host_id,
+                    &running,
+                    &mut late_broadcasts,
+                );
+            }
+            for packet in &late_broadcasts {
+                for client in clients.values_mut() {
+                    if client.send_packet(packet) {
+                        let _ = client.flush_outgoing();
+                    }
+                }
+            }
+        }
+
         lan_discovery.update(
             clients
                 .values()
@@ -555,6 +557,55 @@ fn run_server(
     crate::server_info!("[SERVER] Goodbye!");
     if !embedded {
         shutdown_server_logger();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn disconnect_client(
+    id: u32,
+    reason: String,
+    clients: &mut HashMap<u32, ConnectedClient>,
+    core: &mut ServerCore,
+    embedded: bool,
+    embedded_host_id: Option<u32>,
+    running: &AtomicBool,
+    broadcast_packets: &mut Vec<ServerPacket>,
+) {
+    if let Some(client) = clients.get_mut(&id) {
+        if client.authenticated {
+            if let Some(ref mut data) = client.player_data {
+                core.write_server_inventory_into_player_data(id, data);
+            }
+        }
+    }
+    core.remove_player(id);
+    if let Some(mut client) = clients.remove(&id) {
+        let _ = client.flush_outgoing();
+        let was_authenticated = client.authenticated;
+        if was_authenticated {
+            persist_client_player_data(&mut client);
+        }
+        if embedded && embedded_host_id == Some(id) {
+            running.store(false, Ordering::Release);
+        }
+        crate::server_info!(
+            "[SERVER] Player '{}' (ID {}) disconnected: {}",
+            client.nickname,
+            id,
+            reason
+        );
+        if was_authenticated {
+            broadcast_packets.push(ServerPacket::PlayerLeft {
+                id,
+                nickname: client.nickname.clone(),
+                reason,
+            });
+            broadcast_packets.push(ServerPacket::ChatMessage {
+                sender: "Server".to_string(),
+                text: format!("{} left the game", client.nickname),
+                is_system: true,
+            });
+        }
     }
 }
 

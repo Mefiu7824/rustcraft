@@ -63,7 +63,6 @@ pub(super) fn dispatch_core_outgoing(
                 crate::server_info!("{}", line);
             }
             ServerOutgoing::RequestSaveAll => {
-                let _ = core.save_world();
                 for client in clients.values_mut().filter(|c| c.authenticated) {
                     if let Some(mut data) = client.player_data.clone() {
                         data.x = client.x;

@@ -742,3 +742,95 @@ fn server_streams_chunks_validates_block_range_and_unloads_distant() {
     client.disconnect();
     drop(server);
 }
+
+#[test]
+fn tcp_nodelay_and_end_of_tick_flush_delivers_packet_same_tick() {
+    use crate::features::net::protocol::{extract_packets, ServerPacket, PROTOCOL_VERSION};
+    use std::io::Read;
+
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 1,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 65.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+        },
+    )
+    .unwrap();
+
+    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+    stream.set_nodelay(true).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    stream
+        .write_all(
+            &ClientPacket::Handshake {
+                protocol_version: PROTOCOL_VERSION,
+                nickname: "FlushTester".to_string(),
+            }
+            .serialize(),
+        )
+        .unwrap();
+
+    let mut rx_buf = Vec::new();
+    let mut tmp = [0u8; 4096];
+    let mut logged_in = false;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline && !logged_in {
+        match stream.read(&mut tmp) {
+            Ok(0) => break,
+            Ok(n) => {
+                rx_buf.extend_from_slice(&tmp[..n]);
+                for raw in extract_packets(&mut rx_buf).unwrap() {
+                    if matches!(
+                        ServerPacket::deserialize(&raw),
+                        Ok(ServerPacket::LoginSuccess { .. })
+                    ) {
+                        logged_in = true;
+                    }
+                }
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(e) => panic!("unexpected read error during handshake: {e}"),
+        }
+    }
+    assert!(logged_in, "client should complete handshake");
+
+    stream
+        .write_all(&ClientPacket::Ping { seq: 4242 }.serialize())
+        .unwrap();
+    let mut got_pong = false;
+    let pong_deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < pong_deadline && !got_pong {
+        match stream.read(&mut tmp) {
+            Ok(0) => break,
+            Ok(n) => {
+                rx_buf.extend_from_slice(&tmp[..n]);
+                for raw in extract_packets(&mut rx_buf).unwrap() {
+                    if matches!(
+                        ServerPacket::deserialize(&raw),
+                        Ok(ServerPacket::Pong { seq: 4242 })
+                    ) {
+                        got_pong = true;
+                    }
+                }
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(e) => panic!("unexpected read error waiting for pong: {e}"),
+        }
+    }
+    assert!(got_pong, "server should flush Pong packet promptly");
+    drop(stream);
+    drop(server);
+}

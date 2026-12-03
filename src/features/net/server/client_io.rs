@@ -11,8 +11,10 @@ use crate::features::server::{PermissionLevel, ServerCore, ServerOutgoing, Serve
 use crate::features::world::DimensionId;
 
 use super::config::{
-    is_valid_nickname, load_player_data, save_player_data, ConnectedClient, ServerConfig,
+    is_valid_nickname, load_player_data, ConnectedClient, ServerConfig,
 };
+
+const MAX_READ_BYTES_PER_TICK: usize = 256 * 1024;
 
 pub(super) struct TickClientInputs {
     pub(super) disconnected_clients: Vec<(u32, String)>,
@@ -20,6 +22,20 @@ pub(super) struct TickClientInputs {
     pub(super) player_pos_updates: Vec<PlayerPosUpdate>,
     pub(super) in_game_commands: Vec<(u32, String)>,
     pub(super) pending_attacks: Vec<(u32, u32)>,
+}
+
+impl TickClientInputs {
+    pub(super) fn push_player_pos_update(&mut self, update: PlayerPosUpdate) {
+        if let Some(existing) = self
+            .player_pos_updates
+            .iter_mut()
+            .find(|u| u.id == update.id)
+        {
+            *existing = update;
+        } else {
+            self.player_pos_updates.push(update);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -94,56 +110,76 @@ pub(super) fn read_client_packets(
             continue;
         }
         let mut buf = [0u8; 4096];
-        match client.stream.read(&mut buf) {
-            Ok(0) => {
-                out.disconnected_clients
-                    .push((id, "Connection closed by remote host".to_string()));
-            }
-            Ok(n) => {
-                client.rx_buffer.extend_from_slice(&buf[..n]);
-                if !client.authenticated
-                    && (client.rx_buffer.starts_with(b"GET ")
-                        || client.rx_buffer.starts_with(b"HEAD "))
-                {
-                    let complete = client.rx_buffer.windows(4).any(|w| w == b"\r\n\r\n")
-                        || client.rx_buffer.windows(2).any(|w| w == b"\n\n");
-                    if !complete {
-                        if client.rx_buffer.len() > 8192 {
-                            out.disconnected_clients
-                                .push((id, "HTTP health header too large".to_string()));
-                        }
-                        continue;
-                    }
-                    let req = String::from_utf8_lossy(&client.rx_buffer);
-                    let first_line = req.lines().next().unwrap_or("");
-                    let mut parts = first_line.split_whitespace();
-                    let method = parts.next().unwrap_or("GET");
-                    let path = parts.next().unwrap_or("/");
-                    let body = format!(
-                        "{{\"status\":\"ok\",\"service\":\"rustcraft-server\",\"motd\":\"{}\",\"players\":{},\"max_players\":{},\"difficulty\":\"{}\"}}\n",
-                        crate::features::net::websocket::escape_json_str(&config.motd),
-                        authenticated_client_count,
-                        config.max_players,
-                        crate::features::net::websocket::escape_json_str(&config.difficulty),
-                    );
-                    let response = crate::features::net::websocket::format_http_health_response(
-                        method, path, &body,
-                    );
-                    client.tx_buffer.extend_from_slice(&response);
-                    let _ = client.flush_outgoing();
+        let mut total_read = 0usize;
+        let mut read_failed = false;
+        while total_read < MAX_READ_BYTES_PER_TICK {
+            match client.stream.read(&mut buf) {
+                Ok(0) => {
                     out.disconnected_clients
-                        .push((id, "HTTP health check".to_string()));
-                    continue;
+                        .push((id, "Connection closed by remote host".to_string()));
+                    read_failed = true;
+                    break;
                 }
-                let raw_packets = match extract_packets(&mut client.rx_buffer) {
-                    Ok(packets) => packets,
-                    Err(error) => {
-                        out.disconnected_clients
-                            .push((id, format!("Invalid packet frame: {error}")));
-                        continue;
-                    }
-                };
-                for raw in raw_packets {
+                Ok(n) => {
+                    client.rx_buffer.extend_from_slice(&buf[..n]);
+                    total_read += n;
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    out.disconnected_clients
+                        .push((id, format!("I/O Error: {}", e)));
+                    read_failed = true;
+                    break;
+                }
+            }
+        }
+        if read_failed || client.rx_buffer.is_empty() {
+            continue;
+        }
+        if !client.authenticated
+            && (client.rx_buffer.starts_with(b"GET ")
+                || client.rx_buffer.starts_with(b"HEAD "))
+        {
+            let complete = client.rx_buffer.windows(4).any(|w| w == b"\r\n\r\n")
+                || client.rx_buffer.windows(2).any(|w| w == b"\n\n");
+            if !complete {
+                if client.rx_buffer.len() > 8192 {
+                    out.disconnected_clients
+                        .push((id, "HTTP health header too large".to_string()));
+                }
+                continue;
+            }
+            let req = String::from_utf8_lossy(&client.rx_buffer);
+            let first_line = req.lines().next().unwrap_or("");
+            let mut parts = first_line.split_whitespace();
+            let method = parts.next().unwrap_or("GET");
+            let path = parts.next().unwrap_or("/");
+            let body = format!(
+                "{{\"status\":\"ok\",\"service\":\"rustcraft-server\",\"motd\":\"{}\",\"players\":{},\"max_players\":{},\"difficulty\":\"{}\"}}\n",
+                crate::features::net::websocket::escape_json_str(&config.motd),
+                authenticated_client_count,
+                config.max_players,
+                crate::features::net::websocket::escape_json_str(&config.difficulty),
+            );
+            let response = crate::features::net::websocket::format_http_health_response(
+                method, path, &body,
+            );
+            client.tx_buffer.extend_from_slice(&response);
+            let _ = client.flush_outgoing();
+            out.disconnected_clients
+                .push((id, "HTTP health check".to_string()));
+            continue;
+        }
+        let raw_packets = match extract_packets(&mut client.rx_buffer) {
+            Ok(packets) => packets,
+            Err(error) => {
+                out.disconnected_clients
+                    .push((id, format!("Invalid packet frame: {error}")));
+                continue;
+            }
+        };
+        for raw in raw_packets {
                     if !client.record_packet() {
                         out.disconnected_clients
                             .push((id, "Packet rate limit exceeded".to_string()));
@@ -693,19 +729,7 @@ pub(super) fn read_client_packets(
                             data.dimension = core.player_dimension(id).unwrap_or(client.dimension);
                             core.apply_client_inventory_layout(id, &data);
                             core.write_server_inventory_into_player_data(id, &mut data);
-                            client.player_data = Some(data.clone());
-                            if let Err(error) = save_player_data(
-                                std::path::Path::new("playerdata"),
-                                &client.nickname,
-                                &data,
-                            ) {
-                                crate::log_error!(
-                                    "SERVER",
-                                    "Could not save player data for '{}': {}",
-                                    client.nickname,
-                                    error
-                                );
-                            }
+                            client.player_data = Some(data);
                         }
                         Ok(ClientPacket::PortalIgniteRequest {
                             dimension,
@@ -880,13 +904,6 @@ pub(super) fn read_client_packets(
                             break;
                         }
                     }
-                }
-            }
-            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(e) => {
-                out.disconnected_clients
-                    .push((id, format!("I/O Error: {}", e)));
-            }
         }
     }
     out
@@ -1062,7 +1079,7 @@ fn validate_player_move(
         is_blocking,
         dimension,
     );
-    out.player_pos_updates.push(PlayerPosUpdate {
+    out.push_player_pos_update(PlayerPosUpdate {
         id: client.id,
         x,
         y,
@@ -1147,7 +1164,7 @@ fn correct_movement(
             p.last_tick_z = destination.z;
             p.fall_distance = 0.0;
         }
-        out.player_pos_updates.push(PlayerPosUpdate {
+        out.push_player_pos_update(PlayerPosUpdate {
             id: player.id,
             x: destination.x,
             y: destination.y,
@@ -1611,5 +1628,93 @@ mod tests {
         assert!(constant_time_eq(b"secret", b"secret"));
         assert!(!constant_time_eq(b"secret", b"secret2"));
         assert!(!constant_time_eq(b"secret", b"secreu"));
+    }
+
+    #[test]
+    fn read_loop_drains_multiple_coalesced_packets_in_one_tick() {
+        let mut core = test_core();
+        core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+        let (mut client, mut sender) = test_client_pair(1, (8.5, 60.0, 8.5));
+        client.nickname = "Alice".to_string();
+
+        let sample_data = PlayerData {
+            x: 8.5,
+            y: 60.0,
+            z: 8.5,
+            health: 20.0,
+            max_health: 20.0,
+            hunger: 20.0,
+            max_hunger: 20.0,
+            saturation: 5.0,
+            exhaustion: 0.0,
+            air: 20.0,
+            selected_hotbar_slot: 0,
+            hotbar: std::array::from_fn(|_| Some(PlayerItemStack { block: 1, count: 1, durability: 0 })),
+            main: std::array::from_fn(|_| Some(PlayerItemStack { block: 2, count: 1, durability: 0 })),
+            armor: std::array::from_fn(|_| None),
+            offhand: None,
+            spawn_point: None,
+            dimension: 0,
+            gamemode: 0,
+        };
+
+        let mut wire = Vec::new();
+        for _ in 0..60 {
+            wire.extend_from_slice(
+                &ClientPacket::PlayerData {
+                    data: sample_data.clone(),
+                }
+                .serialize(),
+            );
+        }
+        for step in [8.51_f32, 8.52, 8.53] {
+            wire.extend_from_slice(
+                &ClientPacket::PlayerMove {
+                    x: step,
+                    y: 60.0,
+                    z: 8.5,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    is_sneaking: false,
+                    is_sprinting: false,
+                    is_blocking: false,
+                    dimension: 0,
+                }
+                .serialize(),
+            );
+        }
+        wire.extend_from_slice(&ClientPacket::Ping { seq: 999 }.serialize());
+        assert!(wire.len() > 8192, "test burst must exceed 8 KB");
+
+        sender.write_all(&wire).unwrap();
+        let mut clients = HashMap::from([(1, client)]);
+        let config = ServerConfig::default();
+        let mut embedded_host_id = None;
+        let inputs = read_client_packets(
+            &mut clients,
+            &mut core,
+            &config,
+            false,
+            &mut embedded_host_id,
+            &[],
+            (8.5, 60.0, 8.5),
+            120.0,
+        );
+
+        let client = clients.get_mut(&1).unwrap();
+        assert!(
+            client.rx_buffer.is_empty(),
+            "entire >8 KB burst must be drained in a single tick"
+        );
+        assert_eq!(
+            inputs.player_pos_updates.len(),
+            1,
+            "multiple PlayerMove packets in one tick must deduplicate to 1 update"
+        );
+        assert!((inputs.player_pos_updates[0].x - 8.53).abs() < 1e-4);
+        let outgoing = extract_packets(&mut client.tx_buffer).unwrap();
+        assert!(outgoing.iter().any(|raw| {
+            matches!(ServerPacket::deserialize(raw), Ok(ServerPacket::Pong { seq: 999 }))
+        }));
     }
 }

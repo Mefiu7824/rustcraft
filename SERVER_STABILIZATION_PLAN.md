@@ -27,7 +27,7 @@
 
 | Phase | Scope | Status | Commit |
 |---|---|---|---|
-| **Phase 0** | Immediate Network Latency, TCP Flush & Tick-Loop I/O Fixes | `PENDING` | — |
+| **Phase 0** | Immediate Network Latency, TCP Flush & Tick-Loop I/O Fixes | `DONE` | (pending commit) |
 | **Phase 1** | Generic Authoritative Replication Helper (`src/features/server/replication.rs`) | `PENDING` | — |
 | **Phase 2A** | Move `movement_auth` & Packet Dispatch into `ServerCore`, Slim `client_io.rs` (<= 350 LOC) | `PENDING` | — |
 | **Phase 2B** | Align `LocalServerSession` (20 Hz) & Unify Client `apply_server_packet` | `PENDING` | — |
@@ -333,17 +333,17 @@ impl ReplicationHub {
 - `src/features/net/server/dispatch.rs`
 
 **Checklist:**
-- [ ] **0.1 Enable `TCP_NODELAY` on accepted sockets (`runner.rs:301-320`):**
+- [x] **0.1 Enable `TCP_NODELAY` on accepted sockets (`runner.rs:301-320`):**
   - Right after `let _ = stream.set_nonblocking(true);`, call `let _ = stream.set_nodelay(true);` for both direct TCP accepts and relay connections.
-- [ ] **0.2 Flush all client `tx_buffer`s at the end of every tick (`runner.rs:454-538`):**
+- [x] **0.2 Flush all client `tx_buffer`s at the end of every tick (`runner.rs:454-538`):**
   - At the end of the tick loop (after `dispatch_core_outgoing`, `PlayerPositions`, `Ping`, `PlayerList`, and **before** `thread::sleep`), iterate over `clients` and call `client.flush_outgoing()`. Mark clients with fatal write errors (excluding `WouldBlock` / `Interrupted`) for disconnect using the existing disconnect helper.
-- [ ] **0.3 Drain TCP `read()` until `WouldBlock` (`client_io.rs:96-103`):**
+- [x] **0.3 Drain TCP `read()` until `WouldBlock` (`client_io.rs:96-103`):**
   - Replace the single `client.stream.read(&mut buf)` call with a `loop` that reads up to a per-tick cap (e.g. `256 * 1024` bytes per client per tick) until `Err(e) if e.kind() == ErrorKind::WouldBlock`. Keep handling `Ok(0)` as remote disconnect and `ErrorKind::Interrupted` as retry.
-- [ ] **0.4 Deduplicate `PlayerPosUpdate` per player per tick (`client_io.rs` + `runner.rs`):**
+- [x] **0.4 Deduplicate `PlayerPosUpdate` per player per tick (`client_io.rs` + `runner.rs`):**
   - When multiple `PlayerMove` packets from the same player are processed in one tick, keep only the **latest** `PlayerPosUpdate` per `player_id` (overwrite existing entry in `out.player_pos_updates` or use a `HashMap<u32, PlayerPosUpdate>`) before broadcasting `ServerPacket::PlayerPositions`.
-- [ ] **0.5 Fix duplicate synchronous `save_world()` on autosave (`dispatch.rs:65-86` vs `core.rs:249-253`):**
+- [x] **0.5 Fix duplicate synchronous `save_world()` on autosave (`dispatch.rs:65-86` vs `core.rs:249-253`):**
   - `ServerCore::tick()` already calls `let _ = self.save_world();` before emitting `ServerOutgoing::RequestSaveAll`. Remove the redundant `core.save_world()` call inside `dispatch_core_outgoing` (`ServerOutgoing::RequestSaveAll` arm) so `dispatch.rs` only saves `playerdata/*.dat` for connected players.
-- [ ] **0.6 Stop synchronous disk writes on every 1.0 s `PlayerData` packet (`client_io.rs:681-709`):**
+- [x] **0.6 Stop synchronous disk writes on every 1.0 s `PlayerData` packet (`client_io.rs:681-709`):**
   - When receiving `ClientPacket::PlayerData`, update in-memory `client.player_data` (after `apply_client_inventory_layout`), but **DO NOT** call `save_player_data(...)` synchronously on every packet. Rely on autosave (`RequestSaveAll`) and player disconnect save (`runner.rs`) to write `playerdata/*.dat`.
 
 **Pitfalls to Avoid:**
@@ -876,4 +876,4 @@ cargo test graphics::gpu::tests::test_vulkan_context_texture_array_creation
 > **Template:**
 > `- **YYYY-MM-DD (Phase N, commit `<hash>`):** Short summary of what was implemented and verified. Files: `...`. Tests: `cargo test --lib` (X passed), `cargo test --bin rustcraft-server` (Y passed), cross-target checks: `...`.`
 
-*(No phases completed yet — start with **Phase 0**.)*
+- **2026-12-03 (Phase 0, commit `(pending)`):** Enabled `TCP_NODELAY` on accepted sockets, added end-of-tick TCP `flush_outgoing()` with unified `disconnect_client`, drained `read()` until `WouldBlock` (256 KB/tick cap), deduplicated `PlayerPosUpdate` per player per tick, removed duplicate `save_world()` in `RequestSaveAll` dispatch (keeping `/save-all` world save), and stopped synchronous `playerdata/*.dat` disk writes on `ClientPacket::PlayerData`. Files: `src/features/net/server/runner.rs`, `src/features/net/server/client_io.rs`, `src/features/net/server/dispatch.rs`, `src/features/server/commands.rs`, `src/features/net/server/tests_c.rs`, `SERVER_STABILIZATION_PLAN.md`. Tests: `cargo check --all-targets` (ok), `cargo test --lib` (367 passed), `cargo test --bin rustcraft-server` (3 passed).
