@@ -110,6 +110,8 @@ public class RustCraftNative {
 
     public static native void nativeSaveAndPause();
 
+    public static native void nativeResume();
+
     public static native void nativeDestroy();
 
     public static native String nativeGetRendererBackend();

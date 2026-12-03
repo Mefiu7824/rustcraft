@@ -30,6 +30,8 @@ pub struct AndroidGameContext {
     pub height: usize,
     pub physical_width: i32,
     pub physical_height: i32,
+    pub audio_muted_before_pause: bool,
+    pub audio_paused_by_lifecycle: bool,
     pub soft_keyboard_visible: bool,
     pub physical_input_active: bool,
     pub prev_auto_ime_context: bool,
@@ -39,6 +41,21 @@ unsafe impl Send for AndroidGameContext {}
 unsafe impl Sync for AndroidGameContext {}
 
 pub(super) static GAME_INSTANCE: Mutex<Option<AndroidGameContext>> = Mutex::new(None);
+
+pub(super) fn pause_audio(ctx: &mut AndroidGameContext) {
+    if !ctx.audio_paused_by_lifecycle {
+        ctx.audio_muted_before_pause = ctx.app.audio.is_muted();
+        ctx.audio_paused_by_lifecycle = true;
+    }
+    ctx.app.audio.set_muted(true);
+}
+
+pub(super) fn resume_audio(ctx: &mut AndroidGameContext) {
+    if ctx.audio_paused_by_lifecycle {
+        ctx.app.audio.set_muted(ctx.audio_muted_before_pause);
+        ctx.audio_paused_by_lifecycle = false;
+    }
+}
 
 pub(super) fn compute_render_dimensions(width: i32, height: i32) -> (usize, usize) {
     if width > 0 && height > 0 {
@@ -141,6 +158,8 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeInit
         height: render_h,
         physical_width: width,
         physical_height: height,
+        audio_muted_before_pause: false,
+        audio_paused_by_lifecycle: false,
         soft_keyboard_visible: false,
         physical_input_active: false,
         prev_auto_ime_context: false,

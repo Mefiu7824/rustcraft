@@ -12,7 +12,7 @@ use crate::core::controls::KeyCode;
 
 use super::ffi::*;
 use super::input_bridge::classify_app_ui_kind;
-use super::lifecycle::{bind_or_resize_surface, GAME_INSTANCE};
+use super::lifecycle::{bind_or_resize_surface, pause_audio, resume_audio, GAME_INSTANCE};
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeTouchEvent(
@@ -301,6 +301,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeSave
         if let Some(ctx) = lock.as_mut() {
             ctx.touch_tracker.cancel_touches();
             ctx.gamepad.reset_transient();
+            pause_audio(ctx);
             let _ = crate::world::storage::save_current_world(
                 &mut ctx.app.world,
                 &ctx.app.camera,
@@ -308,6 +309,18 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeSave
                 ctx.app.save_slot,
                 None,
             );
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeResume(
+    _env: *mut JNIEnv,
+    _class: jclass,
+) {
+    if let Ok(mut lock) = GAME_INSTANCE.lock() {
+        if let Some(ctx) = lock.as_mut() {
+            resume_audio(ctx);
         }
     }
 }

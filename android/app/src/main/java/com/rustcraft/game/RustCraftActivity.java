@@ -826,6 +826,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     @Override
     protected void onResume() {
         super.onResume();
+        if (isEngineInitialized) {
+            RustCraftNative.nativeResume();
+        }
         syncConnectedGamepads();
     }
 
