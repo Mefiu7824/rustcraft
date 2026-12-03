@@ -30,7 +30,7 @@
 | **Faza 5** | Symulacja świata, mobów, itemów i strzał w `ServerCore` (**Błąd #5** + usunięcie `mob_authority_id`) | `GOTOWE` | `(zacommitowane)` |
 | **Faza 6** | Przepięcie Singleplayera na `LocalInProcess(ServerCore)` + ujednolicenie Host LAN/Relay | `GOTOWE` | `(zacommitowane)` |
 | **Faza 7** | Autorytatywny ekwipunek, crafting, zużycie bloków/narzędzi i transakcje kontenerów (**Anti-Item/Inventory Spoof**) | `GOTOWE` | `(zacommitowane)` |
-| **Faza 8** | Autorytatywne zdrowie, głód, śmierć i walka na serwerze (**Anti-GodMode & Anti-Damage Spoof**) | `TODO` | — |
+| **Faza 8** | Autorytatywne zdrowie, głód, śmierć i walka na serwerze (**Anti-GodMode & Anti-Damage Spoof**) | `W TOKU` | — |
 | **Faza 9** | Walidacja ruchu (Anti-Fly/Speed/NoClip), przejść wymiarów, rate-limiting i ochrona OP (`/auth`) | `TODO` | — |
 | **Faza 10** | Testy bezpieczeństwa (`tests_anti_spoof`) + integracyjne E2E, weryfikacja wszystkich targetów i aktualizacja `AGENTS.md` | `TODO` | — |
 
@@ -182,7 +182,7 @@ flowchart TB
   - Zlikwidować możliwość nadpisania skrzyni/pieca dowolnym snapshotem od klienta; każda operacja przenosi wyłącznie realnie istniejące przedmioty między `ServerPlayer.inventory` a `core.sim.chests`/`furnaces` (zasada zachowania masy przedmiotów — zero duplikacji i wyczarowywania itemów).
 
 ### Faza 8: Autorytatywne zdrowie, głód, śmierć i walka w `ServerCore` (Anti-GodMode & Anti-Combat Spoof)
-- [ ] Przenieść `health`, `max_health`, `hunger`, `saturation`, `exhaustion`, `air`, `invulnerability_timer`, `attack_cooldown` do `ServerPlayer` i synchronizować je do klienta pakietem `ServerPacket::PlayerVitalsSync` (klient nie może już zignorować `PlayerHurt` ani nadpisać `health = 20.0`).
+- [~] Przenieść `health`, `max_health`, `hunger`, `saturation`, `exhaustion`, `air`, `invulnerability_timer`, `attack_cooldown` do `ServerPlayer` i synchronizować je do klienta pakietem `ServerPacket::PlayerVitalsSync` (klient nie może już zignorować `PlayerHurt` ani nadpisać `health = 20.0`).
 - [ ] **Serwerowa śmierć i zrzut ekwipunku:** gdy `health <= 0.0` na serwerze (od PvP, moba, strzały, wybuchu TNT/Reapera, pioruna, upadku, lawy, utonięcia, głodu lub `/kill`), `ServerCore` sam ustawia `is_dead = true`, wyrzuca zawartość serwerowego ekwipunku gracza jako `ServerItemEntity` (w `Survival`), czyści ekwipunek i rozgłasza `PlayerState { is_dead: true }` (usunięcie zaufania do `ClientPacket::PlayerDeath`).
 - [ ] **Serwerowa kalkulacja obrażeń walki (`AttackPlayer` / `AttackMob`):**
   - Usunąć/zignorować pole `damage` przysyłane przez klienta w `AttackPlayer` i `AttackMob`.
