@@ -62,9 +62,27 @@ impl OpsStore {
     pub fn load_file(path: impl Into<PathBuf>, default_op_level: PermissionLevel) -> Self {
         let path = path.into();
         let default_op_level = default_op_level.max(PermissionLevel::Moderator);
-        let entries = std::fs::read_to_string(&path)
-            .map(|text| Self::parse_str(&text, default_op_level))
-            .unwrap_or_default();
+        let entries = match std::fs::read_to_string(&path) {
+            Ok(text) => Self::parse_str(&text, default_op_level),
+            Err(_) => {
+                const DEFAULT_OPS: &str =
+                    "# RustCraft operators\n# Format: nickname or nickname:permission_level (1-4)\n";
+                if let Err(error) = std::fs::write(&path, DEFAULT_OPS) {
+                    crate::log_warn!(
+                        "SERVER",
+                        "Could not create operator file {}: {error}",
+                        path.display()
+                    );
+                } else {
+                    crate::log_info!(
+                        "SERVER",
+                        "Created default operator file: {}",
+                        path.display()
+                    );
+                }
+                HashMap::new()
+            }
+        };
         Self {
             entries,
             default_op_level,
@@ -72,7 +90,10 @@ impl OpsStore {
         }
     }
 
-    pub fn parse_str(text: &str, default_op_level: PermissionLevel) -> HashMap<String, PermissionLevel> {
+    pub fn parse_str(
+        text: &str,
+        default_op_level: PermissionLevel,
+    ) -> HashMap<String, PermissionLevel> {
         let mut entries = HashMap::new();
         for line in text.lines() {
             let trimmed = line.trim();
@@ -126,7 +147,11 @@ impl OpsStore {
         if key.is_empty() {
             return false;
         }
-        let prev = self.entries.get(&key).copied().unwrap_or(PermissionLevel::Player);
+        let prev = self
+            .entries
+            .get(&key)
+            .copied()
+            .unwrap_or(PermissionLevel::Player);
         if prev == level {
             return false;
         }
@@ -166,7 +191,10 @@ pub fn command_required_level(
             }
         }
         "time" | "weather" => {
-            if args.first().is_some_and(|a| a.eq_ignore_ascii_case("query")) {
+            if args
+                .first()
+                .is_some_and(|a| a.eq_ignore_ascii_case("query"))
+            {
                 PermissionLevel::Player
             } else {
                 PermissionLevel::GameMaster
@@ -220,7 +248,8 @@ mod tests {
         assert_eq!(parsed.get("carol"), Some(&PermissionLevel::Owner));
         assert_eq!(parsed.get("zeroguy"), None);
 
-        let path = std::env::temp_dir().join(format!("rustcraft_ops_test_{}.txt", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("rustcraft_ops_test_{}.txt", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let mut store = OpsStore::load_file(&path, PermissionLevel::Owner);
         assert!(store.grant_op("Guest", Some(PermissionLevel::GameMaster)));
@@ -235,15 +264,57 @@ mod tests {
     }
 
     #[test]
+    fn ops_store_creates_default_file_when_missing() {
+        let path = std::env::temp_dir().join(format!(
+            "rustcraft_ops_missing_test_{}.txt",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let store = OpsStore::load_file(&path, PermissionLevel::Owner);
+        assert_eq!(store.level_for("Nobody"), PermissionLevel::Player);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("nickname"));
+        assert!(text.contains("permission_level"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn command_permission_levels_match_hierarchy() {
-        assert_eq!(command_required_level("list", &[], false), PermissionLevel::Player);
-        assert_eq!(command_required_level("time", &["query"], false), PermissionLevel::Player);
-        assert_eq!(command_required_level("time", &["set", "day"], false), PermissionLevel::GameMaster);
-        assert_eq!(command_required_level("spawn", &[], false), PermissionLevel::GameMaster);
-        assert_eq!(command_required_level("spawn", &[], true), PermissionLevel::Player);
-        assert_eq!(command_required_level("kick", &["Bob"], false), PermissionLevel::Moderator);
-        assert_eq!(command_required_level("gamemode", &["creative"], false), PermissionLevel::GameMaster);
-        assert_eq!(command_required_level("op", &["Bob"], false), PermissionLevel::Admin);
-        assert_eq!(command_required_level("stop", &[], false), PermissionLevel::Owner);
+        assert_eq!(
+            command_required_level("list", &[], false),
+            PermissionLevel::Player
+        );
+        assert_eq!(
+            command_required_level("time", &["query"], false),
+            PermissionLevel::Player
+        );
+        assert_eq!(
+            command_required_level("time", &["set", "day"], false),
+            PermissionLevel::GameMaster
+        );
+        assert_eq!(
+            command_required_level("spawn", &[], false),
+            PermissionLevel::GameMaster
+        );
+        assert_eq!(
+            command_required_level("spawn", &[], true),
+            PermissionLevel::Player
+        );
+        assert_eq!(
+            command_required_level("kick", &["Bob"], false),
+            PermissionLevel::Moderator
+        );
+        assert_eq!(
+            command_required_level("gamemode", &["creative"], false),
+            PermissionLevel::GameMaster
+        );
+        assert_eq!(
+            command_required_level("op", &["Bob"], false),
+            PermissionLevel::Admin
+        );
+        assert_eq!(
+            command_required_level("stop", &[], false),
+            PermissionLevel::Owner
+        );
     }
 }
