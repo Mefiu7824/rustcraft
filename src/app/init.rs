@@ -394,7 +394,12 @@ impl RustCraftApp {
             prev_space_down: false,
             controls: ControlsManager::new(),
             minimap: MinimapState::new(1, 0),
-            worldmap: WorldMapState::new(start_player_pos),
+            worldmap: {
+                let mut wm = WorldMapState::new(start_player_pos);
+                wm.use_tile_mode = settings.worldmap_tile_mode;
+                wm.show_chunk_grid = settings.worldmap_chunk_grid;
+                wm
+            },
             splash_index: (seed as usize) % SPLASH_TEXTS.len(),
             dev_logo,
             dev_logo_timer: 0.0,
@@ -404,6 +409,9 @@ impl RustCraftApp {
             server_enable_rether: true,
             server_enable_quests: true,
             server_enable_minimap: true,
+            server_enable_worldmap: true,
+            server_worldmap_full_visibility: false,
+            server_worldmap_max_zoom_out: 3,
         };
         if autotest_enabled {
             let autotest_world = World::new_with_seed(seed);

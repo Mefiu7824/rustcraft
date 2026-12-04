@@ -90,3 +90,34 @@ fn old_achievement_records_still_load_without_catalog_entries() {
     bytes[..4].copy_from_slice(AchievementProgress::MAGIC);
     assert_eq!(AchievementProgress::decode(&bytes).unwrap(), AchievementProgress::default());
 }
+
+#[test]
+fn direct_achievements_unlock_once_merge_cleanly_and_roundtrip() {
+    let mut server = AchievementProgress::default();
+    assert_eq!(
+        server.unlock_direct(AchievementId::SurviveFirstNight),
+        Some(AchievementId::SurviveFirstNight)
+    );
+    // Idempotent: second unlock returns None.
+    assert_eq!(server.unlock_direct(AchievementId::SurviveFirstNight), None);
+    assert_eq!(
+        server.unlock_direct(AchievementId::OpenRetherPortal),
+        Some(AchievementId::OpenRetherPortal)
+    );
+    assert_eq!(server.counts_for(AchievementId::SurviveFirstNight), (1, 1));
+    assert_eq!(server.counts_for(AchievementId::OpenRetherPortal), (1, 1));
+
+    let encoded = server.encode();
+    let decoded = AchievementProgress::decode(&encoded).unwrap();
+    assert!(decoded.is_unlocked(AchievementId::SurviveFirstNight));
+    assert!(decoded.is_unlocked(AchievementId::OpenRetherPortal));
+
+    let mut client = AchievementProgress::default();
+    client.record_mined(BlockId::Stone);
+    let newly = client.merge_from(&decoded);
+    assert!(newly.contains(&AchievementId::SurviveFirstNight));
+    assert!(newly.contains(&AchievementId::OpenRetherPortal));
+    assert!(client.is_unlocked(AchievementId::FirstMark));
+    assert!(client.merge_from(&decoded).is_empty());
+}
+

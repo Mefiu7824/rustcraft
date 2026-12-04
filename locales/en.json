@@ -488,5 +488,21 @@
   "cmd.help.debug.example": "/debug",
   "cmd.help.difficulty.desc": "Changes the local game difficulty preset.",
   "cmd.help.difficulty.usage": "/difficulty <peaceful|easy|normal|hard>",
-  "cmd.help.difficulty.example": "/difficulty normal"
+  "cmd.help.difficulty.example": "/difficulty normal",
+  "achievement.survive_first_night.name": "First Dawn",
+  "achievement.survive_first_night.description": "Survive until sunrise after the first night",
+  "achievement.open_rether_portal.name": "Gate of Embers",
+  "achievement.open_rether_portal.description": "Ignite an obsidian portal to the Rether",
+  "settings.worldmap_tiles": "WORLDMAP TILE ENGINE: {}",
+  "settings.worldmap_grid": "WORLDMAP CHUNK GRID: {}",
+  "worldmap.title": "WORLD MAP",
+  "worldmap.mode_tiles": "TILES",
+  "worldmap.mode_radar": "RADAR",
+  "worldmap.zoom_level": "ZOOM {} (Z{})",
+  "worldmap.coords": "X: {}  Z: {}",
+  "worldmap.player_coords": "PLAYER: {}, {}",
+  "worldmap.controls": "[DRAG/WASD/STICK] PAN | [SCROLL/+/-] ZOOM | [T] MODE | [N] WAYPOINT | [C] CENTER | [M/ESC] CLOSE",
+  "worldmap.disabled": "WORLD MAP DISABLED BY SERVER",
+  "minimap.mode_worldmap": "TILES"
 }
+

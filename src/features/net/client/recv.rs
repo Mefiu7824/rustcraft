@@ -435,12 +435,36 @@ impl NetworkClient {
                     enable_rether,
                     enable_quests,
                     enable_minimap,
+                    enable_worldmap,
+                    worldmap_full_visibility,
+                    worldmap_max_zoom_out,
                 }) => {
                     events.push(NetworkEvent::ServerFeatures {
                         enable_rether,
                         enable_quests,
                         enable_minimap,
+                        enable_worldmap,
+                        worldmap_full_visibility,
+                        worldmap_max_zoom_out,
                     });
+                }
+                Ok(ServerPacket::WorldMapTileData {
+                    dimension,
+                    zoom,
+                    tx,
+                    tz,
+                    compressed_rgb,
+                }) => {
+                    events.push(NetworkEvent::WorldMapTileData {
+                        dimension,
+                        zoom,
+                        tx,
+                        tz,
+                        compressed_rgb,
+                    });
+                }
+                Ok(ServerPacket::AchievementProgressSync { data }) => {
+                    events.push(NetworkEvent::AchievementProgressSync { data });
                 }
                 Ok(ServerPacket::StatusResponse { .. }) => {}
                 Err(err) => {

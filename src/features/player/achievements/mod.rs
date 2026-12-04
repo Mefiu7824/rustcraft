@@ -113,6 +113,14 @@ impl AchievementProgress {
                     + self.is_unlocked(AchievementId::CaveGuardian) as u32,
                 3,
             ),
+            AchievementId::SurviveFirstNight => (
+                u32::from(self.is_unlocked(AchievementId::SurviveFirstNight)),
+                1,
+            ),
+            AchievementId::OpenRetherPortal => (
+                u32::from(self.is_unlocked(AchievementId::OpenRetherPortal)),
+                1,
+            ),
         }
     }
 
@@ -150,6 +158,46 @@ impl AchievementProgress {
     pub fn visit_biome(&mut self, biome: Biome) -> Vec<AchievementId> {
         self.visited_biomes |= 1u64 << biome_bit(biome);
         self.evaluate()
+    }
+
+    /// Directly awards an event-driven achievement (e.g. surviving the first night or igniting a
+    /// Rether portal) if not already unlocked. Returns `Some(id)` on first unlock only.
+    pub fn unlock_direct(&mut self, id: AchievementId) -> Option<AchievementId> {
+        if self.is_unlocked(id) {
+            return None;
+        }
+        self.unlocked |= 1 << id as u8;
+        Some(id)
+    }
+
+    /// Merges authoritative server progress into client progress, returning any newly unlocked IDs
+    /// so the client can display achievement toasts and persist the updated state.
+    pub fn merge_from(&mut self, remote: &AchievementProgress) -> Vec<AchievementId> {
+        let mut newly_unlocked = Vec::new();
+        for id in AchievementId::ALL {
+            if remote.is_unlocked(id) && !self.is_unlocked(id) {
+                self.unlocked |= 1 << id as u8;
+                newly_unlocked.push(id);
+            }
+        }
+        self.mined_blocks = self.mined_blocks.max(remote.mined_blocks);
+        self.mined_ores = self.mined_ores.max(remote.mined_ores);
+        self.placed_blocks = self.placed_blocks.max(remote.placed_blocks);
+        self.crafted_items = self.crafted_items.max(remote.crafted_items);
+        self.defeated_mobs = self.defeated_mobs.max(remote.defeated_mobs);
+        self.visited_biomes |= remote.visited_biomes;
+        self.discovered_mobs |= remote.discovered_mobs;
+        for i in 0..32 {
+            self.discovered_blocks[i] |= remote.discovered_blocks[i];
+            self.collected_items[i] |= remote.collected_items[i];
+        }
+        let extra = self.evaluate();
+        for id in extra {
+            if !newly_unlocked.contains(&id) {
+                newly_unlocked.push(id);
+            }
+        }
+        newly_unlocked
     }
 
     fn evaluate(&mut self) -> Vec<AchievementId> {

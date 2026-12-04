@@ -306,6 +306,38 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         is_secret: false,
     },
     PropertySpec {
+        key: "enable-worldmap",
+        default_value: "true",
+        comments: &["Enable the tile-based WorldMap mode and server tile streaming (true/false)."],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "worldmap-full-visibility",
+        default_value: "false",
+        comments: &[
+            "Allow every player to view the full world map instead of only chunks they explored (true/false).",
+        ],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "worldmap-max-zoom-out",
+        default_value: "3",
+        comments: &["Maximum WorldMap pyramid zoom-out level allowed by the server (0-4)."],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "worldmap-max-tiles-per-sec",
+        default_value: "16",
+        comments: &["Maximum WorldMap tiles streamed per client per second (1-64)."],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "worldmap-max-bandwidth-kbps",
+        default_value: "128",
+        comments: &["Maximum WorldMap tile streaming bandwidth per client in KB/s (16-2048)."],
+        is_secret: false,
+    },
+    PropertySpec {
         key: "enable-death-messages",
         default_value: "true",
         comments: &["Broadcast player death messages to chat (true/false)."],
@@ -636,6 +668,41 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                 None => warnings.push(format!(
                     "Invalid enable-minimap='{}'; using default {}",
                     val, defaults.enable_minimap
+                )),
+            },
+            "enable-worldmap" => match parse_bool_strict(val) {
+                Some(b) => cfg.enable_worldmap = b,
+                None => warnings.push(format!(
+                    "Invalid enable-worldmap='{}'; using default {}",
+                    val, defaults.enable_worldmap
+                )),
+            },
+            "worldmap-full-visibility" => match parse_bool_strict(val) {
+                Some(b) => cfg.worldmap_full_visibility = b,
+                None => warnings.push(format!(
+                    "Invalid worldmap-full-visibility='{}'; using default {}",
+                    val, defaults.worldmap_full_visibility
+                )),
+            },
+            "worldmap-max-zoom-out" => match val.parse::<u8>() {
+                Ok(z) if z <= 4 => cfg.worldmap_max_zoom_out = z,
+                _ => warnings.push(format!(
+                    "Invalid worldmap-max-zoom-out='{}' (expected 0-4); using default {}",
+                    val, defaults.worldmap_max_zoom_out
+                )),
+            },
+            "worldmap-max-tiles-per-sec" => match val.parse::<u16>() {
+                Ok(n) if (1..=64).contains(&n) => cfg.worldmap_max_tiles_per_sec = n,
+                _ => warnings.push(format!(
+                    "Invalid worldmap-max-tiles-per-sec='{}' (expected 1-64); using default {}",
+                    val, defaults.worldmap_max_tiles_per_sec
+                )),
+            },
+            "worldmap-max-bandwidth-kbps" => match val.parse::<u32>() {
+                Ok(kb) if (16..=2048).contains(&kb) => cfg.worldmap_max_bandwidth_kbps = kb,
+                _ => warnings.push(format!(
+                    "Invalid worldmap-max-bandwidth-kbps='{}' (expected 16-2048); using default {}",
+                    val, defaults.worldmap_max_bandwidth_kbps
                 )),
             },
             "enable-death-messages" => match parse_bool_strict(val) {

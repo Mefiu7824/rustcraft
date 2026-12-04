@@ -96,6 +96,10 @@ pub(super) fn handle_player_death(
         p.is_dead = true;
         p.health = 0.0;
         p.death_cause = cause;
+        if super::simulation::is_night_time(core.time_of_day) || p.witnessed_night {
+            p.died_during_night = true;
+            p.witnessed_night = false;
+        }
         p.jump_boost_amplifier = None;
         p.jump_boost_timer = 0.0;
         let drops = if p.gamemode == 0 {

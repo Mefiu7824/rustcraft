@@ -7,7 +7,9 @@ use std::io::Read;
 use crate::features::net::protocol::*;
 use crate::features::server::ServerCore;
 
-use super::config::{is_valid_nickname, load_player_data, ConnectedClient, ServerConfig};
+use super::config::{
+    is_valid_nickname, load_player_achievements, load_player_data, ConnectedClient, ServerConfig,
+};
 
 const MAX_READ_BYTES_PER_TICK: usize = 256 * 1024;
 
@@ -373,6 +375,13 @@ fn handle_handshake(
         false,
         active_server_mods,
     );
+    if !is_host {
+        if let Some(saved_ach) =
+            load_player_achievements(std::path::Path::new("playerdata"), &nickname)
+        {
+            core.set_player_achievement_progress(id, saved_ach);
+        }
+    }
     let plat_label = if platform.trim().is_empty() {
         "unknown"
     } else {

@@ -233,6 +233,17 @@ pub(super) fn handle_portal_ignite_request(
     core.emit(ServerOutgoing::Broadcast(ServerPacket::PortalAdded {
         portal: portal_link_to_entry(&link),
     }));
+    if let Some(activator) = core.players.get_mut(&player_id) {
+        if activator
+            .achievement_progress
+            .unlock_direct(crate::features::player::AchievementId::OpenRetherPortal)
+            .is_some()
+        {
+            activator
+                .dirty
+                .mark(super::replication::PlayerDirty::ACHIEVEMENTS);
+        }
+    }
     Ok(id)
 }
 

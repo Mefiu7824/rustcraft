@@ -7,8 +7,22 @@ use crate::core::math::Vec3;
 fn test_minimap_mode_cycling() {
     let mode = MinimapMode::Circle;
     assert_eq!(mode.next(), MinimapMode::Square);
-    assert_eq!(mode.next().next(), MinimapMode::Hidden);
-    assert_eq!(mode.next().next().next(), MinimapMode::Circle);
+    assert_eq!(mode.next().next(), MinimapMode::WorldMap);
+    assert_eq!(mode.next().next().next(), MinimapMode::Hidden);
+    assert_eq!(mode.next().next().next().next(), MinimapMode::Circle);
+}
+
+#[test]
+fn test_worldmap_visible_tiles_and_min_zoom() {
+    let mut state = WorldMapState::new(Vec3::new(0.0, 24.0, 0.0));
+    state.max_zoom_out = 3;
+    assert!((state.min_zoom() - 0.125).abs() < 1e-6);
+    state.zoom = 0.25;
+    let (pz, keys) = visible_worldmap_tiles(&state, 0, 960, 544);
+    assert_eq!(pz, 2);
+    assert!(!keys.is_empty());
+    // Center tile (0,0) should be prioritized near the start of the list.
+    assert!(keys.iter().take(4).any(|k| k.tx == 0 && k.tz == 0 && k.zoom == 2));
 }
 
 #[test]

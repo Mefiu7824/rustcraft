@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use crate::core::math::Vec3;
 
 use super::storage::load_waypoints;
+use super::tiles::{WorldMapTileCache, MAX_TILE_ZOOM_OUT};
 
 pub const WAYPOINT_COLORS: [(u32, &'static str); 8] = [
     (0xFFFF3333, "Red"),
@@ -32,6 +33,7 @@ pub struct Waypoint {
 pub enum MinimapMode {
     Circle,
     Square,
+    WorldMap,
     Hidden,
 }
 
@@ -39,7 +41,8 @@ impl MinimapMode {
     pub fn next(&self) -> Self {
         match self {
             MinimapMode::Circle => MinimapMode::Square,
-            MinimapMode::Square => MinimapMode::Hidden,
+            MinimapMode::Square => MinimapMode::WorldMap,
+            MinimapMode::WorldMap => MinimapMode::Hidden,
             MinimapMode::Hidden => MinimapMode::Circle,
         }
     }
@@ -110,6 +113,11 @@ pub struct WorldMapState {
     pub cache_zoom: f32,
     pub cache_size: (usize, usize),
     pub cache_valid: bool,
+    pub tile_cache: WorldMapTileCache,
+    pub use_tile_mode: bool,
+    pub show_chunk_grid: bool,
+    pub max_zoom_out: u8,
+    pub full_visibility: bool,
 }
 
 impl WorldMapState {
@@ -141,11 +149,27 @@ impl WorldMapState {
             cache_zoom: 0.0,
             cache_size: (0, 0),
             cache_valid: false,
+            tile_cache: WorldMapTileCache::default(),
+            use_tile_mode: true,
+            show_chunk_grid: true,
+            max_zoom_out: 3,
+            full_visibility: false,
         }
     }
 
     #[inline]
+    pub fn min_zoom(&self) -> f32 {
+        1.0 / (1u32 << self.max_zoom_out.min(MAX_TILE_ZOOM_OUT)) as f32
+    }
+
+    #[inline]
     pub fn invalidate_cache(&mut self) {
+        self.cache_valid = false;
+    }
+
+    #[inline]
+    pub fn invalidate_chunk(&mut self, dim: u8, cx: i32, cz: i32) {
+        self.tile_cache.invalidate_chunk(dim, cx, cz);
         self.cache_valid = false;
     }
 }

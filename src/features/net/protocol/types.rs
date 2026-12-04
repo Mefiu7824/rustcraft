@@ -14,6 +14,7 @@ pub const MAX_SYNCED_TILE_ENTITIES: usize = 4096;
 pub const MAX_SYNCED_PROJECTILES: usize = 2048;
 pub const MAX_SYNCED_PORTALS: usize = 256;
 pub const MAX_COMPRESSED_CHUNK_BYTES: usize = 65_536;
+pub const MAX_WORLDMAP_TILE_REQUEST: usize = 32;
 
 pub const WORLD_EVENT_EXPLOSION: u8 = 1;
 pub const WORLD_EVENT_LIGHTNING: u8 = 2;
@@ -178,6 +179,12 @@ pub enum ClientPacket {
     },
     /// Unauthenticated TCP server status ping (returns MOTD & player count).
     StatusRequest,
+    /// Requests compressed top-down world map tiles visible in the client viewport.
+    WorldMapTileRequest {
+        dimension: u8,
+        zoom: u8,
+        tiles: Vec<(i32, i32)>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -359,5 +366,20 @@ pub enum ServerPacket {
         enable_rether: bool,
         enable_quests: bool,
         enable_minimap: bool,
+        enable_worldmap: bool,
+        worldmap_full_visibility: bool,
+        worldmap_max_zoom_out: u8,
+    },
+    /// Compressed top-down 64x64 RGB24 tile for the world map pyramid.
+    WorldMapTileData {
+        dimension: u8,
+        zoom: u8,
+        tx: i32,
+        tz: i32,
+        compressed_rgb: Vec<u8>,
+    },
+    /// Authoritative player achievement progress snapshot (`RCA1` binary encoding).
+    AchievementProgressSync {
+        data: Vec<u8>,
     },
 }

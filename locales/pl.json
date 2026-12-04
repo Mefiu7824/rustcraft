@@ -479,5 +479,21 @@
   "cmd.help.debug.example": "/debug",
   "cmd.help.difficulty.desc": "Zmienia lokalny poziom trudnosci rozgrywki.",
   "cmd.help.difficulty.usage": "/difficulty <peaceful|easy|normal|hard>",
-  "cmd.help.difficulty.example": "/difficulty normal"
+  "cmd.help.difficulty.example": "/difficulty normal",
+  "achievement.survive_first_night.name": "Pierwszy Swit",
+  "achievement.survive_first_night.description": "Przetrwaj do wschodu slonca po pierwszej nocy",
+  "achievement.open_rether_portal.name": "Brama Zaru",
+  "achievement.open_rether_portal.description": "Otworz obsydianowy portal do Retheru",
+  "settings.worldmap_tiles": "SILNIK KAFELKOW MAPY: {}",
+  "settings.worldmap_grid": "SIATKA CHUNKOW MAPY: {}",
+  "worldmap.title": "MAPA SWIATA",
+  "worldmap.mode_tiles": "KAFELKI",
+  "worldmap.mode_radar": "RADAR",
+  "worldmap.zoom_level": "ZBLIZENIE {} (Z{})",
+  "worldmap.coords": "X: {}  Z: {}",
+  "worldmap.player_coords": "GRACZ: {}, {}",
+  "worldmap.controls": "[PRZECIAGNIJ/WASD/GALEK] PRZESUN | [ROLKA/+/-] ZOOM | [T] TRYB | [N] PUNKT | [C] CENTRUJ | [M/ESC] ZAMKNIJ",
+  "worldmap.disabled": "MAPA SWIATA WYLACZONA PRZEZ SERWER",
+  "minimap.mode_worldmap": "KAFELKI"
 }
+

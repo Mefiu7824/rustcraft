@@ -170,6 +170,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                 if let Some((blocks, biomes, fluid_meta)) = core.world.get_chunk_arcs(dim, cx, cz) {
                     if let Some(p) = core.players.get_mut(&pid) {
                         p.loaded_chunks.insert((dim, cx, cz));
+                        p.explored_chunks.insert((dim, cx, cz));
                     }
                     core.emit(ServerOutgoing::LocalChunkArc {
                         player_id: pid,
@@ -185,6 +186,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
             } else if let Some(compressed) = core.world.try_get_or_queue_compressed_chunk(dim, cx, cz) {
                 if let Some(p) = core.players.get_mut(&pid) {
                     p.loaded_chunks.insert((dim, cx, cz));
+                    p.explored_chunks.insert((dim, cx, cz));
                 }
                 core.emit(ServerOutgoing::ToPlayer(
                     pid,

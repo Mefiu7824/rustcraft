@@ -1,5 +1,6 @@
 //! Renderowanie pełnoekranowej mapy świata z równoległym próbkowaniem wierszy, zaznaczaniem chunków i menu kontekstowym.
 
+use crate::core::i18n::t;
 use crate::core::Language;
 use crate::core::math::Vec3;
 use crate::features::blocks::BlockId;
@@ -16,11 +17,62 @@ use super::radar::{draw_clipped_rect_outline, draw_player_chevron};
 use super::storage::{
     fast_calculate_map_color, sample_chunk_column, sample_chunk_column_y, sample_surface,
 };
+use super::tiles::{pyramid_zoom_for_scale, TileKey, TILE_SIZE, UNEXPLORED_PIXEL};
 use super::types::{Waypoint, WorldMapState};
 use super::waypoints_ui::{
     draw_waypoint_dialog, draw_waypoint_manager, worldmap_context_menu_rects,
     worldmap_top_bar_buttons,
 };
+
+/// Computes the active pyramid zoom level and all tile keys intersecting the current WorldMap viewport,
+/// ordered from viewport center outward so nearby tiles render and stream first.
+pub fn visible_worldmap_tiles(
+    state: &WorldMapState,
+    dim: u8,
+    buf_w: usize,
+    buf_h: usize,
+) -> (u8, Vec<TileKey>) {
+    let top_bar_h = 28i32;
+    let bottom_bar_h = 26i32;
+    let map_h = (buf_h as i32 - top_bar_h - bottom_bar_h).max(1);
+    let map_w = (buf_w as i32).max(1);
+    let zoom = state.zoom.clamp(state.min_zoom(), 8.0);
+    let pyramid_z = pyramid_zoom_for_scale(zoom, state.max_zoom_out);
+    let half_w = (map_w as f32 * 0.5) / zoom;
+    let half_h = (map_h as f32 * 0.5) / zoom;
+
+    let min_wx = (state.center_x - half_w).floor() as i32;
+    let max_wx = (state.center_x + half_w).floor() as i32;
+    let min_wz = (state.center_z - half_h).floor() as i32;
+    let max_wz = (state.center_z + half_h).floor() as i32;
+
+    let k_min = TileKey::for_block(dim, pyramid_z, min_wx, min_wz);
+    let k_max = TileKey::for_block(dim, pyramid_z, max_wx, max_wz);
+    let k_mid = TileKey::for_block(
+        dim,
+        pyramid_z,
+        state.center_x.floor() as i32,
+        state.center_z.floor() as i32,
+    );
+
+    let mut keys = Vec::new();
+    for tz in k_min.tz..=k_max.tz {
+        for tx in k_min.tx..=k_max.tx {
+            keys.push(TileKey {
+                dim,
+                zoom: pyramid_z,
+                tx,
+                tz,
+            });
+        }
+    }
+    keys.sort_by_key(|k| {
+        let dx = (k.tx - k_mid.tx) as i64;
+        let dz = (k.tz - k_mid.tz) as i64;
+        dx * dx + dz * dz
+    });
+    (pyramid_z, keys)
+}
 
 fn render_worldmap_row(
     world: &World,
@@ -114,42 +166,104 @@ pub fn draw_worldmap(
 
     let center_wx = state.center_x;
     let center_wz = state.center_z;
-    let zoom = state.zoom.clamp(0.5, 8.0);
+    let min_zoom = if state.use_tile_mode {
+        state.min_zoom()
+    } else {
+        0.5
+    };
+    let zoom = state.zoom.clamp(min_zoom, 8.0);
     let half_w = (map_w as f32 * 0.5) / zoom;
     let half_h = (map_h as f32 * 0.5) / zoom;
+    let pyramid_z = pyramid_zoom_for_scale(zoom, state.max_zoom_out);
 
-    let cache_matches = state.cache_valid
-        && (state.cache_center.0 - center_wx).abs() < 0.001
-        && (state.cache_center.1 - center_wz).abs() < 0.001
-        && (state.cache_zoom - zoom).abs() < 0.001
-        && state.cache_size == (map_w as usize, map_h as usize)
-        && state.map_cache.len() == (map_w * map_h) as usize;
+    if state.use_tile_mode {
+        let dim = world.active_dimension.to_u8();
+        state.tile_cache.poll_completed();
+        let (_pz, visible_keys) = visible_worldmap_tiles(state, dim, buf_w, buf_h);
+        if !world.is_remote_world {
+            state.tile_cache.schedule_local_visible(world, &visible_keys);
+        }
+        state.tile_cache.touch_tiles(&visible_keys);
 
-    if !cache_matches {
-        state.map_cache.resize((map_w * map_h) as usize, 0);
-        parallel_for_chunks_mut(&mut state.map_cache, map_w as usize, |py, row_pixels| {
-            render_worldmap_row(
-                world,
-                row_pixels,
-                py as i32,
-                map_w,
-                center_wx,
-                center_wz,
-                zoom,
-                half_w,
-                half_h,
-            );
-        });
+        let step = TileKey::blocks_per_pixel(pyramid_z);
+        let span = TileKey::tile_world_span(pyramid_z);
+        let show_grid = state.show_chunk_grid && zoom >= 0.5;
 
-        state.cache_valid = true;
-        state.cache_center = (center_wx, center_wz);
-        state.cache_zoom = zoom;
-        state.cache_size = (map_w as usize, map_h as usize);
+        for py in 0..map_h {
+            let dst_row = (top_bar_h + py) as usize * buf_w;
+            let wz = (center_wz - half_h + (py as f32) / zoom).floor() as i32;
+            let tz = wz.div_euclid(span);
+            let tpz = ((wz.rem_euclid(span) / step) as usize).min(TILE_SIZE - 1);
+            let grid_z = show_grid && (wz & 15) == 0;
+            let mut cur_tx = i32::MIN;
+            let mut cur_tile: Option<&[u32]> = None;
+
+            for px in 0..map_w {
+                let wx = (center_wx - half_w + (px as f32) / zoom).floor() as i32;
+                let tx = wx.div_euclid(span);
+                if tx != cur_tx {
+                    cur_tx = tx;
+                    cur_tile = state
+                        .tile_cache
+                        .peek_tile(TileKey {
+                            dim,
+                            zoom: pyramid_z,
+                            tx,
+                            tz,
+                        })
+                        .map(|tile| tile.pixels.as_slice());
+                }
+                let mut col = if let Some(pixels) = cur_tile {
+                    let tpx = ((wx.rem_euclid(span) / step) as usize).min(TILE_SIZE - 1);
+                    pixels[tpz * TILE_SIZE + tpx]
+                } else if (wx & 63) == 0 || (wz & 63) == 0 {
+                    0xFF141824
+                } else {
+                    UNEXPLORED_PIXEL
+                };
+                if grid_z || (show_grid && (wx & 15) == 0) {
+                    let r = (((col >> 16) & 0xFF) * 200) >> 8;
+                    let g = (((col >> 8) & 0xFF) * 200) >> 8;
+                    let b = ((col & 0xFF) * 200) >> 8;
+                    col = 0xFF00_0000 | (r << 16) | (g << 8) | b;
+                }
+                buffer[dst_row + px as usize] = col;
+            }
+        }
+    } else {
+        let cache_matches = state.cache_valid
+            && (state.cache_center.0 - center_wx).abs() < 0.001
+            && (state.cache_center.1 - center_wz).abs() < 0.001
+            && (state.cache_zoom - zoom).abs() < 0.001
+            && state.cache_size == (map_w as usize, map_h as usize)
+            && state.map_cache.len() == (map_w * map_h) as usize;
+
+        if !cache_matches {
+            state.map_cache.resize((map_w * map_h) as usize, 0);
+            parallel_for_chunks_mut(&mut state.map_cache, map_w as usize, |py, row_pixels| {
+                render_worldmap_row(
+                    world,
+                    row_pixels,
+                    py as i32,
+                    map_w,
+                    center_wx,
+                    center_wz,
+                    zoom,
+                    half_w,
+                    half_h,
+                );
+            });
+
+            state.cache_valid = true;
+            state.cache_center = (center_wx, center_wz);
+            state.cache_zoom = zoom;
+            state.cache_size = (map_w as usize, map_h as usize);
+        }
+
+        let dest_start = (top_bar_h as usize) * buf_w;
+        let dest_len = (map_h as usize) * buf_w;
+        buffer[dest_start..dest_start + dest_len].copy_from_slice(&state.map_cache[0..dest_len]);
     }
-
-    let dest_start = (top_bar_h as usize) * buf_w;
-    let dest_len = (map_h as usize) * buf_w;
-    buffer[dest_start..dest_start + dest_len].copy_from_slice(&state.map_cache[0..dest_len]);
 
     for &(scx, scz) in &state.selected_chunks {
         let c_min_wx = scx * 16;
@@ -257,7 +371,7 @@ pub fn draw_worldmap(
     let mut ui = UiCanvas::new(buffer, buf_w, buf_h);
     ui.fill_alpha(Rect::new(0, 0, buf_w as i32, top_bar_h), 0xFF14141E, 0.95);
     ui.fill(Rect::new(0, top_bar_h - 1, buf_w as i32, 1), 0xFF353545);
-    draw_text_light_colored_shadowed(ui.buffer, ui.width, ui.height, "WORLD MAP", 12, 8, 1, 1, 0xFFFFDD44);
+    draw_text_light_colored_shadowed(ui.buffer, ui.width, ui.height, t("worldmap.title"), 12, 8, 1, 1, 0xFFFFDD44);
 
     let (wp_btn, new_wp_btn, clear_btn) = worldmap_top_bar_buttons();
     let wp_bg = if state.showing_waypoint_manager { 0xFF35588C } else { 0xFF232333 };
@@ -269,11 +383,21 @@ pub fn draw_worldmap(
     let clear_col = if !state.selected_chunks.is_empty() { 0xFFFFFFFF } else { 0xFF777788 };
     ui.light_button(clear_btn, &clear_txt, clear_bg, None, clear_col);
 
-    let controls_hint =
-        "[WASD/Drag] Pan  [Scroll] Zoom  [L-Click] Chunk  [R-Click] Menu  [Space] Center  [Esc/M] Close";
-    draw_text_light_colored_shadowed(ui.buffer, ui.width, ui.height, controls_hint, 535, 8, 1, 1, 0xFFB0B0C0);
-    let zoom_hint = format!("Zoom: {:.1}x", zoom);
-    draw_text_light_colored_shadowed(ui.buffer, ui.width, ui.height, &zoom_hint, buf_w as i32 - 95, 8, 1, 1, 0xFF88CCFF);
+    let controls_hint = if buf_w >= 1120 {
+        "[WASD/Drag] Pan  [Scroll/Q/E] Zoom  [T] Mode  [G] Grid  [Space] Center  [Esc/M] Close"
+    } else if crate::platform::capabilities().is_vita {
+        "[L-Stick] Pan  [</>] Zoom  [O] Back"
+    } else {
+        "[WASD] Pan  [Scroll/Q/E] Zoom  [T] Mode  [G] Grid"
+    };
+    draw_text_light_colored_shadowed(ui.buffer, ui.width, ui.height, controls_hint, 530, 8, 1, 1, 0xFFB0B0C0);
+    let zoom_hint = if state.use_tile_mode {
+        format!("{} {:.2}x Z{}", t("worldmap.mode_tiles"), zoom, pyramid_z)
+    } else {
+        format!("{} {:.2}x", t("worldmap.mode_radar"), zoom)
+    };
+    let zoom_x = (buf_w as i32 - 140).max(535);
+    draw_text_light_colored_shadowed(ui.buffer, ui.width, ui.height, &zoom_hint, zoom_x, 8, 1, 1, 0xFF88CCFF);
 
     ui.fill_alpha(Rect::new(0, buf_h as i32 - bottom_bar_h, buf_w as i32, bottom_bar_h), 0xFF14141E, 0.95);
     ui.fill(Rect::new(0, buf_h as i32 - bottom_bar_h, buf_w as i32, 1), 0xFF353545);

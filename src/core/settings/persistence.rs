@@ -168,6 +168,8 @@ impl GameSettings {
                 let force_unicode_font = bytes.get(audio_offset + 11).copied().unwrap_or(0) != 0;
                 let show_music_toast = bytes.get(audio_offset + 12).copied().unwrap_or(1) != 0;
                 let fullscreen = bytes.get(audio_offset + 13).copied().unwrap_or(0) != 0;
+                let worldmap_tile_mode = bytes.get(audio_offset + 14).copied().unwrap_or(1) != 0;
+                let worldmap_chunk_grid = bytes.get(audio_offset + 15).copied().unwrap_or(1) != 0;
 
         Some(Self {
             language,
@@ -205,6 +207,8 @@ impl GameSettings {
             ui_volume,
             mute_audio,
             show_music_toast,
+            worldmap_tile_mode,
+            worldmap_chunk_grid,
         })
     }
 
@@ -277,6 +281,8 @@ impl GameSettings {
         bytes.push(u8::from(self.force_unicode_font));
         bytes.push(u8::from(self.show_music_toast));
         bytes.push(u8::from(self.fullscreen));
+        bytes.push(u8::from(self.worldmap_tile_mode));
+        bytes.push(u8::from(self.worldmap_chunk_grid));
         bytes
     }
 

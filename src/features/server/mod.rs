@@ -32,6 +32,8 @@ mod movement_auth;
 mod movement_auth_tests;
 #[cfg(test)]
 mod p3_tests;
+#[cfg(test)]
+mod p4_tests;
 mod packet_dispatch;
 mod permissions;
 mod persistence;
@@ -57,6 +59,7 @@ mod sim_pressure_plates;
 mod simulation;
 mod world_store;
 mod world_workers;
+mod worldmap_stream;
 
 pub use bans::{ensure_default_player_list_files, BanStore};
 pub use command_help::{

@@ -20,9 +20,11 @@ pub enum AchievementId {
     ColorAtlas,
     CaveGuardian,
     PathWeaver,
+    SurviveFirstNight,
+    OpenRetherPortal,
 }
 
-const SPECS: [AchievementSpec; 9] = [
+const SPECS: [AchievementSpec; 11] = [
     AchievementSpec {
         name_key: "achievement.first_mark.name",
         description_key: "achievement.first_mark.description",
@@ -72,10 +74,20 @@ const SPECS: [AchievementSpec; 9] = [
             AchievementId::CaveGuardian,
         ],
     },
+    AchievementSpec {
+        name_key: "achievement.survive_first_night.name",
+        description_key: "achievement.survive_first_night.description",
+        prerequisites: &[],
+    },
+    AchievementSpec {
+        name_key: "achievement.open_rether_portal.name",
+        description_key: "achievement.open_rether_portal.description",
+        prerequisites: &[],
+    },
 ];
 
 impl AchievementId {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::FirstMark,
         Self::Builder,
         Self::DeepMemory,
@@ -85,6 +97,8 @@ impl AchievementId {
         Self::ColorAtlas,
         Self::CaveGuardian,
         Self::PathWeaver,
+        Self::SurviveFirstNight,
+        Self::OpenRetherPortal,
     ];
 
     #[inline]

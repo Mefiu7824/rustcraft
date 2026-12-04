@@ -420,6 +420,23 @@ impl LocalServerSession {
         }
     }
 
+    pub fn set_achievement_progress(
+        &mut self,
+        progress: crate::features::player::AchievementProgress,
+    ) {
+        if let Some(player) = self.core.players.get_mut(&self.local_player_id) {
+            player.achievement_progress = progress;
+        }
+    }
+
+    pub fn send_worldmap_tile_request(&mut self, dimension: u8, zoom: u8, tiles: Vec<(i32, i32)>) {
+        self.dispatch_local_packet(ClientPacket::WorldMapTileRequest {
+            dimension,
+            zoom,
+            tiles,
+        });
+    }
+
     pub fn send_portal_ignite(&mut self, dimension: u8, x: i32, y: i32, z: i32) {
         self.dispatch_local_packet(ClientPacket::PortalIgniteRequest {
             dimension,

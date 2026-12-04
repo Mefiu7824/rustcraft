@@ -130,6 +130,11 @@ pub struct ServerConfig {
     pub enable_rether: bool,
     pub enable_quests: bool,
     pub enable_minimap: bool,
+    pub enable_worldmap: bool,
+    pub worldmap_full_visibility: bool,
+    pub worldmap_max_zoom_out: u8,
+    pub worldmap_max_tiles_per_sec: u16,
+    pub worldmap_max_bandwidth_kbps: u32,
     pub enable_death_messages: bool,
     pub platform_filter_mode: super::properties::PlatformFilterMode,
     pub platform_filter_list: Vec<String>,
@@ -168,6 +173,11 @@ impl Default for ServerConfig {
             enable_rether: true,
             enable_quests: true,
             enable_minimap: true,
+            enable_worldmap: true,
+            worldmap_full_visibility: false,
+            worldmap_max_zoom_out: 3,
+            worldmap_max_tiles_per_sec: 16,
+            worldmap_max_bandwidth_kbps: 128,
             enable_death_messages: true,
             platform_filter_mode: super::properties::PlatformFilterMode::None,
             platform_filter_list: Vec::new(),
@@ -264,6 +274,11 @@ impl ServerConfig {
             enable_rether: self.enable_rether,
             enable_quests: self.enable_quests,
             enable_minimap: self.enable_minimap,
+            enable_worldmap: self.enable_worldmap,
+            worldmap_full_visibility: self.worldmap_full_visibility,
+            worldmap_max_zoom_out: self.worldmap_max_zoom_out.min(4),
+            worldmap_max_tiles_per_sec: self.worldmap_max_tiles_per_sec.clamp(1, 64),
+            worldmap_max_bandwidth_kbps: self.worldmap_max_bandwidth_kbps.clamp(16, 2048),
             enable_death_messages: self.enable_death_messages,
         }
     }
@@ -362,6 +377,39 @@ pub(super) fn save_player_data(
         .map_err(|error| format!("Could not write '{}': {error}", path.display()))
 }
 
+pub(super) fn player_achievements_path(
+    data_dir: &std::path::Path,
+    nickname: &str,
+) -> std::path::PathBuf {
+    let key: String = nickname
+        .to_ascii_lowercase()
+        .bytes()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    data_dir.join(format!("{key}.ach"))
+}
+
+pub(super) fn load_player_achievements(
+    data_dir: &std::path::Path,
+    nickname: &str,
+) -> Option<crate::features::player::AchievementProgress> {
+    let path = player_achievements_path(data_dir, nickname);
+    let bytes = std::fs::read(&path).ok()?;
+    crate::features::player::AchievementProgress::decode(&bytes).ok()
+}
+
+pub(super) fn save_player_achievements(
+    data_dir: &std::path::Path,
+    nickname: &str,
+    progress: &crate::features::player::AchievementProgress,
+) -> Result<(), String> {
+    std::fs::create_dir_all(data_dir)
+        .map_err(|error| format!("Could not create '{}': {error}", data_dir.display()))?;
+    let path = player_achievements_path(data_dir, nickname);
+    std::fs::write(&path, progress.encode())
+        .map_err(|error| format!("Could not write '{}': {error}", path.display()))
+}
+
 pub(super) fn persist_client_player_data(client: &ConnectedClient, core: &ServerCore) {
     if !client.authenticated
         || core.players.get(&client.id).is_some_and(|p| p.is_host)
@@ -374,6 +422,20 @@ pub(super) fn persist_client_player_data(client: &ConnectedClient, core: &Server
         {
             crate::server_error!(
                 "[SERVER] Could not save player data for '{}' (ID {}): {}",
+                client.nickname,
+                client.id,
+                error
+            );
+        }
+    }
+    if let Some(player) = core.players.get(&client.id) {
+        if let Err(error) = save_player_achievements(
+            std::path::Path::new("playerdata"),
+            &client.nickname,
+            &player.achievement_progress,
+        ) {
+            crate::server_error!(
+                "[SERVER] Could not save achievements for '{}' (ID {}): {}",
                 client.nickname,
                 client.id,
                 error

@@ -120,9 +120,41 @@ impl ServerSimulation {
     }
 }
 
+/// Returns `true` during the nighttime half of the 480-second day cycle (`[360, 480) U [0, 120)`),
+/// matching `World::sun_angle().sin() < 0.0` (dawn is at `120.0`, dusk is at `360.0`).
+#[inline]
+pub(super) fn is_night_time(time_of_day: f32) -> bool {
+    !(120.0..360.0).contains(&time_of_day)
+}
+
 pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
-    if core.config.do_daylight_cycle {
-        core.time_of_day = (core.time_of_day + dt).rem_euclid(480.0);
+    let prev_time = core.time_of_day;
+    if is_night_time(prev_time) {
+        for p in core.players.values_mut() {
+            if !p.is_dead && !p.died_during_night {
+                p.witnessed_night = true;
+            }
+        }
+    }
+    if core.config.do_daylight_cycle && dt > 0.0 {
+        let next_time = (prev_time + dt).rem_euclid(480.0);
+        core.time_of_day = next_time;
+        // Detect natural crossing of sunrise (`120.0`) from the nighttime segment `[0.0, 120.0)`.
+        let crossed_dawn = prev_time < 120.0 && next_time >= 120.0 && next_time < 360.0;
+        if crossed_dawn {
+            for p in core.players.values_mut() {
+                if !p.is_dead && p.witnessed_night && !p.died_during_night {
+                    if p.achievement_progress
+                        .unlock_direct(crate::features::player::AchievementId::SurviveFirstNight)
+                        .is_some()
+                    {
+                        p.dirty.mark(super::replication::PlayerDirty::ACHIEVEMENTS);
+                    }
+                }
+                p.witnessed_night = false;
+                p.died_during_night = false;
+            }
+        }
     }
     core.sim.time_sync_timer += dt;
     if core.sim.time_sync_timer >= 1.0 && !core.players.is_empty() {

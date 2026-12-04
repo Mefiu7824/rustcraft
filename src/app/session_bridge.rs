@@ -83,8 +83,16 @@ impl RustCraftApp {
             initial_inv,
         );
         session.set_quest_progress(self.quests.clone());
+        session.set_achievement_progress(self.achievements.clone());
         let initial_events = session.drain_pending();
         self.world = thin_world;
+        self.worldmap.tile_cache.clear();
+        self.worldmap.invalidate_cache();
+        self.worldmap.max_zoom_out = 4;
+        self.worldmap.full_visibility = false;
+        self.server_enable_worldmap = true;
+        self.server_worldmap_full_visibility = false;
+        self.server_worldmap_max_zoom_out = 4;
         self.net_client = None;
         self.is_multiplayer = false;
         self.is_hosting_multiplayer = false;
@@ -231,6 +239,7 @@ impl RustCraftApp {
                         biomes,
                         fluid_meta,
                     );
+                    self.worldmap.invalidate_chunk(dimension, cx, cz);
                 }
                 LocalSessionEvent::Packet(pkt) => self.apply_server_packet(pkt, local_id, out),
             }
@@ -419,6 +428,22 @@ impl RustCraftApp {
             c.send_player_respawn();
         } else if let Some(s) = &mut self.local_session {
             s.send_player_respawn();
+        }
+    }
+
+    pub fn send_session_worldmap_tile_request(
+        &mut self,
+        dimension: u8,
+        zoom: u8,
+        tiles: Vec<(i32, i32)>,
+    ) {
+        if tiles.is_empty() {
+            return;
+        }
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_worldmap_tile_request(dimension, zoom, tiles);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_worldmap_tile_request(dimension, zoom, tiles);
         }
     }
 }

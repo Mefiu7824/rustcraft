@@ -157,6 +157,19 @@ impl WireCodec for Vec<(i32, i32, i32, u8)> {
     }
 }
 
+impl WireCodec for Vec<(i32, i32)> {
+    fn encode(&self, pw: &mut PacketWriter) {
+        write_vec_u16(pw, self, MAX_WORLDMAP_TILE_REQUEST);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        read_vec_u16_checked(
+            pr,
+            MAX_WORLDMAP_TILE_REQUEST,
+            "World map tile request exceeds maximum batch size",
+        )
+    }
+}
+
 impl WireCodec for Vec<ModSyncEntry> {
     fn encode(&self, pw: &mut PacketWriter) {
         pw.write_u16(self.len().min(u16::MAX as usize) as u16);
@@ -246,6 +259,7 @@ impl_packet_codec! {
     0x1F => InventoryRearrange { base_rev, inv },
     0x20 => ClaimQuestReward { quest_idx },
     0x21 => StatusRequest,
+    0x22 => WorldMapTileRequest { dimension, zoom, tiles },
 }
 
 impl_packet_codec! {
@@ -285,7 +299,9 @@ impl_packet_codec! {
     0xA6 => PlayerVitalsSync { health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause, fire_timer },
     0xA7 => QuestProgressSync { data },
     0xA8 => StatusResponse { motd, player_count, max_players, protocol_version },
-    0xA9 => ServerFeatures { enable_rether, enable_quests, enable_minimap },
+    0xA9 => ServerFeatures { enable_rether, enable_quests, enable_minimap, enable_worldmap, worldmap_full_visibility, worldmap_max_zoom_out },
+    0xAA => WorldMapTileData { dimension, zoom, tx, tz, compressed_rgb },
+    0xAB => AchievementProgressSync { data },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

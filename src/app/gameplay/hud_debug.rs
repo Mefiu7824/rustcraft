@@ -79,7 +79,39 @@ impl RustCraftApp {
                     effective_camera,
                     &self.minimap.waypoints,
                 );
-                crate::ui::minimap::draw_minimap(
+                if self.minimap.mode == crate::ui::minimap::MinimapMode::WorldMap
+                    && !self.server_enable_worldmap
+                {
+                    self.minimap.mode = crate::ui::minimap::MinimapMode::Square;
+                }
+                if self.minimap.mode == crate::ui::minimap::MinimapMode::WorldMap
+                    && self.server_enable_worldmap
+                    && self.is_multiplayer
+                    && self.net_client.as_ref().is_some_and(|c| c.is_connected)
+                {
+                    let dim = self.world.active_dimension.to_u8();
+                    let pyramid_zoom = 1u8.min(self.server_worldmap_max_zoom_out);
+                    let eff_zoom = (self.minimap.zoom * 2.0).max(2.0);
+                    let min_wx = (self.camera.position.x - 54.0 * eff_zoom).floor() as i32;
+                    let max_wx = (self.camera.position.x + 54.0 * eff_zoom).floor() as i32;
+                    let min_wz = (self.camera.position.z - 54.0 * eff_zoom).floor() as i32;
+                    let max_wz = (self.camera.position.z + 54.0 * eff_zoom).floor() as i32;
+                    let k_min = crate::ui::minimap::TileKey::for_block(dim, pyramid_zoom, min_wx, min_wz);
+                    let k_max = crate::ui::minimap::TileKey::for_block(dim, pyramid_zoom, max_wx, max_wz);
+                    let mut keys = Vec::with_capacity(9);
+                    for tz in k_min.tz..=k_max.tz {
+                        for tx in k_min.tx..=k_max.tx {
+                            keys.push(crate::ui::minimap::TileKey { dim, zoom: pyramid_zoom, tx, tz });
+                        }
+                    }
+                    let batch = self.worldmap.tile_cache.collect_remote_requests(&keys, 4);
+                    if !batch.is_empty() {
+                        self.send_session_worldmap_tile_request(dim, pyramid_zoom, batch);
+                    }
+                }
+                let use_tiles = self.server_enable_worldmap
+                    && self.minimap.mode == crate::ui::minimap::MinimapMode::WorldMap;
+                crate::ui::minimap::draw_minimap_with_tiles(
                     &mut self.renderer.color_buffer,
                     self.width,
                     self.height,
@@ -88,6 +120,9 @@ impl RustCraftApp {
                     self.camera.yaw,
                     &self.mob_manager.mobs,
                     &self.minimap,
+                    if use_tiles { Some(&mut self.worldmap.tile_cache) } else { None },
+                    self.settings.worldmap_chunk_grid,
+                    self.server_worldmap_max_zoom_out,
                 );
             }
         }

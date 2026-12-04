@@ -256,6 +256,26 @@ fn test_server_packets_roundtrip() {
         enable_rether: false,
         enable_quests: true,
         enable_minimap: false,
+        enable_worldmap: true,
+        worldmap_full_visibility: true,
+        worldmap_max_zoom_out: 3,
+    });
+    assert_server_roundtrip(ServerPacket::WorldMapTileData {
+        dimension: 0,
+        zoom: 2,
+        tx: -4,
+        tz: 7,
+        compressed_rgb: vec![0x78, 0x9C, 0x01, 0x02],
+    });
+    assert_server_roundtrip(ServerPacket::AchievementProgressSync {
+        data: crate::features::player::AchievementProgress::default()
+            .encode()
+            .to_vec(),
+    });
+    assert_client_roundtrip(ClientPacket::WorldMapTileRequest {
+        dimension: 0,
+        zoom: 1,
+        tiles: vec![(0, 0), (-1, 2), (3, -5)],
     });
     assert_server_roundtrip(ServerPacket::MobSnapshot {
         mobs: vec![MobSyncEntry {

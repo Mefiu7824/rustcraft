@@ -9,6 +9,18 @@ impl RustCraftApp {
         _mouse_moved: bool,
         out: &mut AppOutput,
     ) {
+        if !self.server_enable_minimap || !self.server_enable_worldmap {
+            self.state = GameState::Playing;
+            out.request_capture_mouse = true;
+            return;
+        }
+        self.worldmap.use_tile_mode = self.settings.worldmap_tile_mode;
+        self.worldmap.show_chunk_grid = self.settings.worldmap_chunk_grid;
+        self.worldmap.max_zoom_out = self
+            .server_worldmap_max_zoom_out
+            .min(crate::ui::minimap::MAX_TILE_ZOOM_OUT);
+        self.worldmap.full_visibility = self.server_worldmap_full_visibility;
+
         let mouse_pos = input.mouse_pos;
         let left_down = input.mouse_left || input.gp_btn_south;
         let left_click = (input.mouse_left && !self.prev_left_down) || input.gp_south_just_pressed;
@@ -22,6 +34,10 @@ impl RustCraftApp {
         let b_down = (input.key_b && !self.prev_b_down) || input.gp_north_just_pressed;
         let u_down = (input.key_u && !self.prev_u_down) || input.gp_west_just_pressed;
         let c_down = input.key_c && !self.prev_c_down;
+        let t_down = input.key_t && !self.prev_t_down;
+        let g_down = input.key_g && !self.prev_g_down;
+        let q_down = input.key_q && !self.prev_q_down;
+        let e_down = input.key_e && !self.prev_e_down;
         let space_down = (input.key_space && !self.prev_space_down) || input.gp_l3_just_pressed;
         let enter_down = (input.key_enter && !self.prev_enter_down) || input.gp_start_just_pressed;
 
@@ -259,6 +275,25 @@ impl RustCraftApp {
                 self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.2);
             }
 
+            if t_down {
+                self.settings.toggle_worldmap_tile_mode();
+                self.worldmap.use_tile_mode = self.settings.worldmap_tile_mode;
+                self.audio.play_sound(crate::audio::SoundId::UiClick, 0.6, 1.15);
+            }
+
+            if g_down {
+                self.settings.toggle_worldmap_chunk_grid();
+                self.worldmap.show_chunk_grid = self.settings.worldmap_chunk_grid;
+                self.audio.play_sound(crate::audio::SoundId::UiClick, 0.6, 1.1);
+            }
+
+            let min_zoom = if self.worldmap.use_tile_mode {
+                self.worldmap.min_zoom()
+            } else {
+                0.5
+            };
+            self.worldmap.zoom = self.worldmap.zoom.clamp(min_zoom, 8.0);
+
             let pan_speed = (80.0 / self.worldmap.zoom) * dt;
             if input.key_w { self.worldmap.center_z -= pan_speed; }
             if input.key_s { self.worldmap.center_z += pan_speed; }
@@ -271,14 +306,14 @@ impl RustCraftApp {
 
             if input.scroll_delta.abs() > 0.01 {
                 let factor = if input.scroll_delta > 0.0 { 1.2 } else { 0.833 };
-                self.worldmap.zoom = (self.worldmap.zoom * factor).clamp(0.5, 8.0);
-            } else if input.gp_rb_just_pressed {
-                self.worldmap.zoom = (self.worldmap.zoom * 1.25).clamp(0.5, 8.0);
-            } else if input.gp_lb_just_pressed {
-                self.worldmap.zoom = (self.worldmap.zoom * 0.8).clamp(0.5, 8.0);
+                self.worldmap.zoom = (self.worldmap.zoom * factor).clamp(min_zoom, 8.0);
+            } else if e_down || input.gp_rb_just_pressed {
+                self.worldmap.zoom = (self.worldmap.zoom * 1.25).clamp(min_zoom, 8.0);
+            } else if q_down || input.gp_lb_just_pressed {
+                self.worldmap.zoom = (self.worldmap.zoom * 0.8).clamp(min_zoom, 8.0);
             } else if input.gp_left_trigger > 0.2 {
                 let factor = (1.0 - input.gp_left_trigger * 1.3 * dt).max(0.5);
-                self.worldmap.zoom = (self.worldmap.zoom * factor).clamp(0.5, 8.0);
+                self.worldmap.zoom = (self.worldmap.zoom * factor).clamp(min_zoom, 8.0);
             }
 
             // Top bar button clicks
@@ -407,6 +442,26 @@ impl RustCraftApp {
                     }
                     self.worldmap.is_dragging = false;
                 }
+            }
+        }
+
+        if self.worldmap.use_tile_mode
+            && self.is_multiplayer
+            && self.net_client.as_ref().is_some_and(|c| c.is_connected)
+        {
+            let dim = self.world.active_dimension.to_u8();
+            let (pyramid_z, visible_keys) = crate::ui::minimap::visible_worldmap_tiles(
+                &self.worldmap,
+                dim,
+                self.width,
+                self.height,
+            );
+            let batch = self
+                .worldmap
+                .tile_cache
+                .collect_remote_requests(&visible_keys, 16);
+            if !batch.is_empty() {
+                self.send_session_worldmap_tile_request(dim, pyramid_z, batch);
             }
         }
 

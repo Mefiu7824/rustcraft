@@ -228,5 +228,13 @@ impl GameSettings {
     pub fn toggle_vibration(&mut self) {
         self.vibration = !self.vibration;
     }
+
+    pub fn toggle_worldmap_tile_mode(&mut self) {
+        self.worldmap_tile_mode = !self.worldmap_tile_mode;
+    }
+
+    pub fn toggle_worldmap_chunk_grid(&mut self) {
+        self.worldmap_chunk_grid = !self.worldmap_chunk_grid;
+    }
 }
 

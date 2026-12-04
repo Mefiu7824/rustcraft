@@ -1,7 +1,7 @@
 //! Rdzeń autorytatywnego silnika serwera (`ServerCore`, `ServerPlayer`, `ServerOutgoing`).
 //! Zarządza graczami, uprawnieniami, światem `ServerWorld`, streamingiem chunków i kolejką pakietów wychodzących.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::core::math::IVec3;
@@ -10,7 +10,9 @@ use crate::features::net::protocol::{
     ArrowEntry, MobSyncEntry, PlayerData, PlayerPosUpdate, PortalLinkEntry, PrimedTntEntry,
     ServerPacket, WeatherSnapshot, WorldItemEntry,
 };
-use crate::features::player::{DeathCause, Inventory, ItemStack, QuestProgress, RecipeBook};
+use crate::features::player::{
+    AchievementProgress, DeathCause, Inventory, ItemStack, QuestProgress, RecipeBook,
+};
 use crate::features::world::{DimensionId, PortalLink, WorldGeneratorType};
 
 use super::bans::BanStore;
@@ -35,6 +37,7 @@ use super::replication::{flush_replication, PlayerDirty, ReplicationHub};
 use super::sim_interact::handle_interact_block;
 use super::simulation::{tick_simulation, ServerSimulation};
 use super::world_store::ServerWorld;
+use super::worldmap_stream::tick_worldmap_streaming;
 
 #[derive(Clone, Debug)]
 pub struct ServerCoreConfig {
@@ -61,6 +64,11 @@ pub struct ServerCoreConfig {
     pub enable_rether: bool,
     pub enable_quests: bool,
     pub enable_minimap: bool,
+    pub enable_worldmap: bool,
+    pub worldmap_full_visibility: bool,
+    pub worldmap_max_zoom_out: u8,
+    pub worldmap_max_tiles_per_sec: u16,
+    pub worldmap_max_bandwidth_kbps: u32,
     pub enable_death_messages: bool,
 }
 
@@ -90,6 +98,11 @@ impl Default for ServerCoreConfig {
             enable_rether: true,
             enable_quests: true,
             enable_minimap: true,
+            enable_worldmap: true,
+            worldmap_full_visibility: false,
+            worldmap_max_zoom_out: 3,
+            worldmap_max_tiles_per_sec: 16,
+            worldmap_max_bandwidth_kbps: 128,
             enable_death_messages: true,
         }
     }
@@ -143,12 +156,19 @@ pub struct ServerPlayer {
     pub spawn_point: Option<(i32, i32, i32)>,
     pub inventory: Inventory,
     pub quest_progress: QuestProgress,
+    pub achievement_progress: AchievementProgress,
+    pub witnessed_night: bool,
+    pub died_during_night: bool,
     pub selected_hotbar_slot: u8,
     pub cursor_item: Option<ItemStack>,
     pub mining_state: Option<(DimensionId, IVec3, f64)>,
     pub fishing_cast_time: Option<f64>,
     pub last_bow_shot_time: f64,
     pub loaded_chunks: HashSet<(DimensionId, i32, i32)>,
+    pub explored_chunks: HashSet<(DimensionId, i32, i32)>,
+    pub worldmap_tile_tokens: f32,
+    pub worldmap_byte_tokens: f32,
+    pub worldmap_pending_tiles: VecDeque<(DimensionId, u8, i32, i32)>,
     pub dirty: PlayerDirty,
     pub inv_rev: u32,
     pub vitals_rev: u32,
@@ -344,6 +364,7 @@ impl ServerCore {
     pub fn tick(&mut self, dt: f32) {
         self.sim_time += dt.max(0.0) as f64;
         tick_chunk_streaming(self);
+        tick_worldmap_streaming(self, dt);
         tick_player_vitals(self, dt);
         tick_simulation(self, dt);
         tick_entities(self, dt);
@@ -428,12 +449,19 @@ impl ServerCore {
             spawn_point: None,
             inventory: Inventory::new(),
             quest_progress: QuestProgress::default(),
+            achievement_progress: AchievementProgress::default(),
+            witnessed_night: false,
+            died_during_night: false,
             selected_hotbar_slot: 0,
             cursor_item: None,
             mining_state: None,
             fishing_cast_time: None,
             last_bow_shot_time: -10.0,
             loaded_chunks: HashSet::new(),
+            explored_chunks: HashSet::new(),
+            worldmap_tile_tokens: self.config.worldmap_max_tiles_per_sec.clamp(1, 64) as f32,
+            worldmap_byte_tokens: (self.config.worldmap_max_bandwidth_kbps.clamp(16, 2048) as f32) * 1024.0,
+            worldmap_pending_tiles: VecDeque::new(),
             dirty: PlayerDirty::default(),
             inv_rev: 0,
             vitals_rev: 0,
@@ -451,6 +479,17 @@ impl ServerCore {
         };
         self.players.insert(id, player.clone());
         player
+    }
+
+    pub fn set_player_achievement_progress(
+        &mut self,
+        player_id: u32,
+        progress: AchievementProgress,
+    ) {
+        if let Some(p) = self.players.get_mut(&player_id) {
+            p.achievement_progress = progress;
+            p.dirty.mark(PlayerDirty::ACHIEVEMENTS);
+        }
     }
 
     pub fn reset_player_movement_state(&mut self, player_id: u32, pos: (f32, f32, f32)) {

@@ -242,6 +242,7 @@ impl RustCraftApp {
 
         if !self.chat.is_open
             && self.server_enable_minimap
+            && self.server_enable_worldmap
             && ((input.key_m && !self.prev_m_down)
                 || self.controls.is_just_pressed(Action::WorldMap))
         {
@@ -256,7 +257,13 @@ impl RustCraftApp {
         }
 
         if !self.chat.is_open && self.server_enable_minimap && input.key_n && !self.prev_n_down {
-            self.minimap.mode = self.minimap.mode.next();
+            let mut next_mode = self.minimap.mode.next();
+            if !self.server_enable_worldmap
+                && next_mode == crate::ui::minimap::MinimapMode::WorldMap
+            {
+                next_mode = next_mode.next();
+            }
+            self.minimap.mode = next_mode;
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.6, 1.2);
         }

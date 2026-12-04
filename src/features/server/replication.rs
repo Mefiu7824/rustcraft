@@ -64,6 +64,7 @@ impl PlayerDirty {
     pub const VITALS: u32 = 1 << 1;
     pub const PERMISSIONS: u32 = 1 << 2;
     pub const INITIAL_SYNC: u32 = 1 << 3;
+    pub const ACHIEVEMENTS: u32 = 1 << 4;
 
     #[inline]
     pub fn mark(&mut self, flag: u32) {
@@ -138,7 +139,7 @@ pub(super) fn flush_replication(core: &mut ServerCore) {
 fn flush_player_dirty(core: &mut ServerCore) {
     let player_ids: Vec<u32> = core.players.keys().copied().collect();
     for id in player_ids {
-        let (emit_perms, emit_vitals, emit_inv) = {
+        let (emit_perms, emit_vitals, emit_inv, emit_ach) = {
             let Some(p) = core.players.get_mut(&id) else {
                 continue;
             };
@@ -152,7 +153,8 @@ fn flush_player_dirty(core: &mut ServerCore) {
             if inv {
                 p.inv_rev = p.inv_rev.wrapping_add(1).max(1);
             }
-            (perms, vitals, inv)
+            let ach = p.dirty.take(PlayerDirty::ACHIEVEMENTS);
+            (perms, vitals, inv, ach)
         };
 
         let Some(p) = core.players.get(&id) else {
@@ -179,7 +181,10 @@ fn flush_player_dirty(core: &mut ServerCore) {
             rev: p.inv_rev,
             inv: snapshot_from_server_player(p),
         });
-        for pkt in [perms_pkt, vitals_pkt, inv_pkt].into_iter().flatten() {
+        let ach_pkt = emit_ach.then(|| ServerPacket::AchievementProgressSync {
+            data: p.achievement_progress.encode().to_vec(),
+        });
+        for pkt in [perms_pkt, vitals_pkt, inv_pkt, ach_pkt].into_iter().flatten() {
             core.emit(ServerOutgoing::ToPlayer(id, pkt));
         }
     }

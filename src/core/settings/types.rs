@@ -201,6 +201,8 @@ pub struct GameSettings {
     pub ui_volume: f32,
     pub mute_audio: bool,
     pub show_music_toast: bool,
+    pub worldmap_tile_mode: bool,
+    pub worldmap_chunk_grid: bool,
 }
 
 impl Default for GameSettings {
@@ -242,6 +244,8 @@ impl Default for GameSettings {
             ui_volume: 1.0,
             mute_audio: false,
             show_music_toast: true,
+            worldmap_tile_mode: true,
+            worldmap_chunk_grid: true,
         }
     }
 }

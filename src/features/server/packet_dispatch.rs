@@ -127,13 +127,19 @@ impl ServerCore {
                 enable_rether: self.config.enable_rether,
                 enable_quests: self.config.enable_quests,
                 enable_minimap: self.config.enable_minimap,
+                enable_worldmap: self.config.enable_worldmap,
+                worldmap_full_visibility: self.config.worldmap_full_visibility,
+                worldmap_max_zoom_out: self.config.worldmap_max_zoom_out.min(4),
             },
         ] {
             self.emit(ServerOutgoing::ToPlayer(id, pkt));
         }
         self.mark_player_dirty(
             id,
-            PlayerDirty::PERMISSIONS | PlayerDirty::VITALS | PlayerDirty::INVENTORY,
+            PlayerDirty::PERMISSIONS
+                | PlayerDirty::VITALS
+                | PlayerDirty::INVENTORY
+                | PlayerDirty::ACHIEVEMENTS,
         );
         let welcome_lines =
             crate::features::net::server::parse_welcome_lines(&self.config.welcome_message);
@@ -303,6 +309,15 @@ impl ServerCore {
                     ));
                 }
                 self.log_action_result(player_id, "ClaimQuestReward", res);
+            }
+            ClientPacket::WorldMapTileRequest {
+                dimension,
+                zoom,
+                tiles,
+            } => {
+                super::worldmap_stream::handle_worldmap_tile_request(
+                    self, player_id, dimension, zoom, tiles,
+                );
             }
             ClientPacket::Handshake { .. }
             | ClientPacket::StatusRequest

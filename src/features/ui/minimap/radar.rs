@@ -10,7 +10,9 @@ use crate::features::ui::draw::{
 use crate::features::world::{Chunk, World};
 use crate::platform::capabilities;
 
+use crate::core::i18n::t;
 use super::storage::{fast_calculate_map_color, sample_chunk_column, sample_chunk_column_y};
+use super::tiles::{TileKey, WorldMapTileCache, TILE_SIZE, UNEXPLORED_PIXEL};
 use super::types::{MinimapMode, MinimapState};
 
 const MINIMAP_VITA_IDLE_FRAMES: u32 = 12;
@@ -109,6 +111,35 @@ pub fn draw_minimap(
     mobs: &[Mob],
     state: &MinimapState,
 ) {
+    draw_minimap_with_tiles(
+        buffer,
+        buf_w,
+        buf_h,
+        world,
+        player_pos,
+        player_yaw,
+        mobs,
+        state,
+        None,
+        true,
+        3,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw_minimap_with_tiles(
+    buffer: &mut [u32],
+    buf_w: usize,
+    buf_h: usize,
+    world: &World,
+    player_pos: Vec3,
+    player_yaw: f32,
+    mobs: &[Mob],
+    state: &MinimapState,
+    tile_cache: Option<&mut WorldMapTileCache>,
+    show_chunk_grid: bool,
+    max_zoom_out: u8,
+) {
     if state.mode == MinimapMode::Hidden {
         return;
     }
@@ -119,13 +150,118 @@ pub fn draw_minimap(
     let cy = 72i32;
 
     let is_circle = state.mode == MinimapMode::Circle;
+    let is_worldmap_tiles = state.mode == MinimapMode::WorldMap;
+    let effective_zoom = if is_worldmap_tiles {
+        (state.zoom * 2.0).max(2.0)
+    } else {
+        state.zoom
+    };
     let rad_sq = radius * radius;
     let inner_rad_sq = (radius - 2) * (radius - 2);
     let shadow_rad_sq = (radius + 2) * (radius + 2);
 
     let px_block = player_pos.x.floor() as i32;
     let pz_block = player_pos.z.floor() as i32;
-    let zoom_bits = state.zoom.to_bits();
+    let zoom_bits = effective_zoom.to_bits();
+
+    if is_worldmap_tiles {
+        if let Some(tiles) = tile_cache {
+            tiles.poll_completed();
+            let dim = world.active_dimension.to_u8();
+            let pyramid_zoom = 1u8.min(max_zoom_out);
+            let step = TileKey::blocks_per_pixel(pyramid_zoom);
+            let span = TileKey::tile_world_span(pyramid_zoom);
+            let min_wx = (player_pos.x - radius as f32 * effective_zoom).floor() as i32;
+            let max_wx = (player_pos.x + radius as f32 * effective_zoom).floor() as i32;
+            let min_wz = (player_pos.z - radius as f32 * effective_zoom).floor() as i32;
+            let max_wz = (player_pos.z + radius as f32 * effective_zoom).floor() as i32;
+            let k_min = TileKey::for_block(dim, pyramid_zoom, min_wx, min_wz);
+            let k_max = TileKey::for_block(dim, pyramid_zoom, max_wx, max_wz);
+            let mut visible = Vec::with_capacity(9);
+            for tz in k_min.tz..=k_max.tz {
+                for tx in k_min.tx..=k_max.tx {
+                    visible.push(TileKey { dim, zoom: pyramid_zoom, tx, tz });
+                }
+            }
+            if !world.is_remote_world {
+                tiles.schedule_local_visible(world, &visible);
+            }
+            tiles.touch_tiles(&visible);
+
+            for dy in -radius..=radius {
+                let py = cy + dy;
+                if py < 0 || py >= buf_h as i32 {
+                    continue;
+                }
+                let wz = (player_pos.z + dy as f32 * effective_zoom).floor() as i32;
+                let tz = wz.div_euclid(span);
+                let tpz = ((wz.rem_euclid(span) / step) as usize).min(TILE_SIZE - 1);
+                let grid_z = show_chunk_grid && (wz & 15) == 0;
+                let mut cur_tx = i32::MIN;
+                let mut cur_tile: Option<&[u32]> = None;
+
+                for dx in -radius..=radius {
+                    let px = cx + dx;
+                    if px < 0 || px >= buf_w as i32 {
+                        continue;
+                    }
+                    let idx = (py as usize) * buf_w + (px as usize);
+                    let border = dx == -radius
+                        || dx == radius
+                        || dy == -radius
+                        || dy == radius
+                        || dx == -radius + 1
+                        || dx == radius - 1
+                        || dy == -radius + 1
+                        || dy == radius - 1;
+                    if border {
+                        buffer[idx] = 0xFF3A6A8C;
+                        continue;
+                    }
+                    let wx = (player_pos.x + dx as f32 * effective_zoom).floor() as i32;
+                    let tx = wx.div_euclid(span);
+                    if tx != cur_tx {
+                        cur_tx = tx;
+                        cur_tile = tiles
+                            .peek_tile(TileKey { dim, zoom: pyramid_zoom, tx, tz })
+                            .map(|t| t.pixels.as_slice());
+                    }
+                    let mut col = if let Some(pixels) = cur_tile {
+                        let tpx = ((wx.rem_euclid(span) / step) as usize).min(TILE_SIZE - 1);
+                        pixels[tpz * TILE_SIZE + tpx]
+                    } else {
+                        UNEXPLORED_PIXEL
+                    };
+                    if grid_z || (show_chunk_grid && (wx & 15) == 0) {
+                        let r = (((col >> 16) & 0xFF) * 210) >> 8;
+                        let g = (((col >> 8) & 0xFF) * 210) >> 8;
+                        let b = ((col & 0xFF) * 210) >> 8;
+                        col = 0xFF00_0000 | (r << 16) | (g << 8) | b;
+                    }
+                    buffer[idx] = col;
+                }
+            }
+
+            draw_minimap_overlays(
+                buffer,
+                buf_w,
+                buf_h,
+                world,
+                player_pos,
+                player_yaw,
+                mobs,
+                state,
+                cx,
+                cy,
+                radius,
+                inner_rad_sq,
+                false,
+                true,
+                effective_zoom,
+            );
+            return;
+        }
+    }
 
     let mut cache = state.terrain_cache.borrow_mut();
     let moved_this_frame = cache.last_player_pos.map_or(false, |(last_x, last_z)| {
@@ -143,7 +279,7 @@ pub fn draw_minimap(
     let cache_shape_valid = cache.pixels.len() == diameter * diameter;
     let settings_changed =
         cache.mode != Some(state.mode) || cache.zoom_bits != zoom_bits || !cache_shape_valid;
-    let zoom_for_offset = state.zoom.abs().max(0.001);
+    let zoom_for_offset = effective_zoom.abs().max(0.001);
 
     // DLACZEGO: Na PS Vita pełny raster terenu minimapy nie powinien przebudowywać się w trakcie biegu;
     // podczas ruchu przesuwamy bufor pod kursorem i odświeżamy po zatrzymaniu lub dużym przemieszczeniu.
@@ -179,11 +315,11 @@ pub fn draw_minimap(
         let mut last_cz = i32::MIN;
         let mut cached_chunk: Option<&Chunk> = None;
 
-        let wz_top_north = (player_pos.z + (-radius - 1) as f32 * state.zoom).floor() as i32;
+        let wz_top_north = (player_pos.z + (-radius - 1) as f32 * effective_zoom).floor() as i32;
         let cz_top_north = wz_top_north >> 4;
         let lz_top_north = wz_top_north.rem_euclid(16);
         for (col_i, dx) in (-radius..=radius).enumerate() {
-            let wx = (player_pos.x + dx as f32 * state.zoom).floor() as i32;
+            let wx = (player_pos.x + dx as f32 * effective_zoom).floor() as i32;
             let c_x = wx >> 4;
             if c_x != last_cx || cz_top_north != last_cz {
                 cached_chunk = world.chunks.get(&(c_x, cz_top_north));
@@ -198,7 +334,7 @@ pub fn draw_minimap(
         }
 
         for (row_i, dy) in (-radius..=radius).enumerate() {
-            let wz = (player_pos.z + dy as f32 * state.zoom).floor() as i32;
+            let wz = (player_pos.z + dy as f32 * effective_zoom).floor() as i32;
             let c_z = wz >> 4;
             let lz = wz.rem_euclid(16);
             let row_offset = row_i * diameter;
@@ -209,7 +345,7 @@ pub fn draw_minimap(
                     continue;
                 }
 
-                let wx = (player_pos.x + dx as f32 * state.zoom).floor() as i32;
+                let wx = (player_pos.x + dx as f32 * effective_zoom).floor() as i32;
                 let c_x = wx >> 4;
                 if c_x != last_cx || c_z != last_cz {
                     cached_chunk = world.chunks.get(&(c_x, c_z));
@@ -302,18 +438,69 @@ pub fn draw_minimap(
     }
     drop(cache);
 
+    draw_minimap_overlays(
+        buffer,
+        buf_w,
+        buf_h,
+        world,
+        player_pos,
+        player_yaw,
+        mobs,
+        state,
+        cx,
+        cy,
+        radius,
+        inner_rad_sq,
+        is_circle,
+        is_worldmap_tiles,
+        effective_zoom,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_minimap_overlays(
+    buffer: &mut [u32],
+    buf_w: usize,
+    buf_h: usize,
+    world: &World,
+    player_pos: Vec3,
+    player_yaw: f32,
+    mobs: &[Mob],
+    state: &MinimapState,
+    cx: i32,
+    cy: i32,
+    radius: i32,
+    inner_rad_sq: i32,
+    is_circle: bool,
+    is_worldmap_tiles: bool,
+    effective_zoom: f32,
+) {
     let n_y = cy - radius + 6;
     draw_text_colored_shadowed(buffer, buf_w, buf_h, "N", cx - 2, n_y, 1, 1, 0xFFFF4444);
     draw_text_colored_shadowed(buffer, buf_w, buf_h, "S", cx - 2, cy + radius - 12, 1, 1, 0xFFE0E0E0);
     draw_text_colored_shadowed(buffer, buf_w, buf_h, "E", cx + radius - 12, cy - 3, 1, 1, 0xFFE0E0E0);
     draw_text_colored_shadowed(buffer, buf_w, buf_h, "W", cx - radius + 5, cy - 3, 1, 1, 0xFFE0E0E0);
+    if is_worldmap_tiles {
+        let badge = t("minimap.mode_worldmap");
+        draw_text_light_colored_shadowed(
+            buffer,
+            buf_w,
+            buf_h,
+            badge,
+            cx - radius + 4,
+            cy - radius + 4,
+            1,
+            1,
+            0xFF88DDFF,
+        );
+    }
 
     for mob in mobs {
         if mob.is_dead {
             continue;
         }
-        let m_dx = (mob.pos.x - player_pos.x) / state.zoom;
-        let m_dz = (mob.pos.z - player_pos.z) / state.zoom;
+        let m_dx = (mob.pos.x - player_pos.x) / effective_zoom;
+        let m_dz = (mob.pos.z - player_pos.z) / effective_zoom;
         let m_dist_sq = (m_dx * m_dx + m_dz * m_dz) as i32;
 
         if is_circle && m_dist_sq >= inner_rad_sq {
@@ -333,8 +520,8 @@ pub fn draw_minimap(
         if !wp.enabled {
             continue;
         }
-        let w_dx = (wp.x as f32 - player_pos.x) / state.zoom;
-        let w_dz = (wp.z as f32 - player_pos.z) / state.zoom;
+        let w_dx = (wp.x as f32 - player_pos.x) / effective_zoom;
+        let w_dz = (wp.z as f32 - player_pos.z) / effective_zoom;
         let dist = (w_dx * w_dx + w_dz * w_dz).sqrt();
 
         let max_r = (radius - 7) as f32;

@@ -22,19 +22,19 @@ fn node_position(index: usize, width: usize) -> (i32, i32, i32, i32) {
     let gap = 12;
     let left = (width as i32 - (card_width * 3 + gap * 2)) / 2;
     let col = match index {
-        1 | 4 => 0,
-        2 | 5 => 1,
-        3 | 6 => 2,
+        1 | 4 | 9 => 0,
+        2 | 5 | 7 => 1,
+        3 | 6 | 10 => 2,
         _ => 1,
     };
     let row = match index {
         0 => 0,
         1..=3 => 1,
         4..=6 => 2,
-        7 => 3,
+        7 | 9 | 10 => 3,
         _ => 4,
     };
-    let x = if index == 0 || index == 7 || index == 8 {
+    let x = if index == 0 || index == 8 {
         (width as i32 - card_width) / 2
     } else {
         left + col * (card_width + gap)

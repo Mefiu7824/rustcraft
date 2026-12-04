@@ -218,6 +218,16 @@ impl<T: WireCodec + Copy, const N: usize> WireCodec for [Option<T>; N] {
     }
 }
 
+impl WireCodec for (i32, i32) {
+    fn encode(&self, pw: &mut PacketWriter) {
+        self.0.encode(pw);
+        self.1.encode(pw);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        Ok((i32::decode(pr)?, i32::decode(pr)?))
+    }
+}
+
 impl WireCodec for (i32, i32, i32) {
     fn encode(&self, pw: &mut PacketWriter) {
         self.0.encode(pw);

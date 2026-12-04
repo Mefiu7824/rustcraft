@@ -3,7 +3,8 @@
 use crate::core::math::{IVec3, Vec3};
 use crate::features::entities::{MobKind, MobSoundCue};
 use crate::features::net::protocol::ServerPacket;
-use crate::features::player::{GameMode, QuestProgress};
+use crate::features::player::{AchievementProgress, GameMode, QuestProgress};
+use crate::features::ui::minimap::TileKey;
 use crate::gameplay::inventory::ItemStack;
 use crate::gameplay::item::ItemEntity;
 use crate::world::block::BlockId;
@@ -297,6 +298,7 @@ impl RustCraftApp {
                     new_block,
                     meta,
                 );
+                self.worldmap.invalidate_chunk(dimension, x >> 4, z >> 4);
                 if dimension == current_dim {
                     let broken_open = matches!(self.state, GameState::Chest { pos: p } if p == pos && new_block != BlockId::Chest)
                         || matches!(self.state, GameState::Furnace { pos: p } if p == pos && !matches!(new_block, BlockId::Furnace | BlockId::FurnaceLit));
@@ -507,15 +509,68 @@ impl RustCraftApp {
                 enable_rether,
                 enable_quests,
                 enable_minimap,
+                enable_worldmap,
+                worldmap_full_visibility,
+                worldmap_max_zoom_out,
             } => {
+                let zoom_cap = worldmap_max_zoom_out.min(crate::features::ui::minimap::MAX_TILE_ZOOM_OUT);
+                if self.server_worldmap_full_visibility != worldmap_full_visibility
+                    || self.server_worldmap_max_zoom_out != zoom_cap
+                {
+                    self.worldmap.tile_cache.clear();
+                }
                 self.server_enable_rether = enable_rether;
                 self.server_enable_quests = enable_quests;
                 self.server_enable_minimap = enable_minimap;
+                self.server_enable_worldmap = enable_worldmap;
+                self.server_worldmap_full_visibility = worldmap_full_visibility;
+                self.server_worldmap_max_zoom_out = zoom_cap;
+                self.worldmap.max_zoom_out = zoom_cap;
+                self.worldmap.full_visibility = worldmap_full_visibility;
                 if (!enable_quests && matches!(self.state, GameState::Questbook))
-                    || (!enable_minimap && matches!(self.state, GameState::WorldMap))
+                    || ((!enable_minimap || !enable_worldmap)
+                        && matches!(self.state, GameState::WorldMap))
                 {
                     self.state = GameState::Playing;
                     out.request_capture_mouse = true;
+                }
+            }
+            ServerPacket::WorldMapTileData {
+                dimension,
+                zoom,
+                tx,
+                tz,
+                compressed_rgb,
+            } => {
+                let key = TileKey {
+                    dim: dimension,
+                    zoom,
+                    tx,
+                    tz,
+                };
+                if !self
+                    .worldmap
+                    .tile_cache
+                    .insert_compressed_remote_tile(key, &compressed_rgb)
+                {
+                    crate::log_warn!(
+                        "WORLDMAP",
+                        "Rejected corrupted worldmap tile ({}, {}) at z{}",
+                        tx,
+                        tz,
+                        zoom
+                    );
+                }
+            }
+            ServerPacket::AchievementProgressSync { data } => {
+                match AchievementProgress::decode(&data) {
+                    Ok(incoming) => {
+                        let newly_unlocked = self.achievements.merge_from(&incoming);
+                        self.process_achievement_unlocks(newly_unlocked);
+                    }
+                    Err(error) => {
+                        crate::log_warn!("ACHIEVEMENT", "Rejected achievement sync: {}", error);
+                    }
                 }
             }
             _ => {}

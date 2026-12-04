@@ -55,7 +55,7 @@ pub fn settings_audio_rects(width: usize, height: usize) -> [(i32, i32, i32, i32
     settings_column_rects(width, height, 30, 8, 6)
 }
 
-pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 15] {
+pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 16] {
     let start_y = settings_tab_top(height) + 24 + 10;
     let bottom = (height as i32 - 38).max(start_y + 8 * 12);
     let row_gap = if bottom - start_y >= 220 { 6 } else { 3 };
@@ -81,11 +81,11 @@ pub fn settings_controls_rects(width: usize, height: usize) -> [(i32, i32, i32, 
     settings_column_rects(width, height, 26, 6, 6)
 }
 
-pub fn settings_debug_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 5] {
-    settings_column_rects(width, height, 32, 10, 10)
+pub fn settings_debug_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 6] {
+    settings_column_rects(width, height, 30, 8, 8)
 }
 
-pub fn settings_option_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 15] {
+pub fn settings_option_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 16] {
     settings_graphics_rects(width, height)
 }
 
@@ -368,7 +368,7 @@ fn format_fov_option(fov_deg: f32) -> String {
     t("settings.fov").replace("{:.0}", &val).replace("{}", &val)
 }
 
-fn build_graphics_options(settings: &GameSettings) -> [String; 15] {
+fn build_graphics_options(settings: &GameSettings) -> [String; 16] {
     let on_str = t("settings.on");
     let off_str = t("settings.off");
     let msaa_str = match settings.msaa {
@@ -406,6 +406,7 @@ fn build_graphics_options(settings: &GameSettings) -> [String; 15] {
         t_fmt("settings.underwater_fx", &[if settings.underwater_fx { on_str } else { off_str }]),
         t_fmt("settings.force_unicode_font", &[if settings.force_unicode_font { on_str } else { off_str }]),
         t_fmt("settings.fullscreen", &[if settings.fullscreen { on_str } else { off_str }]),
+        t_fmt("settings.worldmap_tiles", &[if settings.worldmap_tile_mode { on_str } else { off_str }]),
         t("settings.save_and_back").to_string(),
     ]
 }
@@ -458,7 +459,7 @@ fn build_controls_options(settings: &GameSettings) -> [String; 11] {
     ]
 }
 
-fn build_debug_options(settings: &GameSettings, server_ip: &str, profiler_copied: bool) -> [String; 5] {
+fn build_debug_options(settings: &GameSettings, server_ip: &str, profiler_copied: bool) -> [String; 6] {
     let on_str = t("settings.on");
     let off_str = t("settings.off");
     let status_str = if settings.profiler_server {
@@ -475,6 +476,7 @@ fn build_debug_options(settings: &GameSettings, server_ip: &str, profiler_copied
         t_fmt("settings.profiler_server_status", &[&status_str]),
         t_fmt("settings.profiler_server_port", &[&settings.profiler_server_port.to_string()]),
         t_fmt("settings.debug_overlay", &[if settings.debug_overlay { on_str } else { off_str }]),
+        t_fmt("settings.worldmap_grid", &[if settings.worldmap_chunk_grid { on_str } else { off_str }]),
         t("settings.save_and_back").to_string(),
     ]
 }
@@ -522,7 +524,7 @@ pub fn draw_settings_menu(
         let options = build_graphics_options(settings);
         let rects = settings_graphics_rects(width, height);
         for (i, (label, &rect)) in options.iter().zip(rects.iter()).enumerate() {
-            draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 14, mouse_pos);
+            draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 15, mouse_pos);
         }
     } else if active_tab == 1 {
         let options = build_audio_options(settings);
@@ -546,7 +548,7 @@ pub fn draw_settings_menu(
                 let inner = Rect::new(r.x + 6, r.y + 2, (r.w - 12).max(1), (r.h - 4).max(1));
                 draw_fitted_label(&mut ui, inner, label, pack_color(0.4, 0.9, 0.5));
             } else {
-                draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 4, mouse_pos);
+                draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 5, mouse_pos);
             }
         }
     }

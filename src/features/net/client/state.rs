@@ -179,6 +179,19 @@ pub enum NetworkEvent {
         enable_rether: bool,
         enable_quests: bool,
         enable_minimap: bool,
+        enable_worldmap: bool,
+        worldmap_full_visibility: bool,
+        worldmap_max_zoom_out: u8,
+    },
+    WorldMapTileData {
+        dimension: u8,
+        zoom: u8,
+        tx: i32,
+        tz: i32,
+        compressed_rgb: Vec<u8>,
+    },
+    AchievementProgressSync {
+        data: Vec<u8>,
     },
 }
 
@@ -553,6 +566,17 @@ impl NetworkClient {
             return;
         }
         let _ = self.send_packet(&ClientPacket::ClaimQuestReward { quest_idx });
+    }
+
+    pub fn send_worldmap_tile_request(&mut self, dimension: u8, zoom: u8, tiles: Vec<(i32, i32)>) {
+        if !self.is_connected || tiles.is_empty() {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::WorldMapTileRequest {
+            dimension,
+            zoom,
+            tiles,
+        });
     }
 
     fn allow_pickup(&mut self, kind: u8, id: u32) -> bool {

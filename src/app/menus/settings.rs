@@ -87,10 +87,10 @@ impl RustCraftApp {
         }
 
         let max_opts = match self.settings_tab {
-            0 => 15,
+            0 => 16,
             1 => 8,
             2 => 11,
-            _ => 5,
+            _ => 6,
         };
 
         if input.gp_dpad_up_just_pressed || input.gp_menu_up || (up_arrow_down && !self.prev_up_arrow_down) {
@@ -256,6 +256,11 @@ impl RustCraftApp {
                             crate::log_info!("SETTINGS", "Fullscreen toggled to {}", self.settings.fullscreen);
                         }
                         14 => {
+                            self.settings.toggle_worldmap_tile_mode();
+                            self.worldmap.use_tile_mode = self.settings.worldmap_tile_mode;
+                            crate::log_info!("SETTINGS", "World map tile mode toggled to {}", self.settings.worldmap_tile_mode);
+                        }
+                        15 => {
                             if is_click {
                                 let _ = self.settings.save();
                                 crate::log_info!("SETTINGS", "Saved settings and returned to {:?}", prev);
@@ -435,6 +440,12 @@ impl RustCraftApp {
                             crate::log_info!("SETTINGS", "Debug overlay toggled to {}", self.settings.debug_overlay);
                         }
                         4 => {
+                            self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
+                            self.settings.toggle_worldmap_chunk_grid();
+                            self.worldmap.show_chunk_grid = self.settings.worldmap_chunk_grid;
+                            crate::log_info!("SETTINGS", "World map chunk grid toggled to {}", self.settings.worldmap_chunk_grid);
+                        }
+                        5 => {
                             if is_click {
                                 self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                                 let _ = self.settings.save();

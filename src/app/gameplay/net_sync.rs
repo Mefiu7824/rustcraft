@@ -220,14 +220,17 @@ impl RustCraftApp {
                 NetworkEvent::ChunkData { dimension, cx, cz, compressed } => {
                     if self.world.is_remote_world {
                         let dim = crate::world::DimensionId::from_u8(dimension);
-                        if let Err(err) = self.world.apply_network_chunk(dim, cx, cz, &compressed) {
-                            crate::log_warn!(
-                                "NETWORK",
-                                "Failed to apply streamed chunk ({}, {}): {}",
-                                cx,
-                                cz,
-                                err
-                            );
+                        match self.world.apply_network_chunk(dim, cx, cz, &compressed) {
+                            Ok(()) => self.worldmap.invalidate_chunk(dimension, cx, cz),
+                            Err(err) => {
+                                crate::log_warn!(
+                                    "NETWORK",
+                                    "Failed to apply streamed chunk ({}, {}): {}",
+                                    cx,
+                                    cz,
+                                    err
+                                );
+                            }
                         }
                     }
                     None
@@ -308,11 +311,33 @@ impl RustCraftApp {
                     enable_rether,
                     enable_quests,
                     enable_minimap,
+                    enable_worldmap,
+                    worldmap_full_visibility,
+                    worldmap_max_zoom_out,
                 } => Some(ServerPacket::ServerFeatures {
                     enable_rether,
                     enable_quests,
                     enable_minimap,
+                    enable_worldmap,
+                    worldmap_full_visibility,
+                    worldmap_max_zoom_out,
                 }),
+                NetworkEvent::WorldMapTileData {
+                    dimension,
+                    zoom,
+                    tx,
+                    tz,
+                    compressed_rgb,
+                } => Some(ServerPacket::WorldMapTileData {
+                    dimension,
+                    zoom,
+                    tx,
+                    tz,
+                    compressed_rgb,
+                }),
+                NetworkEvent::AchievementProgressSync { data } => {
+                    Some(ServerPacket::AchievementProgressSync { data })
+                }
                 NetworkEvent::CommandEffect { effect, amplifier, duration } => {
                     Some(ServerPacket::PlayerCommandEffect { effect, amplifier, duration })
                 }
