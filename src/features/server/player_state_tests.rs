@@ -115,6 +115,56 @@ fn death_is_idempotent_blocks_actions_and_respawn_respects_bed_or_spawn() {
 }
 
 #[test]
+fn bed_sleep_sets_spawn_point_and_heals_only_when_sleeping_is_allowed() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let bed = IVec3::new(9, 50, 8);
+    core.world
+        .set_block(DimensionId::Overworld, bed, BlockId::Bed);
+    core.add_player(
+        1,
+        "Sleeper".to_string(),
+        Some(0),
+        false,
+        (8.5, 50.0, 8.5),
+        0,
+    );
+    core.players.get_mut(&1).unwrap().health = 12.0;
+    core.time_of_day = 180.0;
+
+    core.handle_interact_block(1, 0, bed.x, bed.y, bed.z)
+        .unwrap();
+    assert_eq!(core.players[&1].spawn_point, Some((bed.x, bed.y, bed.z)));
+    assert_eq!(core.players[&1].health, 12.0);
+    assert!(core.drain_outgoing().iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::ChatMessage { text, is_system: true, .. }
+        ) if text.contains("only sleep at night")
+    )));
+
+    core.time_of_day = 300.0;
+    core.players.get_mut(&1).unwrap().health = 18.0;
+    core.handle_interact_block(1, 0, bed.x, bed.y, bed.z)
+        .unwrap();
+    assert_eq!(core.time_of_day, 120.0);
+    assert_eq!(core.players[&1].health, 20.0);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|event| matches!(
+        event,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::ChatMessage { text, is_system: true, .. }
+        ) if text == "You slept. Your respawn point is set."
+    )));
+    assert!(out.iter().any(|event| matches!(
+        event,
+        ServerOutgoing::ToPlayer(1, ServerPacket::PlayerVitalsSync { health: 20.0, .. })
+    )));
+}
+
+#[test]
 fn attack_uses_server_weapon_damage_cooldown_and_line_of_sight() {
     let mut core = test_core();
     core.add_player(1, "Alice".to_string(), Some(0), false, (0.5, 60.0, 0.5), 0);

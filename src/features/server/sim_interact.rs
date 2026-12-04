@@ -238,8 +238,27 @@ pub(super) fn handle_interact_block(
                 core.sim.weather.set_weather(WeatherType::Clear, None);
                 core.weather_type = 0;
                 core.weather_timer = core.sim.weather.timer;
-                core.replication.mark_world(super::replication::WorldDirty::TIME);
-                core.replication.mark_world(super::replication::WorldDirty::WEATHER);
+                core.replication
+                    .mark_world(super::replication::WorldDirty::TIME);
+                core.replication
+                    .mark_world(super::replication::WorldDirty::WEATHER);
+                let healed = if let Some(player) = core.players.get_mut(&player_id) {
+                    let health = (player.health + 4.0).min(player.max_health);
+                    let healed = health > player.health;
+                    player.health = health;
+                    healed
+                } else {
+                    false
+                };
+                if healed {
+                    core.send_vitals(player_id);
+                }
+                core.send_system(Some(player_id), "You slept. Your respawn point is set.");
+            } else {
+                core.send_system(
+                    Some(player_id),
+                    "Respawn point set. You can only sleep at night or during a storm.",
+                );
             }
         }
         BlockId::Tnt => {
