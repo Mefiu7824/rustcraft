@@ -212,6 +212,9 @@ pub(super) fn handle_block_change(
     if !core.world.set_block(dim, pos, new_block) {
         return Err("Target chunk not loaded on server");
     }
+    if new_block == BlockId::Farmland && matches!(prev_block, BlockId::Dirt | BlockId::Grass) {
+        let _ = super::inventory_auth::damage_held_tool(core, player_id, 1);
+    }
     core.modified_block_count += 1;
     core.mark_block_dirty(dim, pos, new_block, 0);
     if prev_block == BlockId::Obsidian && new_block != BlockId::Obsidian {

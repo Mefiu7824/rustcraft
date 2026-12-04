@@ -240,6 +240,39 @@ fn survival_unowned_placement_instamine_and_craft_validation() {
 }
 
 #[test]
+fn tilling_damages_hoe_only_after_accepted_block_change() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    for x in [9, 10] {
+        core.world
+            .set_block(DimensionId::Overworld, IVec3::new(x, 50, 8), BlockId::Grass);
+    }
+    core.add_player(1, "Farmer".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(ItemStack::with_durability(BlockId::WoodenHoe, 1, 2));
+    core.drain_outgoing();
+
+    core.handle_block_change(1, 0, 9, 50, 8, BlockId::Farmland.to_u8())
+        .unwrap();
+    assert_eq!(
+        core.players[&1].inventory.hotbar[0],
+        Some(ItemStack::with_durability(BlockId::WoodenHoe, 1, 1))
+    );
+    assert!(core.drain_outgoing().iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(1, ServerPacket::InventorySync { .. })
+    )));
+
+    core.handle_block_change(1, 0, 10, 50, 8, BlockId::Farmland.to_u8())
+        .unwrap();
+    assert_eq!(core.players[&1].inventory.hotbar[0], None);
+    assert!(core.drain_outgoing().iter().any(|out| matches!(
+        out,
+        ServerOutgoing::ToPlayer(1, ServerPacket::InventorySync { .. })
+    )));
+}
+
+#[test]
 fn crafting_output_can_be_placed_on_authoritative_cursor() {
     let mut core = test_core();
     core.add_player(1, "Crafter".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
