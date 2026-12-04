@@ -273,6 +273,60 @@ fn tilling_damages_hoe_only_after_accepted_block_change() {
 }
 
 #[test]
+fn tnt_is_mined_with_left_click_and_ignited_with_flint_interaction() {
+    let pos = IVec3::new(9, 50, 8);
+    let mut mining_core = test_core();
+    let _ = mining_core
+        .world
+        .ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    mining_core
+        .world
+        .set_block(DimensionId::Overworld, pos, BlockId::Tnt);
+    mining_core.add_player(1, "Miner".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    mining_core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(ItemStack::with_durability(BlockId::FlintAndSteel, 1, 5));
+
+    mining_core
+        .handle_block_change(1, 0, pos.x, pos.y, pos.z, BlockId::Air.to_u8())
+        .unwrap();
+    assert_eq!(
+        mining_core.world.get_block(DimensionId::Overworld, pos),
+        BlockId::Air
+    );
+    assert_eq!(
+        mining_core.players[&1].inventory.hotbar[0],
+        Some(ItemStack::with_durability(BlockId::FlintAndSteel, 1, 5))
+    );
+    assert!(mining_core
+        .entities
+        .items
+        .iter()
+        .any(|item| item.block == BlockId::Tnt));
+    assert!(mining_core.tnt_sync_entries().is_empty());
+
+    let mut ignition_core = test_core();
+    let _ = ignition_core
+        .world
+        .ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    ignition_core
+        .world
+        .set_block(DimensionId::Overworld, pos, BlockId::Tnt);
+    ignition_core.add_player(1, "Igniter".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    ignition_core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(ItemStack::with_durability(BlockId::FlintAndSteel, 1, 5));
+
+    ignition_core
+        .handle_interact_block(1, 0, pos.x, pos.y, pos.z)
+        .unwrap();
+    assert!(ignition_core.entities.items.is_empty());
+    assert_eq!(ignition_core.tnt_sync_entries().len(), 1);
+    assert_eq!(
+        ignition_core.players[&1].inventory.hotbar[0],
+        Some(ItemStack::with_durability(BlockId::FlintAndSteel, 1, 4))
+    );
+}
+
+#[test]
 fn crafting_output_can_be_placed_on_authoritative_cursor() {
     let mut core = test_core();
     core.add_player(1, "Crafter".into(), Some(0), false, (8.5, 50.0, 8.5), 0);

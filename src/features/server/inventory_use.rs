@@ -128,7 +128,9 @@ pub(super) fn validate_block_change(
         if let Some(p) = core.players.get_mut(&player_id) {
             p.mining_state = None;
         }
-        let _ = damage_held_tool(core, player_id, 1);
+        if prev_block != BlockId::Tnt || held != Some(BlockId::FlintAndSteel) {
+            let _ = damage_held_tool(core, player_id, 1);
+        }
         return Ok(true);
     }
 

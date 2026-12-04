@@ -106,30 +106,6 @@ impl RustCraftApp {
         let target = hit.block_pos;
         let broken_block = self.world.get_block(target);
 
-        if broken_block == BlockId::Tnt
-            && interact_left_just
-            && (self.player.gamemode == GameMode::Creative
-                || held_tool == Some(BlockId::FlintAndSteel))
-        {
-            self.send_session_interact_block(
-                self.world.active_dimension.to_u8(),
-                target.x,
-                target.y,
-                target.z,
-            );
-            self.break_target = None;
-            self.break_progress = 0.0;
-            self.dig_sound_timer = 0.0;
-            crate::log_info!(
-                "WORLD",
-                "TNT primed at ({}, {}, {})",
-                target.x,
-                target.y,
-                target.z
-            );
-            return;
-        }
-
         if self.break_target != Some(target) {
             self.break_target = Some(target);
             self.break_progress = 0.0;
