@@ -91,6 +91,7 @@ pub(in crate::features::meshing) fn emit_door(
     let lz = wz - cache.base_z;
     let below = cache.sample_block(lx, wy - 1, lz);
     let is_top = below == BlockId::Door || below == BlockId::DoorOpen;
+    let base_wy = if is_top { wy - 1 } else { wy };
     let tex = if is_top { TextureId::DoorTop } else { TextureId::Door };
     let side_tex = TextureId::Planks;
 
@@ -99,8 +100,14 @@ pub(in crate::features::meshing) fn emit_door(
     let z = wz as f32;
 
     let thick = 0.1875f32;
+    let is_door_nb = |dx: i32, dz: i32| {
+        matches!(
+            cache.sample_block(lx + dx, base_wy, lz + dz),
+            BlockId::Door | BlockId::DoorOpen
+        )
+    };
     let is_wall_nb = |dx: i32, dz: i32| {
-        let b = cache.sample_block(lx + dx, wy, lz + dz);
+        let b = cache.sample_block(lx + dx, base_wy, lz + dz);
         b.is_solid() || matches!(b, BlockId::Door | BlockId::DoorOpen)
     };
     let ns_wall = is_wall_nb(0, -1) || is_wall_nb(0, 1);
@@ -108,8 +115,22 @@ pub(in crate::features::meshing) fn emit_door(
     let wall_along_z = ns_wall && !ew_wall;
     let span_z = is_open ^ wall_along_z;
 
+    // DLACZEGO: W podwójnych drzwiach drugie skrzydło powinno mieć zawias po przeciwnej stronie,
+    // aby po otwarciu oba skrzydła przylegały do framug zamiast stawać na środku przejścia.
+    let mirror_hinge = if !wall_along_z {
+        is_door_nb(-1, 0) && !is_door_nb(1, 0)
+    } else {
+        is_door_nb(0, -1) && !is_door_nb(0, 1)
+    };
+
     let (x0, x1, z0, z1) = if !span_z {
-        (x, x + 1.0, z, z + thick)
+        if mirror_hinge && is_open {
+            (x, x + 1.0, z + 1.0 - thick, z + 1.0)
+        } else {
+            (x, x + 1.0, z, z + thick)
+        }
+    } else if mirror_hinge && is_open {
+        (x + 1.0 - thick, x + 1.0, z, z + 1.0)
     } else {
         (x, x + thick, z, z + 1.0)
     };

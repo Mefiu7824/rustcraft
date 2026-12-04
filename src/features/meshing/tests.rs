@@ -495,6 +495,52 @@ fn door_orientation_aligns_with_surrounding_wall_axis() {
 }
 
 #[test]
+fn double_door_hinges_mirror_when_open_and_close_aligned() {
+    let mut world = empty_superflat_world();
+    let chunk = empty_chunk(0, 0);
+    world.chunks.insert((0, 0), chunk);
+
+    // E/W wall at z=10 with double door at x=7 and x=8 (bottom y=10, top y=11).
+    for y in 10..=11 {
+        world.set_block(IVec3::new(6, y, 10), BlockId::Planks);
+        world.set_block(IVec3::new(9, y, 10), BlockId::Planks);
+        world.set_block(IVec3::new(7, y, 10), BlockId::DoorOpen);
+        world.set_block(IVec3::new(8, y, 10), BlockId::DoorOpen);
+    }
+
+    let mesh_open = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);
+    let x_bounds = |mesh: &[Triangle], vx: f32| {
+        let (mut min_x, mut max_x) = (f32::MAX, f32::MIN);
+        for tri in mesh.iter().filter(|t| matches!(t.texture, TextureId::Door | TextureId::DoorTop)) {
+            let cx = (tri.v0.pos.x + tri.v1.pos.x + tri.v2.pos.x) / 3.0;
+            if cx >= vx && cx <= vx + 1.0 {
+                for v in [&tri.v0, &tri.v1, &tri.v2] {
+                    min_x = min_x.min(v.pos.x);
+                    max_x = max_x.max(v.pos.x);
+                }
+            }
+        }
+        (min_x, max_x)
+    };
+
+    let (l_min_x, l_max_x) = x_bounds(&mesh_open, 7.0);
+    let (r_min_x, r_max_x) = x_bounds(&mesh_open, 8.0);
+    assert!(l_max_x < 7.25, "Left open door must hinge at x=7.0, got {l_min_x}..{l_max_x}");
+    assert!(r_min_x > 8.75, "Right open door must mirror hinge to x=9.0, got {r_min_x}..{r_max_x}");
+
+    // Closing both doors returns both to spanning X cleanly.
+    for y in 10..=11 {
+        world.set_block(IVec3::new(7, y, 10), BlockId::Door);
+        world.set_block(IVec3::new(8, y, 10), BlockId::Door);
+    }
+    let mesh_closed = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);
+    let (cl_min_x, cl_max_x) = x_bounds(&mesh_closed, 7.0);
+    let (cr_min_x, cr_max_x) = x_bounds(&mesh_closed, 8.0);
+    assert!((cl_max_x - cl_min_x) > 0.9);
+    assert!((cr_max_x - cr_min_x) > 0.9);
+}
+
+#[test]
 fn chest_is_transparent_and_meshes_inset_lower_base() {
     assert!(BlockId::Chest.is_solid());
     assert!(BlockId::Chest.is_transparent());
