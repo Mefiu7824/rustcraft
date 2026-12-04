@@ -534,6 +534,7 @@ impl RustCraftApp {
             self.camera.position = self.camera.position + delta;
             self.prev_camera_pos = self.camera.position;
             self.world.player_position = self.camera.position;
+            self.player.fall_distance = 0.0;
             self.pending_portal_confirm = Some((
                 self.world.active_dimension,
                 self.camera.position,

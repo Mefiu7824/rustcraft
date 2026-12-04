@@ -410,3 +410,109 @@ fn creative_flight_sliding_against_wall_does_not_rubberband() {
     assert!(!count_teleports(&mut core).is_empty(), "deep wall penetration must still be rejected");
     assert!(core.players[&1].x <= 8.71);
 }
+
+#[test]
+fn fall_distance_persists_across_unloaded_chunk_and_applies_on_landing() {
+    let mut core = test_core();
+    // Chunk (0, 0) is NOT loaded initially while player falls in Rether (dim 1).
+    let start_y = 60.0 + STANDING_EYE_OFFSET;
+    core.add_player(1, "Faller".to_string(), Some(0), false, (8.5, start_y, 8.5), 1);
+
+    // Fall 6 blocks while chunk is unloaded -> no phantom damage, fall_distance preserved.
+    core.sim_time += 0.1;
+    validate_player_move(
+        &mut core,
+        1,
+        8.5,
+        54.0 + STANDING_EYE_OFFSET,
+        8.5,
+        0.0,
+        0.0,
+        false,
+        false,
+        false,
+        1,
+        0,
+    );
+    assert_eq!(core.players[&1].health, 20.0, "no phantom fall damage in unloaded chunk");
+    assert!((core.players[&1].fall_distance - 6.0).abs() < 1e-3);
+
+    // Tick players while chunk is still unloaded -> must not deal phantom fall damage.
+    core.tick(0.05);
+    assert_eq!(core.players[&1].health, 20.0);
+
+    // Now load Rether chunk with floor at y = 49 (surface y = 50.0) and land.
+    core.world.ensure_chunk_sync(DimensionId::Rether, 0, 0);
+    for lx in 0..16 {
+        for lz in 0..16 {
+            core.world.set_block(DimensionId::Rether, IVec3::new(lx, 49, lz), BlockId::Stone);
+            for y in 50..=62 {
+                core.world.set_block(DimensionId::Rether, IVec3::new(lx, y, lz), BlockId::Air);
+            }
+        }
+    }
+    core.sim_time += 0.1;
+    validate_player_move(
+        &mut core,
+        1,
+        8.5,
+        50.0 + STANDING_EYE_OFFSET,
+        8.5,
+        0.0,
+        0.0,
+        false,
+        false,
+        false,
+        1,
+        0,
+    );
+    // Total fall = 10.0 blocks, safe = 3.0 -> 7.0 damage -> 13.0 HP.
+    assert!(
+        (core.players[&1].health - 13.0).abs() < 1e-3,
+        "expected 13.0 HP after 10-block fall, got {}",
+        core.players[&1].health
+    );
+    assert_eq!(core.players[&1].fall_distance, 0.0);
+}
+
+#[test]
+fn portal_transition_resets_fall_distance() {
+    let mut core = test_core();
+    fill_floor(&mut core, 0, 0, 49);
+    core.world.ensure_chunk_sync(DimensionId::Rether, 0, 0);
+    for lx in 0..16 {
+        for lz in 0..16 {
+            core.world.set_block(DimensionId::Rether, IVec3::new(lx, 49, lz), BlockId::Stone);
+            for y in 50..=58 {
+                core.world.set_block(DimensionId::Rether, IVec3::new(lx, y, lz), BlockId::Air);
+            }
+        }
+    }
+    core.portals.push(PortalLink {
+        id: 1,
+        overworld: PortalFrame {
+            dimension: DimensionId::Overworld,
+            origin: IVec3::new(8, 50, 8),
+            width: 2,
+            height: 3,
+            axis: PortalAxis::X,
+        },
+        rether: PortalFrame {
+            dimension: DimensionId::Rether,
+            origin: IVec3::new(8, 50, 8),
+            width: 2,
+            height: 3,
+            axis: PortalAxis::X,
+        },
+    });
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 51.5, 8.3), 0);
+    if let Some(p) = core.players.get_mut(&1) {
+        p.fall_distance = 12.0;
+    }
+
+    core.sim_time += 0.05;
+    validate_player_move(&mut core, 1, 8.5, 50.0 + STANDING_EYE_OFFSET, 8.8, 0.0, 0.0, false, false, false, 1, 0);
+    assert_eq!(core.players[&1].dimension, 1);
+    assert_eq!(core.players[&1].health, 20.0, "portal transition must reset fall distance");
+    assert_eq!(core.players[&1].fall_distance, 0.0);
+}

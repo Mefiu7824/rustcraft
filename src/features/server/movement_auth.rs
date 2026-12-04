@@ -239,27 +239,16 @@ pub(super) fn validate_player_move(
     let feet_before = player.last_tick_y;
     let source_feet = source_end.y - eye_offset;
     let mut next_fall_distance = player.fall_distance;
-    let mut pending_fall_damage = None;
-    if player.gamemode != 0 || can_fly || !chunk_loaded || in_safe_medium {
-        next_fall_distance = 0.0;
-    } else {
-        if source_feet < feet_before {
-            next_fall_distance += feet_before - source_feet;
-        }
-        let safe_fall = 3.0
-            + player
-                .jump_boost_amplifier
-                .map_or(0.0, |amplifier| amplifier as f32 + 1.0);
-        let bounced_on_ground = near_ground && source_feet > feet_before + 1e-3;
-        if supported || bounced_on_ground {
-            if next_fall_distance > safe_fall {
-                pending_fall_damage = Some(next_fall_distance - safe_fall);
-            }
-            next_fall_distance = 0.0;
-        } else if source_feet > feet_before + 1e-3 {
-            next_fall_distance = 0.0;
-        }
-    }
+    let pending_fall_damage = advance_fall_tracking(
+        &mut next_fall_distance,
+        feet_before,
+        source_feet,
+        player.gamemode != 0 || can_fly || in_safe_medium || portal_transition,
+        chunk_loaded,
+        supported,
+        near_ground,
+        player.jump_boost_amplifier,
+    );
 
     let mut next_last_safe_pos = player.last_safe_pos;
     let mut next_airborne_since = player.airborne_since_sim_time;
@@ -401,6 +390,43 @@ fn resolve_flying_slide_on_server(
         pos.y += clamp_axis(pos, step.y, 1);
     }
     pos
+}
+
+pub(super) fn advance_fall_tracking(
+    fall_distance: &mut f32,
+    feet_before: f32,
+    feet_now: f32,
+    immune: bool,
+    chunk_loaded: bool,
+    supported: bool,
+    near_ground: bool,
+    jump_boost_amplifier: Option<u8>,
+) -> Option<f32> {
+    if immune {
+        *fall_distance = 0.0;
+        return None;
+    }
+    if feet_now < feet_before {
+        *fall_distance += feet_before - feet_now;
+    }
+    if !chunk_loaded {
+        if feet_now > feet_before + 1e-3 {
+            *fall_distance = 0.0;
+        }
+        return None;
+    }
+    let safe_fall = 3.0 + jump_boost_amplifier.map_or(0.0, |amp| amp as f32 + 1.0);
+    let bounced_on_ground = near_ground && feet_now > feet_before + 1e-3;
+    let mut damage = None;
+    if supported || bounced_on_ground {
+        if *fall_distance > safe_fall {
+            damage = Some(*fall_distance - safe_fall);
+        }
+        *fall_distance = 0.0;
+    } else if feet_now > feet_before + 1e-3 {
+        *fall_distance = 0.0;
+    }
+    damage
 }
 
 pub(super) fn is_player_supported(

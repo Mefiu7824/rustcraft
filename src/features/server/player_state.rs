@@ -496,29 +496,25 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             player.void_timer = 0.0;
         }
 
-        if player.allow_fly || in_safe_medium {
-            player.fall_distance = 0.0;
-        } else {
-            if feet_now < player.last_tick_y {
-                player.fall_distance += player.last_tick_y - feet_now;
-            } else if feet_now > player.last_tick_y + 1e-3 && !supported {
-                player.fall_distance = 0.0;
-            }
-            if supported {
-                let safe_fall_distance = 3.0
-                    + player
-                        .jump_boost_amplifier
-                        .map_or(0.0, |amplifier| amplifier as f32 + 1.0);
-                if player.fall_distance > safe_fall_distance {
-                    damage_events.push((
-                        player.id,
-                        player.fall_distance - safe_fall_distance,
-                        crate::features::player::DeathCause::Fall,
-                        None,
-                    ));
-                }
-                player.fall_distance = 0.0;
-            }
+        let (player_cx, player_cz, _, _) =
+            crate::features::world::World::world_to_chunk(player.x.floor() as i32, player.z.floor() as i32);
+        let chunk_loaded = core.world.has_chunk(dimension, player_cx, player_cz);
+        if let Some(dmg) = super::movement_auth::advance_fall_tracking(
+            &mut player.fall_distance,
+            player.last_tick_y,
+            feet_now,
+            player.gamemode != 0 || player.allow_fly || in_safe_medium,
+            chunk_loaded,
+            supported,
+            false,
+            player.jump_boost_amplifier,
+        ) {
+            damage_events.push((
+                player.id,
+                dmg,
+                crate::features::player::DeathCause::Fall,
+                None,
+            ));
         }
 
         if player.hunger >= 18.0 && player.health < player.max_health {
