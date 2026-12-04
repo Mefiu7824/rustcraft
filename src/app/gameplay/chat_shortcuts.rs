@@ -222,6 +222,7 @@ impl RustCraftApp {
 
         if !self.chat.is_open
             && self.quests.enabled
+            && self.server_enable_quests
             && self.controls.is_just_pressed(Action::Questbook)
         {
             let q_inv = self.quests.sync_inventory(&self.player.inventory);
@@ -240,6 +241,7 @@ impl RustCraftApp {
         }
 
         if !self.chat.is_open
+            && self.server_enable_minimap
             && ((input.key_m && !self.prev_m_down)
                 || self.controls.is_just_pressed(Action::WorldMap))
         {
@@ -253,13 +255,13 @@ impl RustCraftApp {
                 .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
         }
 
-        if !self.chat.is_open && input.key_n && !self.prev_n_down {
+        if !self.chat.is_open && self.server_enable_minimap && input.key_n && !self.prev_n_down {
             self.minimap.mode = self.minimap.mode.next();
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.6, 1.2);
         }
 
-        if !self.chat.is_open && input.key_b && !self.prev_b_down {
+        if !self.chat.is_open && self.server_enable_minimap && input.key_b && !self.prev_b_down {
             let bpos = self.camera.position.floor_to_ivec();
             let count = self.minimap.waypoints.len() + 1;
             let name = format!("Waypoint {}", count);

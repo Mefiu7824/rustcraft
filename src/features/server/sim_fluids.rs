@@ -275,6 +275,7 @@ mod tests {
             allow_spawn_command: false, difficulty: "normal".into(), view_distance: 4,
             spawn_pos: (8.5, 52.0, 8.5), level_name: "fluid_test".into(),
             auto_save_interval_secs: 60, skeleton_arrows_pickup: true, arrow_despawn_seconds: 30.0,
+            ..ServerCoreConfig::default()
         };
         let mut core = ServerCore::new(cfg, OpsStore::memory(PermissionLevel::Owner), WorldPersistence::Memory);
         for dim in [DimensionId::Overworld, DimensionId::Rether] {

@@ -290,3 +290,96 @@ pub(super) fn cmd_op_deop(
     };
     core.send_system(sender_id, msg);
 }
+
+pub(super) fn cmd_ban(
+    core: &mut ServerCore,
+    sender_id: Option<u32>,
+    caller_level: PermissionLevel,
+    caller_name: &str,
+    args: &[&str],
+) {
+    let Some(&target_name) = args.first() else {
+        core.send_system(sender_id, crate::core::i18n::t("cmd.ban.usage"));
+        return;
+    };
+    let online = core.find_player_id_by_name(target_name).map(|id| {
+        let p = &core.players[&id];
+        (id, p.nickname.clone(), p.is_host, p.permission_level)
+    });
+    if let Some((_, _, is_host, lvl)) = &online {
+        if *is_host || *lvl > caller_level {
+            core.send_system(sender_id, crate::core::i18n::t("cmd.ban.cannot_higher"));
+            return;
+        }
+    }
+    let display_name = online
+        .as_ref()
+        .map(|(_, n, _, _)| n.clone())
+        .unwrap_or_else(|| target_name.to_string());
+    let reason = if args.len() > 1 {
+        args[1..].join(" ")
+    } else {
+        format!("Banned by {caller_name}")
+    };
+    let added = core.bans.ban_player(&display_name);
+    if let Some((pid, _, _, _)) = online {
+        core.emit(ServerOutgoing::Kick {
+            player_id: pid,
+            reason: reason.clone(),
+        });
+    }
+    if added {
+        core.send_system(
+            sender_id,
+            crate::core::i18n::t_fmt("cmd.ban.banned", &[&display_name, &reason]),
+        );
+    } else {
+        core.send_system(
+            sender_id,
+            crate::core::i18n::t_fmt("cmd.ban.already", &[&display_name]),
+        );
+    }
+}
+
+pub(super) fn cmd_unban(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
+    let Some(&target_name) = args.first() else {
+        core.send_system(sender_id, crate::core::i18n::t("cmd.unban.usage"));
+        return;
+    };
+    if core.bans.unban_player(target_name) {
+        core.send_system(
+            sender_id,
+            crate::core::i18n::t_fmt("cmd.unban.unbanned", &[target_name]),
+        );
+    } else {
+        core.send_system(
+            sender_id,
+            crate::core::i18n::t_fmt("cmd.unban.not_banned", &[target_name]),
+        );
+    }
+}
+
+pub(super) fn cmd_banlist(core: &mut ServerCore, sender_id: Option<u32>) {
+    let players = core.bans.banned_players();
+    let ips = core.bans.banned_ips();
+    if players.is_empty() && ips.is_empty() {
+        core.send_system(sender_id, crate::core::i18n::t("cmd.banlist.empty"));
+        return;
+    }
+    if !players.is_empty() {
+        let count_s = players.len().to_string();
+        let joined = players.join(", ");
+        core.send_system(
+            sender_id,
+            crate::core::i18n::t_fmt("cmd.banlist.players", &[&count_s, &joined]),
+        );
+    }
+    if !ips.is_empty() {
+        let count_s = ips.len().to_string();
+        let joined = ips.join(", ");
+        core.send_system(
+            sender_id,
+            crate::core::i18n::t_fmt("cmd.banlist.ips", &[&count_s, &joined]),
+        );
+    }
+}

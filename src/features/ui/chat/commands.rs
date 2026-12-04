@@ -35,33 +35,21 @@ impl ChatState {
 
         match cmd.as_str() {
             "help" | "?" => {
-                self.add_info("--- Showing help page (Minecraft Commands) ---");
-                self.add_info("/gamemode <survival|creative> - Change game mode");
-                self.add_info("/time set <day|noon|night|midnight|number> - Set time");
-                self.add_info("/tps - Show multiplayer server tick rate and tick time");
-                self.add_info("/give <item> [count] - Add items to inventory");
-                self.add_info("/tp <x> <y> <z> or /tp <player> - Teleport");
-                self.add_info("/spawn <pig|cow|chicken|zombie|skeleton|reaper> [count] - Spawn mob");
-                self.add_info("/mobs - List all currently spawned mobs in the world");
-                self.add_info("/heal - Restore health and hunger");
-                self.add_info("/kill - Kill the player");
-                self.add_info("/clear [chat] - Clear inventory or chat");
-                self.add_info("/seed - Display world generation seed");
-                self.add_info("/reloadchunks - Reload chunks and rebuild mesh cache");
-                self.add_info("/fly - Toggle flight mode");
-                self.add_info("/weather <clear|rain|thunder|query> [duration] - Control weather");
-                self.add_info("/difficulty <peaceful|easy|normal|hard>");
-                self.add_info("/effect <give|clear> [@s] <jump_boost> [seconds|infinite] [amplifier]");
-
-                let mod_cmds = crate::engine::modding::get_all_mod_commands();
-                if !mod_cmds.is_empty() {
-                    self.add_info("--- Mod Commands ---");
-                    for (c_name, c_desc) in mod_cmds {
-                        if c_desc.is_empty() {
-                            self.add_info(format!("/{}", c_name));
-                        } else {
-                            self.add_info(format!("/{} - {}", c_name, c_desc));
+                if let Some(query) = parts.next() {
+                    match crate::features::server::format_command_help(query, true) {
+                        Ok(lines) => {
+                            for line in lines {
+                                self.add_info(line);
+                            }
                         }
+                        Err(err) => self.add_error(err),
+                    }
+                } else {
+                    for line in crate::features::server::format_help_summary(
+                        crate::features::server::PermissionLevel::Owner,
+                        true,
+                    ) {
+                        self.add_info(line);
                     }
                 }
             }

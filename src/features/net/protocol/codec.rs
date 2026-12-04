@@ -216,7 +216,7 @@ macro_rules! impl_packet_codec {
 
 impl_packet_codec! {
     ClientPacket, "Unknown client packet ID",
-    0x01 => Handshake { protocol_version, nickname },
+    0x01 => Handshake { protocol_version, nickname, platform },
     0x02 => PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension, last_teleport_id },
     0x03 => BlockChange { x, y, z, block, dimension },
     0x04 => ChatMessage { text },
@@ -245,6 +245,7 @@ impl_packet_codec! {
     0x1E => ConsumeHeldItem,
     0x1F => InventoryRearrange { base_rev, inv },
     0x20 => ClaimQuestReward { quest_idx },
+    0x21 => StatusRequest,
 }
 
 impl_packet_codec! {
@@ -283,6 +284,8 @@ impl_packet_codec! {
     0xA5 => InventorySync { rev, inv },
     0xA6 => PlayerVitalsSync { health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause, fire_timer },
     0xA7 => QuestProgressSync { data },
+    0xA8 => StatusResponse { motd, player_count, max_players, protocol_version },
+    0xA9 => ServerFeatures { enable_rether, enable_quests, enable_minimap },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

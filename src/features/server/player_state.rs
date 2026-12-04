@@ -142,11 +142,13 @@ pub(super) fn handle_player_death(
         is_dead: true,
         dimension: dim,
     }));
-    core.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
-        sender: "Server".to_string(),
-        text: cause.death_message(&nickname),
-        is_system: true,
-    }));
+    if core.config.enable_death_messages {
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
+            sender: "Server".to_string(),
+            text: cause.death_message(&nickname),
+            is_system: true,
+        }));
+    }
     core.send_vitals(player_id);
     true
 }
@@ -680,6 +682,7 @@ mod tests {
             auto_save_interval_secs: 60,
             skeleton_arrows_pickup: true,
             arrow_despawn_seconds: 30.0,
+            ..ServerCoreConfig::default()
         };
         ServerCore::new(
             cfg,

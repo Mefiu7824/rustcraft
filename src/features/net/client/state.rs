@@ -175,6 +175,11 @@ pub enum NetworkEvent {
     QuestProgressSync {
         data: Vec<u8>,
     },
+    ServerFeatures {
+        enable_rether: bool,
+        enable_quests: bool,
+        enable_minimap: bool,
+    },
 }
 
 pub struct NetworkClient {
@@ -223,6 +228,7 @@ impl NetworkClient {
         let handshake = ClientPacket::Handshake {
             protocol_version: PROTOCOL_VERSION,
             nickname: nickname.to_string(),
+            platform: crate::platform::traits::client_platform_id().to_string(),
         };
         client.send_packet(&handshake)?;
         Ok(client)

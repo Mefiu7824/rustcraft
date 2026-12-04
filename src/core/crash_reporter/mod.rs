@@ -61,6 +61,7 @@ pub(super) static START_TIME: Mutex<Option<Instant>> = Mutex::new(None);
 pub(super) static CONTEXT_MAP: Mutex<Option<Vec<(String, String)>>> = Mutex::new(None);
 pub(super) static RECENT_LOGS: Mutex<Option<VecDeque<String>>> = Mutex::new(None);
 pub(super) static CRASH_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+pub(super) static SERVER_PROPERTIES_SNAPSHOT: Mutex<Option<String>> = Mutex::new(None);
 
 const MAX_RECENT_LOGS: usize = 40;
 
@@ -119,6 +120,25 @@ pub fn init(mut config: CrashReporterConfig) -> CrashGuard {
 
 pub fn is_sentry_active() -> bool {
     SENTRY_ACTIVE.load(Ordering::Relaxed)
+}
+
+/// Registers a redacted copy of `server.properties` to be prepended to every server crash report.
+pub fn set_server_properties_snapshot(redacted_properties: impl Into<String>) {
+    if let Ok(mut snap) = SERVER_PROPERTIES_SNAPSHOT.lock() {
+        *snap = Some(redacted_properties.into());
+    }
+}
+
+pub fn format_server_properties_header(redacted_properties: &str) -> String {
+    format!(
+        "---- server.properties (redacted) ----\n{}\
+         --------------------------------------\n\n",
+        if redacted_properties.ends_with('\n') {
+            redacted_properties.to_string()
+        } else {
+            format!("{redacted_properties}\n")
+        }
+    )
 }
 
 pub fn set_context(key: &str, value: &str) {

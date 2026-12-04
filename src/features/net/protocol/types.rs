@@ -34,6 +34,7 @@ pub enum ClientPacket {
     Handshake {
         protocol_version: u32,
         nickname: String,
+        platform: String,
     },
     PlayerMove {
         x: f32,
@@ -175,6 +176,8 @@ pub enum ClientPacket {
     ClaimQuestReward {
         quest_idx: u8,
     },
+    /// Unauthenticated TCP server status ping (returns MOTD & player count).
+    StatusRequest,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -343,5 +346,18 @@ pub enum ServerPacket {
     },
     QuestProgressSync {
         data: Vec<u8>,
+    },
+    /// Response to `ClientPacket::StatusRequest` containing sanitized MOTD and live counts.
+    StatusResponse {
+        motd: String,
+        player_count: u32,
+        max_players: u32,
+        protocol_version: u32,
+    },
+    /// Authoritative feature toggles enforced by the server on connecting clients.
+    ServerFeatures {
+        enable_rether: bool,
+        enable_quests: bool,
+        enable_minimap: bool,
     },
 }

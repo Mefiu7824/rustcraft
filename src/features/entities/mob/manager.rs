@@ -247,6 +247,16 @@ impl MobManager {
         world: &W,
         players: &[MobPlayerContext],
     ) {
+        self.update_for_players_with_spawning(dt, world, players, true);
+    }
+
+    pub fn update_for_players_with_spawning<W: MobWorldView + ?Sized>(
+        &mut self,
+        dt: f32,
+        world: &W,
+        players: &[MobPlayerContext],
+        allow_natural_spawn: bool,
+    ) {
         let is_daytime = world.is_daytime();
         let fallback_player = MobPlayerContext {
             position: Vec3::zero(),
@@ -357,16 +367,18 @@ impl MobManager {
         self.resolve_breeding(&mut rng);
         self.cull_despawned_mobs();
 
-        self.spawn_timer -= dt;
-        if self.spawn_timer <= 0.0 {
-            self.spawn_timer = if world.sunlight_factor() < 0.50 {
-                2.0
-            } else {
-                4.0
-            };
-            let spawn_player = players[self.spawn_center_cursor % players.len()];
-            self.spawn_center_cursor = self.spawn_center_cursor.wrapping_add(1);
-            self.try_natural_spawn(world, spawn_player.position, &mut rng);
+        if allow_natural_spawn {
+            self.spawn_timer -= dt;
+            if self.spawn_timer <= 0.0 {
+                self.spawn_timer = if world.sunlight_factor() < 0.50 {
+                    2.0
+                } else {
+                    4.0
+                };
+                let spawn_player = players[self.spawn_center_cursor % players.len()];
+                self.spawn_center_cursor = self.spawn_center_cursor.wrapping_add(1);
+                self.try_natural_spawn(world, spawn_player.position, &mut rng);
+            }
         }
 
         self.rng_state = rng;

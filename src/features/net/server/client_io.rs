@@ -106,7 +106,23 @@ pub(super) fn read_client_packets(
                 break;
             }
             match ClientPacket::deserialize(&raw) {
-                Ok(ClientPacket::Handshake { protocol_version, nickname }) => {
+                Ok(ClientPacket::StatusRequest) => {
+                    let _ = client.send_packet(&ServerPacket::StatusResponse {
+                        motd: super::properties::sanitize_motd(&config.motd),
+                        player_count: authenticated_count as u32,
+                        max_players: config.max_players as u32,
+                        protocol_version: PROTOCOL_VERSION,
+                    });
+                    let _ = client.flush_outgoing();
+                    out.disconnected_clients
+                        .push((id, "Status ping".to_string()));
+                    break;
+                }
+                Ok(ClientPacket::Handshake {
+                    protocol_version,
+                    nickname,
+                    platform,
+                }) => {
                     if !handle_handshake(
                         id,
                         client,
@@ -117,6 +133,7 @@ pub(super) fn read_client_packets(
                         active_server_mods,
                         protocol_version,
                         nickname,
+                        platform,
                         &mut authenticated_count,
                         &mut authenticated_nicks,
                         &mut out,
@@ -243,6 +260,7 @@ fn handle_handshake(
     active_server_mods: &[ModSyncEntry],
     protocol_version: u32,
     nickname: String,
+    platform: String,
     authenticated_count: &mut usize,
     authenticated_nicks: &mut HashSet<String>,
     out: &mut TickClientInputs,
@@ -280,6 +298,39 @@ fn handle_handshake(
         );
     }
     let nickname = nickname.trim().to_string();
+    let ip_str = client.addr.ip().to_string();
+    if let Some(reason) = core.bans.is_ip_banned(&ip_str) {
+        let msg = if reason.is_empty() {
+            "Your IP address is banned from this server.".to_string()
+        } else {
+            format!("Your IP address is banned: {reason}")
+        };
+        return reject(client, out, msg, "IP banned");
+    }
+    if let Some(reason) = core.bans.is_banned(&nickname) {
+        let msg = if reason.is_empty() {
+            "You are banned from this server.".to_string()
+        } else {
+            format!("You are banned from this server: {reason}")
+        };
+        return reject(client, out, msg, "Player banned");
+    }
+    if !config
+        .platform_filter_mode
+        .is_allowed(&platform, &config.platform_filter_list)
+    {
+        let label = if platform.trim().is_empty() {
+            "unknown"
+        } else {
+            platform.trim()
+        };
+        return reject(
+            client,
+            out,
+            format!("Platform '{label}' is not allowed on this server."),
+            "Platform disallowed",
+        );
+    }
     if authenticated_nicks.contains(&nickname.to_lowercase()) {
         return reject(client, out, "That nickname is already in use".to_string(), "Nickname already in use");
     }
@@ -322,11 +373,17 @@ fn handle_handshake(
         false,
         active_server_mods,
     );
+    let plat_label = if platform.trim().is_empty() {
+        "unknown"
+    } else {
+        platform.trim()
+    };
     crate::server_info!(
-        "[SERVER] Player '{}' (ID {}) logged in from {} (perm={}, gm={})",
+        "[SERVER] Player '{}' (ID {}) logged in from {} (platform={}, perm={}, gm={})",
         nickname,
         id,
         client.addr,
+        plat_label,
         sp.permission_level.to_u8(),
         sp.gamemode
     );

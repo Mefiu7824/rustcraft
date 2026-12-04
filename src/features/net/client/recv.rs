@@ -431,6 +431,18 @@ impl NetworkClient {
                 Ok(ServerPacket::QuestProgressSync { data }) => {
                     events.push(NetworkEvent::QuestProgressSync { data });
                 }
+                Ok(ServerPacket::ServerFeatures {
+                    enable_rether,
+                    enable_quests,
+                    enable_minimap,
+                }) => {
+                    events.push(NetworkEvent::ServerFeatures {
+                        enable_rether,
+                        enable_quests,
+                        enable_minimap,
+                    });
+                }
+                Ok(ServerPacket::StatusResponse { .. }) => {}
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);

@@ -39,6 +39,36 @@ fn tab_completes_and_cycles_matching_player_names() {
 }
 
 #[test]
+fn tab_completes_commands_help_msg_and_locate_arguments() {
+    let mut chat = ChatState::new();
+    let names = vec!["Alex".to_string(), "Alice".to_string(), "Bob".to_string()];
+
+    chat.open("/loc");
+    chat.complete_player_name(&names);
+    assert_eq!(chat.input_text, "/locate");
+
+    chat.open("/locate b");
+    chat.complete_player_name(&names);
+    assert_eq!(chat.input_text, "/locate biome");
+
+    chat.open("/locate biome pl");
+    chat.complete_player_name(&names);
+    assert_eq!(chat.input_text, "/locate biome plains");
+
+    chat.open("/locate structure vil");
+    chat.complete_player_name(&names);
+    assert_eq!(chat.input_text, "/locate structure village");
+
+    chat.open("/help loc");
+    chat.complete_player_name(&names);
+    assert_eq!(chat.input_text, "/help locate");
+
+    chat.open("/msg Bo");
+    chat.complete_player_name(&names);
+    assert_eq!(chat.input_text, "/msg Bob");
+}
+
+#[test]
 fn mouse_selection_copies_text_across_chat_lines() {
     let mut chat = ChatState::new();
     chat.add_message("first", pack_color(1.0, 1.0, 1.0));

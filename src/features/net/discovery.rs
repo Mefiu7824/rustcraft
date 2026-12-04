@@ -1,8 +1,14 @@
 //! Odkrywalność serwerów w sieci lokalnej (LAN) przez rozgłaszanie UDP na porcie `26655`.
 
-use std::net::{SocketAddr, UdpSocket};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
-use crate::features::net::protocol::DEFAULT_SERVER_PORT;
+use crate::features::net::protocol::{
+    extract_packets, ClientPacket, ServerPacket, DEFAULT_SERVER_PORT,
+};
+use crate::features::net::server::sanitize_motd;
 use crate::platform::system::monotonic_seconds;
 
 pub const LAN_DISCOVERY_PORT: u16 = 26655;
@@ -80,7 +86,7 @@ impl LanDiscoveryHost {
         Self {
             socket,
             server_port,
-            motd: motd.to_string(),
+            motd: sanitize_motd(motd),
             max_players,
             last_broadcast: monotonic_seconds() - 5.0,
         }
@@ -132,12 +138,81 @@ pub struct LanDiscoveryClient {
     pub servers: Vec<DiscoveredServer>,
     pub is_refreshing: bool,
     pub last_refresh: f64,
+    status_rx: Option<Receiver<DiscoveredServer>>,
 }
 
 impl Default for LanDiscoveryClient {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Sends an unauthenticated TCP `ClientPacket::StatusRequest` to `addr` and returns
+/// the sanitized server MOTD, player counts, and measured RTT in milliseconds.
+pub fn query_tcp_status(addr: &str, timeout: Duration) -> Result<DiscoveredServer, String> {
+    let mut resolved = addr
+        .to_socket_addrs()
+        .map_err(|e| format!("Could not resolve '{addr}': {e}"))?;
+    let sock_addr = resolved
+        .next()
+        .ok_or_else(|| format!("No socket address for '{addr}'"))?;
+    let started = Instant::now();
+    let mut stream = TcpStream::connect_timeout(&sock_addr, timeout)
+        .map_err(|e| format!("Could not connect to '{addr}': {e}"))?;
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    let _ = stream.set_nodelay(true);
+    stream
+        .write_all(&ClientPacket::StatusRequest.serialize())
+        .map_err(|e| format!("Failed sending status request: {e}"))?;
+
+    let mut rx = Vec::with_capacity(256);
+    let mut buf = [0u8; 512];
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                rx.extend_from_slice(&buf[..n]);
+                if let Ok(packets) = extract_packets(&mut rx) {
+                    for raw in packets {
+                        if let Ok(ServerPacket::StatusResponse {
+                            motd,
+                            player_count,
+                            max_players,
+                            ..
+                        }) = ServerPacket::deserialize(&raw)
+                        {
+                            let ping_ms = started.elapsed().as_millis().min(9999) as u32;
+                            let (host_part, port_part) = addr
+                                .rsplit_once(':')
+                                .unwrap_or((addr, "26656"));
+                            let port = port_part.parse::<u16>().unwrap_or(sock_addr.port());
+                            return Ok(DiscoveredServer {
+                                ip: host_part.to_string(),
+                                port,
+                                motd: sanitize_motd(&motd),
+                                player_count,
+                                max_players,
+                                last_seen: monotonic_seconds(),
+                                ping_ms,
+                            });
+                        }
+                    }
+                }
+            }
+            Err(ref e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                break;
+            }
+            Err(e) => return Err(format!("Status read error: {e}")),
+        }
+    }
+    Err("Timed out waiting for status response".to_string())
 }
 
 impl LanDiscoveryClient {
@@ -156,6 +231,7 @@ impl LanDiscoveryClient {
             servers: Vec::new(),
             is_refreshing: false,
             last_refresh: monotonic_seconds() - 10.0,
+            status_rx: None,
         };
         client.refresh();
         client
@@ -170,6 +246,21 @@ impl LanDiscoveryClient {
             let _ = s.send_to(ping_bytes, ("255.255.255.255", LAN_DISCOVERY_PORT));
             let _ = s.send_to(ping_bytes, ("127.0.0.1", LAN_DISCOVERY_PORT));
         }
+
+        if crate::platform::capabilities().supports_threads && !DEFAULT_SERVERS.is_empty() {
+            let (tx, rx) = mpsc::channel();
+            self.status_rx = Some(rx);
+            let targets: Vec<String> = DEFAULT_SERVERS.iter().map(FeaturedServer::addr).collect();
+            let _ = std::thread::Builder::new()
+                .name("rustcraft-status-ping".to_string())
+                .spawn(move || {
+                    for addr in targets {
+                        if let Ok(status) = query_tcp_status(&addr, Duration::from_millis(1200)) {
+                            let _ = tx.send(status);
+                        }
+                    }
+                });
+        }
     }
 
     pub fn update(&mut self) -> &[DiscoveredServer] {
@@ -178,44 +269,67 @@ impl LanDiscoveryClient {
             self.is_refreshing = false;
         }
 
-        let Some(socket) = self.socket.as_ref() else {
-            return &self.servers;
-        };
+        if let Some(rx) = &self.status_rx {
+            while let Ok(server) = rx.try_recv() {
+                if let Some(existing) = self
+                    .servers
+                    .iter_mut()
+                    .find(|s| s.ip == server.ip && s.port == server.port)
+                {
+                    existing.motd = server.motd;
+                    existing.player_count = server.player_count;
+                    existing.max_players = server.max_players;
+                    existing.last_seen = now;
+                    existing.ping_ms = server.ping_ms;
+                } else {
+                    self.servers.push(server);
+                }
+            }
+        }
 
-        let mut buf = [0u8; 1024];
-        loop {
-            match socket.recv_from(&mut buf) {
-                Ok((n, src_addr)) => {
-                    let text = String::from_utf8_lossy(&buf[..n]);
-                    if let Some(mut server) = parse_announcement(&text, src_addr) {
-                        server.ping_ms = ((now - self.last_refresh) * 1000.0)
-                            .round()
-                            .clamp(0.0, 9999.0) as u32;
-                        if let Some(existing) = self
-                            .servers
-                            .iter_mut()
-                            .find(|s| s.ip == server.ip && s.port == server.port)
-                        {
-                            existing.motd = server.motd;
-                            existing.player_count = server.player_count;
-                            existing.max_players = server.max_players;
-                            existing.last_seen = monotonic_seconds();
-                            existing.ping_ms = ((now - self.last_refresh) * 1000.0)
+        if let Some(socket) = self.socket.as_ref() {
+            let mut buf = [0u8; 1024];
+            loop {
+                match socket.recv_from(&mut buf) {
+                    Ok((n, src_addr)) => {
+                        let text = String::from_utf8_lossy(&buf[..n]);
+                        if let Some(mut server) = parse_announcement(&text, src_addr) {
+                            server.ping_ms = ((now - self.last_refresh) * 1000.0)
                                 .round()
-                                .clamp(0.0, 9999.0)
-                                as u32;
-                        } else {
-                            self.servers.push(server);
+                                .clamp(0.0, 9999.0) as u32;
+                            if let Some(existing) = self
+                                .servers
+                                .iter_mut()
+                                .find(|s| s.ip == server.ip && s.port == server.port)
+                            {
+                                existing.motd = server.motd;
+                                existing.player_count = server.player_count;
+                                existing.max_players = server.max_players;
+                                existing.last_seen = monotonic_seconds();
+                                existing.ping_ms = ((now - self.last_refresh) * 1000.0)
+                                    .round()
+                                    .clamp(0.0, 9999.0)
+                                    as u32;
+                            } else {
+                                self.servers.push(server);
+                            }
                         }
                     }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(_) => break,
                 }
-                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                Err(_) => break,
             }
         }
 
         let prune_now = monotonic_seconds();
-        self.servers.retain(|s| prune_now - s.last_seen < 6.0);
+        self.servers.retain(|s| {
+            let ttl = if DEFAULT_SERVERS.iter().any(|def| def.addr() == s.addr()) {
+                30.0
+            } else {
+                6.0
+            };
+            prune_now - s.last_seen < ttl
+        });
         &self.servers
     }
 }
@@ -237,7 +351,7 @@ pub fn parse_announcement(text: &str, src_addr: SocketAddr) -> Option<Discovered
     let port: u16 = parts[0].parse().unwrap_or(DEFAULT_SERVER_PORT);
     let max_players: u32 = parts[parts.len() - 1].parse().unwrap_or(16);
     let player_count: u32 = parts[parts.len() - 2].parse().unwrap_or(0);
-    let motd = parts[1..parts.len() - 2].join(":");
+    let motd = sanitize_motd(&parts[1..parts.len() - 2].join(":"));
 
     let ip = match src_addr {
         SocketAddr::V4(v4) => {

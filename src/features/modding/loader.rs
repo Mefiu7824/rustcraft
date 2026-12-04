@@ -277,6 +277,12 @@ impl ModManager {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
+        let help = cmd_obj
+            .get("help")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
         let mut actions = Vec::new();
 
         if let Some(act_array) = cmd_obj.get("actions").and_then(|v| v.as_array()) {
@@ -332,6 +338,7 @@ impl ModManager {
                 ModCommandDef {
                     name: cmd_name,
                     description: desc,
+                    help,
                     actions,
                 },
             );

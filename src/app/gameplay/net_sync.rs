@@ -304,6 +304,15 @@ impl RustCraftApp {
                 NetworkEvent::QuestProgressSync { data } => {
                     Some(ServerPacket::QuestProgressSync { data })
                 }
+                NetworkEvent::ServerFeatures {
+                    enable_rether,
+                    enable_quests,
+                    enable_minimap,
+                } => Some(ServerPacket::ServerFeatures {
+                    enable_rether,
+                    enable_quests,
+                    enable_minimap,
+                }),
                 NetworkEvent::CommandEffect { effect, amplifier, duration } => {
                     Some(ServerPacket::PlayerCommandEffect { effect, amplifier, duration })
                 }

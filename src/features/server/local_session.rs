@@ -85,6 +85,7 @@ impl LocalServerSession {
             auto_save_interval_secs: 300,
             skeleton_arrows_pickup: true,
             arrow_despawn_seconds: 30.0,
+            ..ServerCoreConfig::default()
         };
         let mut core = ServerCore::new(
             cfg,

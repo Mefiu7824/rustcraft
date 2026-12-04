@@ -27,6 +27,7 @@ fn test_core() -> ServerCore {
         auto_save_interval_secs: 60,
         skeleton_arrows_pickup: true,
         arrow_despawn_seconds: 30.0,
+        ..ServerCoreConfig::default()
     };
     ServerCore::new(
         cfg,
@@ -519,6 +520,7 @@ fn dedicated_server_persists_and_reloads_chests_and_furnaces() {
         spawn_pos: (8.5, 50.0, 8.5), level_name: "cnt_test".to_string(),
         auto_save_interval_secs: 60, skeleton_arrows_pickup: true,
         arrow_despawn_seconds: 30.0,
+        ..ServerCoreConfig::default()
     };
     let pos = IVec3::new(9, 50, 8);
     let fpos = IVec3::new(10, 50, 8);

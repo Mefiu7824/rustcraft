@@ -80,6 +80,9 @@ impl ServerCore {
         player_id: u32,
         quest_idx: u8,
     ) -> Result<(), &'static str> {
+        if !self.config.enable_quests {
+            return Err("Quests are disabled on this server");
+        }
         let (inventory, quest_progress) = {
             let player = self.players.get(&player_id).ok_or("Unknown player")?;
             if player.is_dead {

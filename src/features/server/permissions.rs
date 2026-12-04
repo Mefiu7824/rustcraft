@@ -208,8 +208,9 @@ pub fn command_required_level(
         }
         "kick" => PermissionLevel::Moderator,
         "gamemode" | "gm" | "fly" | "give" | "tp" | "teleport" | "heal" | "kill" | "clear"
-        | "effect" | "spawnmob" | "seed" => PermissionLevel::GameMaster,
-        "op" | "deop" | "save-all" | "say" | "status" => PermissionLevel::Admin,
+        | "effect" | "spawnmob" | "seed" | "locate" => PermissionLevel::GameMaster,
+        "op" | "deop" | "ban" | "unban" | "pardon" | "banlist" | "save-all" | "say"
+        | "status" => PermissionLevel::Admin,
         "stop" | "exit" | "quit" => PermissionLevel::Owner,
         _ => PermissionLevel::Player,
     }
@@ -306,6 +307,22 @@ mod tests {
         assert_eq!(
             command_required_level("gamemode", &["creative"], false),
             PermissionLevel::GameMaster
+        );
+        assert_eq!(
+            command_required_level("locate", &["structure", "village"], false),
+            PermissionLevel::GameMaster
+        );
+        assert_eq!(
+            command_required_level("ban", &["Bob"], false),
+            PermissionLevel::Admin
+        );
+        assert_eq!(
+            command_required_level("unban", &["Bob"], false),
+            PermissionLevel::Admin
+        );
+        assert_eq!(
+            command_required_level("banlist", &[], false),
+            PermissionLevel::Admin
         );
         assert_eq!(
             command_required_level("op", &["Bob"], false),

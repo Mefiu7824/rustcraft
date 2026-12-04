@@ -493,7 +493,10 @@ impl RustCraftApp {
     }
 
     fn check_seamless_portal_crossing(&mut self) {
-        if self.world.portals.is_empty() {
+        if self.world.portals.is_empty()
+            || (!self.server_enable_rether
+                && self.world.active_dimension == crate::world::DimensionId::Overworld)
+        {
             return;
         }
         let p0 = self.prev_camera_pos;

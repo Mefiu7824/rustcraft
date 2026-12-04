@@ -184,7 +184,7 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
             time_of_day: core.time_of_day,
             weather: &core.sim.weather,
         };
-        mgr.update_for_players(dt, &view, &players_ctx);
+        mgr.update_for_players_with_spawning(dt, &view, &players_ctx, core.config.spawn_mobs);
 
         let block_changes: Vec<(IVec3, BlockId)> = mgr.pending_block_changes.drain(..).collect();
         let explosions: Vec<Vec3> = mgr.pending_explosions.drain(..).collect();

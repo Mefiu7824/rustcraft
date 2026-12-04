@@ -503,6 +503,21 @@ impl RustCraftApp {
             ServerPacket::PlayerCommandEffect { effect, amplifier, duration } => {
                 self.apply_command_effect(effect, amplifier, duration);
             }
+            ServerPacket::ServerFeatures {
+                enable_rether,
+                enable_quests,
+                enable_minimap,
+            } => {
+                self.server_enable_rether = enable_rether;
+                self.server_enable_quests = enable_quests;
+                self.server_enable_minimap = enable_minimap;
+                if (!enable_quests && matches!(self.state, GameState::Questbook))
+                    || (!enable_minimap && matches!(self.state, GameState::WorldMap))
+                {
+                    self.state = GameState::Playing;
+                    out.request_capture_mouse = true;
+                }
+            }
             _ => {}
         }
     }

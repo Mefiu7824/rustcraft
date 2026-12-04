@@ -71,23 +71,25 @@ impl RustCraftApp {
             }
 
             self.renderer.draw_hotbar(&self.player);
-            crate::ui::minimap::draw_world_waypoint_markers(
-                &mut self.renderer.color_buffer,
-                self.width,
-                self.height,
-                effective_camera,
-                &self.minimap.waypoints,
-            );
-            crate::ui::minimap::draw_minimap(
-                &mut self.renderer.color_buffer,
-                self.width,
-                self.height,
-                &self.world,
-                self.camera.position,
-                self.camera.yaw,
-                &self.mob_manager.mobs,
-                &self.minimap,
-            );
+            if self.server_enable_minimap {
+                crate::ui::minimap::draw_world_waypoint_markers(
+                    &mut self.renderer.color_buffer,
+                    self.width,
+                    self.height,
+                    effective_camera,
+                    &self.minimap.waypoints,
+                );
+                crate::ui::minimap::draw_minimap(
+                    &mut self.renderer.color_buffer,
+                    self.width,
+                    self.height,
+                    &self.world,
+                    self.camera.position,
+                    self.camera.yaw,
+                    &self.mob_manager.mobs,
+                    &self.minimap,
+                );
+            }
         }
         if !self.hud_hidden || self.chat.is_open {
             self.chat

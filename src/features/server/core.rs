@@ -13,8 +13,10 @@ use crate::features::net::protocol::{
 use crate::features::player::{DeathCause, Inventory, ItemStack, QuestProgress, RecipeBook};
 use crate::features::world::{DimensionId, PortalLink, WorldGeneratorType};
 
+use super::bans::BanStore;
 use super::chunk_stream::{handle_block_change, tick_chunk_streaming};
 use super::commands::execute_command;
+use super::commands_locate::{tick_locate_jobs, ActiveLocateJob};
 use super::entities::{
     handle_attack_mob, handle_drop_item, handle_pickup_item, handle_spawn_mob, ServerEntities,
 };
@@ -38,6 +40,7 @@ use super::world_store::ServerWorld;
 pub struct ServerCoreConfig {
     pub level_seed: u32,
     pub motd: String,
+    pub welcome_message: String,
     pub max_players: usize,
     pub pvp: bool,
     pub default_gamemode: u8,
@@ -51,6 +54,45 @@ pub struct ServerCoreConfig {
     pub auto_save_interval_secs: u64,
     pub skeleton_arrows_pickup: bool,
     pub arrow_despawn_seconds: f32,
+    pub spawn_mobs: bool,
+    pub enable_weather: bool,
+    pub do_daylight_cycle: bool,
+    pub enable_explosions: bool,
+    pub enable_rether: bool,
+    pub enable_quests: bool,
+    pub enable_minimap: bool,
+    pub enable_death_messages: bool,
+}
+
+impl Default for ServerCoreConfig {
+    fn default() -> Self {
+        Self {
+            level_seed: 133742,
+            motd: String::new(),
+            welcome_message: String::new(),
+            max_players: 20,
+            pvp: true,
+            default_gamemode: 0,
+            force_gamemode: false,
+            op_permission_level: PermissionLevel::Owner,
+            allow_spawn_command: false,
+            difficulty: "normal".to_string(),
+            view_distance: 8,
+            spawn_pos: (8.5, 65.0, 8.5),
+            level_name: "world".to_string(),
+            auto_save_interval_secs: 60,
+            skeleton_arrows_pickup: true,
+            arrow_despawn_seconds: 30.0,
+            spawn_mobs: true,
+            enable_weather: true,
+            do_daylight_cycle: true,
+            enable_explosions: true,
+            enable_rether: true,
+            enable_quests: true,
+            enable_minimap: true,
+            enable_death_messages: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -160,6 +202,7 @@ pub enum ServerOutgoing {
 pub struct ServerCore {
     pub config: ServerCoreConfig,
     pub ops: OpsStore,
+    pub bans: BanStore,
     pub world: ServerWorld,
     pub entities: ServerEntities,
     pub sim: ServerSimulation,
@@ -179,6 +222,8 @@ pub struct ServerCore {
     pub sim_time: f64,
     pub pending_pos_updates: Vec<PlayerPosUpdate>,
     pub(super) portals_dirty: bool,
+    pub(super) active_locate_jobs: HashMap<Option<u32>, ActiveLocateJob>,
+    pub(super) locate_cooldowns: HashMap<u32, f64>,
     auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
 }
@@ -220,6 +265,7 @@ impl ServerCore {
         Self {
             config,
             ops,
+            bans: BanStore::memory(),
             world,
             entities,
             sim,
@@ -239,6 +285,8 @@ impl ServerCore {
             sim_time: 0.0,
             pending_pos_updates: Vec::new(),
             portals_dirty: false,
+            active_locate_jobs: HashMap::new(),
+            locate_cooldowns: HashMap::new(),
             auto_save_accum: 0.0,
             outgoing: Vec::new(),
         }
@@ -299,6 +347,7 @@ impl ServerCore {
         tick_player_vitals(self, dt);
         tick_simulation(self, dt);
         tick_entities(self, dt);
+        tick_locate_jobs(self);
         let interval = self.config.auto_save_interval_secs.max(5) as f32;
         self.auto_save_accum += dt;
         if self.auto_save_accum >= interval {
@@ -508,6 +557,8 @@ impl ServerCore {
     }
 
     pub fn remove_player(&mut self, id: u32) -> Option<ServerPlayer> {
+        self.active_locate_jobs.remove(&Some(id));
+        self.locate_cooldowns.remove(&id);
         self.players.remove(&id)
     }
 

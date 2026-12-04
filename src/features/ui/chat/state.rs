@@ -447,19 +447,11 @@ impl ChatState {
             if *last_start == start && token == *last_name && !self.tab_candidates.is_empty() {
                 self.tab_candidate_index % self.tab_candidates.len()
             } else {
-                self.tab_candidates = player_names
-                    .iter()
-                    .filter(|name| name.to_ascii_lowercase().starts_with(&token.to_ascii_lowercase()))
-                    .cloned()
-                    .collect();
+                self.tab_candidates = self.collect_tab_candidates(start, &token, player_names);
                 0
             }
         } else {
-            self.tab_candidates = player_names
-                .iter()
-                .filter(|name| name.to_ascii_lowercase().starts_with(&token.to_ascii_lowercase()))
-                .cloned()
-                .collect();
+            self.tab_candidates = self.collect_tab_candidates(start, &token, player_names);
             0
         };
 
@@ -473,5 +465,68 @@ impl ChatState {
             self.tab_candidates.clear();
             self.tab_candidate_index = 0;
         }
+    }
+
+    fn collect_tab_candidates(
+        &self,
+        token_start: usize,
+        token: &str,
+        player_names: &[String],
+    ) -> Vec<String> {
+        let token_lower = token.to_ascii_lowercase();
+        let before = self.input_text[..token_start].trim_start();
+        let prev_tokens: Vec<&str> = before.split_whitespace().collect();
+
+        // Completing the command name itself (e.g. `/m` -> `/msg`).
+        if prev_tokens.is_empty() && token.starts_with('/') {
+            let prefix = token_lower.trim_start_matches('/');
+            return crate::features::server::all_command_names_for_completion()
+                .into_iter()
+                .filter(|name| name.starts_with(prefix))
+                .map(|name| format!("/{name}"))
+                .collect();
+        }
+
+        if let Some(first_cmd) = prev_tokens.first().and_then(|c| c.strip_prefix('/')) {
+            let cmd = first_cmd.to_ascii_lowercase();
+            let arg_idx = prev_tokens.len();
+            match cmd.as_str() {
+                "help" | "?" if arg_idx == 1 => {
+                    return crate::features::server::all_command_names_for_completion()
+                        .into_iter()
+                        .filter(|name| name.starts_with(&token_lower))
+                        .collect();
+                }
+                "locate" if arg_idx == 1 => {
+                    return ["biome", "structure"]
+                        .iter()
+                        .filter(|sub| sub.starts_with(&token_lower))
+                        .map(|sub| (*sub).to_string())
+                        .collect();
+                }
+                "locate" if arg_idx == 2 => {
+                    let sub = prev_tokens[1].to_ascii_lowercase();
+                    let pool: &[&str] = match sub.as_str() {
+                        "biome" => crate::features::world::ALL_BIOME_IDS,
+                        "structure" | "struct" => crate::features::world::ALL_STRUCTURE_IDS,
+                        _ => &[],
+                    };
+                    let mut matches: Vec<String> = pool
+                        .iter()
+                        .filter(|id| id.starts_with(&token_lower))
+                        .map(|id| (*id).to_string())
+                        .collect();
+                    matches.sort();
+                    return matches;
+                }
+                _ => {}
+            }
+        }
+
+        player_names
+            .iter()
+            .filter(|name| name.to_ascii_lowercase().starts_with(&token_lower))
+            .cloned()
+            .collect()
     }
 }

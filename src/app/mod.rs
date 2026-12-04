@@ -260,4 +260,7 @@ pub struct RustCraftApp {
     pub menu_fade_timer: f32,
     pub direct_gpu_3d: bool,
     pub(crate) pending_gxm_profiler: Option<FrameProfiler>,
+    pub server_enable_rether: bool,
+    pub server_enable_quests: bool,
+    pub server_enable_minimap: bool,
 }

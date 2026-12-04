@@ -54,23 +54,5 @@ pub fn parse_coord(token: &str, current: f32) -> Option<f32> {
 }
 
 pub fn format_help_lines(level: PermissionLevel, allow_spawn: bool) -> Vec<String> {
-    let mut lines = vec![
-        "Commands: /help, /list, /tell <player> <msg>, /tps, /time query, /weather query, /perms".to_string(),
-    ];
-    if allow_spawn {
-        lines.push("Player teleport: /spawn".to_string());
-    }
-    if level >= PermissionLevel::Moderator {
-        lines.push("Moderator (1+): /kick <player> [reason], /perms <player>".to_string());
-    }
-    if level >= PermissionLevel::GameMaster {
-        lines.push("GameMaster (2+): /gamemode <survival|creative> [player], /fly [player] [on|off], /give [player] <item> [count], /tp, /time set, /weather, /heal, /kill, /clear, /effect, /spawnmob <kind> [count], /seed".to_string());
-    }
-    if level >= PermissionLevel::Admin {
-        lines.push("Admin (3+): /op <player> [level], /deop <player>, /say <msg>, /status, /save-all".to_string());
-    }
-    if level >= PermissionLevel::Owner {
-        lines.push("Owner (4): /stop".to_string());
-    }
-    lines
+    super::command_help::format_help_summary(level, allow_spawn)
 }

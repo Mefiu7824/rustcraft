@@ -104,6 +104,7 @@ pub struct ServerConfig {
     pub server_port: u16,
     pub level_seed: u32,
     pub motd: String,
+    pub welcome_message: String,
     pub max_players: usize,
     pub pvp: bool,
     pub gamemode: String,
@@ -122,6 +123,17 @@ pub struct ServerConfig {
     pub max_log_size_mb: u64,
     pub relay_address: Option<String>,
     pub relay_code: Option<String>,
+    pub spawn_mobs: bool,
+    pub enable_weather: bool,
+    pub do_daylight_cycle: bool,
+    pub enable_explosions: bool,
+    pub enable_rether: bool,
+    pub enable_quests: bool,
+    pub enable_minimap: bool,
+    pub enable_death_messages: bool,
+    pub platform_filter_mode: super::properties::PlatformFilterMode,
+    pub platform_filter_list: Vec<String>,
+    pub hide_ping_logs: bool,
 }
 
 impl Default for ServerConfig {
@@ -130,6 +142,7 @@ impl Default for ServerConfig {
             server_port: DEFAULT_SERVER_PORT,
             level_seed: 133742,
             motd: "Welcome to RustCraft Dedicated Server!".to_string(),
+            welcome_message: String::new(),
             max_players: 20,
             pvp: true,
             gamemode: "survival".to_string(),
@@ -148,6 +161,17 @@ impl Default for ServerConfig {
             max_log_size_mb: 20,
             relay_address: None,
             relay_code: None,
+            spawn_mobs: true,
+            enable_weather: true,
+            do_daylight_cycle: true,
+            enable_explosions: true,
+            enable_rether: true,
+            enable_quests: true,
+            enable_minimap: true,
+            enable_death_messages: true,
+            platform_filter_mode: super::properties::PlatformFilterMode::None,
+            platform_filter_list: Vec::new(),
+            hide_ping_logs: false,
         }
     }
 }
@@ -170,167 +194,56 @@ pub fn parse_seed_value(raw: &str) -> Option<u32> {
 
 impl ServerConfig {
     pub fn load_or_create(path: &str) -> Self {
+        Self::load_or_create_with_raw(path).0
+    }
+
+    /// Loads `server.properties` (migrating missing keys in place with comments while preserving
+    /// user values), or creates a new documented default file. Also returns the raw file contents
+    /// so logs and crash reports can include a redacted snapshot.
+    pub fn load_or_create_with_raw(path: &str) -> (Self, String) {
         if std::path::Path::new(path).exists() {
             if let Ok(content) = std::fs::read_to_string(path) {
-                let mut cfg = ServerConfig::default();
-                for line in content.lines() {
-                    let trimmed = line.trim();
-                    if trimmed.is_empty() || trimmed.starts_with('#') {
-                        continue;
-                    }
-                    if let Some((k, v)) = trimmed.split_once('=') {
-                        let key = k.trim().to_lowercase();
-                        let val = v.trim();
-                        match key.as_str() {
-                            "server-port" => {
-                                if let Ok(p) = val.parse::<u16>() {
-                                    cfg.server_port = p;
-                                }
-                            }
-                            "level-seed" => {
-                                if let Some(s) = parse_seed_value(val) {
-                                    cfg.level_seed = s;
-                                }
-                            }
-                            "motd" => cfg.motd = val.to_string(),
-                            "max-players" => {
-                                if let Ok(m) = val.parse::<usize>() {
-                                    cfg.max_players = m;
-                                }
-                            }
-                            "pvp" => cfg.pvp = val.eq_ignore_ascii_case("true"),
-                            "gamemode" => cfg.gamemode = val.to_string(),
-                            "force-gamemode" => cfg.force_gamemode = val.eq_ignore_ascii_case("true"),
-                            "op-permission-level" => {
-                                if let Ok(lvl) = val.parse::<u8>() {
-                                    cfg.op_permission_level = lvl.clamp(1, 4);
-                                }
-                            }
-                            "op-password" => {
-                                cfg.op_password = (!val.is_empty() && val.len() <= 128)
-                                    .then(|| val.to_string());
-                            }
-                            "allow-spawn-command" => {
-                                cfg.allow_spawn_command = val.eq_ignore_ascii_case("true");
-                            }
-                            "difficulty" => cfg.difficulty = val.to_string(),
-                            "view-distance" => {
-                                if let Ok(vd) = val.parse::<u32>() {
-                                    cfg.view_distance = vd;
-                                }
-                            }
-                            "spawn-x" => {
-                                if let Ok(x) = val.parse::<f32>() {
-                                    cfg.spawn_pos.0 = x;
-                                }
-                            }
-                            "spawn-y" => {
-                                if let Ok(y) = val.parse::<f32>() {
-                                    cfg.spawn_pos.1 = y;
-                                }
-                            }
-                            "spawn-z" => {
-                                if let Ok(z) = val.parse::<f32>() {
-                                    cfg.spawn_pos.2 = z;
-                                }
-                            }
-                            "level-name" => {
-                                if !val.is_empty() {
-                                    cfg.level_name = val.to_string();
-                                }
-                            }
-                            "auto-save-interval-secs" => {
-                                if let Ok(s) = val.parse::<u64>() {
-                                    cfg.auto_save_interval_secs = s.max(5);
-                                }
-                            }
-                            "skeleton-arrows-pickup" => {
-                                cfg.skeleton_arrows_pickup = val.eq_ignore_ascii_case("true");
-                            }
-                            "arrow-despawn-seconds" => {
-                                if let Ok(s) = val.parse::<f32>() {
-                                    if s.is_finite() && s >= 1.0 {
-                                        cfg.arrow_despawn_seconds = s;
-                                    }
-                                }
-                            }
-                            "logs-dir" => cfg.logs_dir = val.to_string(),
-                            "max-log-size-mb" => {
-                                if let Ok(mb) = val.parse::<u64>() {
-                                    cfg.max_log_size_mb = mb;
-                                }
-                            }
-                            "relay-address" => {
-                                cfg.relay_address = (!val.is_empty()).then(|| val.to_string());
-                            }
-                            "relay-code" => {
-                                cfg.relay_code = (!val.is_empty()).then(|| val.to_string());
-                            }
-                            _ => {}
-                        }
-                    }
+                let (cfg, migrated, warnings) =
+                    super::properties::parse_and_migrate_properties(&content);
+                for warning in warnings {
+                    crate::server_warn!("[CONFIG] {}: {}", path, warning);
                 }
+                let final_raw = if let Some(updated) = migrated {
+                    if let Err(err) = std::fs::write(path, &updated) {
+                        crate::server_warn!(
+                            "[CONFIG] Could not append new defaults to '{}': {}",
+                            path,
+                            err
+                        );
+                        content
+                    } else {
+                        crate::server_info!(
+                            "[SERVER] Migrated '{}' with new default properties",
+                            path
+                        );
+                        updated
+                    }
+                } else {
+                    content
+                };
                 crate::server_info!("[SERVER] Loaded configuration from '{}'", path);
-                return cfg;
+                return (cfg, final_raw);
             }
         }
 
         let default_cfg = ServerConfig::default();
-        let props = format!(
-            "# Minecraft server properties\n\
-             # Auto-generated by RustCraft Dedicated Server\n\
-             server-port={}\n\
-             level-seed={}\n\
-             motd={}\n\
-             max-players={}\n\
-             pvp={}\n\
-             gamemode={}\n\
-             force-gamemode={}\n\
-             op-permission-level={}\n\
-             op-password=\n\
-             allow-spawn-command={}\n\
-             difficulty={}\n\
-             view-distance={}\n\
-             spawn-x={:.1}\n\
-             spawn-y={:.1}\n\
-             spawn-z={:.1}\n\
-             level-name={}\n\
-             auto-save-interval-secs={}\n\
-             skeleton-arrows-pickup={}\n\
-             arrow-despawn-seconds={:.1}\n\
-             logs-dir={}\n\
-             max-log-size-mb={}\n",
-            default_cfg.server_port,
-            default_cfg.level_seed,
-            default_cfg.motd,
-            default_cfg.max_players,
-            default_cfg.pvp,
-            default_cfg.gamemode,
-            default_cfg.force_gamemode,
-            default_cfg.op_permission_level,
-            default_cfg.allow_spawn_command,
-            default_cfg.difficulty,
-            default_cfg.view_distance,
-            default_cfg.spawn_pos.0,
-            default_cfg.spawn_pos.1,
-            default_cfg.spawn_pos.2,
-            default_cfg.level_name,
-            default_cfg.auto_save_interval_secs,
-            default_cfg.skeleton_arrows_pickup,
-            default_cfg.arrow_despawn_seconds,
-            default_cfg.logs_dir,
-            default_cfg.max_log_size_mb,
-        );
-        let _ = std::fs::write(path, props);
+        let props = super::properties::render_default_properties();
+        let _ = std::fs::write(path, &props);
         crate::server_info!("[SERVER] Created default configuration file at '{}'", path);
-        default_cfg
+        (default_cfg, props)
     }
 
     pub fn to_core_config(&self) -> crate::features::server::ServerCoreConfig {
         use crate::features::server::{parse_gamemode, PermissionLevel, ServerCoreConfig};
         ServerCoreConfig {
             level_seed: self.level_seed,
-            motd: self.motd.clone(),
+            motd: super::properties::sanitize_motd(&self.motd),
+            welcome_message: self.welcome_message.clone(),
             max_players: self.max_players,
             pvp: self.pvp,
             default_gamemode: parse_gamemode(&self.gamemode).unwrap_or(0),
@@ -344,6 +257,14 @@ impl ServerConfig {
             auto_save_interval_secs: self.auto_save_interval_secs,
             skeleton_arrows_pickup: self.skeleton_arrows_pickup,
             arrow_despawn_seconds: self.arrow_despawn_seconds,
+            spawn_mobs: self.spawn_mobs,
+            enable_weather: self.enable_weather,
+            do_daylight_cycle: self.do_daylight_cycle,
+            enable_explosions: self.enable_explosions,
+            enable_rether: self.enable_rether,
+            enable_quests: self.enable_quests,
+            enable_minimap: self.enable_minimap,
+            enable_death_messages: self.enable_death_messages,
         }
     }
 }

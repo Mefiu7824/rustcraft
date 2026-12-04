@@ -187,11 +187,13 @@ Platform facts that matter for most tasks:
 
 ## 6. P3 — Server configuration, logging, commands
 
-- [ ] **P3-01 — Server properties framework** (do before P3-02, P3-03, P4-03)
+- [~] **P3-01 — Server properties framework** (do before P3-02, P3-03, P4-03)
+  - *Status:* Added typed/commented schema & in-place migration (`src/features/net/server/properties.rs`), integrated `ServerConfig::load_or_create_with_raw` (`config.rs`) with validation warnings + defaults, updated root `/server.properties`, and added migration/validation unit tests; needs `cargo test --lib`.
   - `server.properties` exists in the repo root and is read by `src/bin/rustcraft-server.rs`. Make loading typed with defaults, comments, validation (clear warning + default on bad values), and **auto-append missing keys with comments to an existing file** without changing user values. Defaults preserve current behavior. Update the packaged copy used by `scripts/build_server.sh`.
   - Acceptance criteria: an old `server.properties` is upgraded in place; unit tests for parsing/migration.
 
-- [ ] **P3-02 — New `server.properties` options** `Depends on: P3-01`
+- [~] **P3-02 — New `server.properties` options** `Depends on: P3-01`
+  - *Status:* Implemented & enforced all options (`spawn-mobs`, `enable-weather`, `do-daylight-cycle`, `enable-explosions` [disables both block & entity damage], `enable-rether`, `enable-quests`, `enable-minimap`, `enable-death-messages`, `platform-filter-mode`/`platform-filter-list`, `auto-save-interval-secs`, `hide-ping-logs`, multi-line `welcome-message`) across `ServerConfig`, `ServerCore`, `protocol` (`Handshake.platform`, `ServerFeatures`), and client UI/hotkeys (`app/gameplay/{hud_debug,chat_shortcuts,net_sync,net_sync_events,movement}.rs`, `progress.rs`) + unit tests (`p3_tests.rs`); needs `cargo test --lib`.
   - Add and enforce (keys suggested; follow existing naming):
     - toggle mob spawning
     - toggle weather (`src/features/world/weather.rs`)
@@ -207,27 +209,33 @@ Platform facts that matter for most tasks:
     - welcome message sent **only to the joining player** (supports multiple lines)
   - Acceptance criteria: each option verifiably changes behavior and is documented by a comment in the generated file; clients receive the relevant flags.
 
-- [ ] **P3-03 — MOTD for servers** `Depends on: P3-01`
+- [~] **P3-03 — MOTD for servers** `Depends on: P3-01`
+  - *Status:* Added sanitized 96-char MOTD (`sanitize_motd`), unauthenticated TCP `StatusRequest`/`StatusResponse` (`protocol/`, `net/server/client_io.rs`), UDP LAN + background TCP status polling (`net/discovery.rs`), live MOTD/player-count display in `multiplayer_menu.rs`, and TCP status test (`tests_c.rs`); needs `cargo test --lib`.
   - Add `motd` to `server.properties`, include it in the status/discovery response (TCP ping and UDP LAN discovery in `src/features/net/`) and show it in the multiplayer server list UI. Limit its length; handle formatting safely.
   - Acceptance criteria: changing the property changes what the client shows in the server list.
 
-- [ ] **P3-04 — Server log and crash report start with a copy of `server.properties`**
+- [~] **P3-04 — Server log and crash report start with a copy of `server.properties`**
+  - *Status:* Added secret redaction (`redact_properties_text`), header injection on start & rotation in `server_log.rs` (`init_server_logger_with_header`), and server crash-report header injection (`core/crash_reporter/{mod,report}.rs`, wired in `net/server/runner.rs`) + redaction unit tests; needs `cargo test --lib`.
   - The first lines of the server log file (`-log`) and of every server crash report (`crash-reports/crash-*.txt`, `src/core/crash_reporter/`) contain the current `server.properties`. Redact secrets (tokens, passwords, DSNs).
   - Acceptance criteria: both start with the properties block; no secrets appear.
 
-- [ ] **P3-05 — Server creates its player-list files by default**
+- [~] **P3-05 — Server creates its player-list files by default**
+  - *Status:* Added `ensure_default_player_list_files` (creates `ops.txt`, `banned.txt`, `banned-ips.txt`, `whitelist.txt` with `#` headers without overwriting) and `BanStore` (`src/features/server/bans.rs`), wired login ban rejection (`client_io.rs`) and `/ban`, `/unban`, `/banlist` (`commands_admin.rs`) + unit tests; needs `cargo test --lib`.
   - On first start the server creates in its working directory the files it needs for player lists, at minimum **`banned.txt`**, plus analogous files for any other player lists it reads or writes (operators, allowlist, banned IPs — check what the server and the command code actually use). Never overwrite existing files; create them empty (or with a comment header only if the parser accepts comments).
   - Acceptance criteria: fresh server directory contains the files after first start; ban/unban still works.
 
-- [ ] **P3-06 — Command `/msg`**
+- [~] **P3-06 — Command `/msg`**
+  - *Status:* Polished `/msg` (aliases `/tell`, `/w`) in `src/features/server/commands.rs` with private delivery to sender & target only, localized offline/self/usage errors (`locales/{en,pl}.json`), `[WHISPER]` server console audit log, chat Tab-completion (`ui/chat/state.rs`), and unit tests (`p3_tests.rs`, `chat/tests.rs`); needs `cargo test --lib`.
   - `/msg <player> <message>` → private message visible only to sender and recipient (optional aliases `/tell`, `/w` if they fit the command system). Clear errors for unknown/offline player. Tab-completion if the chat has it. Commands live in the chat/command code under `src/features/ui/` and server-side handling in `src/features/net/`; mod-defined commands live in `src/features/modding/`.
   - Acceptance criteria: others never see the message; documented what the server console logs.
 
-- [ ] **P3-07 — Dedicated help for every command**
+- [~] **P3-07 — Dedicated help for every command**
+  - *Status:* Created unified `BUILTIN_COMMANDS` registry (`src/features/server/command_help.rs`) with `en`+`pl` description/usage/example keys (`locales/{en,pl}.json`), optional `ModCommandDef.help` (`modding/{types,loader}.rs`) with localized fallback, wired into `server/commands.rs` & `ui/chat/commands.rs`, plus unit test enforcing non-empty EN/PL help for all built-in commands; needs `cargo test --lib`.
   - `/help <command>` shows description, usage and examples for **every** command (e.g. `/help locate`, `/help weather`, `/help effect`), including commands added by mods (mods may provide an optional help string; otherwise show a generic line). Keep help text in one registry so new commands cannot be added without it; add a unit test enforcing non-empty help for all built-in commands. Strings go through locales (en + pl).
   - Acceptance criteria: every built-in command has help; test passes.
 
-- [ ] **P3-08 — Command `/locate`** `LARGE` `Depends on: P3-07 (soft)`
+- [~] **P3-08 — Command `/locate`** `LARGE` `Depends on: P3-07 (soft)`
+  - *Status:* Added deterministic zero-chunk-load structure & time-sliced biome locator (`src/features/world/gen/locate.rs`, all 37 Overworld biomes + `rether_wastes` and 11 Overworld/Rether structures), wired `/locate <biome|structure> <name>` with 3s cooldown, dimension checks, and per-tick stepping (`server/{commands_locate,core,permissions}.rs`), chat Tab-completion (`ui/chat/state.rs`), `en`+`pl` locales, and fixed-seed tests; needs `cargo test --lib`.
   - `/locate biome <name>` and `/locate structure <name>` print coordinates and distance of the nearest match. Biomes: 37 Overworld biomes in `src/features/world/biome.rs` (+ Rether). Structures: desert wells, stone ruins, forest log cabins, coral ruins, villages (+ any Rether structures if present).
   - **M1 — Structures:** use the deterministic structure placement logic (no loading of large regions); bounded radius.
   - **M2 — Biomes:** sample the biome generator on an expanding grid with a hard limit; must **not freeze the tick** (time-slice over ticks or run in a background task); per-player cooldown.
@@ -258,7 +266,7 @@ Platform facts that matter for most tasks:
 
 ## 8. Agent notes (shared knowledge — keep ≤ ~15 lines)
 
-- **Environment:** Sandbox lacked `rustc`/`cargo` and `.git`, so implemented `P0`/`P1`/`P2` items are marked `[~]` until verified locally with `cargo check --all-targets`, `cargo test --lib`, `cargo check --target wasm32-unknown-unknown --lib`, and `cargo check --target aarch64-linux-android --lib`.
+- **Environment:** Sandbox lacked `rustc`/`cargo` and `.git`, so implemented `P0`..`P3` items are marked `[~]` until verified locally with `cargo check --all-targets`, `cargo test --lib`, `cargo check --target wasm32-unknown-unknown --lib`, and `cargo check --target aarch64-linux-android --lib`.
 - **Android (P0-01):** Dedicated native game thread + `src/platform/android/event_queue.rs`; WGPU (Vulkan→GLES) default on `ANativeWindow` with software fallback and mobile thread/upload caps; needs real-device soak test.
 - **World Save (P0-02):** `RUSTCRAFT11` in `src/features/world/codec.rs` + `codec_entities.rs` (`PLX1`/`ENT1`), atomic writes in `src/platform/storage.rs`, server entity persistence in `src/features/server/persistence.rs`.
 - **Containers (P0-03):** `src/features/server/sim_interact.rs` + `simulation.rs` (`explode`) drop chest/furnace contents and close open viewer GUIs (`inventory_containers.rs` / `app/containers/chest_furnace.rs`).
@@ -268,4 +276,5 @@ Platform facts that matter for most tasks:
 - **Crops & Saplings (P1-05):** `Chunk::crop_stage_at`/`set_crop_stage` (`0..=7`) share `Chunk::fluid_meta` (`src/features/world/chunk.rs`, `meshing/shapes/foliage.rs::emit_crop`), growth/BoneMeal in `server/{sim_blocks,sim_interact}.rs`, harvest/leaf drops in `server/{block_drops,sim_leaves,inventory_use}.rs`.
 - **Portal Mobs (P1-07):** `server/entities_tick.rs` adds creative observer anchors at linked portals; `RustCraftApp::portal_mob_manager` syncs/swaps opposite-dim mobs; rendered inside portal passes in software (`portal.rs`), WGPU (`wgpu/{upload,render}.rs`), and WebGL2 (`webgl/passes.rs`). GXM parity missing for portal mobs.
 - **Rain Audio (P1-08):** `src/app/gameplay/vitals.rs` checks sky exposure; `AudioEngine` smooths `rain_gain` (`SetAmbientRainGain`).
-- **P2 Polish (P2-01..P2-05):** Settings UI (`settings_ui.rs`) reserves arrow/text zones with 2-line wrap/scale fallback; `master_volume` default `0.5 -> 0.4`; `fire_timer` replicated in `PlayerVitalsSync` with water extinguish & dual-sheet fire overlay; render-distance `16`/`32` clamps lifted to `max_render_distance()` (up to 128) with dynamic `LocalServerSession` cap & bounded chunk streaming; WASM quit confirms, saves to IndexedDB, closes tab or shows fallback. Next up: `P3-01`.
+- **P2 Polish (P2-01..P2-05):** Settings UI (`settings_ui.rs`) reserves arrow/text zones with 2-line wrap/scale fallback; `master_volume` default `0.5 -> 0.4`; `fire_timer` replicated in `PlayerVitalsSync` with water extinguish & dual-sheet fire overlay; render-distance `16`/`32` clamps lifted to `max_render_distance()` (up to 128) with dynamic `LocalServerSession` cap & bounded chunk streaming; WASM quit confirms, saves to IndexedDB, closes tab or shows fallback.
+- **P3 Server & Commands (P3-01..P3-08):** Typed/migrating `server.properties` (`net/server/properties.rs`), client `Handshake.platform` + `ServerFeatures` (`0xA9`), unauthenticated TCP `StatusRequest`/`StatusResponse` (`0x21`/`0xA8`) + MOTD UI, redacted `server.properties` headers in `server_log.rs` & `crash_reporter`, default player-list files & `BanStore` (`server/bans.rs`), unified localized `/help` registry (`server/command_help.rs`, `locales/{en,pl}.json`), polished `/msg` (`[WHISPER]` audit log), and deterministic/time-sliced `/locate` (`world/gen/locate.rs`, `server/commands_locate.rs`, Tab-completion in `ui/chat/state.rs`). Next up: `P4-01`.

@@ -259,3 +259,57 @@ pub const fn capabilities() -> PlatformCapabilities {
     }
 }
 
+/// Canonical client platform identifier sent during multiplayer handshake
+/// (`windows`, `linux`, `macos`, `freebsd`, `android`, `web`, `vita`, `xbox360`).
+pub const fn client_platform_id() -> &'static str {
+    #[cfg(target_os = "vita")]
+    {
+        return "vita";
+    }
+    #[cfg(target_os = "android")]
+    {
+        return "android";
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        return "web";
+    }
+    #[cfg(any(
+        target_os = "xbox360",
+        target_os = "xenon",
+        target_arch = "powerpc",
+        feature = "xbox360"
+    ))]
+    {
+        return "xbox360";
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return "windows";
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return "macos";
+    }
+    #[cfg(target_os = "freebsd")]
+    {
+        return "freebsd";
+    }
+    #[cfg(all(
+        target_os = "linux",
+        not(any(
+            target_os = "android",
+            target_os = "xbox360",
+            target_os = "xenon",
+            target_arch = "powerpc",
+            feature = "xbox360"
+        ))
+    ))]
+    {
+        return "linux";
+    }
+    #[allow(unreachable_code)]
+    "unknown"
+}
+
+

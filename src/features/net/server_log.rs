@@ -18,6 +18,7 @@ struct LoggerState {
     writer: BufWriter<File>,
     current_bytes: u64,
     max_bytes: u64,
+    header: Option<String>,
 }
 
 static SERVER_LOGGER: Mutex<Option<LoggerState>> = Mutex::new(None);
@@ -35,6 +36,16 @@ pub fn init_server_logger(logs_dir: impl AsRef<Path>) -> io::Result<()> {
 pub fn init_server_logger_with_max_size(
     logs_dir: impl AsRef<Path>,
     max_bytes: u64,
+) -> io::Result<()> {
+    init_server_logger_with_header(logs_dir, max_bytes, None)
+}
+
+/// Initializes `logs/latest.log` with an optional verbatim header (such as a redacted copy of
+/// `server.properties`) written as the first lines of the log and re-written after rotation.
+pub fn init_server_logger_with_header(
+    logs_dir: impl AsRef<Path>,
+    max_bytes: u64,
+    header: Option<String>,
 ) -> io::Result<()> {
     let logs_dir = logs_dir.as_ref().to_path_buf();
     fs::create_dir_all(&logs_dir)?;
@@ -61,12 +72,26 @@ pub fn init_server_logger_with_max_size(
         .open(&latest_path)?;
 
     let current_date = format_system_date(SystemTime::now());
+    let mut writer = BufWriter::new(file);
+    let mut current_bytes = 0u64;
+    if let Some(ref hdr) = header {
+        if !hdr.is_empty() {
+            writer.write_all(hdr.as_bytes())?;
+            if !hdr.ends_with('\n') {
+                writer.write_all(b"\n")?;
+                current_bytes += 1;
+            }
+            writer.flush()?;
+            current_bytes += hdr.len() as u64;
+        }
+    }
     let state = LoggerState {
         logs_dir,
         current_date,
-        writer: BufWriter::new(file),
-        current_bytes: 0,
+        writer,
+        current_bytes,
         max_bytes,
+        header,
     };
 
     let mut lock = SERVER_LOGGER.lock().unwrap();
@@ -144,6 +169,16 @@ pub fn server_log(level: &str, thread_name: &str, message: &str) {
                         state.writer = BufWriter::new(new_file);
                         state.current_bytes = 0;
                         state.current_date = today_str;
+                        if let Some(ref hdr) = state.header {
+                            if !hdr.is_empty() {
+                                let _ = state.writer.write_all(hdr.as_bytes());
+                                state.current_bytes += hdr.len() as u64;
+                                if !hdr.ends_with('\n') {
+                                    let _ = state.writer.write_all(b"\n");
+                                    state.current_bytes += 1;
+                                }
+                            }
+                        }
                         let notice = format!(
                             "[{}] [Server thread/INFO]: [SERVER] Rotated active log to '{}'\n",
                             time_str,
@@ -198,6 +233,16 @@ pub fn log_from_core(level: &str, target: &str, message: &str) {
                         state.writer = BufWriter::new(new_file);
                         state.current_bytes = 0;
                         state.current_date = today_str;
+                        if let Some(ref hdr) = state.header {
+                            if !hdr.is_empty() {
+                                let _ = state.writer.write_all(hdr.as_bytes());
+                                state.current_bytes += hdr.len() as u64;
+                                if !hdr.ends_with('\n') {
+                                    let _ = state.writer.write_all(b"\n");
+                                    state.current_bytes += 1;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -381,6 +426,38 @@ mod tests {
 
         shutdown_server_logger();
         assert!(!is_initialized());
+        let _ = fs::remove_dir_all(&test_dir);
+    }
+
+    #[test]
+    fn test_server_logger_writes_redacted_header_at_top() {
+        let test_dir = std::env::temp_dir().join(format!(
+            "rustcraft_test_logger_header_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&test_dir);
+        fs::create_dir_all(&test_dir).unwrap();
+        let latest = test_dir.join("latest.log");
+
+        let redacted = crate::features::net::server::redact_properties_text(
+            "motd=Hello\nop-password=super_secret_pw\nrelay-code=RC-SECRET\n",
+        );
+        let header = format!(
+            "=== server.properties (redacted) ===\n{}\n====================================\n",
+            redacted.trim_end()
+        );
+        init_server_logger_with_header(&test_dir, 64 * 1024, Some(header)).unwrap();
+        server_log("INFO", "Server thread", "Boot complete");
+
+        let content = fs::read_to_string(&latest).unwrap();
+        assert!(content.starts_with("=== server.properties (redacted) ==="));
+        assert!(content.contains("motd=Hello"));
+        assert!(content.contains("op-password=<REDACTED>"));
+        assert!(content.contains("relay-code=<REDACTED>"));
+        assert!(!content.contains("super_secret_pw"));
+        assert!(!content.contains("RC-SECRET"));
+
+        shutdown_server_logger();
         let _ = fs::remove_dir_all(&test_dir);
     }
 }

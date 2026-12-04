@@ -85,6 +85,7 @@ pub enum ModAction {
 pub struct ModCommandDef {
     pub name: String,
     pub description: String,
+    pub help: Option<String>,
     pub actions: Vec<ModAction>,
 }
 

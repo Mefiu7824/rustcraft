@@ -68,6 +68,9 @@ pub(super) fn handle_portal_ignite_request(
     y: i32,
     z: i32,
 ) -> Result<u32, &'static str> {
+    if !core.config.enable_rether {
+        return Err("Rether dimension is disabled on this server");
+    }
     if !(0..CHUNK_SIZE_Y).contains(&y) {
         return Err("Invalid portal ignite Y");
     }

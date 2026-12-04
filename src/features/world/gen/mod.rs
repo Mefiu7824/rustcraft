@@ -1,12 +1,18 @@
 //! Procedural chunk population pipeline (`Chunk::generate`, `generate_superflat`, `generate_with_type`).
 //! Orchestrates base height/biome generation, structure selection, and vegetation stamping.
 
+pub mod locate;
 mod rether;
 mod structures;
 mod terrain;
 mod trees;
 mod village;
 
+pub use locate::{
+    locate_nearest_structure, structure_at_chunk, BiomeQuery, BiomeSearchJob, BiomeSearchStep,
+    LocatedPoint, StructureKind, ALL_BIOME_IDS, ALL_STRUCTURE_IDS, DEFAULT_BIOME_RADIUS_BLOCKS,
+    DEFAULT_STRUCTURE_RADIUS_CHUNKS,
+};
 pub use terrain::{get_biome_at, get_height_at, hash_coords};
 
 use crate::core::noise::{fractal_noise2, fractal_noise3};

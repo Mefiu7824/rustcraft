@@ -85,6 +85,16 @@ pub(super) fn validate_player_move(
     let old_pos = Vec3::new(player.x, player.y, player.z);
     let mut source_end = target_pos;
     let portal_transition = if target_dim != current_dim {
+        if target_dim == DimensionId::Rether && !core.config.enable_rether {
+            correct_movement(
+                core,
+                &player,
+                target_pos,
+                "Rether dimension is disabled on this server",
+                None,
+            );
+            return;
+        }
         let Some(translation) =
             find_portal_translation(core, current_dim, target_dim, old_pos, target_pos)
         else {

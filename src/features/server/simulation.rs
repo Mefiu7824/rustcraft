@@ -121,7 +121,9 @@ impl ServerSimulation {
 }
 
 pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
-    core.time_of_day = (core.time_of_day + dt).rem_euclid(480.0);
+    if core.config.do_daylight_cycle {
+        core.time_of_day = (core.time_of_day + dt).rem_euclid(480.0);
+    }
     core.sim.time_sync_timer += dt;
     if core.sim.time_sync_timer >= 1.0 && !core.players.is_empty() {
         core.sim.time_sync_timer = 0.0;
@@ -144,6 +146,23 @@ pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
 }
 
 fn tick_weather(core: &mut ServerCore, dt: f32) {
+    if !core.config.enable_weather {
+        if core.sim.weather.current_type != WeatherType::Clear
+            || core.sim.weather.rain_strength > 0.0
+            || core.sim.weather.thunder_strength > 0.0
+        {
+            core.sim.weather.set_weather(WeatherType::Clear, Some(3600.0));
+            core.sim.weather.rain_strength = 0.0;
+            core.sim.weather.thunder_strength = 0.0;
+            core.weather_type = 0;
+            core.weather_timer = core.sim.weather.timer;
+            if !core.players.is_empty() {
+                core.replication.mark_world(super::replication::WorldDirty::WEATHER);
+            }
+        }
+        return;
+    }
+
     let ow_center = core
         .players
         .values()
@@ -243,6 +262,9 @@ pub(super) fn prime_tnt(core: &mut ServerCore, dim: DimensionId, pos: IVec3) {
 }
 
 pub(super) fn explode(core: &mut ServerCore, dim: DimensionId, center: IVec3, radius: f32) {
+    if !core.config.enable_explosions {
+        return;
+    }
     let r_int = radius.ceil() as i32;
     let r_sq = radius * radius;
     let mut tnts_to_prime = Vec::new();

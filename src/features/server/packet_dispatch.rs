@@ -123,6 +123,11 @@ impl ServerCore {
             ServerPacket::ArrowSync { arrows: self.arrow_sync_entries() },
             ServerPacket::TntSync { tnts: self.tnt_sync_entries() },
             ServerPacket::PlayerData { data: saved_data },
+            ServerPacket::ServerFeatures {
+                enable_rether: self.config.enable_rether,
+                enable_quests: self.config.enable_quests,
+                enable_minimap: self.config.enable_minimap,
+            },
         ] {
             self.emit(ServerOutgoing::ToPlayer(id, pkt));
         }
@@ -130,7 +135,13 @@ impl ServerCore {
             id,
             PlayerDirty::PERMISSIONS | PlayerDirty::VITALS | PlayerDirty::INVENTORY,
         );
-        if !self.config.motd.is_empty() {
+        let welcome_lines =
+            crate::features::net::server::parse_welcome_lines(&self.config.welcome_message);
+        if !welcome_lines.is_empty() {
+            for line in welcome_lines {
+                self.send_system(Some(id), line);
+            }
+        } else if !self.config.motd.is_empty() {
             let motd = self.config.motd.clone();
             self.send_system(Some(id), motd);
         }
@@ -294,6 +305,7 @@ impl ServerCore {
                 self.log_action_result(player_id, "ClaimQuestReward", res);
             }
             ClientPacket::Handshake { .. }
+            | ClientPacket::StatusRequest
             | ClientPacket::Ping { .. }
             | ClientPacket::Pong { .. }
             | ClientPacket::Disconnect { .. } => {}

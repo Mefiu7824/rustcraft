@@ -102,6 +102,9 @@ impl RustCraftApp {
         self.is_multiplayer = false;
         self.permission_level = 4;
         self.allow_fly = false;
+        self.server_enable_rether = true;
+        self.server_enable_quests = true;
+        self.server_enable_minimap = true;
         self.net_client = None;
         self.stop_host_multiplayer();
         self.state = GameState::MainMenu;

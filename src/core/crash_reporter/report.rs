@@ -6,7 +6,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::platform::system::sentry_bridge;
 
-use super::{is_sentry_active, CONTEXT_MAP, CRASH_DIR, RECENT_LOGS, START_TIME};
+use super::{
+    format_server_properties_header, is_sentry_active, CONTEXT_MAP, CRASH_DIR, RECENT_LOGS,
+    SERVER_PROPERTIES_SNAPSHOT, START_TIME,
+};
 
 const QUOTES: &[&str] = &[
     "Don't panic! Everything is (not) fine.",
@@ -74,6 +77,13 @@ pub(super) fn handle_panic(panic_info: &std::panic::PanicHookInfo<'_>) {
     };
 
     let mut report = String::new();
+    if let Ok(snap) = SERVER_PROPERTIES_SNAPSHOT.lock() {
+        if let Some(ref props) = *snap {
+            if !props.trim().is_empty() {
+                report.push_str(&format_server_properties_header(props));
+            }
+        }
+    }
     report.push_str("---- RustCraft Crash Report ----\n");
     report.push_str(&format!("// {}\n\n", quote));
     report.push_str(&format!("Time: {}\n", timestamp_str));

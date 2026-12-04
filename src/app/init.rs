@@ -401,6 +401,9 @@ impl RustCraftApp {
             menu_fade_timer: 0.0,
             direct_gpu_3d: caps.uses_hardware_gxm,
             pending_gxm_profiler: None,
+            server_enable_rether: true,
+            server_enable_quests: true,
+            server_enable_minimap: true,
         };
         if autotest_enabled {
             let autotest_world = World::new_with_seed(seed);

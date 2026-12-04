@@ -189,6 +189,7 @@ fn io_test_core() -> crate::features::server::ServerCore {
             spawn_pos: (8.5, 60.0, 8.5), level_name: "test".to_string(),
             auto_save_interval_secs: 60, skeleton_arrows_pickup: true,
             arrow_despawn_seconds: 30.0,
+            ..ServerCoreConfig::default()
         },
         OpsStore::memory(PermissionLevel::Owner),
         WorldPersistence::Memory,

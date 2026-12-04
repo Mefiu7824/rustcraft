@@ -218,6 +218,7 @@ pub fn draw_multiplayer_menu(
                 (pack_color(0.04, 0.06, 0.09), pack_color(0.24, 0.28, 0.38))
             };
 
+            let live = lan_servers.iter().find(|s| s.addr() == server.addr());
             ui.bordered_box(card, 2, card_bg, border_col);
             let badge = format!("[{}]", server.tag);
             ui.text(
@@ -236,18 +237,46 @@ pub fn draw_multiplayer_menu(
                 1,
                 pack_color(1.0, 1.0, 1.0),
             );
-            ui.text_right(
-                server.description,
-                card.right() - 14,
-                card.y + 10,
-                1,
-                1,
-                pack_color(0.95, 0.75, 0.35),
-            );
+            if let Some(status) = live {
+                let player_txt = format!("{}/{} players", status.player_count, status.max_players);
+                let p_col = if status.player_count >= status.max_players {
+                    pack_color(0.95, 0.45, 0.45)
+                } else {
+                    pack_color(0.40, 0.95, 0.55)
+                };
+                ui.text_right(&player_txt, card.right() - 14, card.y + 10, 1, 1, p_col);
+                let ping_txt = format!("{}ms", status.ping_ms);
+                ui.text_right(
+                    &ping_txt,
+                    card.right() - 150,
+                    card.y + 10,
+                    1,
+                    1,
+                    pack_color(0.55, 0.85, 1.0),
+                );
+            } else {
+                ui.text_right(
+                    server.description,
+                    card.right() - 14,
+                    card.y + 10,
+                    1,
+                    1,
+                    pack_color(0.95, 0.75, 0.35),
+                );
+            }
 
-            let addr_line = format!("Server: {}", server.addr());
+            let subtitle = if let Some(status) = live.filter(|s| !s.motd.is_empty()) {
+                let clipped: String = status.motd.chars().take(48).collect();
+                if status.motd.chars().count() > 48 {
+                    format!("{clipped}... ({})", server.addr())
+                } else {
+                    format!("{clipped} ({})", server.addr())
+                }
+            } else {
+                format!("Server: {}", server.addr())
+            };
             ui.text(
-                &addr_line,
+                &subtitle,
                 card.x + 14,
                 card.y + 32,
                 1,
@@ -293,13 +322,17 @@ pub fn draw_multiplayer_menu(
                 pack_color(0.35, 0.85, 1.0),
             );
 
-            let motd_display = if server.motd.is_empty() {
-                "RustCraft World"
+            let motd_display: String = if server.motd.is_empty() {
+                "RustCraft World".to_string()
+            } else if server.motd.chars().count() > 34 {
+                let mut clipped: String = server.motd.chars().take(31).collect();
+                clipped.push_str("...");
+                clipped
             } else {
-                &server.motd
+                server.motd.clone()
             };
             ui.text(
-                motd_display,
+                &motd_display,
                 card.x + 65,
                 card.y + 9,
                 2,

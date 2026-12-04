@@ -1,10 +1,16 @@
 //! Ujednolicony dyspozytor komend czatu oraz konsoli dla `ServerCore`.
 
+use crate::core::i18n::{t, t_fmt};
 use crate::features::net::protocol::ServerPacket;
 
-use super::command_parse::{format_help_lines, parse_time_value};
-use super::commands_admin::{cmd_fly, cmd_gamemode, cmd_give, cmd_kick, cmd_op_deop, cmd_perms};
+use super::command_help::{format_command_help, format_help_summary};
+use super::command_parse::parse_time_value;
+use super::commands_admin::{
+    cmd_ban, cmd_banlist, cmd_fly, cmd_gamemode, cmd_give, cmd_kick, cmd_op_deop, cmd_perms,
+    cmd_unban,
+};
 use super::commands_effects::{cmd_player_effect, cmd_spawnmob, cmd_tp, teleport_player};
+use super::commands_locate::cmd_locate;
 use super::core::{ServerCore, ServerOutgoing};
 use super::permissions::{command_required_level, PermissionLevel};
 
@@ -34,8 +40,19 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
 
     match command.as_str() {
         "help" | "?" => {
-            for line in format_help_lines(caller_level, core.config.allow_spawn_command) {
-                core.send_system(sender_id, line);
+            if let Some(&query) = args.first() {
+                match format_command_help(query, core.config.allow_spawn_command) {
+                    Ok(lines) => {
+                        for line in lines {
+                            core.send_system(sender_id, line);
+                        }
+                    }
+                    Err(err) => core.send_system(sender_id, err),
+                }
+            } else {
+                for line in format_help_summary(caller_level, core.config.allow_spawn_command) {
+                    core.send_system(sender_id, line);
+                }
             }
         }
         "list" => {
@@ -90,36 +107,41 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
         }
         "tell" | "w" | "msg" => {
             if args.len() < 2 {
-                core.send_system(sender_id, "Usage: /tell <player> <message>");
+                core.send_system(sender_id, t("cmd.msg.usage"));
                 return;
             }
             let whisper = args[1..].join(" ");
             if let Some(target_id) = core.find_player_id_by_name(args[0]) {
-                let target_nick = core.players[&target_id].nickname.clone();
-                if Some(target_id) != sender_id {
-                    core.emit(ServerOutgoing::ToPlayer(
-                        target_id,
-                        ServerPacket::ChatMessage {
-                            sender: format!("{caller_name} -> you"),
-                            text: whisper.clone(),
-                            is_system: sender_id.is_none(),
-                        },
-                    ));
+                if Some(target_id) == sender_id {
+                    core.send_system(sender_id, t("cmd.msg.self_error"));
+                    return;
                 }
-                if sender_id.is_some() {
+                let target_nick = core.players[&target_id].nickname.clone();
+                core.emit(ServerOutgoing::ToPlayer(
+                    target_id,
+                    ServerPacket::ChatMessage {
+                        sender: format!("{caller_name} -> you"),
+                        text: whisper.clone(),
+                        is_system: sender_id.is_none(),
+                    },
+                ));
+                if let Some(sid) = sender_id {
                     core.emit(ServerOutgoing::ToPlayer(
-                        sender_id.unwrap(),
+                        sid,
                         ServerPacket::ChatMessage {
                             sender: format!("you -> {target_nick}"),
-                            text: whisper,
+                            text: whisper.clone(),
                             is_system: false,
                         },
                     ));
+                    core.emit(ServerOutgoing::ConsoleLog(format!(
+                        "[WHISPER] {caller_name} -> {target_nick}: {whisper}"
+                    )));
                 } else {
                     core.send_system(None, format!("Whispered to {target_nick}: {whisper}"));
                 }
             } else {
-                core.send_system(sender_id, format!("Player '{}' not found", args[0]));
+                core.send_system(sender_id, t_fmt("cmd.msg.not_found", &[args[0]]));
             }
         }
         "tps" => core.send_system(
@@ -152,6 +174,9 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
         "heal" | "kill" | "clear" | "effect" => cmd_player_effect(core, sender_id, &command, args),
         "spawnmob" => cmd_spawnmob(core, sender_id, args),
         "kick" => cmd_kick(core, sender_id, caller_level, &caller_name, args),
+        "ban" => cmd_ban(core, sender_id, caller_level, &caller_name, args),
+        "unban" | "pardon" => cmd_unban(core, sender_id, args),
+        "banlist" => cmd_banlist(core, sender_id),
         "op" => cmd_op_deop(core, sender_id, caller_level, true, args),
         "deop" => cmd_op_deop(core, sender_id, caller_level, false, args),
         "spawn" => {
@@ -165,6 +190,7 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
         }
         "time" => cmd_time(core, sender_id, &caller_name, args),
         "weather" => cmd_weather(core, sender_id, args),
+        "locate" => cmd_locate(core, sender_id, args),
         "save-all" => {
             if let Err(err) = core.save_world() {
                 crate::server_error!("[SERVER] /save-all failed: {}", err);

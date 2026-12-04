@@ -771,6 +771,7 @@ fn tcp_nodelay_and_end_of_tick_flush_delivers_packet_same_tick() {
             &ClientPacket::Handshake {
                 protocol_version: PROTOCOL_VERSION,
                 nickname: "FlushTester".to_string(),
+                platform: "linux".to_string(),
             }
             .serialize(),
         )
@@ -833,5 +834,31 @@ fn tcp_nodelay_and_end_of_tick_flush_delivers_packet_same_tick() {
     }
     assert!(got_pong, "server should flush Pong packet promptly");
     drop(stream);
+    drop(server);
+}
+
+#[test]
+fn tcp_status_ping_returns_motd_and_player_count() {
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 1,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 65.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let addr = format!("127.0.0.1:{}", server.port);
+    let status = crate::features::net::discovery::query_tcp_status(
+        &addr,
+        Duration::from_secs(2),
+    )
+    .expect("TCP status ping should return StatusResponse");
+    assert!(!status.motd.is_empty());
+    assert_eq!(status.player_count, 0);
+    assert!(status.max_players >= 1);
     drop(server);
 }

@@ -151,7 +151,7 @@ impl RustCraftApp {
     }
 
     pub(crate) fn process_quest_completions(&mut self, completed: Vec<usize>) {
-        if !self.quests.enabled || completed.is_empty() {
+        if !self.quests.enabled || !self.server_enable_quests || completed.is_empty() {
             return;
         }
         self.pending_quest_toasts.extend(completed);

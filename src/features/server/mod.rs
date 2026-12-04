@@ -1,12 +1,15 @@
 //! Autorytatywny silnik gry `ServerCore` współdzielony między trybem lokalnym a serwerem dedykowanym.
 //! Nie zawiera zależności TCP ani platformowego kodu `#[cfg]`.
 
+mod bans;
 mod block_drops;
 mod chunk_stream;
+mod command_help;
 mod command_parse;
 mod commands;
 mod commands_admin;
 mod commands_effects;
+mod commands_locate;
 mod core;
 mod entities;
 mod entities_audio;
@@ -27,6 +30,8 @@ mod local_session_tests;
 mod movement_auth;
 #[cfg(test)]
 mod movement_auth_tests;
+#[cfg(test)]
+mod p3_tests;
 mod packet_dispatch;
 mod permissions;
 mod persistence;
@@ -53,6 +58,10 @@ mod simulation;
 mod world_store;
 mod world_workers;
 
+pub use bans::{ensure_default_player_list_files, BanStore};
+pub use command_help::{
+    all_command_names_for_completion, format_command_help, format_help_summary,
+};
 pub use command_parse::parse_time_value;
 pub use core::{ServerCore, ServerCoreConfig, ServerOutgoing, ServerPlayer};
 pub use local_session::{LocalServerSession, LocalSessionEvent};

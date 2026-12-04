@@ -12,9 +12,12 @@ use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
 use crate::features::net::discovery::LanDiscoveryHost;
 use crate::features::net::protocol::*;
-use crate::features::net::server_log::{init_server_logger_with_max_size, shutdown_server_logger};
+use crate::features::net::server_log::{init_server_logger_with_header, shutdown_server_logger};
 use crate::features::player::RecipeBook;
-use crate::features::server::{OpsStore, PermissionLevel, ServerCore, WorldPersistence};
+use crate::features::server::{
+    ensure_default_player_list_files, BanStore, OpsStore, PermissionLevel, ServerCore,
+    WorldPersistence,
+};
 use crate::features::world::{ChestData, DimensionId, FurnaceData};
 
 use super::client_io::read_client_packets;
@@ -101,7 +104,7 @@ fn run_server(
     running: Arc<AtomicBool>,
     ready: Option<mpsc::SyncSender<Result<u16, String>>>,
 ) {
-    let mut config = ServerConfig::load_or_create("server.properties");
+    let (mut config, raw_props) = ServerConfig::load_or_create_with_raw("server.properties");
     if preferred_port != DEFAULT_SERVER_PORT {
         config.server_port = preferred_port;
     }
@@ -121,12 +124,21 @@ fn run_server(
         }
     }
 
-    if !embedded {
+    let _crash_guard = if !embedded {
+        let redacted = super::properties::redact_properties_text(&raw_props);
+        let props_header = crate::core::crash_reporter::format_server_properties_header(&redacted);
+        let guard =
+            crate::core::crash_reporter::init(crate::core::crash_reporter::CrashReporterConfig::default());
+        crate::core::crash_reporter::set_server_properties_snapshot(redacted);
         let logs_dir =
             std::env::var("RUSTCRAFT_LOGS_DIR").unwrap_or_else(|_| config.logs_dir.clone());
         let max_log_size_bytes = config.max_log_size_mb * 1024 * 1024;
-        let _ = init_server_logger_with_max_size(&logs_dir, max_log_size_bytes);
-    }
+        let _ = init_server_logger_with_header(&logs_dir, max_log_size_bytes, Some(props_header));
+        ensure_default_player_list_files(std::path::Path::new("."));
+        Some(guard)
+    } else {
+        None
+    };
 
     crate::server_info!("============================================================");
     crate::server_info!("           RustCraft Dedicated Multiplayer Server           ");
@@ -208,6 +220,9 @@ fn run_server(
         WorldPersistence::Directory(std::path::PathBuf::from(&config.level_name))
     };
     let mut core = ServerCore::new(core_config, ops_store, persistence);
+    if !embedded {
+        core.bans = BanStore::load_files("banned.txt", "banned-ips.txt");
+    }
     if let Some(state) = embedded_state.as_ref() {
         core.time_of_day = state.time_of_day;
         for &(x, y, z, b) in &state.blocks {
@@ -247,7 +262,8 @@ fn run_server(
     let tick_duration = Duration::from_millis(50);
     let mut tick_counter: u64 = 0;
 
-    let mut lan_discovery = LanDiscoveryHost::new(port, &config.motd, config.max_players as u32);
+    let sanitized_motd = super::properties::sanitize_motd(&config.motd);
+    let mut lan_discovery = LanDiscoveryHost::new(port, &sanitized_motd, config.max_players as u32);
 
     if !embedded {
         if let (Some(relay_addr), Some(relay_code)) =
@@ -332,11 +348,13 @@ fn run_server(
             let _ = stream.set_nodelay(true);
             let id = next_client_id;
             next_client_id += 1;
-            crate::server_info!(
-                "[SERVER] Incoming connection from {} (Assigned Player ID: {})",
-                addr,
-                id
-            );
+            if !config.hide_ping_logs {
+                crate::server_info!(
+                    "[SERVER] Incoming connection from {} (Assigned Player ID: {})",
+                    addr,
+                    id
+                );
+            }
             let accepted_at = Instant::now();
             clients.insert(
                 id,
@@ -385,6 +403,7 @@ fn run_server(
                 embedded_host_id,
                 &running,
                 &mut inputs.broadcast_packets,
+                config.hide_ping_logs,
             );
         }
 
@@ -477,6 +496,7 @@ fn run_server(
                     embedded_host_id,
                     &running,
                     &mut late_broadcasts,
+                    config.hide_ping_logs,
                 );
             }
             for packet in &late_broadcasts {
@@ -551,6 +571,7 @@ fn disconnect_client(
     embedded_host_id: Option<u32>,
     running: &AtomicBool,
     broadcast_packets: &mut Vec<ServerPacket>,
+    hide_ping_logs: bool,
 ) {
     if let Some(mut client) = clients.remove(&id) {
         let _ = client.flush_outgoing();
@@ -560,24 +581,35 @@ fn disconnect_client(
         if embedded && embedded_host_id == Some(id) {
             running.store(false, Ordering::Release);
         }
+        let is_ping_disconnect = !was_authenticated
+            && matches!(
+                reason.as_str(),
+                "HTTP health check" | "Status ping" | "Connection closed by remote host"
+            );
         let normal_disconnect = matches!(
             reason.as_str(),
-            "Client disconnected" | "Disconnected" | "HTTP health check" | "Quit"
+            "Client disconnected"
+                | "Disconnected"
+                | "HTTP health check"
+                | "Status ping"
+                | "Quit"
         );
-        if normal_disconnect {
-            crate::server_info!(
-                "[SERVER] Player '{}' (ID {}) disconnected: {}",
-                client.nickname,
-                id,
-                reason
-            );
-        } else {
-            crate::server_warn!(
-                "[SERVER] Player '{}' (ID {}) disconnected abnormally: {}",
-                client.nickname,
-                id,
-                reason
-            );
+        if !(hide_ping_logs && is_ping_disconnect) {
+            if normal_disconnect {
+                crate::server_info!(
+                    "[SERVER] Player '{}' (ID {}) disconnected: {}",
+                    client.nickname,
+                    id,
+                    reason
+                );
+            } else {
+                crate::server_warn!(
+                    "[SERVER] Player '{}' (ID {}) disconnected abnormally: {}",
+                    client.nickname,
+                    id,
+                    reason
+                );
+            }
         }
         if was_authenticated {
             broadcast_packets.push(ServerPacket::PlayerLeft {
