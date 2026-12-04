@@ -391,7 +391,7 @@ impl World {
         dimension: DimensionId,
         cx: i32,
         cz: i32,
-        compressed: Vec<u8>,
+        mut compressed: Vec<u8>,
     ) -> Result<bool, String> {
         if self.ensure_net_chunk_decoder() {
             if let Some(tx) = &self.net_chunk_req_tx {
@@ -399,8 +399,12 @@ impl World {
                 let seq = self.net_chunk_seq;
                 self.pending_net_chunks.insert((dimension, cx, cz), seq);
                 self.pending_net_block_edits.remove(&(dimension, cx, cz));
-                if tx.send((seq, dimension, cx, cz, compressed)).is_ok() {
-                    return Ok(false);
+                match tx.send((seq, dimension, cx, cz, compressed)) {
+                    Ok(()) => return Ok(false),
+                    Err(err) => {
+                        self.pending_net_chunks.remove(&(dimension, cx, cz));
+                        compressed = err.0.4;
+                    }
                 }
             }
         }
