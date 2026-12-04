@@ -658,11 +658,13 @@ function handlePointerLockChange() {
     expectedPointerRelease = false;
   } else if (!lockedNow && wasLocked) {
     lastUnlockTime = performance.now();
+    if (game) {
+      game.clear_inputs();
+    }
     if (expectedPointerRelease) {
       expectedPointerRelease = false;
     } else if (isGameCurrentlyPlaying && !isGamepadActive && game) {
       // Pressing Esc in Chrome or Firefox unlocks pointer: immediately enter Pause Menu.
-      game.clear_inputs();
       game.request_pause();
     }
   }

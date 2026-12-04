@@ -10,6 +10,7 @@ pub struct ControlsManager {
     active_now: [bool; ACTION_COUNT],
     active_prev: [bool; ACTION_COUNT],
     just_pressed: [bool; ACTION_COUNT],
+    prev_mouse_captured: bool,
 }
 
 impl Default for ControlsManager {
@@ -25,6 +26,7 @@ impl ControlsManager {
             active_now: [false; ACTION_COUNT],
             active_prev: [false; ACTION_COUNT],
             just_pressed: [false; ACTION_COUNT],
+            prev_mouse_captured: false,
         }
     }
 
@@ -35,43 +37,54 @@ impl ControlsManager {
     /// Evaluates all inputs for the current frame.
     pub fn update(&mut self, input: &InputState) {
         self.active_prev = self.active_now;
+        // DLACZEGO: Gdy kursor przechodzi z trybu UI do przechwyconego (`false -> true`),
+        // przyciski trzymane przed zamknięciem kontenera/menu nie mogą wywołać fałszywego `just_pressed`.
+        let just_captured = !self.prev_mouse_captured && input.is_mouse_captured;
 
         for action in Action::ALL {
             let idx = action.index();
             let binding = &self.config.bindings[idx];
             let mut active = binding.gamepad.iter().any(|gp| gp.is_down(input));
+            let mut gated_activation = false;
 
             if !active {
-                let mouse_allowed = match action {
-                    Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Inventory => true,
-                    _ => input.is_mouse_captured,
-                };
-                if mouse_allowed {
-                    active = binding.mouse.iter().any(|m| m.is_down(input));
+                let mouse_unconditional = matches!(
+                    action,
+                    Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Inventory
+                );
+                let mouse_allowed = mouse_unconditional || input.is_mouse_captured;
+                if mouse_allowed && binding.mouse.iter().any(|m| m.is_down(input)) {
+                    active = true;
+                    gated_activation = !mouse_unconditional;
                 }
             }
 
             if !active {
-                let key_allowed = match action {
+                let key_unconditional = matches!(
+                    action,
                     Action::Pause
-                    | Action::Inventory
-                    | Action::Save
-                    | Action::ToggleFly
-                    | Action::ToggleGamemode
-                    | Action::Questbook
-                    | Action::WorldMap => true,
-                    _ => input.is_mouse_captured,
-                };
-                if key_allowed {
-                    active = binding.keys.iter().any(|k| k.is_down(input));
+                        | Action::Inventory
+                        | Action::Save
+                        | Action::ToggleFly
+                        | Action::ToggleGamemode
+                        | Action::Questbook
+                        | Action::WorldMap
+                );
+                let key_allowed = key_unconditional || input.is_mouse_captured;
+                if key_allowed && binding.keys.iter().any(|k| k.is_down(input)) {
+                    active = true;
+                    gated_activation = !key_unconditional;
                 }
             }
 
             self.active_now[idx] = active;
-            let edge = active && !self.active_prev[idx];
+            let suppress_edge = just_captured && gated_activation;
+            let edge = !suppress_edge && active && !self.active_prev[idx];
             let gp_edge = binding.gamepad.iter().any(|gp| gp.is_just_pressed(input));
             self.just_pressed[idx] = edge || gp_edge;
         }
+
+        self.prev_mouse_captured = input.is_mouse_captured;
     }
 
     #[inline(always)]
@@ -191,6 +204,37 @@ mod tests {
         assert!(!KeyCode::F16.is_down(&input));
         assert!(MouseInput::Mouse4.is_down(&input));
         assert!(!MouseInput::Mouse5.is_down(&input));
+    }
+
+    #[test]
+    fn test_mouse_capture_transition_does_not_trigger_just_pressed() {
+        let mut manager = ControlsManager::new();
+        let mut input = InputState {
+            mouse_right: true,
+            is_mouse_captured: false,
+            ..Default::default()
+        };
+
+        // Held while uncaptured (e.g. inside chest UI): must not activate or trigger just_pressed.
+        manager.update(&input);
+        assert!(!manager.is_active(Action::UsePlace));
+        assert!(!manager.is_just_pressed(Action::UsePlace));
+
+        // Capture transitions false -> true while mouse_right is still held: must not trigger just_pressed.
+        input.is_mouse_captured = true;
+        manager.update(&input);
+        assert!(manager.is_active(Action::UsePlace));
+        assert!(!manager.is_just_pressed(Action::UsePlace));
+
+        // Release, then press again while captured: must trigger just_pressed normally.
+        input.mouse_right = false;
+        manager.update(&input);
+        assert!(!manager.is_active(Action::UsePlace));
+
+        input.mouse_right = true;
+        manager.update(&input);
+        assert!(manager.is_active(Action::UsePlace));
+        assert!(manager.is_just_pressed(Action::UsePlace));
     }
 }
 
