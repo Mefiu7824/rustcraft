@@ -313,18 +313,16 @@ impl RustCraftApp {
         let block_at_camera = self.world.get_block(self.camera.position.floor_to_ivec());
         if block_at_camera == BlockId::Lava {
             self.renderer.draw_lava_overlay(self.total_time);
-        } else {
-            if self.settings.underwater_fx
-                && matches!(
-                    block_at_camera,
-                    BlockId::Water | BlockId::Kelp | BlockId::Seagrass
-                )
-            {
-                self.renderer.draw_underwater_overlay(self.total_time);
-            }
-            if self.player.fire_timer > 0.0 {
-                self.renderer.draw_burning_fire_overlay(self.total_time);
-            }
+        } else if self.settings.underwater_fx
+            && matches!(
+                block_at_camera,
+                BlockId::Water | BlockId::Kelp | BlockId::Seagrass
+            )
+        {
+            self.renderer.draw_underwater_overlay(self.total_time);
+        }
+        if self.player.fire_timer > 0.0 {
+            self.renderer.draw_burning_fire_overlay(self.total_time);
         }
 
         self.renderer

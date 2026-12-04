@@ -11,6 +11,8 @@ use crate::features::world::{DimensionId, CHUNK_SIZE_Y};
 use super::core::{ServerCore, ServerOutgoing};
 
 const MAX_CHUNKS_SENT_PER_TICK_PER_PLAYER: usize = 12;
+const MAX_LOCAL_CHUNKS_SENT_PER_TICK: usize = 64;
+const MAX_PENDING_GEN_IN_FLIGHT: usize = 256;
 const UNLOAD_HYSTERESIS: i32 = 2;
 const MAX_BLOCK_INTERACT_RANGE_SQ: f32 = 12.0 * 12.0;
 const PORTAL_PRESTREAM_RANGE_SQ: f32 = 48.0 * 48.0;
@@ -18,8 +20,9 @@ const PORTAL_PRESTREAM_RADIUS: i32 = 3;
 
 pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
     core.world.tick_counter = core.world.tick_counter.wrapping_add(1);
-    core.world.poll_generated_chunks(32);
+    core.world.poll_generated_chunks(128);
 
+    let do_unload_sweep = core.world.tick_counter % 200 == 0;
     let player_ids: Vec<u32> = core.players.keys().copied().collect();
     let mut all_needed: HashSet<(DimensionId, i32, i32)> = HashSet::new();
     let mut sync_budget = 4usize;
@@ -74,7 +77,9 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                     pdx * pdx + pdz * pdz <= portal_retain_sq
                 });
             if keep_main || keep_portal {
-                all_needed.insert((dim, cx, cz));
+                if do_unload_sweep {
+                    all_needed.insert((dim, cx, cz));
+                }
             } else {
                 to_unload.push((dim, cx, cz));
             }
@@ -100,28 +105,35 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
         let load_sq = eff_r * eff_r;
         let portal_load_sq = PORTAL_PRESTREAM_RADIUS * PORTAL_PRESTREAM_RADIUS;
         let mut missing = Vec::new();
-        let mut queued_keys: HashSet<(DimensionId, i32, i32)> = HashSet::new();
         for dz in -eff_r..=eff_r {
+            let dz_sq = dz * dz;
             for dx in -eff_r..=eff_r {
-                let d_sq = dx * dx + dz * dz;
+                let d_sq = dx * dx + dz_sq;
                 if d_sq <= load_sq {
                     let key = (pdim, px + dx, pz + dz);
-                    all_needed.insert(key);
-                    if !current_loaded.contains(&key) && queued_keys.insert(key) {
+                    if do_unload_sweep {
+                        all_needed.insert(key);
+                    }
+                    if !current_loaded.contains(&key) {
                         missing.push((d_sq, key));
                     }
                 }
             }
         }
-        for (pcx, pcz) in portal_dst_centers {
-            for dz in -PORTAL_PRESTREAM_RADIUS..=PORTAL_PRESTREAM_RADIUS {
-                for dx in -PORTAL_PRESTREAM_RADIUS..=PORTAL_PRESTREAM_RADIUS {
-                    let d_sq = dx * dx + dz * dz;
-                    if d_sq <= portal_load_sq {
-                        let key = (other_dim, pcx + dx, pcz + dz);
-                        all_needed.insert(key);
-                        if !current_loaded.contains(&key) && queued_keys.insert(key) {
-                            missing.push((d_sq + 1, key));
+        if !portal_dst_centers.is_empty() {
+            let mut portal_queued: HashSet<(DimensionId, i32, i32)> = HashSet::new();
+            for (pcx, pcz) in portal_dst_centers {
+                for dz in -PORTAL_PRESTREAM_RADIUS..=PORTAL_PRESTREAM_RADIUS {
+                    for dx in -PORTAL_PRESTREAM_RADIUS..=PORTAL_PRESTREAM_RADIUS {
+                        let d_sq = dx * dx + dz * dz;
+                        if d_sq <= portal_load_sq {
+                            let key = (other_dim, pcx + dx, pcz + dz);
+                            if do_unload_sweep {
+                                all_needed.insert(key);
+                            }
+                            if !current_loaded.contains(&key) && portal_queued.insert(key) {
+                                missing.push((d_sq + 1, key));
+                            }
                         }
                     }
                 }
@@ -129,10 +141,29 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
         }
         missing.sort_unstable_by_key(|(d_sq, _)| *d_sq);
 
+        // DLACZEGO: Przy dużych dystansach renderowania (48-128 chunków) lokalny serwer przesyła
+        // zero-copy `Arc`, więc skalujemy limit wysyłki i ograniczamy kolejkę in-flight workerów,
+        // aby najbliższe chunki zawsze generowały się w pierwszej kolejności bez zalewania kanału.
+        let max_send = if is_local {
+            (eff_r as usize).clamp(16, MAX_LOCAL_CHUNKS_SENT_PER_TICK)
+        } else {
+            MAX_CHUNKS_SENT_PER_TICK_PER_PLAYER
+        };
         let mut sent = 0usize;
         for (_, (dim, cx, cz)) in missing {
+            let has_in_world = core.world.has_chunk(dim, cx, cz);
+            if !has_in_world {
+                if core.world.pending_gen_count() >= MAX_PENDING_GEN_IN_FLIGHT {
+                    if sent >= max_send {
+                        break;
+                    }
+                    continue;
+                }
+            } else if sent >= max_send {
+                continue;
+            }
             let ready = core.world.request_chunk(dim, cx, cz, &mut sync_budget);
-            if !ready || sent >= MAX_CHUNKS_SENT_PER_TICK_PER_PLAYER {
+            if !ready || sent >= max_send {
                 continue;
             }
             if is_local {
@@ -169,7 +200,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
         }
     }
 
-    if core.world.tick_counter % 200 == 0 {
+    if do_unload_sweep {
         core.world.unload_unused_chunks(&all_needed, 200);
     }
 }

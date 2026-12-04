@@ -256,6 +256,7 @@ impl NetworkClient {
                     air,
                     max_air,
                     death_cause,
+                    fire_timer,
                 }) => {
                     events.push(NetworkEvent::PlayerVitalsSync {
                         health,
@@ -267,6 +268,7 @@ impl NetworkClient {
                         air,
                         max_air,
                         death_cause,
+                        fire_timer,
                     });
                 }
                 Ok(ServerPacket::MobSnapshot { mobs }) => {

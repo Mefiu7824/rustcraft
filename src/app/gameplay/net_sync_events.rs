@@ -380,9 +380,9 @@ impl RustCraftApp {
                 }
             }
             ServerPacket::PlayerVitalsSync {
-                health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause,
+                health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause, fire_timer,
             } => {
-                if [health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air]
+                if [health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, fire_timer]
                     .iter()
                     .all(|v| v.is_finite())
                 {
@@ -394,7 +394,9 @@ impl RustCraftApp {
                     self.player.exhaustion = exhaustion.clamp(0.0, 4.0);
                     self.player.max_air = max_air.clamp(1.0, 20.0);
                     self.player.air = air.clamp(0.0, self.player.max_air);
+                    self.player.fire_timer = fire_timer.max(0.0);
                     if self.player.is_dead() {
+                        self.player.fire_timer = 0.0;
                         self.death_cause = crate::features::player::DeathCause::from_u8(death_cause);
                         self.state = GameState::DeathScreen;
                         out.request_release_mouse = true;

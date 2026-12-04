@@ -306,8 +306,9 @@ impl RustCraftApp {
             self.debug_lines[2].clear();
             let _ = write!(
                 &mut self.debug_lines[2],
-                "Chunks: {} loaded | Subchunks: {} ren, {} cul",
+                "Chunks: {} loaded (RD {}) | Subchunks: {} ren, {} cul",
                 self.world.chunks.len(),
+                self.settings.render_distance,
                 self.profiler.render_stats.subchunks_rendered,
                 self.profiler.render_stats.subchunks_culled_frustum
             );

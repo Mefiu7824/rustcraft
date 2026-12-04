@@ -114,6 +114,7 @@ pub enum NetworkEvent {
         air: f32,
         max_air: f32,
         death_cause: u8,
+        fire_timer: f32,
     },
     MobSnapshot {
         mobs: Vec<MobSyncEntry>,
@@ -326,7 +327,7 @@ impl NetworkClient {
         if !self.is_connected {
             return;
         }
-        let clamped = chunks.clamp(2, 32);
+        let clamped = chunks.clamp(2, 128);
         if self.send_packet(&ClientPacket::ViewDistance { chunks: clamped }).is_ok() {
             self.last_sent_view_distance = clamped;
         }

@@ -188,7 +188,17 @@ impl RustCraftApp {
                             self.settings.cycle_render_distance(forward);
                             self.renderer.render_distance = self.settings.render_distance;
                             self.world.purge_distant_chunks(self.camera.position, self.settings.render_distance);
-                            self.renderer.clear_mesh_cache();
+                            let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
+                            let desired_vd = self.settings.render_distance.clamp(2, max_vd) as u8;
+                            if let Some(client) = &mut self.net_client {
+                                if client.is_connected && client.last_sent_view_distance != desired_vd {
+                                    client.send_view_distance(desired_vd);
+                                }
+                            } else if let Some(session) = &mut self.local_session {
+                                if session.last_view_distance != desired_vd {
+                                    session.send_view_distance(desired_vd);
+                                }
+                            }
                             crate::log_info!("SETTINGS", "Render distance changed to {} chunks", self.settings.render_distance);
                         }
                         2 => {

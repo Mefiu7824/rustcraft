@@ -227,6 +227,7 @@ fn test_server_packets_roundtrip() {
         air: 8.0,
         max_air: 10.0,
         death_cause: crate::features::player::DeathCause::Fall as u8,
+        fire_timer: 2.5,
     });
     assert_server_roundtrip(ServerPacket::ChatMessage {
         sender: "SwiftMiner".to_string(),

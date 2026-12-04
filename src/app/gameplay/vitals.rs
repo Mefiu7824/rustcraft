@@ -8,6 +8,9 @@ use super::super::RustCraftApp;
 
 impl RustCraftApp {
     pub(super) fn update_ambient_and_biome(&mut self, dt: f32, is_sprinting: bool, in_water: bool) {
+        if self.player.fire_timer > 0.0 {
+            self.player.fire_timer = (self.player.fire_timer - dt).max(0.0);
+        }
         let horiz_speed = self.horiz_velocity.length();
         let block_below_pos = IVec3::new(
             self.camera.position.x.floor() as i32,

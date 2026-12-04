@@ -281,7 +281,7 @@ impl_packet_codec! {
     0xA3 => WeatherSync { weather },
     0xA4 => TntSync { tnts },
     0xA5 => InventorySync { rev, inv },
-    0xA6 => PlayerVitalsSync { health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause },
+    0xA6 => PlayerVitalsSync { health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause, fire_timer },
     0xA7 => QuestProgressSync { data },
 }
 

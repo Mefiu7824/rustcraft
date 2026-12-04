@@ -257,3 +257,56 @@ fn jump_boost_expires_but_infinite_effect_remains_active() {
     assert_eq!(core.players[&2].jump_boost_timer, -1.0);
     assert_eq!(core.players[&3].jump_boost_amplifier, None);
 }
+
+#[test]
+fn burning_state_replicates_extinguishes_in_water_and_times_out() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(8, 59, 8), BlockId::Lava);
+    core.world
+        .set_block(DimensionId::Overworld, IVec3::new(10, 59, 8), BlockId::Water);
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.5, 8.5), 0);
+    let _ = core.drain_outgoing();
+
+    // Stepping into lava ignites the player and replicates fire_timer > 0.0.
+    core.tick(0.1);
+    assert!(core.players[&1].fire_timer > 0.0);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::PlayerVitalsSync { fire_timer, .. }) if *fire_timer > 0.0
+    )));
+
+    // Stepping into water immediately extinguishes the fire and replicates fire_timer == 0.0.
+    {
+        let p = core.players.get_mut(&1).unwrap();
+        p.x = 10.5;
+        p.y = 60.5;
+        p.z = 8.5;
+    }
+    core.tick(0.1);
+    assert_eq!(core.players[&1].fire_timer, 0.0);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::PlayerVitalsSync { fire_timer, .. }) if *fire_timer == 0.0
+    )));
+
+    // Burning on dry land times out cleanly to 0.0 and replicates the cleared state.
+    {
+        let p = core.players.get_mut(&1).unwrap();
+        p.x = 12.5;
+        p.y = 60.5;
+        p.z = 8.5;
+        p.fire_timer = 0.25;
+    }
+    core.tick(0.3);
+    assert_eq!(core.players[&1].fire_timer, 0.0);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::PlayerVitalsSync { fire_timer, .. }) if *fire_timer == 0.0
+    )));
+}
+

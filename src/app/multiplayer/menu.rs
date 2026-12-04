@@ -314,7 +314,8 @@ impl RustCraftApp {
                     }
                 }
                 if let Some(client) = &mut self.net_client {
-                    client.send_view_distance(self.settings.render_distance.clamp(2, 16) as u8);
+                    let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
+                    client.send_view_distance(self.settings.render_distance.clamp(2, max_vd) as u8);
                 }
                 match player_data_result {
                     Some(Some(data)) => self.apply_multiplayer_player_data(data),

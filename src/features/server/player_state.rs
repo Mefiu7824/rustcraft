@@ -319,6 +319,8 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             player.saturation,
             player.exhaustion,
             player.air,
+            player.fire_timer > 0.0,
+            (player.fire_timer * 4.0).ceil() as u32,
         );
         player.invulnerability_timer = (player.invulnerability_timer - dt).max(0.0);
         player.attack_cooldown = (player.attack_cooldown - dt).max(0.0);
@@ -343,6 +345,8 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             player.heal_timer = 0.0;
             player.drowning_timer = 0.0;
             player.lava_timer = 0.0;
+            player.fire_timer = 0.0;
+            player.fire_damage_timer = 0.0;
             player.void_timer = 0.0;
             player.fall_distance = 0.0;
             player.last_tick_x = player.x;
@@ -354,6 +358,8 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
                 player.saturation,
                 player.exhaustion,
                 player.air,
+                player.fire_timer > 0.0,
+                (player.fire_timer * 4.0).ceil() as u32,
             ) {
                 changed_vitals.push(player.id);
             }
@@ -424,7 +430,18 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             player.air = (player.air + 20.0 * dt).min(player.max_air);
         }
 
-        if feet_block == BlockId::Lava || eye_block == BlockId::Lava {
+        let body_block = core.world.get_block(
+            dimension,
+            Vec3::new(player.x, (feet_now + player.y) * 0.5, player.z).floor_to_ivec(),
+        );
+        let in_water_body = matches!(feet_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass)
+            || matches!(body_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass)
+            || matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass);
+        let in_lava = feet_block == BlockId::Lava
+            || body_block == BlockId::Lava
+            || eye_block == BlockId::Lava;
+
+        if in_lava {
             player.fire_timer = 5.0;
             player.lava_timer += dt;
             if player.lava_timer >= 0.5 {
@@ -439,7 +456,10 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
         } else {
             player.lava_timer = 0.0;
         }
-        if player.fire_timer > 0.0 {
+        if in_water_body && !in_lava {
+            player.fire_timer = 0.0;
+            player.fire_damage_timer = 0.0;
+        } else if player.fire_timer > 0.0 {
             player.fire_timer = (player.fire_timer - dt).max(0.0);
             player.fire_damage_timer += dt;
             if player.fire_damage_timer >= 1.0 {
@@ -529,6 +549,8 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             player.saturation,
             player.exhaustion,
             player.air,
+            player.fire_timer > 0.0,
+            (player.fire_timer * 4.0).ceil() as u32,
         ) {
             changed_vitals.push(player.id);
         }
@@ -593,6 +615,8 @@ pub(super) fn handle_player_respawn(
         p.heal_timer = 0.0;
         p.drowning_timer = 0.0;
         p.lava_timer = 0.0;
+        p.fire_timer = 0.0;
+        p.fire_damage_timer = 0.0;
         p.void_timer = 0.0;
         p.fall_distance = 0.0;
         p.last_tick_y = ry - STANDING_EYE_OFFSET;

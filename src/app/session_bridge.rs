@@ -71,7 +71,8 @@ impl RustCraftApp {
     }
 
     pub fn enter_local_server_world(&mut self, loaded_world: World, start_pos: Vec3) {
-        let view_distance = self.settings.render_distance.clamp(2, 16) as u8;
+        let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
+        let view_distance = self.settings.render_distance.clamp(2, max_vd) as u8;
         let initial_inv = self.inventory_snapshot_from_player();
         let (mut session, thin_world) = LocalServerSession::from_world(
             self.save_slot,

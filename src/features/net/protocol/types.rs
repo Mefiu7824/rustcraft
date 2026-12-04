@@ -252,6 +252,7 @@ pub enum ServerPacket {
         air: f32,
         max_air: f32,
         death_cause: u8,
+        fire_timer: f32,
     },
     ModSync {
         mods: Vec<ModSyncEntry>,

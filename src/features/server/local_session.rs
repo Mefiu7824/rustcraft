@@ -67,7 +67,7 @@ impl LocalServerSession {
         let gamemode = loaded_world.gamemode;
         let generator_type = loaded_world.generator_type;
         let saved_player = loaded_world.saved_player.clone();
-        let view_dist = view_distance.clamp(2, 32);
+        let view_dist = view_distance.clamp(2, 128);
 
         let cfg = ServerCoreConfig {
             level_seed: seed,
@@ -239,8 +239,13 @@ impl LocalServerSession {
     }
 
     pub fn send_view_distance(&mut self, chunks: u8) {
-        self.last_view_distance = chunks;
-        self.dispatch_local_packet(ClientPacket::ViewDistance { chunks });
+        let clamped = chunks.clamp(2, 128);
+        // DLACZEGO: W trybie lokalnym gracz kontroluje limit serwera — zwiększenie Render Distance
+        // w trakcie gry musi zaktualizować `core.config.view_distance`, inaczej `set_player_view_distance`
+        // obetnie zasięg do początkowej wartości z momentu uruchomienia świata.
+        self.core.config.view_distance = clamped;
+        self.last_view_distance = clamped;
+        self.dispatch_local_packet(ClientPacket::ViewDistance { chunks: clamped });
     }
 
     pub fn send_block_change(&mut self, x: i32, y: i32, z: i32, block: u8, dimension: u8) {

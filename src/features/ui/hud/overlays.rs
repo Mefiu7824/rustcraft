@@ -117,25 +117,65 @@ pub fn draw_lava_overlay(buffer: &mut [u32], width: usize, height: usize, time: 
 }
 
 pub fn draw_burning_fire_overlay(buffer: &mut [u32], width: usize, height: usize, time: f32) {
-    let fire_height = 68i32;
-    let base_y = height as i32 - fire_height;
-    for x in 0..width as i32 {
-        let fx = x as f32 * 0.12;
-        let wave = ((fx + time * 14.0).sin() * 0.5 + (fx * 0.5 - time * 9.0).cos() * 0.5) * 18.0;
-        let flame_top = (base_y + 16 - wave as i32).clamp(0, height as i32);
-        for y in flame_top..height as i32 {
-            let dy = y - flame_top;
-            let total_h = (height as i32 - flame_top).max(1);
-            let prog = dy as f32 / total_h as f32;
-            let (r, g, b, alpha) = if prog < 0.30 {
-                (1.0f32, 0.90f32, 0.20f32, 0.50f32)
-            } else if prog < 0.65 {
-                (0.98f32, 0.48f32, 0.08f32, 0.60f32)
-            } else {
-                (0.85f32, 0.15f32, 0.02f32, 0.68f32)
-            };
+    if width == 0 || height == 0 {
+        return;
+    }
+    let w = width as i32;
+    let h = height as i32;
+    let fire_height = (height as f32 * 0.28).round().clamp(72.0, 260.0) as i32;
+    let pixel_step = (width / 160).clamp(2, 6) as i32;
+
+    // Two overlapping animated voxel-flame sheets (back orange-red tongues + front bright yellow core)
+    // matching Minecraft's iconic first-person fire overlay while scaling cleanly to any viewport.
+    for x in 0..w {
+        let col = (x / pixel_step) as f32;
+        let back_wave = ((col * 0.37 + time * 11.5).sin() * 0.45
+            + (col * 0.19 - time * 7.8).cos() * 0.35
+            + (col * 0.83 + time * 17.0).sin() * 0.20)
+            * 0.5
+            + 0.5;
+        let front_wave = ((col * 0.53 - time * 15.0).sin() * 0.5
+            + (col * 0.29 + time * 10.5).cos() * 0.3
+            + (col * 0.97 - time * 20.0).sin() * 0.2)
+            * 0.5
+            + 0.5;
+
+        // Slightly higher flame tongues near the left/right edges so the center crosshair stays readable.
+        let edge_ratio = ((x as f32 / w.max(1) as f32) - 0.5).abs() * 2.0;
+        let edge_boost = 0.82 + 0.38 * edge_ratio * edge_ratio;
+
+        let back_h = ((fire_height as f32) * (0.48 + 0.52 * back_wave) * edge_boost) as i32;
+        let front_h = ((fire_height as f32) * (0.30 + 0.46 * front_wave) * edge_boost) as i32;
+        let back_top = (h - back_h).clamp(0, h);
+        let front_top = (h - front_h).clamp(0, h);
+
+        for y in back_top..h {
             let idx = y as usize * width + x as usize;
             let (br, bg, bb) = unpack_color(buffer[idx]);
+            let back_prog = (y - back_top) as f32 / (h - back_top).max(1) as f32;
+            let (mut r, mut g, mut b, mut alpha) = if back_prog < 0.28 {
+                (1.0f32, 0.72f32, 0.14f32, 0.55f32)
+            } else if back_prog < 0.65 {
+                (0.98f32, 0.42f32, 0.05f32, 0.68f32)
+            } else {
+                (0.84f32, 0.14f32, 0.02f32, 0.78f32)
+            };
+
+            if y >= front_top {
+                let front_prog = (y - front_top) as f32 / (h - front_top).max(1) as f32;
+                let (fr, fg, fb, fa) = if front_prog < 0.35 {
+                    (1.0f32, 0.96f32, 0.45f32, 0.72f32)
+                } else if front_prog < 0.72 {
+                    (1.0f32, 0.68f32, 0.10f32, 0.78f32)
+                } else {
+                    (0.95f32, 0.30f32, 0.04f32, 0.84f32)
+                };
+                r = fr * fa + r * (1.0 - fa);
+                g = fg * fa + g * (1.0 - fa);
+                b = fb * fa + b * (1.0 - fa);
+                alpha = alpha.max(fa);
+            }
+
             buffer[idx] = pack_color(
                 r * alpha + br * (1.0 - alpha),
                 g * alpha + bg * (1.0 - alpha),

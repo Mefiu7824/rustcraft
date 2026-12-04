@@ -338,7 +338,7 @@ impl ServerConfig {
             op_permission_level: PermissionLevel::from_u8(self.op_permission_level.clamp(1, 4)),
             allow_spawn_command: self.allow_spawn_command,
             difficulty: self.difficulty.clone(),
-            view_distance: self.view_distance.clamp(2, 32) as u8,
+            view_distance: self.view_distance.clamp(2, 128) as u8,
             spawn_pos: self.spawn_pos,
             level_name: self.level_name.clone(),
             auto_save_interval_secs: self.auto_save_interval_secs,

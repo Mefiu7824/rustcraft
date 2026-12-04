@@ -314,7 +314,8 @@ impl World {
         if self.is_remote_world {
             return;
         }
-        let view_distance = view_distance.clamp(2, 16);
+        let max_vd = crate::core::settings::max_render_distance().max(16);
+        let view_distance = view_distance.clamp(2, max_vd);
         let mut regions = Vec::with_capacity(simulation_centers.len() + 1);
         let mut add_region = |pos: Vec3, load_radius: i32, retain_radius: i32| {
             regions.push((
@@ -543,7 +544,8 @@ impl World {
         if self.is_remote_world {
             return;
         }
-        let view_distance = view_distance.clamp(2, 16);
+        let max_vd = crate::core::settings::max_render_distance().max(16);
+        let view_distance = view_distance.clamp(2, max_vd);
         let (pcx, pcz) = ((player_pos.x.floor() as i32) >> 4, (player_pos.z.floor() as i32) >> 4);
         let unload_dist_sq = (view_distance + 2) * (view_distance + 2);
         let before_count = self.chunks.len();

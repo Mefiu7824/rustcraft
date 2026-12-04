@@ -111,7 +111,7 @@ impl ServerCore {
                 gamemode: sp.gamemode,
                 permission_level: sp.permission_level.to_u8(),
                 allow_fly: sp.allow_fly,
-                view_distance: self.config.view_distance.clamp(2, 32),
+                view_distance: self.config.view_distance.clamp(2, 128),
                 dimension: sp.dimension,
             },
             ServerPacket::PlayerList { players },

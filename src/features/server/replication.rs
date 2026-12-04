@@ -173,6 +173,7 @@ fn flush_player_dirty(core: &mut ServerCore) {
             air: p.air,
             max_air: p.max_air,
             death_cause: p.death_cause as u8,
+            fire_timer: p.fire_timer.max(0.0),
         });
         let inv_pkt = emit_inv.then(|| ServerPacket::InventorySync {
             rev: p.inv_rev,

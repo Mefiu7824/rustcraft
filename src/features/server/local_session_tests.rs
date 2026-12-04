@@ -334,3 +334,56 @@ fn local_session_claims_completed_quest_reward_on_server() {
                 .any(|stack| stack.block == BlockId::Planks.to_u8() && stack.count >= 8)
     )));
 }
+
+#[test]
+fn local_session_view_distance_scales_beyond_32_and_streams_distant_chunks() {
+    let world = World::new_with_generator(9915, WorldGeneratorType::Superflat);
+    let spawn = world.player_position;
+    let scx = (spawn.x.floor() as i32) >> 4;
+    let scz = (spawn.z.floor() as i32) >> 4;
+    let (mut session, _) =
+        LocalServerSession::from_world(1, world, spawn, "Single".into(), 6, empty_inv());
+    let _ = session.drain_pending();
+
+    session.send_view_distance(48);
+    assert_eq!(session.core.config.view_distance, 48);
+    assert_eq!(session.core.players.get(&1).unwrap().view_distance, 48);
+
+    // Pre-populate a distant chunk at radius 40 (> 32) on the server and verify streaming sends it.
+    let far_key = (scx + 40, scz);
+    let _ = session
+        .core
+        .world
+        .ensure_chunk_sync(DimensionId::Overworld, far_key.0, far_key.1);
+    let mut streamed_far = false;
+    for _ in 0..8 {
+        let events = session.tick(0.05);
+        if events.iter().any(|ev| {
+            matches!(
+                ev,
+                LocalSessionEvent::ChunkArc { cx, cz, .. } if (*cx, *cz) == far_key
+            )
+        }) {
+            streamed_far = true;
+            break;
+        }
+    }
+    assert!(
+        streamed_far,
+        "Chunk at radius 40 should stream when render distance is raised from 6 to 48"
+    );
+
+    // Lowering render distance back to 6 must unload the radius-40 chunk.
+    session.send_view_distance(6);
+    assert_eq!(session.core.config.view_distance, 6);
+    let unload_events = session.tick(0.05);
+    assert!(
+        unload_events.iter().any(|ev| matches!(
+            ev,
+            LocalSessionEvent::Packet(ServerPacket::ChunkUnload { cx, cz, .. })
+                if (*cx, *cz) == far_key
+        )),
+        "Chunk at radius 40 should unload after lowering render distance back to 6"
+    );
+}
+

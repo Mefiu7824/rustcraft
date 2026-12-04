@@ -135,6 +135,11 @@ impl ServerWorld {
         self.overworld.len() + self.rether.len()
     }
 
+    #[inline]
+    pub fn pending_gen_count(&self) -> usize {
+        self.pending_gen.len()
+    }
+
     pub fn pregenerate_spawn(&mut self, spawn_pos: (f32, f32, f32), radius: i32) {
         let scx = (spawn_pos.0.floor() as i32) >> 4;
         let scz = (spawn_pos.2.floor() as i32) >> 4;

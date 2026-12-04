@@ -59,7 +59,8 @@ impl RustCraftApp {
 
         if let Some(client) = &mut self.net_client {
             if client.is_connected && !self.player.is_dead() {
-                let desired_vd = self.settings.render_distance.clamp(2, 16) as u8;
+                let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
+                let desired_vd = self.settings.render_distance.clamp(2, max_vd) as u8;
                 if client.last_sent_view_distance != desired_vd {
                     client.send_view_distance(desired_vd);
                 }
@@ -134,7 +135,8 @@ impl RustCraftApp {
     }
 
     pub(super) fn sync_playing_player_pre_actions(&mut self) {
-        let desired_vd = self.settings.render_distance.clamp(2, 16) as u8;
+        let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
+        let desired_vd = self.settings.render_distance.clamp(2, max_vd) as u8;
         let active_dim = self.world.active_dimension.to_u8();
 
         if let Some(client) = &mut self.net_client {
@@ -255,10 +257,10 @@ impl RustCraftApp {
                 }
                 NetworkEvent::PlayerVitalsSync {
                     health, max_health, hunger, max_hunger, saturation, exhaustion, air,
-                    max_air, death_cause,
+                    max_air, death_cause, fire_timer,
                 } => Some(ServerPacket::PlayerVitalsSync {
                     health, max_health, hunger, max_hunger, saturation, exhaustion, air,
-                    max_air, death_cause,
+                    max_air, death_cause, fire_timer,
                 }),
                 NetworkEvent::PlayerHurt {
                     victim_id, attacker_id, damage, knockback_x, knockback_z,

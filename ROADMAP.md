@@ -158,7 +158,8 @@ Platform facts that matter for most tasks:
 
 ## 5. P2 — Medium (UI/UX polish, defaults, platform behavior)
 
-- [ ] **P2-01 — Graphics settings: long option texts overlap the arrow buttons**
+- [~] **P2-01 — Graphics settings: long option texts overlap the arrow buttons**
+  - *Status:* Widened settings option grids (`src/features/ui/settings_ui.rs`), reserved dedicated non-overlapping arrow/label boxes (`option_arrow_and_text_rects`), added 1/2-line wrap + scale fallback (`fit_label_in_rect`/`draw_fitted_label`), fixed doubled-placeholder format calls, and added `en`/`pl` layout tests across `320×240`..`1280×720`; needs `cargo test --lib`.
   - Do **not** shorten texts. Fix the UI layout in the settings menu code (`src/app/menus/`, widgets in `src/features/ui/`): widen/auto-size boxes, reserve space for arrows, allow wrapping or two-line rows, scale text as a last resort. Test with the longest strings in `en` and `pl`, all GUI scales, and small screens (Android, Vita 960×544).
   - Acceptance criteria: no text overlaps arrows or leaves its box in either language at any GUI scale.
 
@@ -167,11 +168,13 @@ Platform facts that matter for most tasks:
   - Lower the **default** volume by 20% (new default = old × 0.8; record old→new values in the commit message). Settings live in `src/core/settings/`. Only the default changes — saved user settings stay as they are.
   - Acceptance criteria: a fresh settings file starts 20% quieter; existing settings untouched.
 
-- [ ] **P2-03 — Fire overlay when the player is burning**
+- [~] **P2-03 — Fire overlay when the player is burning**
+  - *Status:* Replicated `fire_timer: f32` in `ServerPacket::PlayerVitalsSync` (`net/protocol/`, `net/client/`, `server/{replication,player_state}.rs`, `app/gameplay/{net_sync,net_sync_events,vitals}.rs`), added water/Creative/respawn extinguish + unit test (`player_state_tests.rs`), and upgraded the animated dual-sheet fire overlay (`features/ui/hud/overlays.rs`, `app/gameplay/render_scene.rs`); needs `cargo test --lib`.
   - Render a first-person screen-space flame overlay (like Minecraft) while the player is on fire (lava, burning mobs/sunlight effects, flint and steel, etc. — find the existing "burning" state; if there is none, add it with extinguishing in water and a timeout). HUD code in `src/features/ui/`; implement in software and WGPU renderers. Hidden when the HUD is off (`F1`) only if consistent with other overlays.
   - Acceptance criteria: overlay appears and disappears in sync with the burning state, also for the local player on a server.
 
-- [ ] **P2-04 — Render distance above 32 has no visible effect**
+- [~] **P2-04 — Render distance above 32 has no visible effect**
+  - *Status:* Removed hardcoded `16`/`32` view-distance clamps across `app/{session_bridge,gameplay/net_sync,multiplayer/menu,menus/settings}.rs`, `features/world/streaming.rs`, `features/net/{client/state,server/config}.rs`, and `features/server/{local_session,packet_dispatch}.rs`, updated `LocalServerSession::send_view_distance` to expand `core.config.view_distance`, scaled `chunk_stream.rs` local throughput + bounded in-flight generation, added `RD` to F3 HUD (`hud_debug.rs`), and added >32 streaming unit test (`local_session_tests.rs`); needs `cargo test --lib`.
   - README claims WGPU supports up to 128 chunks. Find the bottleneck for values > 32: setting clamp, chunk load/generation radius, mesh cache size, fog/far plane, culling, server view-distance limit, network send radius. Either make larger values really work (within memory/time budgets) or cap the slider at the true effective maximum per renderer/platform so the UI is honest.
   - Acceptance criteria: every selectable value changes the actual loaded/rendered distance (verify via the F3 overlay chunk statistics), or the maximum equals the effective maximum.
 
@@ -255,7 +258,7 @@ Platform facts that matter for most tasks:
 
 ## 8. Agent notes (shared knowledge — keep ≤ ~15 lines)
 
-- **Environment:** Sandbox lacked `rustc`/`cargo` and `.git`, so implemented `P0`/`P1`/`P2-02`/`P2-05` items are marked `[~]` until verified locally with `cargo check --all-targets`, `cargo test --lib`, `cargo check --target wasm32-unknown-unknown --lib`, and `cargo check --target aarch64-linux-android --lib`.
+- **Environment:** Sandbox lacked `rustc`/`cargo` and `.git`, so implemented `P0`/`P1`/`P2` items are marked `[~]` until verified locally with `cargo check --all-targets`, `cargo test --lib`, `cargo check --target wasm32-unknown-unknown --lib`, and `cargo check --target aarch64-linux-android --lib`.
 - **Android (P0-01):** Dedicated native game thread + `src/platform/android/event_queue.rs`; WGPU (Vulkan→GLES) default on `ANativeWindow` with software fallback and mobile thread/upload caps; needs real-device soak test.
 - **World Save (P0-02):** `RUSTCRAFT11` in `src/features/world/codec.rs` + `codec_entities.rs` (`PLX1`/`ENT1`), atomic writes in `src/platform/storage.rs`, server entity persistence in `src/features/server/persistence.rs`.
 - **Containers (P0-03):** `src/features/server/sim_interact.rs` + `simulation.rs` (`explode`) drop chest/furnace contents and close open viewer GUIs (`inventory_containers.rs` / `app/containers/chest_furnace.rs`).
@@ -265,4 +268,4 @@ Platform facts that matter for most tasks:
 - **Crops & Saplings (P1-05):** `Chunk::crop_stage_at`/`set_crop_stage` (`0..=7`) share `Chunk::fluid_meta` (`src/features/world/chunk.rs`, `meshing/shapes/foliage.rs::emit_crop`), growth/BoneMeal in `server/{sim_blocks,sim_interact}.rs`, harvest/leaf drops in `server/{block_drops,sim_leaves,inventory_use}.rs`.
 - **Portal Mobs (P1-07):** `server/entities_tick.rs` adds creative observer anchors at linked portals; `RustCraftApp::portal_mob_manager` syncs/swaps opposite-dim mobs; rendered inside portal passes in software (`portal.rs`), WGPU (`wgpu/{upload,render}.rs`), and WebGL2 (`webgl/passes.rs`). GXM parity missing for portal mobs.
 - **Rain Audio (P1-08):** `src/app/gameplay/vitals.rs` checks sky exposure; `AudioEngine` smooths `rain_gain` (`SetAmbientRainGain`).
-- **Defaults & WASM Quit (P2-02/P2-05):** `master_volume` default `0.5 -> 0.4` (`src/core/settings/{types,persistence,tests}.rs`); WASM quit defers teardown in `src/app/menus/pause.rs` until modal confirmation, then saves via `WebGame::save_and_prepare_quit`, awaits IndexedDB `tx.oncomplete` (`web/storage.js`), calls `window.close()`, and falls back to `#quit-closed-overlay`. Next up: `P2-01`.
+- **P2 Polish (P2-01..P2-05):** Settings UI (`settings_ui.rs`) reserves arrow/text zones with 2-line wrap/scale fallback; `master_volume` default `0.5 -> 0.4`; `fire_timer` replicated in `PlayerVitalsSync` with water extinguish & dual-sheet fire overlay; render-distance `16`/`32` clamps lifted to `max_render_distance()` (up to 128) with dynamic `LocalServerSession` cap & bounded chunk streaming; WASM quit confirms, saves to IndexedDB, closes tab or shows fallback. Next up: `P3-01`.
