@@ -148,18 +148,29 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeInit
     );
 
     if !internal_files_dir.is_null() {
-        if let Some(get_utf_chars) = (**env).GetStringUTFChars {
-            if let Some(release_utf_chars) = (**env).ReleaseStringUTFChars {
-                let c_str_ptr = get_utf_chars(env, internal_files_dir, std::ptr::null_mut());
-                if !c_str_ptr.is_null() {
-                    if let Ok(path_str) = CStr::from_ptr(c_str_ptr).to_str() {
-                        crate::world::storage::set_custom_save_dir(
-                            std::path::PathBuf::from(path_str).join("saves"),
-                        );
+        let save_dir = unsafe {
+            if let Some(get_utf_chars) = (**env).GetStringUTFChars {
+                if let Some(release_utf_chars) = (**env).ReleaseStringUTFChars {
+                    let c_str_ptr = get_utf_chars(env, internal_files_dir, std::ptr::null_mut());
+                    if !c_str_ptr.is_null() {
+                        let dir = CStr::from_ptr(c_str_ptr)
+                            .to_str()
+                            .ok()
+                            .map(|path_str| std::path::PathBuf::from(path_str).join("saves"));
+                        release_utf_chars(env, internal_files_dir, c_str_ptr);
+                        dir
+                    } else {
+                        None
                     }
-                    release_utf_chars(env, internal_files_dir, c_str_ptr);
+                } else {
+                    None
                 }
+            } else {
+                None
             }
+        };
+        if let Some(dir) = save_dir {
+            crate::world::storage::set_custom_save_dir(dir);
         }
     }
 
@@ -220,7 +231,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeSetS
 ) {
     if let Ok(mut lock) = GAME_INSTANCE.lock() {
         if let Some(ctx) = lock.as_mut() {
-            bind_or_resize_surface(env, ctx, surface, 0, 0);
+            unsafe { bind_or_resize_surface(env, ctx, surface, 0, 0) };
         }
     }
 }
@@ -282,7 +293,8 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
             reserved: [0; 6],
         };
 
-        if ANativeWindow_lock(ctx.native_window, &mut buffer, std::ptr::null_mut()) == 0 {
+        if unsafe { ANativeWindow_lock(ctx.native_window, &mut buffer, std::ptr::null_mut()) } == 0
+        {
             if !buffer.bits.is_null() {
                 let width = ctx.width;
                 let height = ctx.height;
@@ -301,8 +313,9 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
                     // Fast 1:1 row blit when SurfaceFlinger handles scaling in hardware.
                     for y in 0..height {
                         let src_row = &pixel_data[y * width..(y + 1) * width];
-                        let dst_row =
-                            std::slice::from_raw_parts_mut(dst_ptr.add(y * dst_stride), width);
+                        let dst_row = unsafe {
+                            std::slice::from_raw_parts_mut(dst_ptr.add(y * dst_stride), width)
+                        };
                         for (dst, &px) in dst_row.iter_mut().zip(src_row.iter()) {
                             let b_r_swap = ((px & 0x00FF0000) >> 16) | ((px & 0x000000FF) << 16);
                             *dst = 0xFF000000 | (px & 0x0000FF00) | b_r_swap;
@@ -312,8 +325,9 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
                     for y in 0..dst_h {
                         let src_y = y * height / dst_h.max(1);
                         let src_row = &pixel_data[src_y * width..(src_y + 1) * width];
-                        let dst_row =
-                            std::slice::from_raw_parts_mut(dst_ptr.add(y * dst_stride), dst_w);
+                        let dst_row = unsafe {
+                            std::slice::from_raw_parts_mut(dst_ptr.add(y * dst_stride), dst_w)
+                        };
                         for (x, dst) in dst_row.iter_mut().enumerate() {
                             let src_x = x * width / dst_w.max(1);
                             let px = src_row[src_x];
@@ -323,7 +337,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
                     }
                 }
             }
-            ANativeWindow_unlockAndPost(ctx.native_window);
+            unsafe { ANativeWindow_unlockAndPost(ctx.native_window) };
         }
     }
 

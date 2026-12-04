@@ -54,7 +54,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeSurf
 ) {
     if let Ok(mut lock) = GAME_INSTANCE.lock() {
         if let Some(ctx) = lock.as_mut() {
-            bind_or_resize_surface(env, ctx, surface, width, height);
+            unsafe { bind_or_resize_surface(env, ctx, surface, width, height) };
         }
     }
 }
@@ -123,16 +123,26 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeText
     if text.is_null() {
         return;
     }
-    if let Some(get_utf_chars) = (**env).GetStringUTFChars {
-        if let Some(release_utf_chars) = (**env).ReleaseStringUTFChars {
-            let c_str_ptr = get_utf_chars(env, text, std::ptr::null_mut());
-            if !c_str_ptr.is_null() {
-                if let Ok(input_str) = CStr::from_ptr(c_str_ptr).to_str() {
-                    push_ui_event(PendingUiEvent::TextInput(input_str.to_owned()));
+    let text_owned = unsafe {
+        if let Some(get_utf_chars) = (**env).GetStringUTFChars {
+            if let Some(release_utf_chars) = (**env).ReleaseStringUTFChars {
+                let c_str_ptr = get_utf_chars(env, text, std::ptr::null_mut());
+                if !c_str_ptr.is_null() {
+                    let owned = CStr::from_ptr(c_str_ptr).to_str().ok().map(str::to_owned);
+                    release_utf_chars(env, text, c_str_ptr);
+                    owned
+                } else {
+                    None
                 }
-                release_utf_chars(env, text, c_str_ptr);
+            } else {
+                None
             }
+        } else {
+            None
         }
+    };
+    if let Some(input_str) = text_owned {
+        push_ui_event(PendingUiEvent::TextInput(input_str));
     }
 }
 
@@ -206,7 +216,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeDest
                 let _ = ctx.app.save_world_progress();
             }
             if !ctx.native_window.is_null() {
-                ANativeWindow_release(ctx.native_window);
+                unsafe { ANativeWindow_release(ctx.native_window) };
             }
         }
     }
@@ -219,8 +229,10 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeGetR
 ) -> jstring {
     let backend_name = cached_backend_name();
     if let Ok(c_str) = CString::new(backend_name) {
-        if let Some(new_string) = (**env).NewStringUTF {
-            return new_string(env, c_str.as_ptr());
+        unsafe {
+            if let Some(new_string) = (**env).NewStringUTF {
+                return new_string(env, c_str.as_ptr());
+            }
         }
     }
     std::ptr::null_mut()
