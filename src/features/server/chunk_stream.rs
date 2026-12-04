@@ -205,6 +205,7 @@ pub(super) fn handle_block_change(
     let dim = DimensionId::from_u8(dimension);
     let pos = IVec3::new(x, y, z);
     let prev_block = core.world.get_block(dim, pos);
+    let prev_meta = core.world.get_fluid_meta(dim, pos);
     let new_block = BlockId::from_u8(block);
     if !super::inventory_use::validate_block_change(core, player_id, dim, pos, prev_block, new_block)? {
         return Ok(());
@@ -221,7 +222,7 @@ pub(super) fn handle_block_change(
         super::portals::invalidate_portals_touching(core, dim, pos);
     }
     super::sim_interact::on_block_changed(core, dim, pos, prev_block, new_block);
-    super::block_drops::spawn_break_drops(core, player_id, dim, pos, prev_block, new_block);
+    super::block_drops::spawn_break_drops(core, player_id, dim, pos, prev_block, prev_meta, new_block);
     if new_block == BlockId::Air {
         core.record_mined_block(player_id, dim, pos, prev_block);
     }

@@ -98,3 +98,119 @@ fn sapling_grows_without_overwriting_obstructing_blocks() {
         BlockId::Stone
     );
 }
+
+#[test]
+fn crops_grow_through_stages_faster_on_wet_farmland_and_pop_without_farmland() {
+    let mut core = test_core();
+    let dim = DimensionId::Overworld;
+    core.world.ensure_chunk_sync(dim, 0, 0);
+
+    let wet_soil = IVec3::new(6, 49, 8);
+    let wet_crop = IVec3::new(6, 50, 8);
+    let dry_soil = IVec3::new(9, 49, 8);
+    let dry_crop = IVec3::new(9, 50, 8);
+    assert!(core.world.set_block(dim, wet_soil, BlockId::FarmlandWet));
+    assert!(core.world.set_block(dim, wet_crop, BlockId::WheatCrop));
+    assert!(core.world.set_block(dim, dry_soil, BlockId::Farmland));
+    assert!(core.world.set_block(dim, dry_crop, BlockId::WheatCrop));
+
+    // Przy rng == 2: wet (2 % 2 == 0) rośnie, dry (2 % 4 != 0) stoi w miejscu.
+    let mut two = || 2u32;
+    super::sim_blocks::tick_farming_block(&mut core, dim, wet_crop, &mut two);
+    super::sim_blocks::tick_farming_block(&mut core, dim, dry_crop, &mut two);
+    assert_eq!(core.world.get_crop_stage(dim, wet_crop), 1);
+    assert_eq!(core.world.get_crop_stage(dim, dry_crop), 0);
+
+    // Przy rng == 0 obie uprawy rosną aż do CROP_MAX_STAGE (7).
+    let mut zero = || 0u32;
+    for _ in 0..10 {
+        super::sim_blocks::tick_farming_block(&mut core, dim, wet_crop, &mut zero);
+    }
+    assert_eq!(
+        core.world.get_crop_stage(dim, wet_crop),
+        crate::features::world::CROP_MAX_STAGE
+    );
+
+    // Usunięcie ziemi uprawnej pod uprawą powoduje jej wypadnięcie.
+    assert!(core.world.set_block(dim, dry_soil, BlockId::Dirt));
+    super::sim_blocks::tick_farming_block(&mut core, dim, dry_crop, &mut zero);
+    assert_eq!(core.world.get_block(dim, dry_crop), BlockId::Air);
+    assert!(core
+        .item_sync_entries()
+        .iter()
+        .any(|it| it.block == BlockId::WheatSeeds.to_u8()));
+}
+
+#[test]
+fn bonemeal_advances_crop_stages_and_mature_harvest_drops_wheat() {
+    let mut core = test_core();
+    let dim = DimensionId::Overworld;
+    core.world.ensure_chunk_sync(dim, 0, 0);
+    core.add_player(1, "Farmer".into(), Some(0), true, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(crate::features::player::ItemStack::new(BlockId::BoneMeal, 5));
+
+    let soil = IVec3::new(9, 49, 8);
+    let crop = IVec3::new(9, 50, 8);
+    assert!(core.world.set_block(dim, soil, BlockId::FarmlandWet));
+    assert!(core.world.set_block(dim, crop, BlockId::WheatCrop));
+    assert_eq!(core.world.get_crop_stage(dim, crop), 0);
+
+    // Mączka kostna przesuwa stadium o 2..=4 aż do 7 (nie niszczy uprawy od razu).
+    for _ in 0..4 {
+        core.handle_interact_block(1, 0, crop.x, crop.y, crop.z)
+            .unwrap();
+    }
+    assert_eq!(core.world.get_block(dim, crop), BlockId::WheatCrop);
+    assert_eq!(
+        core.world.get_crop_stage(dim, crop),
+        crate::features::world::CROP_MAX_STAGE
+    );
+    let bonemeal_after_ripe = core.players[&1].inventory.count_item(BlockId::BoneMeal);
+    assert!(bonemeal_after_ripe < 5);
+
+    // Kolejne użycie mączki na dojrzałej uprawie nie marnuje BoneMeal.
+    core.handle_interact_block(1, 0, crop.x, crop.y, crop.z)
+        .unwrap();
+    assert_eq!(
+        core.players[&1].inventory.count_item(BlockId::BoneMeal),
+        bonemeal_after_ripe
+    );
+
+    // Zbiór dojrzałej pszenicy zwraca Wheat (+ ewentualne WheatSeeds).
+    core.handle_block_change(1, 0, crop.x, crop.y, crop.z, BlockId::Air.to_u8())
+        .unwrap();
+    assert!(core
+        .item_sync_entries()
+        .iter()
+        .any(|it| it.block == BlockId::Wheat.to_u8()));
+}
+
+#[test]
+fn crop_growth_stage_persists_through_chunk_payload_roundtrip() {
+    use crate::features::world::{decode_chunk_payload, encode_chunk_payload, Chunk};
+
+    let mut chunk = Chunk::new(0, 0, vec![0u8; crate::features::world::CHUNK_BLOCKS_LEN], false);
+    chunk.set_local(4, 50, 4, BlockId::WheatCrop);
+    chunk.set_crop_stage(4, 50, 4, 5);
+    assert_eq!(chunk.crop_stage_at(4, 50, 4), 5);
+
+    let encoded = encode_chunk_payload(
+        &chunk.blocks,
+        &chunk.biomes,
+        chunk.fluid_meta.as_deref().map(Vec::as_slice),
+    )
+    .expect("encode crop chunk");
+    let (blocks, biomes, meta) = decode_chunk_payload(&encoded).expect("decode crop chunk");
+    let restored = Chunk::from_arcs_with_fluid_meta(
+        0,
+        0,
+        std::sync::Arc::new(blocks),
+        std::sync::Arc::new(biomes),
+        meta.map(std::sync::Arc::new),
+        false,
+    );
+    assert_eq!(restored.get_local(4, 50, 4), BlockId::WheatCrop);
+    assert_eq!(restored.crop_stage_at(4, 50, 4), 5);
+}
+

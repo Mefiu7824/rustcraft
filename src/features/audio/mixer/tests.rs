@@ -63,3 +63,27 @@ fn active_spatial_sound_tracks_listener_movement() {
     assert!(moved_left + moved_right > initial_left + initial_right);
     assert!(moved_right > moved_left);
 }
+
+#[test]
+fn rain_gain_attenuates_and_silences_active_rain_voices() {
+    let rain_sample = SoundSample::new(vec![0.5; 4096], 48000, 1);
+    let sfx_sample = SoundSample::new(vec![0.5; 4096], 48000, 1);
+    let mut mixer = AudioMixer::new(48000);
+
+    mixer.play_rain_sample(&rain_sample, 0.75, 1.0, 1.0);
+    mixer.play_sample(&sfx_sample, SoundCategory::Sfx, 0.8, 1.0, 1.0, 1.0, 1.0, false);
+
+    assert!(mixer.voices[0].is_rain);
+    assert!(!mixer.voices[1].is_rain);
+
+    mixer.set_rain_gain(0.2, 0.35);
+    assert!((mixer.voices[0].target_left - 0.2 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4);
+    assert!((mixer.voices[0].filter_alpha - 0.35).abs() < 1e-4);
+    assert!((mixer.voices[1].target_left - 0.8).abs() < 1e-4);
+
+    mixer.set_rain_gain(0.0, 0.2);
+    let mut out = [0.0; 512];
+    mixer.mix_interleaved_stereo(&mut out);
+    assert!(!mixer.voices[0].active, "Rain voice should fade out and deactivate when silenced");
+    assert!(mixer.voices[1].active, "Non-rain SFX voice must remain active");
+}

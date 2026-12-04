@@ -76,6 +76,13 @@
           <p>Kompilowanie i inicjalizacja struktur silnika...</p>
         </div>
 
+        <div id="quit-closed-overlay" class="overlay-screen quit-closed-overlay" role="status" aria-live="polite">
+          <div class="quit-closed-icon" aria-hidden="true">&#10003;</div>
+          <h2 id="quit-closed-title">Gra została zapisana</h2>
+          <p id="quit-closed-desc">Możesz teraz bezpiecznie zamknąć tę kartę przeglądarki.</p>
+          <button id="quit-reload-btn" class="action-btn secondary" type="button">Uruchom ponownie</button>
+        </div>
+
         <div id="pointerlock-prompt" class="pointerlock-prompt hidden" role="button" tabindex="0">
           <div class="prompt-content">
             <span class="prompt-icon">&#128432;</span>
@@ -213,6 +220,22 @@
       <div class="embed-modal-actions">
         <a id="embed-preview-link" class="action-btn secondary" href="embed.html" target="_blank" rel="noopener">Otwórz samą grę</a>
         <button id="embed-copy-btn" class="action-btn" type="button">Kopiuj kod iframe</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="quit-modal" class="embed-modal quit-modal hidden" role="dialog" aria-modal="true" aria-labelledby="quit-modal-title">
+    <div class="embed-modal-card quit-modal-card">
+      <div class="embed-modal-header">
+        <h2 id="quit-modal-title">Wyjść z gry?</h2>
+        <button id="quit-close-btn" class="embed-close-btn" type="button" aria-label="Zamknij">&times;</button>
+      </div>
+      <p id="quit-modal-desc" class="embed-modal-desc">
+        Świat i ustawienia zostaną zapisane w przeglądarce, a następnie karta zostanie zamknięta.
+      </p>
+      <div class="embed-modal-actions">
+        <button id="quit-cancel-btn" class="action-btn secondary" type="button">Anuluj</button>
+        <button id="quit-confirm-btn" class="action-btn danger" type="button">Zapisz i wyjdź</button>
       </div>
     </div>
   </div>

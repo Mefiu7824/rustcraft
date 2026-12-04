@@ -170,6 +170,18 @@ impl InventoryLayout {
     }
 
     #[inline]
+    pub const fn panel_rect(&self) -> Rect {
+        Rect::new(self.start_x - 8, self.start_y, 480, 360)
+    }
+
+    pub fn is_point_inside_ui(&self, px: i32, py: i32, player: &Player) -> bool {
+        if self.panel_rect().contains_point(px, py) {
+            return true;
+        }
+        player.gamemode == GameMode::Creative && self.creative_tabs_grid().hit_test(px, py).is_some()
+    }
+
+    #[inline]
     pub const fn creative_tabs_grid(&self) -> Grid {
         Grid::new(self.start_x - 3, self.start_y - 24, CREATIVE_TABS.len(), 1, 75, 26, 79, 26)
     }

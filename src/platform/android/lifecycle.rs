@@ -13,6 +13,9 @@ use jni_sys::{jboolean, jclass, jfloat, jint, jobject, jstring, JNIEnv, JNI_FALS
 use crate::app::{CameraPerspective, RustCraftApp, HEIGHT, WIDTH};
 use crate::core::settings::JumpMode;
 
+use super::event_queue::{
+    drain_pending_events, set_cached_backend, set_cached_soft_keyboard,
+};
 use super::ffi::*;
 use super::gamepad::AndroidGamepadState;
 use super::input_bridge::{build_frame_input, classify_app_ui_kind, sync_soft_keyboard_state};
@@ -102,10 +105,13 @@ pub(super) unsafe fn bind_or_resize_surface(
                     ctx.height = new_h;
                     ctx.app.resize(new_w, new_h);
                 }
+                // DLACZEGO: Size the ANativeWindow buffer to the logical render dimensions so
+                // Android SurfaceFlinger/HWC performs fullscreen upscaling in hardware instead
+                // of a 2.5M-pixel CPU scaling loop every frame.
                 ANativeWindow_setBuffersGeometry(
                     window,
-                    surface_w,
-                    surface_h,
+                    ctx.width as i32,
+                    ctx.height as i32,
                     WINDOW_FORMAT_RGBA_8888,
                 );
             }
@@ -158,11 +164,24 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeInit
     let initial_seed = if seed == 0 { 1337 } else { seed as u32 };
     let (render_w, render_h) = compute_render_dimensions(width, height);
 
-    let mut app = RustCraftApp::new(render_w, render_h, "opengl", initial_seed);
+    // Try hardware WGPU Vulkan first with automatic GLES fallback, then software fallback.
+    let mut app = RustCraftApp::new(render_w, render_h, "vulkan", initial_seed);
     if !has_saved_settings {
+        let caps = crate::platform::capabilities();
         app.settings.jump_mode = JumpMode::AutoJump;
         app.settings.debug_overlay = false;
+        app.settings.render_distance = caps.default_render_distance;
+        app.renderer.render_distance = caps.default_render_distance;
     }
+
+    let backend_name = app.renderer.backend_name();
+    set_cached_backend(backend_name);
+    let (api, adapter, driver) = app.renderer.renderer_info();
+    let startup_msg = format!(
+        "Renderer ready: backend={} ({}) adapter='{}' driver='{}' logical={}x{}",
+        backend_name, api, adapter, driver, render_w, render_h
+    );
+    android_log(ANDROID_LOG_INFO, "RustCraftNative", &startup_msg);
 
     let ctx = AndroidGameContext {
         app,
@@ -218,6 +237,8 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
         None => return -2,
     };
 
+    drain_pending_events(ctx);
+
     let delta_time = if dt > 0.0 && dt < 0.25 {
         dt
     } else {
@@ -235,6 +256,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
     let output = ctx.app.update_and_render(delta_time, &input);
 
     sync_soft_keyboard_state(ctx, tapped_mp_server_box, dismiss_key);
+    set_cached_soft_keyboard(ctx.soft_keyboard_visible);
 
     let post_ui_kind = classify_app_ui_kind(&ctx.app);
     let overlay_status = OverlayStatus {
@@ -272,16 +294,29 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
                 let dst_h = buffer.height as usize;
                 let dst_ptr = buffer.bits as *mut u32;
 
-                for y in 0..dst_h {
-                    let src_y = y * height / dst_h.max(1);
-                    let src_row = &pixel_data[src_y * width..(src_y + 1) * width];
-                    let dst_row =
-                        std::slice::from_raw_parts_mut(dst_ptr.add(y * dst_stride), dst_w);
-                    for (x, dst) in dst_row.iter_mut().enumerate() {
-                        let src_x = x * width / dst_w.max(1);
-                        let px = src_row[src_x];
-                        let b_r_swap = ((px & 0x00FF0000) >> 16) | ((px & 0x000000FF) << 16);
-                        *dst = 0xFF000000 | (px & 0x0000FF00) | b_r_swap;
+                if dst_w == width && dst_h == height {
+                    // Fast 1:1 row blit when SurfaceFlinger handles scaling in hardware.
+                    for y in 0..height {
+                        let src_row = &pixel_data[y * width..(y + 1) * width];
+                        let dst_row =
+                            std::slice::from_raw_parts_mut(dst_ptr.add(y * dst_stride), width);
+                        for (dst, &px) in dst_row.iter_mut().zip(src_row.iter()) {
+                            let b_r_swap = ((px & 0x00FF0000) >> 16) | ((px & 0x000000FF) << 16);
+                            *dst = 0xFF000000 | (px & 0x0000FF00) | b_r_swap;
+                        }
+                    }
+                } else {
+                    for y in 0..dst_h {
+                        let src_y = y * height / dst_h.max(1);
+                        let src_row = &pixel_data[src_y * width..(src_y + 1) * width];
+                        let dst_row =
+                            std::slice::from_raw_parts_mut(dst_ptr.add(y * dst_stride), dst_w);
+                        for (x, dst) in dst_row.iter_mut().enumerate() {
+                            let src_x = x * width / dst_w.max(1);
+                            let px = src_row[src_x];
+                            let b_r_swap = ((px & 0x00FF0000) >> 16) | ((px & 0x000000FF) << 16);
+                            *dst = 0xFF000000 | (px & 0x0000FF00) | b_r_swap;
+                        }
                     }
                 }
             }
@@ -302,13 +337,9 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
     }
     if output.quit_requested {
         flags |= 8;
-        let _ = crate::world::storage::save_current_world(
-            &mut ctx.app.world,
-            &ctx.app.camera,
-            &ctx.app.player,
-            ctx.app.save_slot,
-            None,
-        );
+        if ctx.app.local_session.is_some() {
+            let _ = ctx.app.save_world_progress();
+        }
     }
     if ctx.touch_tracker.pending_haptic_tick {
         ctx.touch_tracker.pending_haptic_tick = false;

@@ -485,3 +485,32 @@ fn server_mobs_do_not_fall_in_unloaded_chunks_and_react_to_held_wheat() {
         sheep.pos.x
     );
 }
+
+#[test]
+fn cursor_drop_supports_single_item_full_stack_and_clamps_overflow() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "Dropper".into(), Some(0), true, (8.5, 51.0, 8.5), 0);
+
+    // 1) PPM poza oknem: wyrzuca dokładnie 1 sztukę ze stosu na kursorze.
+    core.players.get_mut(&1).unwrap().cursor_item =
+        Some(crate::features::player::ItemStack::new(BlockId::Cobblestone, 10));
+    let id1 = core
+        .handle_drop_item(1, 0, 8.5, 51.0, 8.5, 0.0, 0.0, 0.0, BlockId::Cobblestone.to_u8(), 1)
+        .expect("single cursor drop");
+    let drop1 = core.item_sync_entries().into_iter().find(|i| i.id == id1).unwrap();
+    assert_eq!(drop1.count, 1);
+    assert_eq!(
+        core.players[&1].cursor_item,
+        Some(crate::features::player::ItemStack::new(BlockId::Cobblestone, 9))
+    );
+
+    // 2) LPM poza oknem (lub żądanie > count): wyrzuca cały pozostały stos i czyści kursor bez duplikacji.
+    let id2 = core
+        .handle_drop_item(1, 0, 8.5, 51.0, 8.5, 0.0, 0.0, 0.0, BlockId::Cobblestone.to_u8(), 64)
+        .expect("full stack cursor drop");
+    let drop2 = core.item_sync_entries().into_iter().find(|i| i.id == id2).unwrap();
+    assert_eq!(drop2.count, 9);
+    assert_eq!(core.players[&1].cursor_item, None);
+}
+

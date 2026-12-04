@@ -161,7 +161,12 @@ impl RustCraftApp {
         }
 
         let showing_logo = self.update_and_render_dev_logo(dt, input);
+        let mut ticked_mp_menu = false;
         if !showing_logo {
+            if self.is_live_multiplayer_menu_state() {
+                self.tick_multiplayer_in_menu(dt, &mut out);
+                ticked_mp_menu = true;
+            }
             match self.state {
                 GameState::MainMenu => self.update_and_render_main_menu(input, mouse_moved, &mut out),
                 GameState::MultiplayerMenu => {
@@ -237,25 +242,32 @@ impl RustCraftApp {
 
         if matches!(
             self.state,
-            GameState::Inventory | GameState::Chest { .. } | GameState::Furnace { .. }
+            GameState::Inventory
+                | GameState::Chest { .. }
+                | GameState::Furnace { .. }
+                | GameState::VillagerTrade { .. }
         ) {
             if let Some(session) = &mut self.local_session {
                 let events = session.tick(dt);
                 self.apply_local_session_events(events, &mut out);
-            } else if let Some((events, local_id)) = self
-                .net_client
-                .as_mut()
-                .filter(|client| client.is_connected)
-                .map(|client| (client.update(dt), client.local_id))
-            {
-                let mut pending = std::mem::take(&mut self.pending_network_events);
-                pending.extend(events);
-                self.process_network_events(pending, local_id, &mut out);
+            } else if !ticked_mp_menu {
+                if let Some((events, local_id)) = self
+                    .net_client
+                    .as_mut()
+                    .filter(|client| client.is_connected)
+                    .map(|client| (client.update(dt), client.local_id))
+                {
+                    let mut pending = std::mem::take(&mut self.pending_network_events);
+                    pending.extend(events);
+                    self.process_network_events(pending, local_id, &mut out);
+                }
             }
-        } else if !matches!(
-            self.state,
-            GameState::Playing | GameState::MultiplayerConnecting { .. }
-        ) {
+        } else if !ticked_mp_menu
+            && !matches!(
+                self.state,
+                GameState::Playing | GameState::MultiplayerConnecting { .. }
+            )
+        {
             let events = self
                 .net_client
                 .as_mut()
@@ -307,10 +319,13 @@ impl RustCraftApp {
             self.fps_display,
             BlockId::from_u8(self.renderer.selected_block()).display_name(),
             if self.fly_mode { " - [FLYING]" } else { "" },
-            if matches!(
-                self.state,
-                GameState::Paused | GameState::AchievementTree | GameState::Questbook
-            ) {
+            if !self.is_multiplayer
+                && !self.is_hosting_multiplayer
+                && matches!(
+                    self.state,
+                    GameState::Paused | GameState::AchievementTree | GameState::Questbook
+                )
+            {
                 " - [PAUSED]"
             } else {
                 ""

@@ -53,10 +53,10 @@ impl RustCraftApp {
             renderer_choice
         );
         let mut renderer = match renderer_choice {
-            "vulkan" if caps.is_desktop => {
+            "vulkan" if caps.supports_wgpu => {
                 Renderer::new_vulkan(width, height).unwrap_or_else(|error| {
                     eprintln!(
-                        "Failed to initialize Vulkan renderer: {error}, falling back to software renderer"
+                        "Failed to initialize Vulkan/WGPU renderer: {error}, falling back to software renderer"
                     );
                     Renderer::new(width, height)
                 })
@@ -195,6 +195,7 @@ impl RustCraftApp {
             camera,
             particles: ParticleSystem::new(),
             mob_manager: MobManager::new(),
+            portal_mob_manager: MobManager::new(),
             player,
             death_cause: DeathCause::Unknown,
             items: Vec::new(),
@@ -287,6 +288,7 @@ impl RustCraftApp {
             net_client: None,
             local_session: None,
             pending_network_events: Vec::new(),
+            pending_portal_confirm: None,
             container_dirty: false,
             waiting_initial_container_sync: None,
             container_rev: 0,

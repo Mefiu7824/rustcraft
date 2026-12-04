@@ -72,6 +72,7 @@ pub struct VulkanContext {
     pub(super) instance_capacity: usize,
     pub(super) chunk_buffers: HashMap<(i32, i32), GpuChunk>,
     pub(super) portal_chunk_buffers: HashMap<(i32, i32), GpuChunk>,
+    pub(super) portal_entity_buffers: [(::wgpu::Buffer, usize, u32); 2],
     pub(super) target_view: ::wgpu::TextureView,
     pub(super) linear_depth_view: ::wgpu::TextureView,
     pub(super) depth_view: ::wgpu::TextureView,

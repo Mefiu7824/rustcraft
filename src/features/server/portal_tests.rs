@@ -196,3 +196,68 @@ fn server_tick_spreads_levelled_water() {
         7
     );
 }
+
+#[test]
+fn server_ticks_and_replicates_opposite_dim_mobs_through_open_portal() {
+    use crate::core::math::Vec3;
+    use crate::features::entities::{MobKind, MobManager};
+
+    let mut core = test_core();
+    build_ow_frame(&mut core, IVec3::new(8, 40, 8));
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 40.0, 10.0), 0);
+    core.set_player_held_item(1, Some(BlockId::FlintAndSteel.to_u8()));
+    core.handle_portal_ignite_request(1, 0, 8, 40, 8).unwrap();
+    let dst = core.portals[0].rether;
+    let mob_base = dst.origin + IVec3::new(0, 2, 2);
+    for dy in 0..=3 {
+        core.world
+            .set_block(DimensionId::Rether, mob_base + IVec3::new(0, dy, 0), BlockId::Air);
+    }
+    let rether_pos = Vec3::new(
+        mob_base.x as f32 + 0.5,
+        mob_base.y as f32 + 1.5,
+        mob_base.z as f32 + 0.5,
+    );
+    let ow_pos = Vec3::new(8.5, 41.0, 12.0);
+
+    let rether_id = core.entities.rether_mobs.spawn_mob(MobKind::Zombie, rether_pos);
+    let ow_id = core.entities.overworld_mobs.spawn_mob(MobKind::Pig, ow_pos);
+    core.drain_outgoing();
+
+    let mut last_snapshot = None;
+    for _ in 0..10 {
+        core.tick(0.05);
+        for out in core.drain_outgoing() {
+            if let ServerOutgoing::Broadcast(ServerPacket::MobSnapshot { mobs }) = out {
+                last_snapshot = Some(mobs);
+            }
+        }
+    }
+
+    let ticked_rether_mob = core
+        .entities
+        .rether_mobs
+        .mobs
+        .iter()
+        .find(|m| m.id == rether_id)
+        .expect("rether mob should remain alive near portal");
+    assert!(
+        (ticked_rether_mob.pos - rether_pos).length_sq() > 1e-4,
+        "opposite-dimension mob near open portal should be ticked even when no player is inside Rether"
+    );
+
+    let snapshot = last_snapshot.expect("expected MobSnapshot broadcast");
+    let mut active_mgr = MobManager::new();
+    let mut portal_mgr = MobManager::new();
+    active_mgr
+        .apply_network_snapshot_for_dim(&snapshot, DimensionId::Overworld.to_u8())
+        .unwrap();
+    portal_mgr
+        .apply_network_snapshot_for_dim(&snapshot, DimensionId::Rether.to_u8())
+        .unwrap();
+
+    assert!(active_mgr.mobs.iter().any(|m| m.id == ow_id));
+    assert!(!active_mgr.mobs.iter().any(|m| m.id == rether_id));
+    assert!(portal_mgr.mobs.iter().any(|m| m.id == rether_id));
+    assert!(!portal_mgr.mobs.iter().any(|m| m.id == ow_id));
+}

@@ -5,6 +5,7 @@ mod biome;
 mod blocks_access;
 mod chunk;
 mod codec;
+mod codec_entities;
 pub mod constants;
 mod dimension;
 pub mod gen;
@@ -31,7 +32,11 @@ mod weather_tests;
 pub use biome::{Biome, VillageComponent, WorldGeneratorType, WorldType};
 pub use chunk::{
     decode_chunk_payload, encode_chunk_payload, Chunk, CHUNK_BIOMES_LEN, CHUNK_BLOCKS_LEN,
-    CHUNK_RAW_PAYLOAD_LEN,
+    CHUNK_RAW_PAYLOAD_LEN, CROP_MAX_STAGE,
+};
+pub use codec_entities::{
+    decode_world_entities, encode_world_entities, SavedArrow, SavedItemEntity, SavedMob,
+    SavedWorldEntities,
 };
 pub use constants::{
     CARDINAL_OFFSETS, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z, DEFAULT_WORLD_SEED,

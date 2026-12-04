@@ -257,7 +257,16 @@ pub(super) fn explode(core: &mut ServerCore, dim: DimensionId, center: IVec3, ra
                             tnts_to_prime.push(target_pos);
                         } else if core.world.set_block(dim, target_pos, BlockId::Air) {
                             broadcast_dim_block_change(core, dim, target_pos, BlockId::Air);
-                            schedule_fluid_and_neighbors(core, dim, target_pos);
+                            if b == BlockId::Obsidian {
+                                super::portals::invalidate_portals_touching(core, dim, target_pos);
+                            }
+                            super::sim_interact::on_block_changed(
+                                core,
+                                dim,
+                                target_pos,
+                                b,
+                                BlockId::Air,
+                            );
                         }
                     }
                 }

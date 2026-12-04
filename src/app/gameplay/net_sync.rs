@@ -34,6 +34,70 @@ impl RustCraftApp {
         );
     }
 
+    /// Returns `true` when connected to a multiplayer server (including a hosted session)
+    /// and currently displaying an in-game menu overlay where the world must keep running.
+    pub(crate) fn is_live_multiplayer_menu_state(&self) -> bool {
+        self.net_client.as_ref().is_some_and(|c| c.is_connected)
+            && matches!(
+                self.state,
+                crate::app::GameState::Paused
+                    | crate::app::GameState::Settings(crate::app::PreviousMenu::Paused)
+                    | crate::app::GameState::ControlsRebind(crate::app::PreviousMenu::Paused)
+                    | crate::app::GameState::AchievementTree
+                    | crate::app::GameState::Questbook
+                    | crate::app::GameState::VillagerTrade { .. }
+                    | crate::app::GameState::WorldMap
+                    | crate::app::GameState::DeathScreen
+            )
+    }
+
+    /// Keeps networking, chunk streaming, weather, and entity interpolation alive while
+    /// an in-game menu (such as Pause) is open in multiplayer or a hosted session.
+    pub(crate) fn tick_multiplayer_in_menu(&mut self, dt: f32, out: &mut AppOutput) {
+        self.chat.update(dt);
+        self.poll_playing_network_incoming(dt, out);
+
+        if let Some(client) = &mut self.net_client {
+            if client.is_connected && !self.player.is_dead() {
+                let desired_vd = self.settings.render_distance.clamp(2, 16) as u8;
+                if client.last_sent_view_distance != desired_vd {
+                    client.send_view_distance(desired_vd);
+                }
+                let now = crate::platform::system::monotonic_seconds();
+                if (now - client.last_move_sent) >= 0.25 {
+                    let active_dim = self.world.active_dimension.to_u8();
+                    client.send_position(
+                        self.camera.position,
+                        self.camera.yaw,
+                        self.camera.pitch,
+                        self.crouch_toggled,
+                        false,
+                        false,
+                        active_dim,
+                    );
+                    client.last_move_sent = now;
+                }
+            }
+        }
+
+        if self.net_client.as_ref().is_some_and(|c| c.is_connected) {
+            let is_creative = self.player.gamemode == crate::gameplay::player::GameMode::Creative;
+            self.world.weather.tick_client_visuals(dt);
+            self.world.update_with_simulation_centers(
+                self.camera.position,
+                self.settings.render_distance,
+                &[],
+            );
+            self.world.update_portal_streaming(self.camera.position);
+            self.world.update_chest_animations(dt, None);
+            self.mob_manager.tick_network_interpolation(dt);
+            self.portal_mob_manager.tick_network_interpolation(dt);
+            self.tick_items_arrows_and_bobber(dt, is_creative);
+            self.world.pending_explosions.clear();
+            self.particles.update(dt);
+        }
+    }
+
     pub(super) fn poll_playing_network_incoming(&mut self, dt: f32, out: &mut AppOutput) {
         let active_dim = self.world.active_dimension.to_u8();
         if self.net_client.is_some() {

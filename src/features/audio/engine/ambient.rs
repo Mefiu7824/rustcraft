@@ -144,16 +144,40 @@ impl AudioEngine {
             self.ambient_sand_timer = (self.ambient_sand_timer - dt * 0.5).max(2.5);
         }
 
-        if ambient_ctx.rain_intensity > 0.02 && !ambient_ctx.is_underground {
+        // DLACZEGO: Smooth rain gain over ~0.8s (tau = 0.28s) and update active rain voices
+        // so stepping under a roof or underground fades rain out cleanly without pops or a 3.8s tail.
+        let target_rain = if ambient_ctx.sky_exposed {
+            ambient_ctx.rain_intensity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let rain_smooth = (1.0 - (-dt / 0.28).exp()).clamp(0.0, 1.0);
+        self.rain_gain += (target_rain - self.rain_gain) * rain_smooth;
+        if target_rain == 0.0 && self.rain_gain < 0.004 {
+            self.rain_gain = 0.0;
+        }
+
+        let rain_vol = (self.rain_gain * 0.75).clamp(0.0, 0.85);
+        let rain_filter = (0.20 + 0.80 * self.rain_gain).clamp(0.20, 1.0);
+        if (self.rain_gain - self.last_sent_rain_gain).abs() >= 0.008
+            || (self.rain_gain == 0.0 && self.last_sent_rain_gain > 0.0)
+        {
+            self.last_sent_rain_gain = self.rain_gain;
+            self.dispatch_cmd(AudioCommand::SetAmbientRainGain {
+                volume: rain_vol,
+                filter_alpha: rain_filter,
+            });
+        }
+
+        if self.rain_gain > 0.015 {
             self.ambient_rain_timer -= dt;
             if self.ambient_rain_timer <= 0.0 {
                 self.ambient_rain_timer = 1.95;
-                let vol = (ambient_ctx.rain_intensity * 0.75).clamp(0.15, 0.85);
                 let pitch = self.rand_f32(0.97, 1.03);
-                self.play_sound(SoundId::Rain, vol, pitch);
+                self.play_sound(SoundId::Rain, rain_vol.max(0.02), pitch);
             }
         } else {
-            self.ambient_rain_timer = 0.5;
+            self.ambient_rain_timer = 0.25;
         }
 
         self.tick_sync_audio();

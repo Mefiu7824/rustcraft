@@ -9,6 +9,7 @@ export class WebStorageBridge {
   constructor(options = {}) {
     this.db = null;
     this.onError = typeof options.onError === 'function' ? options.onError : null;
+    this.pendingFlush = Promise.resolve();
   }
 
   async init() {
@@ -62,7 +63,7 @@ export class WebStorageBridge {
 
   flushFromWasm({ hasPending, takeNextOp, getBytes, getModifiedSecs }) {
     if (!hasPending || !hasPending()) {
-      return;
+      return this.pendingFlush;
     }
 
     const ops = [];
@@ -87,36 +88,45 @@ export class WebStorageBridge {
     }
 
     if (!this.db || ops.length === 0) {
-      return;
+      return this.pendingFlush;
     }
 
-    try {
-      const tx = this.db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      for (const op of ops) {
-        if (op.kind === 'put') {
-          store.put({
-            path: op.path,
-            data: op.data,
-            modifiedSecs: op.modifiedSecs,
-          });
-        } else {
-          store.delete(op.path);
-        }
-      }
-      tx.onerror = () => {
-        const err = tx.error;
-        if (err && err.name === 'QuotaExceededError') {
-          console.warn('IndexedDB storage quota exceeded while saving world.');
-          if (this.onError) {
-            this.onError('Brak miejsca w pamięci przeglądarki (IndexedDB) do zapisania świata!');
+    const txPromise = new Promise((resolve) => {
+      try {
+        const tx = this.db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        for (const op of ops) {
+          if (op.kind === 'put') {
+            store.put({
+              path: op.path,
+              data: op.data,
+              modifiedSecs: op.modifiedSecs,
+            });
+          } else {
+            store.delete(op.path);
           }
-        } else {
-          console.warn('IndexedDB write transaction failed:', err);
         }
-      };
-    } catch (err) {
-      console.warn('Failed to flush writes to IndexedDB:', err);
-    }
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => resolve();
+        tx.onerror = () => {
+          const err = tx.error;
+          if (err && err.name === 'QuotaExceededError') {
+            console.warn('IndexedDB storage quota exceeded while saving world.');
+            if (this.onError) {
+              this.onError('Brak miejsca w pamięci przeglądarki (IndexedDB) do zapisania świata!');
+            }
+          } else {
+            console.warn('IndexedDB write transaction failed:', err);
+          }
+          resolve();
+        };
+      } catch (err) {
+        console.warn('Failed to flush writes to IndexedDB:', err);
+        resolve();
+      }
+    });
+
+    this.pendingFlush = this.pendingFlush.catch(() => {}).then(() => txPromise);
+    return this.pendingFlush;
   }
 }

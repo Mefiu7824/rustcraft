@@ -202,6 +202,7 @@ impl VulkanContext {
         portal_dirty_keys: &HashSet<(i32, i32)>,
         portal_visible_keys: &[(i32, i32)],
         portal_chunk_spawn_times: &HashMap<(i32, i32), f32>,
+        portal_entity_tris: &[Vec<Triangle>; 2],
         out_pixels: &mut [u32],
         out_depths: &mut [f32],
     ) {
@@ -239,6 +240,7 @@ impl VulkanContext {
                 portal_loaded_keys,
                 portal_dirty_keys,
             );
+            self.upload_portal_entity_tris(portal_entity_tris);
         }
 
         let max_fog_dist = if fog_enabled {
@@ -287,6 +289,8 @@ impl VulkanContext {
 
         let active_portals = portal_views.len().min(2);
         let mut all_offsets = Vec::with_capacity(visible_keys.len() * 3 + 128);
+        // DLACZEGO: Instance index 0 is reserved for y_offset = 0.0 (used by portal entity draws).
+        all_offsets.push(0.0);
         let (opaque_draws, cutout_draws, trans_draws) = collect_draw_lists(
             &self.chunk_buffers,
             visible_keys,
@@ -509,6 +513,11 @@ impl VulkanContext {
                         pass.set_vertex_buffer(0, chunk.opaque.slice(..));
                         pass.draw(0..chunk.opaque_count, idx..(idx + 1));
                     }
+                }
+                let (ref ent_buf, _, ent_count) = self.portal_entity_buffers[p_idx];
+                if ent_count > 0 {
+                    pass.set_vertex_buffer(0, ent_buf.slice(..));
+                    pass.draw(0..ent_count, 0..1);
                 }
 
                 pass.set_pipeline(&self.portal_cutout_pipeline);

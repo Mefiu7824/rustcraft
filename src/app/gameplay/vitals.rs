@@ -35,6 +35,28 @@ impl RustCraftApp {
             self.biome_filter_tint[i] += (target_tint[i] - self.biome_filter_tint[i]) * factor;
         }
 
+        // DLACZEGO: Scan full column above head every frame so stepping under any roof or cave
+        // begins fading rain immediately without waiting for the 0.35s ambient probe or y < 55.
+        let mut solid_above = 0u32;
+        if !in_rether {
+            let start_y = (p_block.y + 1).max(0);
+            for y in start_y..crate::features::world::CHUNK_SIZE_Y {
+                if self.world.get_block(IVec3::new(p_block.x, y, p_block.z)).is_solid() {
+                    solid_above += 1;
+                    if solid_above >= 4 {
+                        break;
+                    }
+                }
+            }
+        }
+        let sky_exposed_now = !in_rether && solid_above == 0;
+        self.cached_ambient_ctx.sky_exposed = sky_exposed_now;
+        self.cached_ambient_ctx.rain_intensity = if in_rether {
+            0.0
+        } else {
+            self.world.weather.rain_strength
+        };
+
         self.ambient_probe_timer -= dt;
         if self.ambient_probe_timer <= 0.0 {
             self.ambient_probe_timer = 0.35;
@@ -45,15 +67,8 @@ impl RustCraftApp {
                     crate::world::Biome::Desert | crate::world::Biome::Badlands
                 );
 
-            let mut solid_above = 0;
-            for &dy in &[2, 4, 8, 14, 22] {
-                let test_pos = IVec3::new(p_block.x, p_block.y + dy, p_block.z);
-                if self.world.get_block(test_pos).is_solid() {
-                    solid_above += 1;
-                }
-            }
-            let is_underground = in_rether || (p_block.y < 55 && solid_above >= 2);
-            let sky_exposed = !in_rether && solid_above == 0;
+            let is_underground = in_rether || solid_above >= 3;
+            let sky_exposed = sky_exposed_now;
 
             let mut near_water = in_water;
             let mut water_pos = if in_water {

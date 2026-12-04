@@ -247,16 +247,23 @@ impl RustCraftApp {
                     crate::log_info!("STATE", "Saved world and returned to Main Menu");
                 }
                 6 => {
-                    let _ = self.save_world_progress();
-                    self.local_session = None;
-                    crate::ui::minimap::save_waypoints(
-                        self.save_slot,
-                        self.world.seed,
-                        &self.minimap.waypoints,
-                    );
-                    let _ = self.settings.save();
-                    out.quit_requested = true;
-                    crate::log_info!("STATE", "Saved world and requested application exit");
+                    // DLACZEGO: On WASM, the browser shows a quit confirmation modal first;
+                    // tearing down `local_session` before confirmation would break Resume if cancelled.
+                    if crate::platform::capabilities().is_wasm {
+                        out.quit_requested = true;
+                        crate::log_info!("STATE", "Requested WebAssembly exit confirmation");
+                    } else {
+                        let _ = self.save_world_progress();
+                        self.local_session = None;
+                        crate::ui::minimap::save_waypoints(
+                            self.save_slot,
+                            self.world.seed,
+                            &self.minimap.waypoints,
+                        );
+                        let _ = self.settings.save();
+                        out.quit_requested = true;
+                        crate::log_info!("STATE", "Saved world and requested application exit");
+                    }
                 }
                 _ => {}
             }
@@ -273,15 +280,20 @@ impl RustCraftApp {
             crate::log_info!("STATE", "Resumed game via Pause/Back shortcut");
         }
         if q_down && !self.prev_q_down {
-            let _ = self.save_world_progress();
-            crate::ui::minimap::save_waypoints(
-                self.save_slot,
-                self.world.seed,
-                &self.minimap.waypoints,
-            );
-            let _ = self.settings.save();
-            out.quit_requested = true;
-            crate::log_info!("STATE", "Saved and requested exit via Q shortcut");
+            if crate::platform::capabilities().is_wasm {
+                out.quit_requested = true;
+                crate::log_info!("STATE", "Requested WebAssembly exit confirmation via Q shortcut");
+            } else {
+                let _ = self.save_world_progress();
+                crate::ui::minimap::save_waypoints(
+                    self.save_slot,
+                    self.world.seed,
+                    &self.minimap.waypoints,
+                );
+                let _ = self.settings.save();
+                out.quit_requested = true;
+                crate::log_info!("STATE", "Saved and requested exit via Q shortcut");
+            }
         }
         if m_down && !self.prev_m_down {
             if self.is_multiplayer {

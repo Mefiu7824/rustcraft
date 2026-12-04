@@ -58,6 +58,11 @@ pub struct SavedPlayerData {
     pub main: [Option<ItemStack>; 27],
     pub armor: [Option<ItemStack>; 4],
     pub offhand: Option<ItemStack>,
+    pub held_item: Option<ItemStack>,
+    pub spawn_point: Option<IVec3>,
+    pub fire_timer: f32,
+    pub jump_boost_amplifier: Option<u8>,
+    pub jump_boost_timer: f32,
 }
 
 impl Default for Player {
@@ -190,6 +195,11 @@ impl Player {
             main: self.inventory.main,
             armor: self.inventory.armor,
             offhand: self.inventory.offhand,
+            held_item: self.inventory.held_item,
+            spawn_point: self.spawn_point,
+            fire_timer: self.fire_timer.max(0.0),
+            jump_boost_amplifier: self.jump_boost_amplifier,
+            jump_boost_timer: self.jump_boost_timer.max(0.0),
         }
     }
 
@@ -206,6 +216,14 @@ impl Player {
         self.inventory.main = data.main;
         self.inventory.armor = data.armor;
         self.inventory.offhand = data.offhand;
+        self.inventory.held_item = data.held_item;
+        self.spawn_point = data.spawn_point;
+        self.fire_timer = if data.fire_timer.is_finite() {
+            data.fire_timer.max(0.0)
+        } else {
+            0.0
+        };
+        self.fire_damage_timer = 0.0;
         self.starvation_timer = 0.0;
         self.heal_timer = 0.0;
         self.invulnerability_timer = 1.0;
@@ -213,8 +231,12 @@ impl Player {
         self.has_landed = false;
         self.is_blocking = false;
         self.bow_draw_time = 0.0;
-        self.jump_boost_amplifier = None;
-        self.jump_boost_timer = 0.0;
+        self.jump_boost_amplifier = data.jump_boost_amplifier;
+        self.jump_boost_timer = if data.jump_boost_timer.is_finite() {
+            data.jump_boost_timer.max(0.0)
+        } else {
+            0.0
+        };
     }
 
     pub fn set_jump_boost(&mut self, duration_secs: f32, amplifier: u8) {

@@ -106,8 +106,15 @@ fn test_volume_control_5_percent_and_rounding() {
 }
 
 #[test]
-fn test_default_master_volume_is_50_percent() {
-    assert_eq!(GameSettings::default().master_volume, 0.5);
+fn test_default_master_volume_is_40_percent_and_preserves_saved_user_volume() {
+    let def = GameSettings::default();
+    assert_eq!(def.master_volume, 0.4);
+
+    let mut custom = def;
+    custom.master_volume = 0.85;
+    let encoded = custom.encode_bytes();
+    let decoded = GameSettings::decode_bytes(&encoded).expect("valid RCST settings bytes");
+    assert_eq!((decoded.master_volume * 100.0).round() as i32, 85);
 }
 
 #[test]

@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::core::math::Mat4;
 use crate::features::meshing::AsyncMesher;
 use crate::features::player::Camera;
 use crate::features::rendering::atlas::TextureAtlas;
@@ -46,6 +47,7 @@ impl Renderer {
             portal_dirty_keys: HashSet::with_capacity(32),
             portal_visible_keys: Vec::with_capacity(64),
             portal_mask: vec![0; width * height],
+            portal_mob_tris: [Vec::with_capacity(512), Vec::with_capacity(512)],
             opaque_tris_buf: Vec::with_capacity(16384),
             transparent_tris_buf: Vec::with_capacity(4096),
             particles: Vec::new(),
@@ -67,6 +69,9 @@ impl Renderer {
             pending_mesh_keys: HashSet::new(),
             textures_version: 0,
             mesh_cache_version: 0,
+            gpu_slot_views: [None, None],
+            gpu_frame_index: 0,
+            active_overlay_view: None,
         }
     }
 
@@ -198,12 +203,31 @@ impl Renderer {
 
     /// Resizes internal color and depth buffers to new resolution dimensions.
     pub fn resize(&mut self, width: usize, height: usize) {
+        let size_changed = width != 0 && height != 0 && (self.width != width || self.height != height);
         self.width = width;
         self.height = height;
         self.color_buffer.resize(width * height, 0);
         self.depth_buffer.resize(width * height, f32::INFINITY);
         self.portal_mask.resize(width * height, 0);
         self.gpu.resize(width, height);
+        if size_changed {
+            self.gpu_slot_views = [None, None];
+            self.gpu_frame_index = 0;
+            self.active_overlay_view = None;
+        }
+    }
+
+    /// Returns the `(Camera, view_proj)` matching the pixels currently stored in `color_buffer`/`depth_buffer`.
+    /// // DLACZEGO: WGPU async readback copies frame `N-1` from the double-buffered ring; software
+    /// // overlays (chest lids, mobs, items) must project with that frame's view so they stay anchored.
+    pub fn active_overlay_camera_and_vp(
+        &self,
+        fallback_cam: &Camera,
+        fallback_vp: &Mat4,
+    ) -> (Camera, Mat4) {
+        self.active_overlay_view
+            .clone()
+            .unwrap_or_else(|| (fallback_cam.clone(), *fallback_vp))
     }
 
     pub fn update_textures(&mut self, fancy_leaves: bool) {

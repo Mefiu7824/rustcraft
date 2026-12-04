@@ -71,6 +71,7 @@ pub struct Voice {
     pub filter_alpha: f32,
     pub filter_state: f32,
     pub channels: u16,
+    pub is_rain: bool,
     pub(super) spatial_source: Option<SpatialSource>,
 }
 
@@ -94,6 +95,7 @@ impl Default for Voice {
             filter_alpha: 1.0,
             filter_state: 0.0,
             channels: 1,
+            is_rain: false,
             spatial_source: None,
         }
     }
@@ -136,6 +138,7 @@ impl AudioMixer {
             filter_alpha: 1.0,
             filter_state: 0.0,
             channels: 1,
+            is_rain: false,
             spatial_source: None,
         };
 
@@ -212,8 +215,49 @@ impl AudioMixer {
             right_pan_gain,
             filter_alpha,
             looping,
+            false,
             None,
         );
+    }
+
+    pub fn play_rain_sample(
+        &mut self,
+        sample: &SoundSample,
+        volume: f32,
+        pitch: f32,
+        filter_alpha: f32,
+    ) {
+        let pan = std::f32::consts::FRAC_1_SQRT_2;
+        self.play_sample_inner(
+            sample,
+            SoundCategory::Ambient,
+            volume,
+            pitch,
+            pan,
+            pan,
+            filter_alpha,
+            false,
+            true,
+            None,
+        );
+    }
+
+    pub fn set_rain_gain(&mut self, volume: f32, filter_alpha: f32) {
+        let target = (volume * std::f32::consts::FRAC_1_SQRT_2).clamp(0.0, 2.0);
+        let alpha = filter_alpha.clamp(0.05, 1.0);
+        for voice in &mut self.voices {
+            if !voice.active || !voice.is_rain {
+                continue;
+            }
+            voice.target_left = target;
+            voice.target_right = target;
+            voice.filter_alpha = alpha;
+            if volume <= 0.001 && voice.fade_out_samples == 0 {
+                voice.fade_out_samples = 64;
+            } else if volume > 0.001 {
+                voice.fade_out_samples = 0;
+            }
+        }
     }
 
     pub fn play_spatial_sample(
@@ -249,6 +293,7 @@ impl AudioMixer {
             result.right_gain,
             result.filter_alpha,
             looping,
+            false,
             Some(source),
         );
     }
@@ -275,6 +320,7 @@ impl AudioMixer {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn play_sample_inner(
         &mut self,
         sample: &SoundSample,
@@ -285,6 +331,7 @@ impl AudioMixer {
         right_pan_gain: f32,
         filter_alpha: f32,
         looping: bool,
+        is_rain: bool,
         spatial_source: Option<SpatialSource>,
     ) {
         self.age_counter = self.age_counter.wrapping_add(1);
@@ -341,6 +388,7 @@ impl AudioMixer {
         v.filter_state = 0.0;
         v.priority = new_priority;
         v.channels = sample.channels;
+        v.is_rain = is_rain;
         v.spatial_source = spatial_source;
     }
 

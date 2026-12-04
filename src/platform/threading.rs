@@ -16,6 +16,9 @@ pub fn init_global_thread_pool() {
         let logical_threads = std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(4);
+        #[cfg(target_os = "android")]
+        let worker_threads = (logical_threads / 2).clamp(2, 4);
+        #[cfg(not(target_os = "android"))]
         let worker_threads = if logical_threads <= 4 {
             (logical_threads / 2).max(1)
         } else {
@@ -69,8 +72,18 @@ pub fn worker_thread_count(min: usize, max: usize, vita_count: usize) -> usize {
         let _ = (min, max, vita_count);
         0
     }
+    #[cfg(target_os = "android")]
+    {
+        let _ = vita_count;
+        let mobile_max = max.min(2).max(min.min(2));
+        std::thread::available_parallelism()
+            .map(|n| (n.get() / 4).max(1))
+            .unwrap_or(1)
+            .clamp(min.min(mobile_max), mobile_max)
+    }
     #[cfg(not(any(
         target_os = "vita",
+        target_os = "android",
         target_arch = "wasm32",
         target_os = "xbox360",
         target_os = "xenon",

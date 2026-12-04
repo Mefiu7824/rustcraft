@@ -2,9 +2,10 @@
 //! Zero platform `#[cfg]` and zero per-pixel heap allocations.
 
 use crate::core::math::{Mat4, Vec3};
-use crate::features::meshing::Vertex;
+use crate::features::entities::mob::{emit_mob_boxes, Mob};
+use crate::features::meshing::{Triangle, Vertex};
 use crate::features::player::Camera;
-use crate::features::rendering::atlas::TextureId;
+use crate::features::rendering::atlas::{TextureAtlas, TextureId};
 use crate::features::world::{PortalAxis, PortalRenderView, World};
 
 use super::clip::{
@@ -12,6 +13,166 @@ use super::clip::{
 };
 use super::raster::shade_and_write_pixel;
 use super::types::Renderer;
+
+const MAX_PORTAL_RENDER_MOBS: usize = 24;
+const MAX_PORTAL_MOB_DIST_SQ: f32 = 40.0 * 40.0;
+
+/// Collects destination-dimension mob triangles visible through each active portal view.
+/// Caps to the 24 nearest live mobs within 40 blocks on the visible side of each portal clip plane.
+pub(super) fn populate_portal_mob_tris(
+    views: &[PortalRenderView],
+    portal_mobs: &[Mob],
+    out: &mut [Vec<Triangle>; 2],
+) {
+    out[0].clear();
+    out[1].clear();
+    if views.is_empty() || portal_mobs.is_empty() {
+        return;
+    }
+
+    let mut candidates: Vec<(f32, usize)> = Vec::with_capacity(portal_mobs.len().min(64));
+    for (p_idx, pv) in views.iter().take(2).enumerate() {
+        let cp = pv.clip_plane;
+        let plane_dist = |p: Vec3| p.x * cp[0] + p.y * cp[1] + p.z * cp[2] + cp[3];
+        candidates.clear();
+
+        for (mob_idx, mob) in portal_mobs.iter().enumerate() {
+            if mob.is_dead {
+                continue;
+            }
+            let center = mob.center_pos();
+            let dist_sq = (center - pv.virtual_camera_pos).length_sq();
+            if dist_sq > MAX_PORTAL_MOB_DIST_SQ {
+                continue;
+            }
+            // DLACZEGO: Allow a small margin (-1.2) for mob bounding radius so mobs standing right
+            // on the destination threshold are clipped per-triangle/per-pixel rather than popping out.
+            if plane_dist(center) < -1.2 {
+                continue;
+            }
+            candidates.push((dist_sq, mob_idx));
+        }
+
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let block_light = if pv.dst_is_rether { 0.15 } else { 0.0 };
+        let dst_tris = &mut out[p_idx];
+        for &(_, mob_idx) in candidates.iter().take(MAX_PORTAL_RENDER_MOBS) {
+            let mob = &portal_mobs[mob_idx];
+            emit_mob_boxes(mob, |b| {
+                b.emit_visible_faces(pv.virtual_camera_pos, |p0, p1, p2, p3, tex, shade| {
+                    dst_tris.push(Triangle {
+                        v0: Vertex::lit(p0, (0.0, 1.0), shade, 1.0, block_light),
+                        v1: Vertex::lit(p1, (1.0, 1.0), shade, 1.0, block_light),
+                        v2: Vertex::lit(p2, (1.0, 0.0), shade, 1.0, block_light),
+                        texture: tex,
+                    });
+                    dst_tris.push(Triangle {
+                        v0: Vertex::lit(p0, (0.0, 1.0), shade, 1.0, block_light),
+                        v1: Vertex::lit(p2, (1.0, 0.0), shade, 1.0, block_light),
+                        v2: Vertex::lit(p3, (0.0, 0.0), shade, 1.0, block_light),
+                        texture: tex,
+                    });
+                });
+            });
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn raster_portal_triangles(
+    tris: &[Triangle],
+    vp: &Mat4,
+    cp: [f32; 4],
+    mask_id: u8,
+    mask_bounds: (i32, i32, i32, i32),
+    width: usize,
+    height: usize,
+    textures: &TextureAtlas,
+    portal_mask: &[u8],
+    color_buffer: &mut [u32],
+    depth_buffer: &mut [f32],
+    fog_dist: f32,
+    dst_daylight: f32,
+    fog_col: [f32; 3],
+    brightness: f32,
+) {
+    let (mask_min_x, mask_max_x, mask_min_y, mask_max_y) = mask_bounds;
+    let plane_dist = |p: Vec3| p.x * cp[0] + p.y * cp[1] + p.z * cp[2] + cp[3];
+
+    for tri in tris {
+        if plane_dist(tri.v0.pos) < 0.0
+            && plane_dist(tri.v1.pos) < 0.0
+            && plane_dist(tri.v2.pos) < 0.0
+        {
+            continue;
+        }
+        let c0 = to_clip_ao(tri.v0, vp);
+        let c1 = to_clip_ao(tri.v1, vp);
+        let c2 = to_clip_ao(tri.v2, vp);
+        let (clipped, clipped_len) = clip_near_ao(&[c0, c1, c2]);
+        if clipped_len < 3 {
+            continue;
+        }
+        let tex = textures.get(tri.texture);
+        let transparent = matches!(tri.texture, TextureId::Water | TextureId::Glass);
+        let is_water = tri.texture == TextureId::Water;
+
+        for i in 1..clipped_len - 1 {
+            let sa = project_to_screen_ao(&clipped[0], width, height);
+            let sb = project_to_screen_ao(&clipped[i], width, height);
+            let sc = project_to_screen_ao(&clipped[i + 1], width, height);
+            let Some((sa, sb, sc, area)) = orient_screen_triangle(sa, sb, sc, tri.texture) else {
+                continue;
+            };
+            let min_x = (sa.x.min(sb.x).min(sc.x).floor() as i32).max(mask_min_x);
+            let max_x = (sa.x.max(sb.x).max(sc.x).ceil() as i32).min(mask_max_x);
+            let min_y = (sa.y.min(sb.y).min(sc.y).floor() as i32).max(mask_min_y);
+            let max_y = (sa.y.max(sb.y).max(sc.y).ceil() as i32).min(mask_max_y);
+            if min_x > max_x || min_y > max_y {
+                continue;
+            }
+            let inv_area = 1.0 / area;
+            for py in min_y..=max_y {
+                let row = py as usize * width;
+                let fy = py as f32 + 0.5;
+                for px in min_x..=max_x {
+                    let idx = row + px as usize;
+                    if portal_mask[idx] != mask_id {
+                        continue;
+                    }
+                    let fx = px as f32 + 0.5;
+                    let w0 = edge(sb.x, sb.y, sc.x, sc.y, fx, fy);
+                    let w1 = edge(sc.x, sc.y, sa.x, sa.y, fx, fy);
+                    let w2 = edge(sa.x, sa.y, sb.x, sb.y, fx, fy);
+                    if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                        shade_and_write_pixel(
+                            px,
+                            row,
+                            w0,
+                            w1,
+                            w2,
+                            inv_area,
+                            &sa,
+                            &sb,
+                            &sc,
+                            transparent,
+                            is_water,
+                            false,
+                            0.0,
+                            tex,
+                            color_buffer,
+                            depth_buffer,
+                            fog_dist,
+                            dst_daylight,
+                            fog_col,
+                            brightness,
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
 
 impl Renderer {
     pub fn collect_portal_views(
@@ -317,86 +478,50 @@ impl Renderer {
                 ],
             };
             let cp = pv.clip_plane;
-            let plane_dist = |p: Vec3| p.x * cp[0] + p.y * cp[1] + p.z * cp[2] + cp[3];
+            let mask_bounds = (mask_min_x, mask_max_x, mask_min_y, mask_max_y);
 
             for key in &self.portal_visible_keys {
                 let Some(tris) = self.portal_mesh_cache.get(key) else {
                     continue;
                 };
-                for tri in tris {
-                    if plane_dist(tri.v0.pos) < 0.0
-                        && plane_dist(tri.v1.pos) < 0.0
-                        && plane_dist(tri.v2.pos) < 0.0
-                    {
-                        continue;
-                    }
-                    let c0 = to_clip_ao(tri.v0, &vp);
-                    let c1 = to_clip_ao(tri.v1, &vp);
-                    let c2 = to_clip_ao(tri.v2, &vp);
-                    let (clipped, clipped_len) = clip_near_ao(&[c0, c1, c2]);
-                    if clipped_len < 3 {
-                        continue;
-                    }
-                    let tex = self.textures.get(tri.texture);
-                    let transparent = matches!(tri.texture, TextureId::Water | TextureId::Glass);
-                    let is_water = tri.texture == TextureId::Water;
+                raster_portal_triangles(
+                    tris,
+                    &vp,
+                    cp,
+                    mask_id,
+                    mask_bounds,
+                    width,
+                    height,
+                    &self.textures,
+                    &self.portal_mask,
+                    &mut self.color_buffer,
+                    &mut self.depth_buffer,
+                    fog_dist,
+                    pv.dst_daylight,
+                    fog_col,
+                    self.brightness,
+                );
+            }
 
-                    for i in 1..clipped_len - 1 {
-                        let sa = project_to_screen_ao(&clipped[0], width, height);
-                        let sb = project_to_screen_ao(&clipped[i], width, height);
-                        let sc = project_to_screen_ao(&clipped[i + 1], width, height);
-                        let Some((sa, sb, sc, area)) =
-                            orient_screen_triangle(sa, sb, sc, tri.texture)
-                        else {
-                            continue;
-                        };
-                        let min_x = (sa.x.min(sb.x).min(sc.x).floor() as i32).max(mask_min_x);
-                        let max_x = (sa.x.max(sb.x).max(sc.x).ceil() as i32).min(mask_max_x);
-                        let min_y = (sa.y.min(sb.y).min(sc.y).floor() as i32).max(mask_min_y);
-                        let max_y = (sa.y.max(sb.y).max(sc.y).ceil() as i32).min(mask_max_y);
-                        if min_x > max_x || min_y > max_y {
-                            continue;
-                        }
-                        let inv_area = 1.0 / area;
-                        for py in min_y..=max_y {
-                            let row = py as usize * width;
-                            let fy = py as f32 + 0.5;
-                            for px in min_x..=max_x {
-                                let idx = row + px as usize;
-                                if self.portal_mask[idx] != mask_id {
-                                    continue;
-                                }
-                                let fx = px as f32 + 0.5;
-                                let w0 = edge(sb.x, sb.y, sc.x, sc.y, fx, fy);
-                                let w1 = edge(sc.x, sc.y, sa.x, sa.y, fx, fy);
-                                let w2 = edge(sa.x, sa.y, sb.x, sb.y, fx, fy);
-                                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
-                                    shade_and_write_pixel(
-                                        px,
-                                        row,
-                                        w0,
-                                        w1,
-                                        w2,
-                                        inv_area,
-                                        &sa,
-                                        &sb,
-                                        &sc,
-                                        transparent,
-                                        is_water,
-                                        false,
-                                        0.0,
-                                        tex,
-                                        &mut self.color_buffer,
-                                        &mut self.depth_buffer,
-                                        fog_dist,
-                                        pv.dst_daylight,
-                                        fog_col,
-                                        self.brightness,
-                                    );
-                                }
-                            }
-                        }
-                    }
+            if let Some(mob_tris) = self.portal_mob_tris.get(p_idx) {
+                if !mob_tris.is_empty() {
+                    raster_portal_triangles(
+                        mob_tris,
+                        &vp,
+                        cp,
+                        mask_id,
+                        mask_bounds,
+                        width,
+                        height,
+                        &self.textures,
+                        &self.portal_mask,
+                        &mut self.color_buffer,
+                        &mut self.depth_buffer,
+                        fog_dist,
+                        pv.dst_daylight,
+                        fog_col,
+                        self.brightness,
+                    );
                 }
             }
         }
@@ -444,5 +569,60 @@ mod tests {
         for v in &views_neg[0].quad_verts {
             assert!((*v - cam_neg_side.position).dot(Vec3::new(0.0, 0.0, -1.0)) >= 0.20);
         }
+    }
+
+    #[test]
+    fn portal_mob_tris_filter_dead_far_and_behind_clip_plane() {
+        use crate::features::entities::mob::MobKind;
+
+        let mut world = World::new_with_generator(7, WorldGeneratorType::Superflat);
+        for x in 3..=6 {
+            world.set_block(IVec3::new(x, 3, 4), BlockId::Obsidian);
+            world.set_block(IVec3::new(x, 7, 4), BlockId::Obsidian);
+        }
+        for y in 4..=6 {
+            world.set_block(IVec3::new(3, y, 4), BlockId::Obsidian);
+            world.set_block(IVec3::new(6, y, 4), BlockId::Obsidian);
+        }
+        world.try_ignite_portal(IVec3::new(4, 4, 4)).unwrap();
+        let dst = world.portals[0].rether;
+        let dst_center = dst.center();
+
+        let renderer = Renderer::new(160, 90);
+        let aspect = renderer.width as f32 / renderer.height as f32;
+        let mut cam = Camera::new(Vec3::new(5.0, 5.5, 7.5));
+        cam.yaw = -std::f32::consts::FRAC_PI_2;
+        let proj = cam.projection_matrix(aspect);
+        let vp = proj.mul(&cam.view_matrix());
+        let views = renderer.collect_portal_views(&world, &cam, &proj, &vp);
+        assert_eq!(views.len(), 1);
+
+        let cp = views[0].clip_plane;
+        let inward = Vec3::new(cp[0], cp[1], cp[2]);
+        let visible_mob = Mob::new(1, MobKind::Pig, dst_center + inward * 4.0);
+        let mut dead_mob = Mob::new(2, MobKind::Pig, dst_center + inward * 3.0);
+        dead_mob.is_dead = true;
+        let behind_mob = Mob::new(3, MobKind::Pig, dst_center - inward * 5.0);
+        let far_mob = Mob::new(4, MobKind::Pig, dst_center + inward * 60.0);
+
+        let mut out = [Vec::new(), Vec::new()];
+        populate_portal_mob_tris(&views, &[visible_mob.clone()], &mut out);
+        let single_mob_tris = out[0].len();
+        assert!(single_mob_tris > 0, "visible mob through portal must emit triangles");
+
+        populate_portal_mob_tris(&views, &[dead_mob, behind_mob, far_mob], &mut out);
+        assert!(
+            out[0].is_empty(),
+            "dead, behind-plane, and out-of-range mobs must be culled"
+        );
+
+        let many: Vec<Mob> = (0..40)
+            .map(|i| Mob::new(i + 10, MobKind::Pig, dst_center + inward * (3.0 + i as f32 * 0.25)))
+            .collect();
+        populate_portal_mob_tris(&views, &many, &mut out);
+        assert!(
+            out[0].len() <= single_mob_tris * MAX_PORTAL_RENDER_MOBS + 128,
+            "portal mob triangle emission should stay bounded by MAX_PORTAL_RENDER_MOBS"
+        );
     }
 }

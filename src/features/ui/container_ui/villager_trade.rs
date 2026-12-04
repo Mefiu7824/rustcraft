@@ -42,6 +42,11 @@ impl VillagerTradeLayout {
     }
 
     #[inline]
+    pub const fn panel_rect(&self) -> Rect {
+        Rect::new(self.start_x, self.start_y, self.panel_w, self.panel_h)
+    }
+
+    #[inline]
     pub const fn main_grid(&self) -> Grid {
         centered_slot_grid(self.start_x, self.panel_w, self.start_y + 190, 9, 3)
     }
@@ -205,5 +210,5 @@ pub fn draw_villager_trade_ui(
         VillagerTradeSlotTarget::Hotbar(i) => player.inventory.hotbar[i],
         _ => None,
     });
-    draw_container_cursor_and_tooltip(&mut ui, None, hovered_item, cursor_pos);
+    draw_container_cursor_and_tooltip(&mut ui, player.inventory.held_item, hovered_item, cursor_pos);
 }

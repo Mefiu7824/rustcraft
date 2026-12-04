@@ -9,8 +9,8 @@ use super::cache::ChunkNeighborCache;
 use super::constants::{NUM_SUBCHUNKS, SUBCHUNK_SIZE};
 use super::emit::emit_face;
 use super::shapes::{
-    emit_bed, emit_button, emit_chest_base, emit_cross, emit_door, emit_ladder, emit_lever,
-    emit_pressure_plate, emit_ruststone_wire, emit_slab, emit_stairs, emit_torch,
+    emit_bed, emit_button, emit_chest_base, emit_crop, emit_cross, emit_door, emit_ladder,
+    emit_lever, emit_pressure_plate, emit_ruststone_wire, emit_slab, emit_stairs, emit_torch,
     emit_waterlogged_faces,
 };
 use super::types::{ChunkMeshJob, Triangle};
@@ -96,7 +96,12 @@ pub fn build_subchunk_mesh_from_cache(
                     continue;
                 }
                 if matches!(block, BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop | BlockId::Sapling | BlockId::Kelp | BlockId::Seagrass) {
-                    emit_cross(&mut solid_tris, wx, wy, wz, block.texture_id(Face::Top), cache);
+                    if block.is_crop() {
+                        let stage = cache.fluid_meta_at(lx, ly, lz);
+                        emit_crop(&mut solid_tris, wx, wy, wz, block.texture_id(Face::Top), stage, cache);
+                    } else {
+                        emit_cross(&mut solid_tris, wx, wy, wz, block.texture_id(Face::Top), cache);
+                    }
                     if matches!(block, BlockId::Kelp | BlockId::Seagrass) {
                         emit_waterlogged_faces(&mut trans_tris, wx, wy, wz, lx, ly, lz, cache);
                     }

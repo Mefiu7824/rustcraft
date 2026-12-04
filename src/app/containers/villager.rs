@@ -74,24 +74,36 @@ impl RustCraftApp {
 
         let layout = VillagerTradeLayout::new(self.renderer.width, self.renderer.height);
         let mouse_click = left_down && !self.prev_left_down;
+        let click_right = (!self.prev_right_down && input.mouse_right) || input.gp_west_just_pressed;
         let gp_confirm = input.gp_south_just_pressed
             || (input.key_enter && !self.prev_enter_down);
         let mut executed_trade = false;
 
-        if mouse_click {
+        if mouse_click || click_right {
             if let Some((mx, my)) = mouse_pos {
-                if let Some(target) = layout.find_target_at(mx as i32, my as i32, trade_count) {
-                    match target {
-                        VillagerTradeSlotTarget::TradeOption(idx) => {
-                            selected_trade = idx;
-                            self.audio
-                                .play_sound(crate::audio::SoundId::UiClick, 0.6, 1.1);
+                if mouse_click {
+                    if let Some(target) = layout.find_target_at(mx as i32, my as i32, trade_count) {
+                        match target {
+                            VillagerTradeSlotTarget::TradeOption(idx) => {
+                                selected_trade = idx;
+                                self.audio
+                                    .play_sound(crate::audio::SoundId::UiClick, 0.6, 1.1);
+                            }
+                            VillagerTradeSlotTarget::TradeButton => {
+                                executed_trade = true;
+                            }
+                            _ => {}
                         }
-                        VillagerTradeSlotTarget::TradeButton => {
-                            executed_trade = true;
-                        }
-                        _ => {}
+                    } else if self.player.inventory.held_item.is_some()
+                        && !layout.panel_rect().contains_point(mx as i32, my as i32)
+                    {
+                        self.drop_held_cursor_item(true, true);
                     }
+                } else if click_right
+                    && self.player.inventory.held_item.is_some()
+                    && !layout.panel_rect().contains_point(mx as i32, my as i32)
+                {
+                    self.drop_held_cursor_item(false, true);
                 }
             }
         } else if gp_confirm {

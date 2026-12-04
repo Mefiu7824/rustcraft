@@ -2,15 +2,17 @@
 
 This guide is designed for LLMs (and developers) to understand the codebase structure quickly, locate relevant modules, adhere to conventions, and safely add new features.
 
-> **IMPORTANT FOR LLMs — BUGFIX PRIORITY & COMMIT DISCIPLINE:** Before adding any new features, check [`ROADMAP.md`](ROADMAP.md) and fix the open bugs listed there first (in priority order `P0` -> `P3`). Do not start new feature work while critical/high-priority bugs in `ROADMAP.md` remain unresolved unless explicitly instructed by the user. **Between every change/fix, verify that the code compiles cleanly (`cargo check` on supported targets) and create a `git commit` before moving on to the next change.**
+> **IMPORTANT FOR LLMs — BUGFIX PRIORITY & COMMIT DISCIPLINE:** Before adding any new features, check [`ROADMAP.md`](ROADMAP.md) and fix the open bugs listed there first (in priority order `P0` -> `P4`). Do not start new feature work while critical/high-priority bugs in `ROADMAP.md` remain unresolved unless explicitly instructed by the user. Follow the commit policy in `ROADMAP.md` §1.3 (one commit per task/milestone).
 
 ---
 
 ## 1. Fast Directory Reference
 
+> Note: Real implementations live in `src/features/*`, `src/app/*`, `src/core/*`, and `src/platform/*`. `src/{world,gameplay,graphics,ui,audio,net}/` are thin compatibility facades — edit the real modules, not the facades. The second dimension is called **Rether** everywhere.
+
 | To modify / add: | Primary file/module: | Notes: |
 |---|---|---|
-| **New Block Type** | `src/world/block.rs`, `src/graphics/atlas.rs` | Built-in IDs are 0..=185; mod IDs are 186..=249 (64 custom texture layers). Add variant to `BlockId`, assign `TextureId`, and update both GPU texture-layer mappings when adding a built-in texture. |
+| **New Block Type** | `src/features/blocks/`, `src/features/rendering/atlas/` | Built-in IDs are `0..=192`; mod IDs start at `193`. The WGPU texture array is already at 256 layers (229 built-in + 27 custom) — reuse existing textures or verify layer limits before adding layers. |
 | **New Mob Type** | `src/gameplay/mob.rs` | Add a `MobKind` variant (15 current kinds), define bounding boxes & AI tick, and add draw calls in the software and Vita renderers. |
 | **Dynamic Weather** | `src/world/weather.rs` | Manage weather states (Clear, Rain, Thunderstorm), precipitation by biome temperature (rain/snow), storm audio, lightning flash, and `/weather` commands. |
 | **Villages & Trading** | `src/world/mod.rs`, `src/gameplay/trading.rs` | Village layout generator, professions, trade offerings, emerald currency, and trading window in `src/ui/container_ui.rs`. |

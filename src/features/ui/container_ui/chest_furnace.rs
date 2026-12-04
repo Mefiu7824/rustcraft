@@ -55,6 +55,11 @@ impl ChestLayout {
         Self { start_x, start_y }
     }
 
+    #[inline]
+    pub const fn panel_rect(&self) -> Rect {
+        Rect::new(self.start_x, self.start_y, 420, 380)
+    }
+
     pub fn close_rect(&self) -> Rect {
         Rect::new(self.start_x + 420 - 30, self.start_y + 6, 22, 22)
     }
@@ -103,6 +108,11 @@ impl FurnaceLayout {
         let start_x = (width as i32 - 420) / 2;
         let start_y = (height as i32 - 380) / 2;
         Self { start_x, start_y }
+    }
+
+    #[inline]
+    pub const fn panel_rect(&self) -> Rect {
+        Rect::new(self.start_x, self.start_y, 420, 380)
     }
 
     pub fn close_rect(&self) -> Rect {

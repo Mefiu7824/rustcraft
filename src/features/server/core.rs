@@ -208,17 +208,20 @@ impl ServerCore {
         };
 
         let (loaded_chests, loaded_furnaces) = persistence.load_containers();
+        let loaded_entities = persistence.load_entities();
         let world = ServerWorld::new(config.level_seed, generator_type, persistence);
         let mut sim = ServerSimulation::new(config.level_seed, weather_type, weather_timer);
         sim.chests = loaded_chests;
         sim.furnaces = loaded_furnaces;
+        let mut entities = ServerEntities::new();
+        entities.restore_saved_entities(&loaded_entities);
         let mut recipe_book = RecipeBook::new();
         crate::features::modding::ModManager::load_mods(&mut recipe_book);
         Self {
             config,
             ops,
             world,
-            entities: ServerEntities::new(),
+            entities,
             sim,
             players: HashMap::new(),
             time_of_day,
@@ -265,6 +268,8 @@ impl ServerCore {
         self.world
             .persistence
             .save_containers(&self.sim.chests, &self.sim.furnaces)?;
+        let saved_entities = self.entities.to_saved_entities();
+        self.world.persistence.save_entities(&saved_entities)?;
         self.world.save_dirty_async(&meta)
     }
 
@@ -281,6 +286,8 @@ impl ServerCore {
         self.world
             .persistence
             .save_containers(&self.sim.chests, &self.sim.furnaces)?;
+        let saved_entities = self.entities.to_saved_entities();
+        self.world.persistence.save_entities(&saved_entities)?;
         let saved = self.world.save_dirty(&meta)?;
         self.world.flush_pending_saves()?;
         Ok(saved)

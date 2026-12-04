@@ -21,10 +21,26 @@ impl GameSettings {
     pub fn load() -> Self {
         let path = Self::settings_path();
         if let Ok(bytes) = crate::platform::storage::read_file(&path) {
-            if bytes.len() >= 10 && &bytes[0..4] == b"RCST" {
-                let caps = crate::platform::capabilities();
-                let default_msaa = caps.default_msaa as u32;
-                let default_fps_limit = caps.default_fps_limit;
+            if let Some(settings) = Self::decode_bytes(&bytes) {
+                crate::core::i18n::set_language(settings.language);
+                crate::graphics::font::set_force_unicode(settings.force_unicode_font);
+                return settings;
+            }
+        }
+
+        let def = Self::default();
+        crate::core::i18n::set_language(def.language);
+        crate::graphics::font::set_force_unicode(def.force_unicode_font);
+        def
+    }
+
+    pub fn decode_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < 10 || &bytes[0..4] != b"RCST" {
+            return None;
+        }
+        let caps = crate::platform::capabilities();
+        let default_msaa = caps.default_msaa as u32;
+        let default_fps_limit = caps.default_fps_limit;
 
                 let render_distance =
                     i32::from_le_bytes(bytes[4..8].try_into().unwrap_or([6, 0, 0, 0]))
@@ -119,7 +135,7 @@ impl GameSettings {
 
                 let audio_offset = 35 + if bytes.len() >= 35 { bytes[34] as usize } else { 0 };
                 let master_volume = round_to_5_pct(
-                    bytes.get(audio_offset).map(|&b| b as f32 / 100.0).unwrap_or(0.5),
+                    bytes.get(audio_offset).map(|&b| b as f32 / 100.0).unwrap_or(0.4),
                 );
                 let sfx_volume = round_to_5_pct(
                     bytes.get(audio_offset + 1).map(|&b| b as f32 / 100.0).unwrap_or(1.0),
@@ -153,57 +169,54 @@ impl GameSettings {
                 let show_music_toast = bytes.get(audio_offset + 12).copied().unwrap_or(1) != 0;
                 let fullscreen = bytes.get(audio_offset + 13).copied().unwrap_or(0) != 0;
 
-                crate::core::i18n::set_language(language);
-                crate::graphics::font::set_force_unicode(force_unicode_font);
-
-                return Self {
-                    language,
-                    render_distance,
-                    fancy_leaves: leaf_quality.is_fancy(),
-                    leaf_quality,
-                    fog,
-                    clouds,
-                    particles,
-                    chunk_anim,
-                    fov_deg,
-                    brightness,
-                    underwater_fx,
-                    fullscreen,
-                    debug_overlay,
-                    force_unicode_font,
-                    msaa,
-                    fps_limit,
-                    sprint_mode,
-                    sneak_mode,
-                    jump_mode,
-                    invert_y,
-                    invert_z,
-                    mouse_sensitivity,
-                    gamepad_sensitivity,
-                    vibration,
-                    damage_tilt,
-                    profiler_server,
-                    profiler_server_port,
-                    nickname,
-                    master_volume,
-                    sfx_volume,
-                    music_volume,
-                    ambient_volume,
-                    ui_volume,
-                    mute_audio,
-                    show_music_toast,
-                };
-            }
-        }
-        let def = Self::default();
-        crate::core::i18n::set_language(def.language);
-        crate::graphics::font::set_force_unicode(def.force_unicode_font);
-        def
+        Some(Self {
+            language,
+            render_distance,
+            fancy_leaves: leaf_quality.is_fancy(),
+            leaf_quality,
+            fog,
+            clouds,
+            particles,
+            chunk_anim,
+            fov_deg,
+            brightness,
+            underwater_fx,
+            fullscreen,
+            debug_overlay,
+            force_unicode_font,
+            msaa,
+            fps_limit,
+            sprint_mode,
+            sneak_mode,
+            jump_mode,
+            invert_y,
+            invert_z,
+            mouse_sensitivity,
+            gamepad_sensitivity,
+            vibration,
+            damage_tilt,
+            profiler_server,
+            profiler_server_port,
+            nickname,
+            master_volume,
+            sfx_volume,
+            music_volume,
+            ambient_volume,
+            ui_volume,
+            mute_audio,
+            show_music_toast,
+        })
     }
 
     pub fn save(&self) -> Result<(), String> {
         crate::core::i18n::set_language(self.language);
         let path = Self::settings_path();
+        let bytes = self.encode_bytes();
+        crate::graphics::font::set_force_unicode(self.force_unicode_font);
+        crate::platform::storage::write_file(&path, &bytes).map_err(|e| e.to_string())
+    }
+
+    pub fn encode_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(64);
         bytes.extend_from_slice(b"RCST");
         bytes.extend_from_slice(&self.render_distance.to_le_bytes());
@@ -250,23 +263,21 @@ impl GameSettings {
         bytes.push(nick_len);
         bytes.extend_from_slice(&nick_bytes[..nick_len as usize]);
 
-        bytes.push((self.master_volume.clamp(0.0, 1.0) * 100.0) as u8);
-        bytes.push((self.sfx_volume.clamp(0.0, 1.0) * 100.0) as u8);
-        bytes.push((self.music_volume.clamp(0.0, 1.0) * 100.0) as u8);
-        bytes.push((self.ambient_volume.clamp(0.0, 1.0) * 100.0) as u8);
-        bytes.push((self.ui_volume.clamp(0.0, 1.0) * 100.0) as u8);
+        bytes.push((self.master_volume.clamp(0.0, 1.0) * 100.0).round() as u8);
+        bytes.push((self.sfx_volume.clamp(0.0, 1.0) * 100.0).round() as u8);
+        bytes.push((self.music_volume.clamp(0.0, 1.0) * 100.0).round() as u8);
+        bytes.push((self.ambient_volume.clamp(0.0, 1.0) * 100.0).round() as u8);
+        bytes.push((self.ui_volume.clamp(0.0, 1.0) * 100.0).round() as u8);
         bytes.push(u8::from(self.mute_audio));
         bytes.push(u8::from(self.vibration));
-        bytes.push((self.brightness.clamp(0.0, 1.0) * 100.0) as u8);
+        bytes.push((self.brightness.clamp(0.0, 1.0) * 100.0).round() as u8);
         bytes.push(u8::from(self.damage_tilt));
         bytes.push((self.mouse_sensitivity.clamp(0.2, 3.0) * 50.0).round() as u8);
         bytes.push((self.gamepad_sensitivity.clamp(0.2, 3.0) * 50.0).round() as u8);
         bytes.push(u8::from(self.force_unicode_font));
         bytes.push(u8::from(self.show_music_toast));
         bytes.push(u8::from(self.fullscreen));
-
-        crate::graphics::font::set_force_unicode(self.force_unicode_font);
-        crate::platform::storage::write_file(&path, &bytes).map_err(|e| e.to_string())
+        bytes
     }
 
     fn settings_path() -> PathBuf {

@@ -210,6 +210,26 @@ pub(super) fn cascade_broken_blocks(
                 cy += 1;
             }
         }
+        BlockId::Farmland | BlockId::FarmlandWet | BlockId::Dirt | BlockId::Grass => {
+            let above = pos + IVec3::new(0, 1, 0);
+            if above.y < CHUNK_SIZE_Y {
+                let above_blk = core.world.get_block(dim, above);
+                let pop_crop = matches!(prev_block, BlockId::Farmland | BlockId::FarmlandWet)
+                    && above_blk.is_crop();
+                let pop_sapling = above_blk == BlockId::Sapling;
+                if pop_crop || pop_sapling {
+                    let above_meta = core.world.get_fluid_meta(dim, above);
+                    if core.world.set_block(dim, above, BlockId::Air) {
+                        broadcast_dim_block_change(core, dim, above, BlockId::Air);
+                        if is_survival {
+                            super::block_drops::spawn_block_drops_at(
+                                core, dim, above, above_blk, above_meta, None,
+                            );
+                        }
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }

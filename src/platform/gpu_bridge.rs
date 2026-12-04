@@ -48,13 +48,12 @@ impl GpuBridge {
         }
     }
 
-    /// Initializes the primary/Vulkan WGPU backend on supported desktop hosts.
+    /// Initializes the primary/Vulkan WGPU backend (with automatic GLES fallback) on desktop and Android hosts.
     pub fn new_vulkan(width: usize, height: usize, atlas: &TextureAtlas) -> Result<Self, String> {
         #[cfg(all(
             not(target_arch = "wasm32"),
             not(target_arch = "powerpc"),
             not(target_os = "vita"),
-            not(target_os = "android"),
             not(target_os = "xbox360"),
             not(target_os = "xenon"),
             not(feature = "xbox360")
@@ -68,7 +67,6 @@ impl GpuBridge {
             target_arch = "wasm32",
             target_arch = "powerpc",
             target_os = "vita",
-            target_os = "android",
             target_os = "xbox360",
             target_os = "xenon",
             feature = "xbox360"
@@ -292,6 +290,7 @@ impl GpuBridge {
         portal_dirty_keys: &HashSet<(i32, i32)>,
         portal_visible_keys: &[(i32, i32)],
         portal_chunk_spawn_times: &HashMap<(i32, i32), f32>,
+        portal_entity_tris: &[Vec<Triangle>; 2],
         out_pixels: &mut [u32],
         out_depths: &mut [f32],
     ) -> bool {
@@ -329,6 +328,7 @@ impl GpuBridge {
                 portal_dirty_keys,
                 portal_visible_keys,
                 portal_chunk_spawn_times,
+                portal_entity_tris,
                 out_pixels,
                 out_depths,
             );
@@ -367,6 +367,7 @@ impl GpuBridge {
             portal_dirty_keys,
             portal_visible_keys,
             portal_chunk_spawn_times,
+            portal_entity_tris,
             out_pixels,
             out_depths,
         );

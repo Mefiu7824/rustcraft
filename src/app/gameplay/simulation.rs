@@ -63,6 +63,7 @@ impl RustCraftApp {
             self.persist_achievement_progress();
         }
         self.mob_manager.tick_network_interpolation(dt);
+        self.portal_mob_manager.tick_network_interpolation(dt);
         if let Some(m_start) = mobs_start {
             cur_profiler.tick_mobs_ms = m_start.elapsed().as_secs_f32() * 1000.0;
         }

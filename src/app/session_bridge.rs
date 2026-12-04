@@ -96,6 +96,7 @@ impl RustCraftApp {
         self.camera = Camera::new(start_pos);
         self.prev_camera_pos = start_pos;
         self.mob_manager = MobManager::new();
+        self.portal_mob_manager = MobManager::new();
         self.items.clear();
         self.arrows.clear();
         self.local_session = Some(Box::new(session));

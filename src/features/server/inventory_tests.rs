@@ -565,3 +565,127 @@ fn uninitialized_remote_chest_does_not_generate_fake_client_loot() {
     let chest = remote.get_or_create_chest(IVec3::new(10, 50, 10));
     assert!(chest.items.iter().all(Option::is_none));
 }
+
+#[test]
+fn breaking_populated_chest_drops_all_items_and_cleans_up_container() {
+    let mut core = test_core();
+    core.add_player(1, "Miner".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.players
+        .get_mut(&1)
+        .unwrap()
+        .loaded_chunks
+        .insert((DimensionId::Overworld, 0, 0));
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let pos = IVec3::new(9, 50, 8);
+    core.world.set_block(DimensionId::Overworld, pos, BlockId::Chest);
+
+    let mut chest = crate::features::world::ChestData::new();
+    chest.items[0] = Some(ItemStack::new(BlockId::Diamond, 4));
+    chest.items[11] = Some(ItemStack::new(BlockId::Torch, 16));
+    chest.items[26] = Some(ItemStack::new(BlockId::IronIngot, 7));
+    core.sim.chests.insert((DimensionId::Overworld, pos), chest);
+    core.drain_outgoing();
+
+    core.handle_start_mining(1, 0, pos.x, pos.y, pos.z);
+    core.sim_time += 10.0;
+    core.handle_block_change(1, 0, pos.x, pos.y, pos.z, BlockId::Air.to_u8())
+        .unwrap();
+
+    assert!(!core.sim.chests.contains_key(&(DimensionId::Overworld, pos)));
+    assert!(!core.sim.container_revs.contains_key(&(DimensionId::Overworld, pos)));
+
+    let mut counts: std::collections::HashMap<BlockId, u32> = std::collections::HashMap::new();
+    for item in &core.entities.items {
+        *counts.entry(item.block).or_insert(0) += item.count as u32;
+    }
+    assert_eq!(counts.get(&BlockId::Diamond), Some(&4));
+    assert_eq!(counts.get(&BlockId::Torch), Some(&16));
+    assert_eq!(counts.get(&BlockId::IronIngot), Some(&7));
+    assert_eq!(counts.get(&BlockId::Chest), Some(&1));
+
+    // Must not emit a ghost empty ContainerSync for the broken chest.
+    let out = core.drain_outgoing();
+    assert!(!out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(_, ServerPacket::ContainerSync { x, y, z, .. })
+            if *x == pos.x && *y == pos.y && *z == pos.z
+    )));
+}
+
+#[test]
+fn breaking_populated_furnace_drops_input_fuel_output_and_cleans_up() {
+    let mut core = test_core();
+    core.add_player(1, "Smelter".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let pos = IVec3::new(9, 50, 8);
+    core.world
+        .set_block(DimensionId::Overworld, pos, BlockId::FurnaceLit);
+    core.sim.furnaces.insert(
+        (DimensionId::Overworld, pos),
+        crate::features::world::FurnaceData {
+            input: Some(ItemStack::new(BlockId::IronOre, 5)),
+            fuel: Some(ItemStack::new(BlockId::Coal, 3)),
+            output: Some(ItemStack::new(BlockId::IronIngot, 2)),
+            burn_time_remaining: 20.0,
+            burn_time_total: 80.0,
+            cook_progress: 4.0,
+        },
+    );
+
+    core.handle_start_mining(1, 0, pos.x, pos.y, pos.z);
+    core.sim_time += 10.0;
+    core.handle_block_change(1, 0, pos.x, pos.y, pos.z, BlockId::Air.to_u8())
+        .unwrap();
+
+    assert!(!core.sim.furnaces.contains_key(&(DimensionId::Overworld, pos)));
+    let mut counts: std::collections::HashMap<BlockId, u32> = std::collections::HashMap::new();
+    for item in &core.entities.items {
+        *counts.entry(item.block).or_insert(0) += item.count as u32;
+    }
+    assert_eq!(counts.get(&BlockId::IronOre), Some(&5));
+    assert_eq!(counts.get(&BlockId::Coal), Some(&3));
+    assert_eq!(counts.get(&BlockId::IronIngot), Some(&2));
+    assert_eq!(counts.get(&BlockId::Furnace), Some(&1));
+}
+
+#[test]
+fn explosion_destroying_chest_and_furnace_drops_all_stored_contents() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let chest_pos = IVec3::new(8, 50, 8);
+    let furnace_pos = IVec3::new(9, 50, 8);
+    core.world
+        .set_block(DimensionId::Overworld, chest_pos, BlockId::Chest);
+    core.world
+        .set_block(DimensionId::Overworld, furnace_pos, BlockId::Furnace);
+
+    let mut chest = crate::features::world::ChestData::new();
+    chest.items[2] = Some(ItemStack::new(BlockId::Emerald, 9));
+    core.sim
+        .chests
+        .insert((DimensionId::Overworld, chest_pos), chest);
+    core.sim.furnaces.insert(
+        (DimensionId::Overworld, furnace_pos),
+        crate::features::world::FurnaceData {
+            input: Some(ItemStack::new(BlockId::GoldOre, 6)),
+            fuel: Some(ItemStack::new(BlockId::Coal, 2)),
+            output: Some(ItemStack::new(BlockId::GoldIngot, 1)),
+            burn_time_remaining: 10.0,
+            burn_time_total: 80.0,
+            cook_progress: 1.0,
+        },
+    );
+
+    super::simulation::explode(&mut core, DimensionId::Overworld, IVec3::new(8, 50, 9), 3.5);
+
+    assert!(!core.sim.chests.contains_key(&(DimensionId::Overworld, chest_pos)));
+    assert!(!core.sim.furnaces.contains_key(&(DimensionId::Overworld, furnace_pos)));
+    let mut counts: std::collections::HashMap<BlockId, u32> = std::collections::HashMap::new();
+    for item in &core.entities.items {
+        *counts.entry(item.block).or_insert(0) += item.count as u32;
+    }
+    assert_eq!(counts.get(&BlockId::Emerald), Some(&9));
+    assert_eq!(counts.get(&BlockId::GoldOre), Some(&6));
+    assert_eq!(counts.get(&BlockId::Coal), Some(&2));
+    assert_eq!(counts.get(&BlockId::GoldIngot), Some(&1));
+}

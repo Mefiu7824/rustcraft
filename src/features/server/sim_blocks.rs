@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use crate::core::math::IVec3;
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{ServerPacket, WORLD_EVENT_DOOR_TOGGLE};
-use crate::features::world::{DimensionId, CARDINAL_OFFSETS, CHUNK_SIZE_Y};
+use crate::features::world::{DimensionId, CARDINAL_OFFSETS, CHUNK_SIZE_Y, CROP_MAX_STAGE};
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::portals::broadcast_dim_block_change;
@@ -212,16 +212,16 @@ fn tick_farming_near_player(
 ) {
     let pcx = center.x >> 4;
     let pcz = center.z >> 4;
-    for _ in 0..4 {
+    for _ in 0..6 {
         let cx = pcx + (next_farming_random(rng_state) % 5) as i32 - 2;
         let cz = pcz + (next_farming_random(rng_state) % 5) as i32 - 2;
         if !core.world.has_chunk(dim, cx, cz) {
             continue;
         }
-        for _ in 0..3 {
+        for _ in 0..4 {
             let pos = IVec3::new(
                 cx * 16 + (next_farming_random(rng_state) % 16) as i32,
-                20 + (next_farming_random(rng_state) % 35) as i32,
+                1 + (next_farming_random(rng_state) % (CHUNK_SIZE_Y as u32 - 2)) as i32,
                 cz * 16 + (next_farming_random(rng_state) % 16) as i32,
             );
             tick_farming_block(core, dim, pos, &mut || next_farming_random(rng_state));
@@ -232,6 +232,41 @@ fn tick_farming_near_player(
 fn next_farming_random(state: &mut u32) -> u32 {
     *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
     *state
+}
+
+fn has_growth_light(world: &super::world_store::ServerWorld, dim: DimensionId, pos: IVec3) -> bool {
+    let sky_open = ((pos.y + 1)..CHUNK_SIZE_Y).all(|y| {
+        let b = world.get_block(dim, IVec3::new(pos.x, y, pos.z));
+        !b.is_solid() || b.is_transparent()
+    });
+    if sky_open {
+        return true;
+    }
+    for dy in -2..=3 {
+        let y = pos.y + dy;
+        if !(0..CHUNK_SIZE_Y).contains(&y) {
+            continue;
+        }
+        for dz in -5..=5 {
+            for dx in -5..=5 {
+                if dx.abs() + dy.abs() + dz.abs() > 6 {
+                    continue;
+                }
+                let b = world.get_block(dim, IVec3::new(pos.x + dx, y, pos.z + dz));
+                if matches!(
+                    b,
+                    BlockId::Torch
+                        | BlockId::Glowstone
+                        | BlockId::Lava
+                        | BlockId::RustStoneLampLit
+                        | BlockId::FurnaceLit
+                ) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 pub(super) fn tick_farming_block(
@@ -266,7 +301,59 @@ pub(super) fn tick_farming_block(
                 }
             }
         }
-        BlockId::Sapling if random() % 35 == 0 => grow_sapling_tree(core, dim, pos),
+        crop @ (BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop) => {
+            let below = if pos.y > 0 {
+                core.world.get_block(dim, pos + IVec3::new(0, -1, 0))
+            } else {
+                BlockId::Air
+            };
+            if !matches!(below, BlockId::Farmland | BlockId::FarmlandWet) {
+                let stage = core.world.get_crop_stage(dim, pos);
+                if core.world.set_block(dim, pos, BlockId::Air) {
+                    broadcast_dim_block_change(core, dim, pos, BlockId::Air);
+                    super::block_drops::spawn_block_drops_at(core, dim, pos, crop, stage, None);
+                }
+                return;
+            }
+            let stage = core.world.get_crop_stage(dim, pos);
+            if stage >= CROP_MAX_STAGE || !has_growth_light(&core.world, dim, pos) {
+                return;
+            }
+            let modulus = if below == BlockId::FarmlandWet { 2 } else { 4 };
+            if random() % modulus == 0 {
+                let next_stage = stage + 1;
+                if core.world.set_crop_stage(dim, pos, next_stage) {
+                    core.mark_block_dirty(dim, pos, crop, next_stage);
+                }
+            }
+        }
+        BlockId::Sapling => {
+            let below = if pos.y > 0 {
+                core.world.get_block(dim, pos + IVec3::new(0, -1, 0))
+            } else {
+                BlockId::Air
+            };
+            if !matches!(
+                below,
+                BlockId::Grass | BlockId::Dirt | BlockId::Farmland | BlockId::FarmlandWet
+            ) {
+                if core.world.set_block(dim, pos, BlockId::Air) {
+                    broadcast_dim_block_change(core, dim, pos, BlockId::Air);
+                    super::block_drops::spawn_block_drops_at(
+                        core,
+                        dim,
+                        pos,
+                        BlockId::Sapling,
+                        0,
+                        None,
+                    );
+                }
+                return;
+            }
+            if has_growth_light(&core.world, dim, pos) && random() % 20 == 0 {
+                let _ = grow_sapling_tree(core, dim, pos);
+            }
+        }
         _ => {}
     }
 }
@@ -297,12 +384,12 @@ fn has_water_nearby(
     (!unknown_chunk).then_some(false)
 }
 
-fn grow_sapling_tree(core: &mut ServerCore, dim: DimensionId, pos: IVec3) {
+pub(super) fn grow_sapling_tree(core: &mut ServerCore, dim: DimensionId, pos: IVec3) -> bool {
     let trunk_height = 4 + (pos.x.wrapping_mul(7) ^ pos.z.wrapping_mul(13)).rem_euclid(2);
     if pos.y + trunk_height + 1 >= CHUNK_SIZE_Y
         || core.world.get_block(dim, pos) != BlockId::Sapling
     {
-        return;
+        return false;
     }
     let min_cx = (pos.x - 2) >> 4;
     let max_cx = (pos.x + 2) >> 4;
@@ -311,20 +398,21 @@ fn grow_sapling_tree(core: &mut ServerCore, dim: DimensionId, pos: IVec3) {
     for cx in min_cx..=max_cx {
         for cz in min_cz..=max_cz {
             if !core.world.has_chunk(dim, cx, cz) {
-                return;
+                return false;
             }
         }
     }
-    for dy in 1..trunk_height {
-        if core.world.get_block(dim, pos + IVec3::new(0, dy, 0)) != BlockId::Air {
-            return;
+    for dy in 1..=trunk_height {
+        let check = core.world.get_block(dim, pos + IVec3::new(0, dy, 0));
+        if check != BlockId::Air && !check.is_leaves() {
+            return false;
         }
     }
     for dy in 0..trunk_height {
         let trunk = pos + IVec3::new(0, dy, 0);
         if !core.world.set_block(dim, trunk, BlockId::Wood) {
             crate::log_warn!("WORLD", "Could not grow sapling tree at {:?}", pos);
-            return;
+            return false;
         }
         broadcast_dim_block_change(core, dim, trunk, BlockId::Wood);
     }
@@ -343,4 +431,5 @@ fn grow_sapling_tree(core: &mut ServerCore, dim: DimensionId, pos: IVec3) {
             }
         }
     }
+    true
 }

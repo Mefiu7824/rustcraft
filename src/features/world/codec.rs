@@ -1,14 +1,18 @@
-//! Binary world save/load serialization (`RUSTCRAFT1`..`RUSTCRAFT10`) and checked slice readers.
-//! Serializes chunks, overrides, fluids, tile entities, saved player stats, and dimension/portal data.
+//! Binary world save/load serialization (`RUSTCRAFT1`..`RUSTCRAFT11`) and checked slice readers.
+//! Serializes compressed chunks, overrides, fluids, tile entities, extended player state, entities, and dimension/portal data.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::player::{GameMode, ItemStack, SavedPlayerData};
 
 use super::biome::WorldGeneratorType;
-use super::chunk::Chunk;
+use super::chunk::{decode_chunk_payload, encode_chunk_payload, Chunk};
+use super::codec_entities::{
+    decode_player_ext, decode_world_entities, encode_player_ext, encode_world_entities,
+};
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 use super::dimension::DimensionId;
 use super::portals::{PortalAxis, PortalFrame, PortalLink};
@@ -21,8 +25,8 @@ const WEATHER_SAVE_MAGIC: &[u8; 4] = b"WTH1";
 impl World {
     pub fn save(&self, path: &str) -> Result<(), String> {
         crate::log_info!("SAVE", "Serializing world '{}' (seed: {}, mode: {:?}, type: {:?}, dim: {:?}, chunks: {}, portals: {}) to '{}'", self.name, self.seed, self.gamemode, self.generator_type, self.active_dimension, self.chunks.len(), self.portals.len(), path);
-        let mut bytes = Vec::with_capacity(32 + self.chunks.len() * 4);
-        bytes.extend_from_slice(b"RUSTCRAFT10");
+        let mut bytes = Vec::with_capacity(64 + self.chunks.len() * 512);
+        bytes.extend_from_slice(b"RUSTCRAFT11");
         bytes.extend_from_slice(&self.seed.to_le_bytes());
         bytes.push(match self.gamemode { GameMode::Survival => 0, GameMode::Creative => 1 });
         bytes.push(match self.generator_type { WorldGeneratorType::Default => 0, WorldGeneratorType::Superflat => 1 });
@@ -38,10 +42,15 @@ impl World {
 
         bytes.extend_from_slice(&(self.chunks.len() as u32).to_le_bytes());
         for chunk in self.chunks.values() {
+            let payload = encode_chunk_payload(
+                &chunk.blocks,
+                &chunk.biomes,
+                chunk.fluid_meta.as_deref().map(Vec::as_slice),
+            )?;
             bytes.extend_from_slice(&chunk.cx.to_le_bytes());
             bytes.extend_from_slice(&chunk.cz.to_le_bytes());
-            bytes.extend_from_slice(&(chunk.blocks.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(&chunk.blocks);
+            bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&payload);
         }
 
         let push_pos = |b: &mut Vec<u8>, pos: &IVec3| {
@@ -58,29 +67,8 @@ impl World {
             }
         };
 
-        let mut active_fluids = Vec::new();
-        for chunk in self.chunks.values() {
-            if let Some(fm) = &chunk.fluid_meta {
-                for lx in 0..CHUNK_SIZE_X {
-                    for y in 0..CHUNK_SIZE_Y {
-                        for lz in 0..CHUNK_SIZE_Z {
-                            let m = fm[Chunk::index(lx, y, lz)];
-                            if m != 0 {
-                                active_fluids.push((
-                                    IVec3::new(chunk.cx * CHUNK_SIZE_X + lx, y, chunk.cz * CHUNK_SIZE_Z + lz),
-                                    Chunk::unpack_fluid_meta(m).0,
-                                ));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        bytes.extend_from_slice(&(active_fluids.len() as u32).to_le_bytes());
-        for (pos, level) in &active_fluids {
-            push_pos(&mut bytes, pos);
-            bytes.push(*level);
-        }
+        // DLACZEGO: RUSTCRAFT11 stores full fluid_meta (level + falling bit) inside each compressed chunk payload.
+        bytes.extend_from_slice(&0u32.to_le_bytes());
 
         bytes.extend_from_slice(&(self.chests.len() as u32).to_le_bytes());
         for (pos, chest) in &self.chests {
@@ -127,35 +115,19 @@ impl World {
 
         bytes.extend_from_slice(&(self.other_dim.chunks.len() as u32).to_le_bytes());
         for chunk in self.other_dim.chunks.values() {
+            let payload = encode_chunk_payload(
+                &chunk.blocks,
+                &chunk.biomes,
+                chunk.fluid_meta.as_deref().map(Vec::as_slice),
+            )?;
             bytes.extend_from_slice(&chunk.cx.to_le_bytes());
             bytes.extend_from_slice(&chunk.cz.to_le_bytes());
-            bytes.extend_from_slice(&(chunk.blocks.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(&chunk.blocks);
+            bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&payload);
         }
 
-        let mut other_fluids = Vec::new();
-        for chunk in self.other_dim.chunks.values() {
-            if let Some(fm) = &chunk.fluid_meta {
-                for lx in 0..CHUNK_SIZE_X {
-                    for y in 0..CHUNK_SIZE_Y {
-                        for lz in 0..CHUNK_SIZE_Z {
-                            let m = fm[Chunk::index(lx, y, lz)];
-                            if m != 0 {
-                                other_fluids.push((
-                                    IVec3::new(chunk.cx * CHUNK_SIZE_X + lx, y, chunk.cz * CHUNK_SIZE_Z + lz),
-                                    Chunk::unpack_fluid_meta(m).0,
-                                ));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        bytes.extend_from_slice(&(other_fluids.len() as u32).to_le_bytes());
-        for (pos, level) in &other_fluids {
-            push_pos(&mut bytes, pos);
-            bytes.push(*level);
-        }
+        // Fluid metadata is persisted inside compressed chunk payloads in RUSTCRAFT11.
+        bytes.extend_from_slice(&0u32.to_le_bytes());
 
         bytes.extend_from_slice(&(self.other_dim.chests.len() as u32).to_le_bytes());
         for (pos, chest) in &self.other_dim.chests {
@@ -221,6 +193,9 @@ impl World {
             bytes.extend_from_slice(&bolt.seed.to_le_bytes());
         }
 
+        encode_player_ext(&mut bytes, &self.saved_player);
+        encode_world_entities(&mut bytes, &self.saved_entities);
+
         crate::platform::storage::write_file(std::path::Path::new(path), &bytes)
             .map_err(|e| format!("failed to save world: {e}"))
     }
@@ -230,22 +205,26 @@ impl World {
         let bytes = crate::platform::storage::read_file(std::path::Path::new(path))
             .map_err(|e| format!("failed to read world file: {e}"))?;
         let mut cursor = 0usize;
-        let header_slice = read_bytes(&bytes, &mut cursor, 10)?;
-        let (version, format_extra) = if header_slice == b"RUSTCRAFT1"
-            && bytes.get(cursor).copied() == Some(b'0')
-        {
-            cursor += 1;
-            (10, true)
+        let version = if bytes.starts_with(b"RUSTCRAFT11") {
+            cursor += 11;
+            11
+        } else if bytes.starts_with(b"RUSTCRAFT10") {
+            cursor += 11;
+            10
         } else {
-            let v = match header_slice {
-                b"RUSTCRAFT1" => 1, b"RUSTCRAFT2" => 2, b"RUSTCRAFT3" => 3,
-                b"RUSTCRAFT4" => 4, b"RUSTCRAFT5" => 5, b"RUSTCRAFT6" => 6,
-                b"RUSTCRAFT7" => 7, b"RUSTCRAFT8" => 8, b"RUSTCRAFT9" => 9,
+            match read_bytes(&bytes, &mut cursor, 10)? {
+                b"RUSTCRAFT1" => 1,
+                b"RUSTCRAFT2" => 2,
+                b"RUSTCRAFT3" => 3,
+                b"RUSTCRAFT4" => 4,
+                b"RUSTCRAFT5" => 5,
+                b"RUSTCRAFT6" => 6,
+                b"RUSTCRAFT7" => 7,
+                b"RUSTCRAFT8" => 8,
+                b"RUSTCRAFT9" => 9,
                 _ => return Err("unknown world file format".to_owned()),
-            };
-            (v, false)
+            }
         };
-        let _ = format_extra;
 
         let read_u32 = |c: &mut usize| -> Result<u32, String> { Ok(u32::from_le_bytes(read_bytes(&bytes, c, 4)?.try_into().unwrap())) };
         let read_i32 = |c: &mut usize| -> Result<i32, String> { Ok(i32::from_le_bytes(read_bytes(&bytes, c, 4)?.try_into().unwrap())) };
@@ -300,16 +279,50 @@ impl World {
             world.chest_animations.clear();
         }
 
+        let mut corrupt_active_chunks: Vec<(i32, i32)> = Vec::new();
         for _ in 0..chunk_count {
-            let (cx, cz, block_len) = (read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_u32(&mut cursor)? as usize);
-            if block_len != expected_len {
-                return Err("invalid chunk data length in world file".to_owned());
+            let (cx, cz, payload_len) = (
+                read_i32(&mut cursor)?,
+                read_i32(&mut cursor)?,
+                read_u32(&mut cursor)? as usize,
+            );
+            if version >= 11 {
+                let payload = read_bytes(&bytes, &mut cursor, payload_len)?;
+                match decode_chunk_payload(payload) {
+                    Ok((blocks, biomes, fluid_meta)) => {
+                        let chunk = Chunk::from_arcs_with_fluid_meta(
+                            cx,
+                            cz,
+                            Arc::new(blocks),
+                            Arc::new(biomes),
+                            fluid_meta.map(Arc::new),
+                            true,
+                        );
+                        world.index_chunk_lights(&chunk);
+                        world.chunks.insert((cx, cz), chunk);
+                    }
+                    Err(err) => {
+                        crate::log_error!(
+                            "SAVE",
+                            "Corrupt active chunk ({}, {}) in '{}': {}; regenerating from seed",
+                            cx,
+                            cz,
+                            path,
+                            err
+                        );
+                        corrupt_active_chunks.push((cx, cz));
+                    }
+                }
+            } else {
+                if payload_len != expected_len {
+                    return Err("invalid chunk data length in world file".to_owned());
+                }
+                let blocks = read_bytes(&bytes, &mut cursor, payload_len)?.to_vec();
+                let biomes = Chunk::compute_biomes(cx, cz, world.seed, world.generator_type);
+                let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
+                world.index_chunk_lights(&chunk);
+                world.chunks.insert((cx, cz), chunk);
             }
-            let blocks = read_bytes(&bytes, &mut cursor, block_len)?.to_vec();
-            let biomes = Chunk::compute_biomes(cx, cz, world.seed, world.generator_type);
-            let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
-            world.index_chunk_lights(&chunk);
-            world.chunks.insert((cx, cz), chunk);
         }
 
         if version >= 3 {
@@ -363,8 +376,23 @@ impl World {
                         let offhand = read_item(&mut cursor);
 
                         world.saved_player = Some(SavedPlayerData {
-                            health, max_health, hunger, max_hunger, saturation, exhaustion, air,
-                            selected_hotbar_slot: slot[0], hotbar, main, armor, offhand,
+                            health,
+                            max_health,
+                            hunger,
+                            max_hunger,
+                            saturation,
+                            exhaustion,
+                            air,
+                            selected_hotbar_slot: slot[0],
+                            hotbar,
+                            main,
+                            armor,
+                            offhand,
+                            held_item: None,
+                            spawn_point: None,
+                            fire_timer: 0.0,
+                            jump_boost_amplifier: None,
+                            jump_boost_timer: 0.0,
                         });
                     }
                 }
@@ -417,17 +445,65 @@ impl World {
             world.active_dimension = DimensionId::from_u8(read_bytes(&bytes, &mut cursor, 1)?[0]);
             world.other_dim.dimension = DimensionId::from_u8(read_bytes(&bytes, &mut cursor, 1)?[0]);
 
+            for (cx, cz) in corrupt_active_chunks.drain(..) {
+                let mut chunk = Chunk::generate_for_dimension(
+                    cx,
+                    cz,
+                    world.seed,
+                    world.generator_type,
+                    world.active_dimension,
+                );
+                world.apply_block_overrides(&mut chunk);
+                world.index_chunk_lights(&chunk);
+                world.chunks.insert((cx, cz), chunk);
+            }
+
             let other_chunk_count = read_u32(&mut cursor)? as usize;
+            let mut corrupt_other_chunks: Vec<(i32, i32)> = Vec::new();
             for _ in 0..other_chunk_count {
-                let (cx, cz, block_len) = (read_i32(&mut cursor)?, read_i32(&mut cursor)?, read_u32(&mut cursor)? as usize);
-                if block_len != expected_len {
-                    return Err("invalid other_dim chunk data length in world file".to_owned());
+                let (cx, cz, payload_len) = (
+                    read_i32(&mut cursor)?,
+                    read_i32(&mut cursor)?,
+                    read_u32(&mut cursor)? as usize,
+                );
+                if version >= 11 {
+                    let payload = read_bytes(&bytes, &mut cursor, payload_len)?;
+                    match decode_chunk_payload(payload) {
+                        Ok((blocks, biomes, fluid_meta)) => {
+                            let chunk = Chunk::from_arcs_with_fluid_meta(
+                                cx,
+                                cz,
+                                Arc::new(blocks),
+                                Arc::new(biomes),
+                                fluid_meta.map(Arc::new),
+                                true,
+                            );
+                            world.other_dim.index_chunk_lights(&chunk);
+                            world.other_dim.chunks.insert((cx, cz), chunk);
+                        }
+                        Err(err) => {
+                            crate::log_error!(
+                                "SAVE",
+                                "Corrupt {:?} chunk ({}, {}) in '{}': {}; regenerating from seed",
+                                world.other_dim.dimension,
+                                cx,
+                                cz,
+                                path,
+                                err
+                            );
+                            corrupt_other_chunks.push((cx, cz));
+                        }
+                    }
+                } else {
+                    if payload_len != expected_len {
+                        return Err("invalid other_dim chunk data length in world file".to_owned());
+                    }
+                    let blocks = read_bytes(&bytes, &mut cursor, payload_len)?.to_vec();
+                    let biomes = Chunk::compute_biomes(cx, cz, world.seed, world.generator_type);
+                    let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
+                    world.other_dim.index_chunk_lights(&chunk);
+                    world.other_dim.chunks.insert((cx, cz), chunk);
                 }
-                let blocks = read_bytes(&bytes, &mut cursor, block_len)?.to_vec();
-                let biomes = Chunk::compute_biomes(cx, cz, world.seed, world.generator_type);
-                let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
-                world.other_dim.index_chunk_lights(&chunk);
-                world.other_dim.chunks.insert((cx, cz), chunk);
             }
 
             let other_fluid_count = read_u32(&mut cursor)? as usize;
@@ -467,6 +543,19 @@ impl World {
                 let block = read_bytes(&bytes, &mut cursor, 1)?[0];
                 let (cx, cz, _, _) = Self::world_to_chunk(pos.x, pos.z);
                 world.other_dim.block_overrides.entry((cx, cz)).or_default().insert(pos, block);
+            }
+
+            for (cx, cz) in corrupt_other_chunks {
+                let mut chunk = Chunk::generate_for_dimension(
+                    cx,
+                    cz,
+                    world.seed,
+                    world.generator_type,
+                    world.other_dim.dimension,
+                );
+                world.other_dim.apply_block_overrides(&mut chunk);
+                world.other_dim.index_chunk_lights(&chunk);
+                world.other_dim.chunks.insert((cx, cz), chunk);
             }
 
             world.next_portal_id = read_u32(&mut cursor)?;
@@ -549,9 +638,6 @@ impl World {
                     seed,
                 });
             }
-            if cursor != bytes.len() {
-                return Err("unexpected trailing data in world file".to_owned());
-            }
 
             world.time_of_day = time_of_day;
             world.weather.set_network_state(
@@ -566,7 +652,17 @@ impl World {
             );
         }
 
-        crate::log_info!("SAVE", "Successfully loaded world '{}' (seed: {}, mode: {:?}, dim: {:?}, chunks: {}, portals: {})", world.name, world.seed, world.gamemode, world.active_dimension, world.chunks.len(), world.portals.len());
+        if version >= 11 && cursor < bytes.len() {
+            decode_player_ext(&bytes, &mut cursor, &mut world.saved_player)?;
+            if cursor < bytes.len() {
+                world.saved_entities = decode_world_entities(&bytes, &mut cursor)?;
+            }
+        }
+        if version >= 10 && cursor != bytes.len() {
+            return Err("unexpected trailing data in world file".to_owned());
+        }
+
+        crate::log_info!("SAVE", "Successfully loaded world '{}' (seed: {}, mode: {:?}, dim: {:?}, chunks: {}, portals: {}, mobs: {}, items: {}, arrows: {})", world.name, world.seed, world.gamemode, world.active_dimension, world.chunks.len(), world.portals.len(), world.saved_entities.mobs.len(), world.saved_entities.items.len(), world.saved_entities.arrows.len());
         Ok(world)
     }
 }

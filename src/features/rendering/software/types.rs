@@ -3,8 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::core::math::Vec3;
+use crate::core::math::{Mat4, Vec3};
 use crate::features::meshing::{AsyncMesher, Triangle};
+use crate::features::player::Camera;
 use crate::features::rendering::atlas::{TextureAtlas, TextureId};
 use crate::platform::gpu_bridge::GpuBridge;
 
@@ -73,6 +74,7 @@ pub struct Renderer {
     pub(super) portal_dirty_keys: HashSet<(i32, i32)>,
     pub(super) portal_visible_keys: Vec<(i32, i32)>,
     pub(super) portal_mask: Vec<u8>,
+    pub(super) portal_mob_tris: [Vec<Triangle>; 2],
     pub(super) opaque_tris_buf: Vec<ScreenTriangle>,
     pub(super) transparent_tris_buf: Vec<ScreenTriangle>,
     pub particles: Vec<Particle>,
@@ -90,4 +92,7 @@ pub struct Renderer {
     pub pending_mesh_keys: HashSet<(i32, i32)>,
     pub textures_version: u64,
     pub mesh_cache_version: u64,
+    pub(super) gpu_slot_views: [Option<(Camera, Mat4)>; 2],
+    pub(super) gpu_frame_index: usize,
+    pub(super) active_overlay_view: Option<(Camera, Mat4)>,
 }

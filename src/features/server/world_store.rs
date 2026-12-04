@@ -301,6 +301,15 @@ impl ServerWorld {
         true
     }
 
+    pub fn get_crop_stage(&self, dim: DimensionId, pos: IVec3) -> u8 {
+        self.get_fluid_meta(dim, pos)
+            .min(crate::features::world::CROP_MAX_STAGE)
+    }
+
+    pub fn set_crop_stage(&mut self, dim: DimensionId, pos: IVec3, stage: u8) -> bool {
+        self.set_fluid_meta(dim, pos, stage.min(crate::features::world::CROP_MAX_STAGE))
+    }
+
     pub fn try_get_or_queue_compressed_chunk(
         &mut self,
         dim: DimensionId,

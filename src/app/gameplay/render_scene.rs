@@ -27,8 +27,16 @@ impl RustCraftApp {
             if dx * dx + dy * dy + dz * dz <= max_dist_sq {
                 let yaw = self.world.chest_facing_yaw(pos);
                 let lid_angle = self.world.chest_lid_angle(pos);
-                self.renderer
-                    .draw_chest_lid(pos, yaw, lid_angle, camera, view_proj);
+                let (sky_light, block_light) = self.world.sample_block_lights(pos);
+                self.renderer.draw_chest_lid(
+                    pos,
+                    yaw,
+                    lid_angle,
+                    sky_light,
+                    block_light,
+                    camera,
+                    view_proj,
+                );
             }
         }
     }
@@ -108,17 +116,23 @@ impl RustCraftApp {
         let view_proj = self.proj_matrix.mul(&effective_camera.view_matrix());
         let render_terrain_start = collect_profiling.then(std::time::Instant::now);
         self.renderer.fog_enabled = self.settings.fog;
-        self.renderer
-            .render_frame(&mut self.world, &effective_camera);
+        self.renderer.render_frame_with_portal_mobs(
+            &mut self.world,
+            &effective_camera,
+            &self.portal_mob_manager.mobs,
+        );
         if let Some(t_start) = render_terrain_start {
             cur_profiler.render_terrain_ms = t_start.elapsed().as_secs_f32() * 1000.0;
         }
 
+        let (overlay_cam, overlay_vp) = self
+            .renderer
+            .active_overlay_camera_and_vp(&effective_camera, &view_proj);
         let render_entities_start = collect_profiling.then(std::time::Instant::now);
         let is_occluded = self.world.is_view_fully_occluded(
-            effective_camera.position,
-            effective_camera.yaw,
-            effective_camera.pitch,
+            overlay_cam.position,
+            overlay_cam.yaw,
+            overlay_cam.pitch,
         );
 
         if !is_occluded {
@@ -147,29 +161,29 @@ impl RustCraftApp {
                     None,
                     held,
                     &self.player.inventory.armor,
-                    &effective_camera,
-                    &view_proj,
+                    &overlay_cam,
+                    &overlay_vp,
                 );
             }
 
             for mob in &self.mob_manager.mobs {
-                self.renderer.draw_mob(mob, &effective_camera, &view_proj);
+                self.renderer.draw_mob(mob, &overlay_cam, &overlay_vp);
             }
 
             for tnt in &self.world.primed_tnts {
                 self.renderer
-                    .draw_tnt_cube(tnt.pos, tnt.fuse, &effective_camera, &view_proj);
+                    .draw_tnt_cube(tnt.pos, tnt.fuse, &overlay_cam, &overlay_vp);
             }
 
-            self.render_chest_lids(&effective_camera, &view_proj);
+            self.render_chest_lids(&overlay_cam, &overlay_vp);
 
             if self.settings.clouds
                 && self.world.active_dimension == crate::world::DimensionId::Overworld
             {
                 let clouds_start = collect_profiling.then(std::time::Instant::now);
                 self.renderer.draw_clouds(
-                    effective_camera.position,
-                    &view_proj,
+                    overlay_cam.position,
+                    &overlay_vp,
                     self.total_time,
                     self.world.weather.rain_strength,
                     self.world.weather.thunder_strength,
@@ -190,7 +204,7 @@ impl RustCraftApp {
                         let top_y = test_y as f32 + 1.0 + 0.015;
                         if item_y >= top_y - 0.2 {
                             self.renderer
-                                .draw_item_shadow(item.position, top_y, &view_proj);
+                                .draw_item_shadow(item.position, top_y, &overlay_vp);
                             break;
                         }
                     }
@@ -200,13 +214,13 @@ impl RustCraftApp {
                 let mut pos = item.position;
                 pos.y += y_offset;
                 let yaw = item.age * 2.5;
-                self.renderer.draw_item_3d(item.block, pos, yaw, &view_proj);
+                self.renderer.draw_item_3d(item.block, pos, yaw, &overlay_vp);
             }
 
             if let Some(target) = self.break_target {
                 if self.break_progress > 0.0 {
                     self.renderer
-                        .draw_block_break_cracks(target, self.break_progress, &view_proj);
+                        .draw_block_break_cracks(target, self.break_progress, &overlay_vp);
                 }
             }
 
@@ -216,8 +230,8 @@ impl RustCraftApp {
                         p.pos,
                         p.size,
                         p.color,
-                        &effective_camera,
-                        &view_proj,
+                        &overlay_cam,
+                        &overlay_vp,
                     );
                 }
             }
@@ -232,15 +246,15 @@ impl RustCraftApp {
                     bobber.pos,
                     0.16,
                     bob_color,
-                    &effective_camera,
-                    &view_proj,
+                    &overlay_cam,
+                    &overlay_vp,
                 );
                 self.renderer.draw_billboard(
                     bobber.pos + Vec3::new(0.0, 0.08, 0.0),
                     0.10,
                     [0.95, 0.95, 0.95],
-                    &effective_camera,
-                    &view_proj,
+                    &overlay_cam,
+                    &overlay_vp,
                 );
             }
 
@@ -254,34 +268,34 @@ impl RustCraftApp {
                     arrow.position,
                     0.12,
                     [0.35, 0.35, 0.38],
-                    &effective_camera,
-                    &view_proj,
+                    &overlay_cam,
+                    &overlay_vp,
                 );
                 self.renderer.draw_billboard(
                     arrow.position - dir * 0.18,
                     0.09,
                     [0.65, 0.45, 0.25],
-                    &effective_camera,
-                    &view_proj,
+                    &overlay_cam,
+                    &overlay_vp,
                 );
                 self.renderer.draw_billboard(
                     arrow.position - dir * 0.36,
                     0.11,
                     [0.95, 0.95, 0.95],
-                    &effective_camera,
-                    &view_proj,
+                    &overlay_cam,
+                    &overlay_vp,
                 );
             }
 
             if self.world.active_dimension == crate::world::DimensionId::Overworld {
                 self.renderer.draw_precipitation(
                     &self.world,
-                    &effective_camera,
-                    &view_proj,
+                    &overlay_cam,
+                    &overlay_vp,
                     self.total_time,
                 );
                 self.renderer
-                    .draw_lightning_bolts(&self.world.weather.active_lightning, &view_proj);
+                    .draw_lightning_bolts(&self.world.weather.active_lightning, &overlay_vp);
             }
         }
 
@@ -292,7 +306,7 @@ impl RustCraftApp {
                     continue;
                 }
                 self.renderer
-                    .draw_remote_player(rp, &effective_camera, &view_proj);
+                    .draw_remote_player(rp, &overlay_cam, &overlay_vp);
             }
         }
 
@@ -330,6 +344,6 @@ impl RustCraftApp {
             cur_profiler.render_entities_ms = e_start.elapsed().as_secs_f32() * 1000.0;
         }
 
-        effective_camera
+        overlay_cam
     }
 }

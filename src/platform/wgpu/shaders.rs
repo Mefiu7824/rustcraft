@@ -80,7 +80,9 @@ fn world_fragment(input: VertexOutput) -> FragmentOutput {
     let max_fog_dist = select(globals.camera_pitch.z, 180.0, globals.camera_pitch.z <= 0.0);
     let fog_t = clamp((distance_to_camera - max_fog_dist * 0.45) / (max_fog_dist * 0.55), 0.0, 1.0) * globals.camera_pitch.y;
     let final_rgb = mix(lit, globals.fog_color.xyz, fog_t);
-    return FragmentOutput(vec4<f32>(final_rgb, 1.0), distance_to_camera);
+    // DLACZEGO: Software overlay rasterizer compares against clip.w (= 1 / position.w), not Euclidean distance.
+    let clip_depth = 1.0 / max(input.position.w, 1e-6);
+    return FragmentOutput(vec4<f32>(final_rgb, 1.0), clip_depth);
 }
 
 @fragment
@@ -99,7 +101,8 @@ fn world_fragment_cutout(input: VertexOutput) -> FragmentOutput {
     let max_fog_dist = select(globals.camera_pitch.z, 180.0, globals.camera_pitch.z <= 0.0);
     let fog_t = clamp((distance_to_camera - max_fog_dist * 0.45) / (max_fog_dist * 0.55), 0.0, 1.0) * globals.camera_pitch.y;
     let final_rgb = mix(lit, globals.fog_color.xyz, fog_t);
-    return FragmentOutput(vec4<f32>(final_rgb, 1.0), distance_to_camera);
+    let clip_depth = 1.0 / max(input.position.w, 1e-6);
+    return FragmentOutput(vec4<f32>(final_rgb, 1.0), clip_depth);
 }
 
 @fragment
@@ -114,7 +117,8 @@ fn world_fragment_trans(input: VertexOutput) -> FragmentOutput {
     let fog_t = clamp((distance_to_camera - max_fog_dist * 0.45) / (max_fog_dist * 0.55), 0.0, 1.0) * globals.camera_pitch.y;
     let final_rgb = mix(lit, globals.fog_color.xyz, fog_t);
     let alpha = select(1.0, 0.48, input.texture_layer == 8u || input.texture_layer == 19u);
-    return FragmentOutput(vec4<f32>(final_rgb, alpha), distance_to_camera);
+    let clip_depth = 1.0 / max(input.position.w, 1e-6);
+    return FragmentOutput(vec4<f32>(final_rgb, alpha), clip_depth);
 }
 
 struct SkyOutput {

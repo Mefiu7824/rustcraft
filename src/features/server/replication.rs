@@ -230,17 +230,25 @@ fn flush_dirty_containers(core: &mut ServerCore) {
         if targets.is_empty() {
             continue;
         }
-        let (kind, chest, furnace) = if let Some(c) = core.sim.chests.get(&(dim, pos)) {
-            (1, Some(chest_to_snapshot(pos, c)), None)
-        } else if let Some(f) = core.sim.furnaces.get(&(dim, pos)) {
-            (2, None, Some(furnace_to_snapshot(pos, f)))
-        } else if matches!(
-            core.world.get_block(dim, pos),
-            BlockId::Furnace | BlockId::FurnaceLit
-        ) {
-            (2, None, Some(furnace_to_snapshot(pos, &FurnaceData::new())))
+        let block = core.world.get_block(dim, pos);
+        let (kind, chest, furnace) = if block == BlockId::Chest {
+            let cur = core
+                .sim
+                .chests
+                .get(&(dim, pos))
+                .cloned()
+                .unwrap_or_else(ChestData::new);
+            (1, Some(chest_to_snapshot(pos, &cur)), None)
+        } else if matches!(block, BlockId::Furnace | BlockId::FurnaceLit) {
+            let cur = core
+                .sim
+                .furnaces
+                .get(&(dim, pos))
+                .cloned()
+                .unwrap_or_else(FurnaceData::new);
+            (2, None, Some(furnace_to_snapshot(pos, &cur)))
         } else {
-            (1, Some(chest_to_snapshot(pos, &ChestData::new())), None)
+            continue;
         };
         let rev = core.sim.container_rev(dim, pos);
         let pkt = ServerPacket::ContainerSync {

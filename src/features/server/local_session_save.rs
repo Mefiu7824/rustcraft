@@ -1,14 +1,15 @@
-//! Synchronizacja stanu lokalnego serwera (`LocalServerSession`) z powrotem do `World` na potrzeby zapisu `RUSTCRAFT10`.
+//! Synchronizacja stanu lokalnego serwera (`LocalServerSession`) z powrotem do `World` na potrzeby zapisu `RUSTCRAFT11`.
 
 use std::sync::Arc;
 
-use crate::features::player::GameMode;
+use crate::core::math::IVec3;
+use crate::features::player::{GameMode, Player};
 use crate::features::world::{Chunk, World};
 
 use super::local_session::LocalServerSession;
 
 impl LocalServerSession {
-    /// Synchronizuje stan chunków, portali, pogody i kontenerów z powrotem do `World` na potrzeby zapisu `RUSTCRAFT10`.
+    /// Synchronizuje stan chunków, portali, pogody, kontenerów i bytów z powrotem do `World` na potrzeby zapisu `RUSTCRAFT11`.
     pub fn sync_into_world_for_save(&self, world: &mut World) {
         world.time_of_day = self.core.time_of_day;
         world.weather = self.core.sim.weather.clone();
@@ -66,6 +67,18 @@ impl LocalServerSession {
             } else {
                 world.other_dim.furnaces.insert(pos, furnace.clone());
             }
+        }
+        world.saved_entities = self.core.entities.to_saved_entities();
+    }
+
+    /// Synchronizuje autorytatywne pola gracza (łóżko, ogień, efekty, przedmiot pod kursorem) przed serializacją.
+    pub fn sync_player_for_save(&self, player: &mut Player) {
+        if let Some(sp) = self.core.players.get(&self.local_player_id) {
+            player.spawn_point = sp.spawn_point.map(|(x, y, z)| IVec3::new(x, y, z));
+            player.fire_timer = sp.fire_timer.max(0.0);
+            player.jump_boost_amplifier = sp.jump_boost_amplifier;
+            player.jump_boost_timer = sp.jump_boost_timer.max(0.0);
+            player.inventory.held_item = sp.cursor_item;
         }
     }
 }

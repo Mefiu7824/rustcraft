@@ -43,6 +43,10 @@ pub enum AudioCommand {
         wet: f32,
         decay_seconds: f32,
     },
+    SetAmbientRainGain {
+        volume: f32,
+        filter_alpha: f32,
+    },
     StopAll {
         fade_out_seconds: f32,
     },

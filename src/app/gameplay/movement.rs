@@ -5,9 +5,10 @@
 use crate::core::controls::Action;
 use crate::core::math::Vec3;
 use crate::gameplay::physics::{
-    move_player_with_collision, player_touches_ladder, CROUCH_EYE_OFFSET, CROUCH_HEIGHT,
-    FLY_SPEED, GRAVITY, JUMP_SPEED, PLAYER_HALF_WIDTH, SNEAK_SPEED, SPRINT_JUMP_BOOST,
-    SPRINT_SPEED, STANDING_EYE_OFFSET, STANDING_HEIGHT, SWIM_SPEED, TERMINAL_VELOCITY, WALK_SPEED,
+    move_flying_player_with_collision, move_player_with_collision, player_touches_ladder,
+    CROUCH_EYE_OFFSET, CROUCH_HEIGHT, FLY_SPEED, GRAVITY, JUMP_SPEED, PLAYER_HALF_WIDTH,
+    SNEAK_SPEED, SPRINT_JUMP_BOOST, SPRINT_SPEED, STANDING_EYE_OFFSET, STANDING_HEIGHT,
+    SWIM_SPEED, TERMINAL_VELOCITY, WALK_SPEED,
 };
 use crate::gameplay::player::GameMode;
 use crate::world::block::BlockId;
@@ -291,7 +292,15 @@ impl RustCraftApp {
             let t_fly = 1.0 - (-14.0 * dt).exp();
             self.fly_velocity = self.fly_velocity.lerp(target_fly, t_fly);
 
-            self.camera.position = self.camera.position + self.fly_velocity * dt;
+            let motion = self.fly_velocity * dt;
+            move_flying_player_with_collision(
+                &self.world,
+                &mut self.camera.position,
+                motion,
+                &mut self.fly_velocity,
+                self.current_eye_offset,
+                self.current_player_height,
+            );
             self.vertical_velocity = 0.0;
             self.horiz_velocity = Vec3::zero();
             self.player.head_underwater = matches!(
@@ -300,6 +309,7 @@ impl RustCraftApp {
             );
             self.player.air = self.player.max_air;
             self.check_seamless_portal_crossing();
+            self.update_ambient_and_biome(dt, fly_fast, self.player.head_underwater);
             return;
         }
 
@@ -492,7 +502,7 @@ impl RustCraftApp {
             return;
         }
         let active_dim = self.world.active_dimension;
-        let mut crossed_delta = None;
+        let mut crossed_link = None;
         for link in &self.world.portals {
             let src = link.frame_for(active_dim);
             let d0 = src.plane_signed_dist(p0);
@@ -508,16 +518,26 @@ impl RustCraftApp {
             let t = (d0.abs() / denom).clamp(0.0, 1.0);
             let hit_p = p0.lerp(p1, t);
             if src.contains_point_in_opening(hit_p, 0.15) {
-                crossed_delta = Some(link.translation_from(active_dim));
+                crossed_link = Some(*link);
                 break;
             }
         }
-        if let Some(delta) = crossed_delta {
+        if let Some(link) = crossed_link {
+            let delta = link.translation_from(active_dim);
+            self.horiz_velocity = link.transform_velocity(active_dim, self.horiz_velocity);
+            self.fly_velocity = link.transform_velocity(active_dim, self.fly_velocity);
+            self.camera.yaw += link.yaw_delta_from(active_dim);
             self.world.swap_active_dimension();
             self.camera.position = self.camera.position + delta;
             self.prev_camera_pos = self.camera.position;
             self.world.player_position = self.camera.position;
+            self.pending_portal_confirm = Some((
+                self.world.active_dimension,
+                self.camera.position,
+                self.total_time,
+            ));
             self.renderer.swap_dimension_caches();
+            std::mem::swap(&mut self.mob_manager, &mut self.portal_mob_manager);
             let new_dim = self.world.active_dimension.to_u8();
             if let Some(client) = &mut self.net_client {
                 client.send_position(

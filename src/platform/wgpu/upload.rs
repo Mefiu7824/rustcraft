@@ -72,6 +72,42 @@ impl VulkanContext {
             dirty_keys,
         );
     }
+
+    pub(super) fn upload_portal_entity_tris(&mut self, portal_entity_tris: &[Vec<Triangle>; 2]) {
+        for (p_idx, tris) in portal_entity_tris.iter().enumerate() {
+            if tris.is_empty() {
+                self.portal_entity_buffers[p_idx].2 = 0;
+                continue;
+            }
+            let mut verts = Vec::with_capacity(tris.len() * 3);
+            for tri in tris {
+                let layer = VulkanContext::texture_layer(tri.texture);
+                verts.push(pack_gpu_vertex(&tri.v0, layer));
+                verts.push(pack_gpu_vertex(&tri.v1, layer));
+                verts.push(pack_gpu_vertex(&tri.v2, layer));
+            }
+            let bytes: &[u8] = bytemuck::cast_slice(&verts);
+            if bytes.len() > self.portal_entity_buffers[p_idx].1 {
+                let new_cap = bytes.len().next_power_of_two().max(4096);
+                let label = if p_idx == 0 {
+                    "RustCraft portal 0 entity buffer"
+                } else {
+                    "RustCraft portal 1 entity buffer"
+                };
+                self.portal_entity_buffers[p_idx].0 =
+                    self.device.create_buffer(&::wgpu::BufferDescriptor {
+                        label: Some(label),
+                        size: new_cap as u64,
+                        usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                self.portal_entity_buffers[p_idx].1 = new_cap;
+            }
+            self.queue
+                .write_buffer(&self.portal_entity_buffers[p_idx].0, 0, bytes);
+            self.portal_entity_buffers[p_idx].2 = verts.len() as u32;
+        }
+    }
 }
 
 fn upload_chunks_into(
@@ -84,7 +120,8 @@ fn upload_chunks_into(
 ) {
         target_buffers.retain(|key, _| mesh_cache.contains_key(key));
 
-        let chunks_to_update: Vec<(i32, i32)> = loaded_keys
+        #[allow(unused_mut)]
+        let mut chunks_to_update: Vec<(i32, i32)> = loaded_keys
             .iter()
             .copied()
             .filter(|key| {
@@ -95,6 +132,16 @@ fn upload_chunks_into(
 
         if chunks_to_update.is_empty() {
             return;
+        }
+
+        // DLACZEGO: On mobile GPUs (Android), uploading dozens of fresh chunks in a single frame
+        // stalls the command queue and causes frame spikes; budget to 4 chunks per frame.
+        #[cfg(target_os = "android")]
+        {
+            const ANDROID_MAX_CHUNK_UPLOADS_PER_FRAME: usize = 4;
+            if chunks_to_update.len() > ANDROID_MAX_CHUNK_UPLOADS_PER_FRAME {
+                chunks_to_update.truncate(ANDROID_MAX_CHUNK_UPLOADS_PER_FRAME);
+            }
         }
 
         let updated_buffers: Vec<((i32, i32), Vec<GpuVertex>, Vec<GpuVertex>, Vec<GpuVertex>)> =

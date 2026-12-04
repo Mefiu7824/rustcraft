@@ -314,7 +314,7 @@ pub fn read_to_string(path: &Path) -> std::io::Result<String> {
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
-/// Writes an entire byte slice to disk (creating parent directories if needed) or `WebVfs`.
+/// Writes an entire byte slice atomically to disk (temp file + rename) or `WebVfs`.
 pub fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -327,7 +327,28 @@ pub fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
                 let _ = std::fs::create_dir_all(parent);
             }
         }
-        std::fs::write(path, data)
+        // DLACZEGO: Write into a sibling `.tmp` file and atomically rename over `path` so a crash,
+        // power loss, or mobile background kill mid-save never truncates the previous save file.
+        let mut tmp_name = path
+            .file_name()
+            .map(|n| n.to_os_string())
+            .unwrap_or_else(|| std::ffi::OsString::from("rustcraft_save"));
+        tmp_name.push(".tmp");
+        let tmp_path = path.with_file_name(tmp_name);
+
+        std::fs::write(&tmp_path, data)?;
+        if let Err(err) = std::fs::rename(&tmp_path, path) {
+            // Windows / some filesystems fail rename when destination already exists.
+            let _ = std::fs::remove_file(path);
+            if let Err(err2) = std::fs::rename(&tmp_path, path) {
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(std::io::Error::new(
+                    err2.kind(),
+                    format!("atomic rename failed ({err}; retry: {err2})"),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 

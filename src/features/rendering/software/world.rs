@@ -2,6 +2,7 @@
 //! Zero platform `#[cfg]`; delegates parallel dispatch to `platform::threading` and GPU to `GpuBridge`.
 
 use crate::core::math::{Mat4, Vec3};
+use crate::features::entities::mob::Mob;
 use crate::features::meshing::{NUM_SUBCHUNKS, SUBCHUNK_SIZE};
 use crate::features::player::Camera;
 use crate::features::rendering::atlas::TextureId;
@@ -10,11 +11,21 @@ use crate::features::world::{DimensionId, CHUNK_SIZE_X, CHUNK_SIZE_Z, World};
 use crate::platform::threading;
 
 use super::clip::{clip_near_ao, orient_screen_triangle, project_to_screen_ao, to_clip_ao};
+use super::portal::populate_portal_mob_tris;
 use super::raster::raster_screen_triangle_ao_tile;
 use super::types::{Renderer, ScreenTriangle, TILE_HEIGHT};
 
 impl Renderer {
     pub fn render_frame(&mut self, world: &mut World, camera: &Camera) {
+        self.render_frame_with_portal_mobs(world, camera, &[]);
+    }
+
+    pub fn render_frame_with_portal_mobs(
+        &mut self,
+        world: &mut World,
+        camera: &Camera,
+        portal_mobs: &[Mob],
+    ) {
         let (sky_top, sky_bottom, fog_col) = world.sky_colors();
         let daylight = world.sunlight_factor();
         self.current_daylight = daylight;
@@ -90,6 +101,10 @@ impl Renderer {
         let portal_views = self.collect_portal_views(world, camera, &proj, &view_proj);
         if !portal_views.is_empty() {
             self.prepare_other_dim_meshes(world, &portal_views);
+            populate_portal_mob_tris(&portal_views, portal_mobs, &mut self.portal_mob_tris);
+        } else {
+            self.portal_mob_tris[0].clear();
+            self.portal_mob_tris[1].clear();
         }
 
         if self.gpu.is_active() {
@@ -137,6 +152,7 @@ impl Renderer {
                 &self.portal_dirty_keys,
                 &self.portal_visible_keys,
                 &self.portal_chunk_spawn_times,
+                &self.portal_mob_tris,
                 &mut self.color_buffer,
                 &mut self.depth_buffer,
             ) {
@@ -165,9 +181,23 @@ impl Renderer {
                 if !portal_views.is_empty() {
                     self.portal_dirty_keys.clear();
                 }
+                // DLACZEGO: Mirror VulkanContext's 2-slot async readback schedule (`frame_index == 0`
+                // reads current slot synchronously, `frame_index == 1` keeps frame 0, `>= 2` reads prev slot).
+                let current_slot = self.gpu_frame_index % 2;
+                let prev_slot = (self.gpu_frame_index + 1) % 2;
+                if self.gpu_frame_index > 1 {
+                    self.active_overlay_view = self.gpu_slot_views[prev_slot].clone();
+                }
+                self.gpu_slot_views[current_slot] = Some((camera.clone(), view_proj));
+                if self.gpu_frame_index == 0 {
+                    self.active_overlay_view = self.gpu_slot_views[current_slot].clone();
+                }
+                self.gpu_frame_index += 1;
                 return;
             }
         }
+
+        self.active_overlay_view = Some((camera.clone(), view_proj));
 
         let mut visible: Vec<(i32, i32)> =
             threading::parallel_filter_map(&self.loaded_keys, |&key| {

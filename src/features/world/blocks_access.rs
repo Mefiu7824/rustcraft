@@ -291,7 +291,7 @@ impl World {
             self.index_chunk_lights(&chunk);
             self.chunks.insert((cx, cz), chunk);
         }
-        if self.get_block(pos) == block && matches!(block, BlockId::Water | BlockId::Lava) {
+        if self.get_block(pos) == block && block.has_block_meta() {
             if let Some(chunk) = self.chunks.get_mut(&(cx, cz)) {
                 if chunk.get_fluid_meta(lx, pos.y, lz) != meta {
                     chunk.set_fluid_meta(lx, pos.y, lz, meta);
@@ -300,7 +300,7 @@ impl World {
             return;
         }
         self.set_block_inner(pos, block, false);
-        if matches!(block, BlockId::Water | BlockId::Lava) {
+        if block.has_block_meta() {
             if let Some(chunk) = self.chunks.get_mut(&(cx, cz)) {
                 chunk.set_fluid_meta(lx, pos.y, lz, meta);
             }
@@ -333,7 +333,7 @@ impl World {
         let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
         if let Some(chunk) = self.other_dim.chunks.get_mut(&(cx, cz)) {
             chunk.set_local(lx, pos.y, lz, block);
-            if matches!(block, BlockId::Water | BlockId::Lava) {
+            if block.has_block_meta() {
                 chunk.set_fluid_meta(lx, pos.y, lz, meta);
             }
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {

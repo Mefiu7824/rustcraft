@@ -10,6 +10,8 @@ use crate::core::math::{Mat4, Vec3};
 #[cfg(target_arch = "wasm32")]
 use crate::features::blocks::BlockId;
 #[cfg(target_arch = "wasm32")]
+use crate::features::entities::mob::Mob;
+#[cfg(target_arch = "wasm32")]
 use crate::features::meshing::NUM_SUBCHUNKS;
 #[cfg(target_arch = "wasm32")]
 use crate::features::player::GameMode;
@@ -121,6 +123,7 @@ impl WebGl2Renderer {
                 &view_proj,
                 &portal_views,
                 &portal_visible,
+                &app.portal_mob_manager.mobs,
                 sun_dir,
                 moon_dir,
                 brightness,
@@ -304,10 +307,11 @@ impl WebGl2Renderer {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_portal_passes(
-        &self,
+        &mut self,
         main_view_proj: &Mat4,
         portal_views: &[PortalRenderView],
         portal_visible: &[(i32, i32)],
+        portal_mobs: &[Mob],
         sun_dir: Vec3,
         moon_dir: Vec3,
         brightness: f32,
@@ -374,6 +378,64 @@ impl WebGl2Renderer {
                 sun_dir, moon_dir, pv.dst_daylight, brightness, max_fog, fog_enabled,
                 pv.dst_is_rether, chunk_anim, total_time, pv.clip_plane, false,
             );
+
+            if !portal_mobs.is_empty() {
+                let cp = pv.clip_plane;
+                let mut candidates: Vec<(f32, usize)> = portal_mobs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(mob_idx, mob)| {
+                        if mob.is_dead {
+                            return None;
+                        }
+                        let center = mob.center_pos();
+                        let dist_sq = (center - pv.virtual_camera_pos).length_sq();
+                        if dist_sq > 40.0 * 40.0 {
+                            return None;
+                        }
+                        let plane_d =
+                            center.x * cp[0] + center.y * cp[1] + center.z * cp[2] + cp[3];
+                        if plane_d < -1.2 {
+                            return None;
+                        }
+                        Some((dist_sq, mob_idx))
+                    })
+                    .collect();
+                candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+                if !candidates.is_empty() {
+                    self.entity_batch.clear();
+                    for &(_, mob_idx) in candidates.iter().take(24) {
+                        append_mob(
+                            &mut self.entity_batch,
+                            &portal_mobs[mob_idx],
+                            pv.virtual_camera_pos,
+                            pv.dst_daylight,
+                            brightness,
+                        );
+                    }
+                    let end = self.entity_batch.indices.len();
+                    if end > 0 {
+                        self.entity_drawer.upload(&self.gl, &self.entity_batch);
+                        self.gl.use_program(Some(&self.entity_prog));
+                        self.gl.active_texture(GL::TEXTURE0);
+                        self.gl.bind_texture(GL::TEXTURE_2D_ARRAY, Some(&self.atlas_tex));
+                        self.gl.uniform1i(self.ent_tex.as_ref(), 0);
+                        self.gl.disable(GL::CULL_FACE);
+                        self.gl
+                            .uniform_matrix4fv_with_f32_array(self.ent_vp.as_ref(), false, &vp.m);
+                        let _ = self.draw_entity_range(
+                            0,
+                            end,
+                            true,
+                            fog_enabled,
+                            pv.virtual_camera_pos,
+                            max_fog,
+                            pv.dst_sky_colors.2,
+                            &mut draw_calls,
+                        );
+                    }
+                }
+            }
         }
 
         self.gl.disable(GL::STENCIL_TEST);
@@ -427,7 +489,8 @@ impl WebGl2Renderer {
             for &pos in &app.world.chest_positions {
                 let d = Vec3::new(pos.x as f32 + 0.5, pos.y as f32 + 0.5, pos.z as f32 + 0.5) - cam.position;
                 if d.length_sq() <= chest_max_dist_sq {
-                    append_chest_lid(&mut self.entity_batch, pos, app.world.chest_facing_yaw(pos), app.world.chest_lid_angle(pos), cam.position, daylight, brightness);
+                    let (sky_light, block_light) = app.world.sample_block_lights(pos);
+                    append_chest_lid(&mut self.entity_batch, pos, app.world.chest_facing_yaw(pos), app.world.chest_lid_angle(pos), sky_light, block_light, cam.position, daylight, brightness);
                 }
             }
             for item in &app.items {

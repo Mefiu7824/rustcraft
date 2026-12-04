@@ -251,3 +251,112 @@ pub fn move_player_with_collision(
 
     on_ground
 }
+
+/// Clamps a single-axis displacement to the furthest non-colliding distance via 6-step binary search.
+fn clamp_axis_collision(
+    world: &World,
+    feet: Vec3,
+    delta: f32,
+    axis: u8,
+    half: f32,
+    height: f32,
+) -> (f32, bool) {
+    if delta == 0.0 {
+        return (0.0, false);
+    }
+    let test_pos = |d: f32| -> Vec3 {
+        match axis {
+            0 => Vec3::new(feet.x + d, feet.y, feet.z),
+            1 => Vec3::new(feet.x, feet.y + d, feet.z),
+            _ => Vec3::new(feet.x, feet.y, feet.z + d),
+        }
+    };
+    let collides = |f: Vec3| -> bool {
+        box_collides(
+            world,
+            Vec3::new(f.x - half, f.y, f.z - half),
+            Vec3::new(f.x + half, f.y + height, f.z + half),
+        )
+    };
+    if !collides(test_pos(delta)) {
+        return (delta, false);
+    }
+    let mut low = 0.0f32;
+    let mut high = delta;
+    for _ in 0..6 {
+        let mid = (low + high) * 0.5;
+        if !collides(test_pos(mid)) {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    (low, true)
+}
+
+/// Advances a flying player by `motion` using voxel AABB sliding along X, Z, and Y independently.
+/// Subdivides fast moves to prevent tunneling through thin walls and zeroes only blocked velocity axes.
+pub fn move_flying_player_with_collision(
+    world: &World,
+    eye_pos: &mut Vec3,
+    motion: Vec3,
+    fly_velocity: &mut Vec3,
+    player_eye_offset: f32,
+    player_height: f32,
+) {
+    let mut feet = Vec3::new(eye_pos.x, eye_pos.y - player_eye_offset, eye_pos.z);
+    let half = PLAYER_HALF_WIDTH;
+    let height = player_height;
+
+    resolve_block_penetration(world, &mut feet, half, height);
+
+    let max_axis = motion.x.abs().max(motion.y.abs()).max(motion.z.abs());
+    let steps = if max_axis > 0.25 {
+        (max_axis / 0.25).ceil().clamp(1.0, 16.0) as usize
+    } else {
+        1
+    };
+    let step_motion = motion * (1.0 / steps as f32);
+
+    let mut blocked_x = false;
+    let mut blocked_y = false;
+    let mut blocked_z = false;
+
+    for _ in 0..steps {
+        if step_motion.x != 0.0 && !blocked_x {
+            let (dx, hit) = clamp_axis_collision(world, feet, step_motion.x, 0, half, height);
+            feet.x += dx;
+            if hit {
+                blocked_x = true;
+            }
+        }
+        if step_motion.z != 0.0 && !blocked_z {
+            let (dz, hit) = clamp_axis_collision(world, feet, step_motion.z, 2, half, height);
+            feet.z += dz;
+            if hit {
+                blocked_z = true;
+            }
+        }
+        if step_motion.y != 0.0 && !blocked_y {
+            let (dy, hit) = clamp_axis_collision(world, feet, step_motion.y, 1, half, height);
+            feet.y += dy;
+            if hit {
+                blocked_y = true;
+            }
+        }
+    }
+
+    if blocked_x {
+        fly_velocity.x = 0.0;
+    }
+    if blocked_y {
+        fly_velocity.y = 0.0;
+    }
+    if blocked_z {
+        fly_velocity.z = 0.0;
+    }
+
+    eye_pos.x = feet.x;
+    eye_pos.y = feet.y + player_eye_offset;
+    eye_pos.z = feet.z;
+}

@@ -110,6 +110,110 @@ impl World {
         self.get_highest_block_y(pos.x, pos.z) <= pos.y
     }
 
+    /// Samples `(sky_light, block_light)` at `pos` using the same heightmap and torch/ruststone
+    /// falloff model as chunk meshing (`ChunkNeighborCache::sample_voxel_lights`).
+    pub fn sample_block_lights(&self, pos: IVec3) -> (f32, f32) {
+        let sky = if self.active_dimension == DimensionId::Rether {
+            0.55
+        } else {
+            let (cx, cz, lx, lz) = World::world_to_chunk(pos.x, pos.z);
+            let (mut opaque_h, mut leaf_h) = (0i32, 0i32);
+            if let Some(chunk) = self.chunks.get(&(cx, cz)) {
+                for y in (0..CHUNK_SIZE_Y).rev() {
+                    let b = chunk.get_local(lx, y, lz);
+                    if b.is_leaf() && leaf_h == 0 {
+                        leaf_h = y + 1;
+                    }
+                    if b.is_opaque() {
+                        opaque_h = y + 1;
+                        break;
+                    }
+                }
+            }
+            if pos.y >= opaque_h {
+                if leaf_h > 0 && pos.y < leaf_h {
+                    0.85
+                } else {
+                    1.0
+                }
+            } else {
+                let depth = (opaque_h - pos.y).max(1);
+                if depth >= 8 {
+                    0.0
+                } else {
+                    let factor = 1.0 - (depth as f32 / 8.0);
+                    0.35 * factor * factor
+                }
+            }
+        };
+
+        let wx = pos.x as f32 + 0.5;
+        let wy = pos.y as f32 + 0.5;
+        let wz = pos.z as f32 + 0.5;
+        let mut max_l = 0.0f32;
+        let mut eval_light = |source: IVec3, radius: f32, intensity: f32| {
+            let dx = wx - (source.x as f32 + 0.5);
+            let dy = wy - (source.y as f32 + 0.5);
+            let dz = wz - (source.z as f32 + 0.5);
+            let d_sq = dx * dx + dy * dy + dz * dz;
+            if d_sq < radius * radius {
+                let dist = d_sq.sqrt();
+                let t = (1.0 - dist / radius).max(0.0);
+                let l = t * t * (3.0 - 2.0 * t) * intensity;
+                if l > max_l && !self.is_block_light_occluded(source, pos) {
+                    max_l = l;
+                }
+            }
+        };
+
+        for &t_pos in &self.torches {
+            eval_light(t_pos, MAX_BLOCK_LIGHT_RADIUS as f32, 1.0);
+            if max_l >= 1.0 {
+                return (sky, 1.0);
+            }
+        }
+        for (&r_pos, &(radius, intensity)) in &self.ruststone_lights {
+            eval_light(r_pos, radius, intensity);
+            if max_l >= 1.0 {
+                return (sky, 1.0);
+            }
+        }
+
+        (sky, max_l.min(1.0))
+    }
+
+    fn is_block_light_occluded(&self, from: IVec3, to: IVec3) -> bool {
+        let dx = to.x - from.x;
+        let dy = to.y - from.y;
+        let dz = to.z - from.z;
+        let steps = dx.abs().max(dy.abs()).max(dz.abs());
+        if steps <= 1 {
+            return false;
+        }
+        let inv_steps = 1.0 / steps as f32;
+        let step_x = dx as f32 * inv_steps;
+        let step_y = dy as f32 * inv_steps;
+        let step_z = dz as f32 * inv_steps;
+
+        let mut cur_x = from.x as f32 + 0.5;
+        let mut cur_y = from.y as f32 + 0.5;
+        let mut cur_z = from.z as f32 + 0.5;
+        for _ in 1..steps {
+            cur_x += step_x;
+            cur_y += step_y;
+            cur_z += step_z;
+            let bp = IVec3::new(
+                cur_x.floor() as i32,
+                cur_y.floor() as i32,
+                cur_z.floor() as i32,
+            );
+            if self.get_block(bp).is_opaque() {
+                return true;
+            }
+        }
+        false
+    }
+
     #[inline]
     pub fn is_view_fully_occluded(&self, camera_pos: Vec3, yaw: f32, pitch: f32) -> bool {
         let eye_block = camera_pos.floor_to_ivec();

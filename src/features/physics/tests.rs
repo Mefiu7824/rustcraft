@@ -64,3 +64,56 @@ fn test_player_collision_separation_distance() {
     assert!(dist < min_dist);
     assert!((min_dist - dist - 0.3).abs() < 1e-4);
 }
+
+#[test]
+fn move_flying_player_slides_along_walls_and_ceilings() {
+    let mut world = World::new();
+    let mut chunk = Chunk::new(
+        0,
+        0,
+        vec![0; CHUNK_SIZE_X as usize * CHUNK_SIZE_Y as usize * CHUNK_SIZE_Z as usize],
+        false,
+    );
+    // Solid wall at x = 6 (y = 10..=14, z = 4..=10) and ceiling at y = 14
+    for y in 10..=14 {
+        for z in 4..=10 {
+            chunk.set_local(6, y, z, BlockId::Stone);
+        }
+    }
+    for x in 3..=6 {
+        for z in 4..=10 {
+            chunk.set_local(x, 14, z, BlockId::Stone);
+        }
+    }
+    world.chunks.insert((0, 0), chunk);
+
+    let mut eye_pos = Vec3::new(5.5, 11.0 + STANDING_EYE_OFFSET, 5.5);
+    let mut fly_vel = Vec3::new(10.0, 0.0, 6.0);
+    // Fly diagonally into the x=6 wall: X must clamp before wall face (6.0 - PLAYER_HALF_WIDTH), Z must slide freely.
+    move_flying_player_with_collision(
+        &world,
+        &mut eye_pos,
+        fly_vel * 0.1,
+        &mut fly_vel,
+        STANDING_EYE_OFFSET,
+        STANDING_HEIGHT,
+    );
+    assert!(eye_pos.x <= 6.0 - PLAYER_HALF_WIDTH + 1e-3);
+    assert!(eye_pos.z > 6.0, "player should slide along Z while blocked on X");
+    assert_eq!(fly_vel.x, 0.0);
+    assert!(fly_vel.z > 0.0);
+
+    // Fly straight up into the y=14 ceiling: head (feet + STANDING_HEIGHT) must stop below 14.0.
+    let mut up_vel = Vec3::new(0.0, 20.0, 0.0);
+    move_flying_player_with_collision(
+        &world,
+        &mut eye_pos,
+        up_vel * 0.2,
+        &mut up_vel,
+        STANDING_EYE_OFFSET,
+        STANDING_HEIGHT,
+    );
+    let head_y = eye_pos.y - STANDING_EYE_OFFSET + STANDING_HEIGHT;
+    assert!(head_y <= 14.0 + 1e-3, "head must stop below ceiling, got {head_y}");
+    assert_eq!(up_vel.y, 0.0);
+}

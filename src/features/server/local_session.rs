@@ -60,6 +60,7 @@ impl LocalServerSession {
         let active_furnaces = std::mem::take(&mut loaded_world.furnaces);
         let other_chests = std::mem::take(&mut loaded_world.other_dim.chests);
         let other_furnaces = std::mem::take(&mut loaded_world.other_dim.furnaces);
+        let saved_entities = std::mem::take(&mut loaded_world.saved_entities);
 
         let seed = loaded_world.seed;
         let world_name = loaded_world.name.clone();
@@ -113,6 +114,8 @@ impl LocalServerSession {
             core.sim.furnaces.insert((other_dim, pos), furnace);
         }
 
+        core.entities.restore_saved_entities(&saved_entities);
+
         core.world.hydrate_from_loaded_world(loaded_world);
         core.world
             .pregenerate_spawn((start_pos.x, start_pos.y, start_pos.z), 2);
@@ -134,11 +137,19 @@ impl LocalServerSession {
             main: initial_inv.main,
             armor: initial_inv.armor,
             offhand: initial_inv.offhand,
-            spawn_point: None,
+            spawn_point: saved_player
+                .as_ref()
+                .and_then(|d| d.spawn_point.map(|p| (p.x, p.y, p.z))),
             dimension: active_dim.to_u8(),
             gamemode: gamemode as u8,
         };
         core.on_player_join(local_id, nickname, Some(join_data), true, true, true, &[]);
+        if let (Some(sp), Some(p)) = (saved_player.as_ref(), core.players.get_mut(&local_id)) {
+            p.cursor_item = sp.held_item;
+            p.fire_timer = sp.fire_timer.max(0.0);
+            p.jump_boost_amplifier = sp.jump_boost_amplifier;
+            p.jump_boost_timer = sp.jump_boost_timer.max(0.0);
+        }
         core.set_player_view_distance(local_id, view_dist);
         core.tick(0.0);
 

@@ -359,7 +359,22 @@ impl RustCraftApp {
             } else if click_left {
                 self.creative_search_focused = false;
                 self.creative_search_selected = false;
+                if self.player.inventory.held_item.is_some()
+                    && mouse_pos.is_some_and(|(mx, my)| {
+                        !layout.is_point_inside_ui(mx as i32, my as i32, &self.player)
+                    })
+                {
+                    self.drop_held_cursor_item(true, true);
+                }
             }
+        } else if click_right
+            && inv_hovered_target.is_none()
+            && self.player.inventory.held_item.is_some()
+            && mouse_pos.is_some_and(|(mx, my)| {
+                !layout.is_point_inside_ui(mx as i32, my as i32, &self.player)
+            })
+        {
+            self.drop_held_cursor_item(false, true);
         }
 
         self.render_menu_world_backdrop();

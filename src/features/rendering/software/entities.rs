@@ -11,11 +11,14 @@ use crate::features::rendering::emit_chest_lid_boxes;
 use super::types::Renderer;
 
 impl Renderer {
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_chest_lid(
         &mut self,
         pos: IVec3,
         facing_yaw: f32,
         lid_angle: f32,
+        sky_light: f32,
+        block_light: f32,
         camera: &Camera,
         view_proj: &Mat4,
     ) {
@@ -23,15 +26,15 @@ impl Renderer {
         emit_chest_lid_boxes(pos, facing_yaw, lid_angle, |part| {
             part.emit_visible_faces(camera_pos, |p0, p1, p2, p3, tex, shade| {
                 let t1 = Triangle {
-                    v0: Vertex::new(p0, (0.0, 1.0), shade),
-                    v1: Vertex::new(p1, (1.0, 1.0), shade),
-                    v2: Vertex::new(p2, (1.0, 0.0), shade),
+                    v0: Vertex::lit(p0, (0.0, 1.0), shade, sky_light, block_light),
+                    v1: Vertex::lit(p1, (1.0, 1.0), shade, sky_light, block_light),
+                    v2: Vertex::lit(p2, (1.0, 0.0), shade, sky_light, block_light),
                     texture: tex,
                 };
                 let t2 = Triangle {
-                    v0: Vertex::new(p0, (0.0, 1.0), shade),
-                    v1: Vertex::new(p2, (1.0, 0.0), shade),
-                    v2: Vertex::new(p3, (0.0, 0.0), shade),
+                    v0: Vertex::lit(p0, (0.0, 1.0), shade, sky_light, block_light),
+                    v1: Vertex::lit(p2, (1.0, 0.0), shade, sky_light, block_light),
+                    v2: Vertex::lit(p3, (0.0, 0.0), shade, sky_light, block_light),
                     texture: tex,
                 };
                 self.raster_triangle_tinted(&t1, 0.0, view_proj);

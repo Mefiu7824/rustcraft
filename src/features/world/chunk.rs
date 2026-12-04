@@ -17,6 +17,7 @@ pub const CHUNK_BLOCKS_LEN: usize = (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z)
 pub const CHUNK_BIOMES_LEN: usize = 256;
 pub const CHUNK_RAW_PAYLOAD_LEN: usize = CHUNK_BLOCKS_LEN + CHUNK_BIOMES_LEN;
 pub const FLUID_META_FALLING_BIT: u8 = 0x10;
+pub const CROP_MAX_STAGE: u8 = 7;
 
 pub struct Chunk {
     pub cx: i32,
@@ -171,6 +172,16 @@ impl Chunk {
     #[inline(always)]
     pub fn is_falling_fluid_at(&self, x: i32, y: i32, z: i32) -> bool {
         Self::unpack_fluid_meta(self.get_fluid_meta(x, y, z)).1
+    }
+
+    /// Zwraca stadium wzrostu uprawy (`0..=CROP_MAX_STAGE`) współdzielące kompaktową tablicę metadanych bloku.
+    #[inline(always)]
+    pub fn crop_stage_at(&self, x: i32, y: i32, z: i32) -> u8 {
+        self.get_fluid_meta(x, y, z).min(CROP_MAX_STAGE)
+    }
+
+    pub fn set_crop_stage(&mut self, x: i32, y: i32, z: i32, stage: u8) {
+        self.set_fluid_meta(x, y, z, stage.min(CROP_MAX_STAGE));
     }
 
     pub fn set_fluid_meta(&mut self, x: i32, y: i32, z: i32, meta: u8) {

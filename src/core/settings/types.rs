@@ -235,7 +235,7 @@ impl Default for GameSettings {
             profiler_server: false,
             profiler_server_port: 8080,
             nickname: generate_default_nickname(),
-            master_volume: 0.5,
+            master_volume: 0.4,
             sfx_volume: 1.0,
             music_volume: 0.5,
             ambient_volume: 0.7,

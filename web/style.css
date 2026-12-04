@@ -546,7 +546,7 @@ body.embed-mode {
 body.embed-mode .app-background,
 body.embed-mode .app-header,
 body.embed-mode .app-footer,
-body.embed-mode .embed-modal:not(.warning-modal) {
+body.embed-mode .embed-modal:not(.warning-modal):not(.quit-modal) {
   display: none !important;
 }
 
@@ -811,3 +811,53 @@ body.pointer-locked .embed-controls {
   gap: 12px;
   padding-top: 4px;
 }
+
+/* --- Quit Confirmation Modal & Tab-Closed Fallback Overlay --- */
+
+.quit-modal-card {
+  max-width: 440px;
+}
+
+.action-btn.danger {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fff;
+}
+
+.action-btn.danger:hover {
+  background: linear-gradient(135deg, #f87171, #ef4444);
+  border-color: rgba(252, 165, 165, 0.75);
+}
+
+.action-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.quit-closed-overlay {
+  gap: 12px;
+  text-align: center;
+  padding: 24px;
+}
+
+.quit-closed-overlay p {
+  max-width: 420px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.quit-closed-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  color: #6ee7b7;
+  font-size: 26px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+

@@ -302,6 +302,11 @@ impl BlockId {
     pub fn is_crop(self) -> bool { self.spec().crop }
 
     #[inline(always)]
+    pub fn has_block_meta(self) -> bool {
+        matches!(self, BlockId::Water | BlockId::Lava) || self.is_crop()
+    }
+
+    #[inline(always)]
     pub fn is_bedrock(self) -> bool { matches!(self, BlockId::Bedrock) }
 
     #[inline(always)]

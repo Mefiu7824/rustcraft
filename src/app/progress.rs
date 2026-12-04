@@ -13,11 +13,38 @@ use super::{AppOutput, InputState, RustCraftApp};
 impl RustCraftApp {
     pub(crate) fn render_menu_world_backdrop(&mut self) {
         if !self.direct_gpu_3d {
-            self.renderer.render_frame(&mut self.world, &self.camera);
+            self.renderer.render_frame_with_portal_mobs(
+                &mut self.world,
+                &self.camera,
+                &self.portal_mob_manager.mobs,
+            );
             let aspect = self.width.max(1) as f32 / self.height.max(1) as f32;
             let view_proj = self.camera.projection_matrix(aspect).mul(&self.camera.view_matrix());
-            let cam = self.camera.clone();
-            self.render_chest_lids(&cam, &view_proj);
+            let (overlay_cam, overlay_vp) = self
+                .renderer
+                .active_overlay_camera_and_vp(&self.camera, &view_proj);
+            for mob in &self.mob_manager.mobs {
+                self.renderer.draw_mob(mob, &overlay_cam, &overlay_vp);
+            }
+            self.render_chest_lids(&overlay_cam, &overlay_vp);
+            if let Some(client) = &self.net_client {
+                let active_dim = self.world.active_dimension.to_u8();
+                for rp in client.remote_players.values() {
+                    if rp.is_dead || rp.dimension != active_dim {
+                        continue;
+                    }
+                    self.renderer
+                        .draw_remote_player(rp, &overlay_cam, &overlay_vp);
+                }
+            }
+            if self.world.active_dimension == crate::world::DimensionId::Overworld {
+                self.renderer.draw_precipitation(
+                    &self.world,
+                    &overlay_cam,
+                    &overlay_vp,
+                    self.total_time,
+                );
+            }
             self.renderer.apply_biome_color_filter(self.biome_filter_tint);
         } else {
             self.renderer.color_buffer.fill(0);
@@ -163,6 +190,9 @@ impl RustCraftApp {
     pub(crate) fn save_world_progress(&mut self) -> Result<(), String> {
         if let Some(session) = &self.local_session {
             session.sync_into_world_for_save(&mut self.world);
+            session.sync_player_for_save(&mut self.player);
+        } else if self.world.is_remote_world {
+            return Ok(());
         }
         let world_result = save_current_world(
             &mut self.world,
@@ -178,6 +208,54 @@ impl RustCraftApp {
             crate::log_error!("SAVE", "Failed to save world progress: {}", error);
         }
         result
+    }
+
+    /// Returns true if a singleplayer or multiplayer world session is currently active.
+    pub fn has_active_world_session(&self) -> bool {
+        self.local_session.is_some()
+            || self.is_multiplayer
+            || matches!(
+                self.state,
+                super::GameState::Playing
+                    | super::GameState::Paused
+                    | super::GameState::AchievementTree
+                    | super::GameState::Questbook
+                    | super::GameState::Inventory
+                    | super::GameState::Chest { .. }
+                    | super::GameState::Furnace { .. }
+                    | super::GameState::VillagerTrade { .. }
+                    | super::GameState::DeathScreen
+                    | super::GameState::WorldMap
+            )
+    }
+
+    /// Persists active singleplayer world progress (if any), disconnects multiplayer cleanly,
+    /// and saves settings before closing the browser tab in the WebAssembly build.
+    pub fn save_for_web_quit(&mut self) {
+        let should_save_world = self.local_session.is_some()
+            || (self.has_active_world_session() && !self.world.is_remote_world);
+        if self.is_multiplayer {
+            if let Some(client) = &mut self.net_client {
+                client.disconnect();
+            }
+            self.net_client = None;
+            self.is_multiplayer = false;
+            self.permission_level = 4;
+            self.allow_fly = false;
+            self.stop_host_multiplayer();
+            self.pending_network_events.clear();
+        }
+        if should_save_world {
+            let _ = self.save_world_progress();
+            self.local_session = None;
+            crate::ui::minimap::save_waypoints(
+                self.save_slot,
+                self.world.seed,
+                &self.minimap.waypoints,
+            );
+        }
+        let _ = self.settings.save();
+        crate::log_info!("STATE", "Saved progress and prepared WebAssembly exit");
     }
 }
 

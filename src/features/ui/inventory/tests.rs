@@ -279,3 +279,24 @@ fn recipe_book_targets_only_exist_at_crafting_table() {
         None
     );
 }
+
+#[test]
+fn inventory_panel_hit_test_distinguishes_inside_tabs_and_outside() {
+    let layout = InventoryLayout::new(960, 544, false);
+    let mut player = Player::new();
+    let panel = layout.panel_rect();
+
+    // Wewnątrz okna ekwipunku nie wolno wyrzucać przedmiotu.
+    assert!(layout.is_point_inside_ui(panel.x + 10, panel.y + 10, &player));
+    // Poza oknem (margines po lewej/prawej/górze) gracz klika w tło -> wyrzut.
+    assert!(!layout.is_point_inside_ui(panel.x - 1, panel.y + 20, &player));
+    assert!(!layout.is_point_inside_ui(panel.right() + 1, panel.y + 20, &player));
+    // W Survivalu pasek zakładek Creative nie istnieje.
+    assert!(!layout.is_point_inside_ui(layout.start_x + 20, layout.start_y - 10, &player));
+
+    // W trybie Creative zakładki nad oknem należą do UI.
+    player.gamemode = GameMode::Creative;
+    assert!(layout.is_point_inside_ui(layout.start_x + 20, layout.start_y - 10, &player));
+    assert!(!layout.is_point_inside_ui(panel.x - 20, panel.y - 40, &player));
+}
+

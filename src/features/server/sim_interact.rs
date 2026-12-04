@@ -5,14 +5,16 @@ use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{
     ChestSnapshot, FurnaceSnapshot, ServerPacket, WORLD_EVENT_CLICK, WORLD_EVENT_DOOR_TOGGLE,
 };
-use crate::features::world::{ChestData, DimensionId, FurnaceData, WeatherType, CARDINAL_OFFSETS};
+use crate::features::world::{
+    ChestData, DimensionId, FurnaceData, WeatherType, CARDINAL_OFFSETS, CROP_MAX_STAGE,
+};
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::inventory_auth::{
     consume_prefer_selected, damage_held_tool, emit_inventory_sync, stack_to_net,
 };
 use super::portals::broadcast_dim_block_change;
-use super::sim_blocks::update_ruststone_network;
+use super::sim_blocks::{grow_sapling_tree, update_ruststone_network};
 use super::sim_fluids::schedule_fluid_and_neighbors;
 use super::simulation::prime_tnt;
 
@@ -55,29 +57,55 @@ pub(super) fn on_block_changed(
         core.world.set_fluid_meta(dim, pos, 0);
     }
     schedule_fluid_and_neighbors(core, dim, pos);
+    let drop_spread_vel = |slot_idx: usize| {
+        let hash = (pos.x as u32).wrapping_mul(73856093)
+            ^ (pos.y as u32).wrapping_mul(19349663)
+            ^ (pos.z as u32).wrapping_mul(83492791)
+            ^ ((slot_idx as u32).wrapping_add(1)).wrapping_mul(2654435761);
+        let angle = (hash % 360) as f32 * (std::f32::consts::TAU / 360.0);
+        let speed = 0.7 + ((hash >> 9) % 100) as f32 / 100.0 * 1.1;
+        let vy = 2.4 + ((hash >> 17) % 100) as f32 / 100.0 * 0.9;
+        Vec3::new(angle.cos() * speed, vy, angle.sin() * speed)
+    };
     if prev_block == BlockId::Chest && new_block != BlockId::Chest {
         if let Some(chest) = core.sim.chests.remove(&(dim, pos)) {
             let center = Vec3::new(pos.x as f32 + 0.5, pos.y as f32 + 0.5, pos.z as f32 + 0.5);
-            for stack in chest.items.into_iter().flatten() {
-                core.entities
-                    .spawn_item(dim, center, Vec3::new(0.0, 2.5, 0.0), stack.block, stack.count);
+            for (slot_idx, stack) in chest.items.into_iter().enumerate() {
+                if let Some(stack) = stack {
+                    if stack.block != BlockId::Air && stack.count > 0 {
+                        core.entities.spawn_item(
+                            dim,
+                            center,
+                            drop_spread_vel(slot_idx),
+                            stack.block,
+                            stack.count,
+                        );
+                    }
+                }
             }
         }
         core.sim.container_revs.remove(&(dim, pos));
-        core.mark_container_dirty(dim, pos);
     }
     if matches!(prev_block, BlockId::Furnace | BlockId::FurnaceLit)
         && !matches!(new_block, BlockId::Furnace | BlockId::FurnaceLit)
     {
         if let Some(f) = core.sim.furnaces.remove(&(dim, pos)) {
             let center = Vec3::new(pos.x as f32 + 0.5, pos.y as f32 + 0.5, pos.z as f32 + 0.5);
-            for stack in [f.input, f.fuel, f.output].into_iter().flatten() {
-                core.entities
-                    .spawn_item(dim, center, Vec3::new(0.0, 2.5, 0.0), stack.block, stack.count);
+            for (slot_idx, stack) in [f.input, f.fuel, f.output].into_iter().enumerate() {
+                if let Some(stack) = stack {
+                    if stack.block != BlockId::Air && stack.count > 0 {
+                        core.entities.spawn_item(
+                            dim,
+                            center,
+                            drop_spread_vel(slot_idx),
+                            stack.block,
+                            stack.count,
+                        );
+                    }
+                }
             }
         }
         core.sim.container_revs.remove(&(dim, pos));
-        core.mark_container_dirty(dim, pos);
     }
     if matches!(
         prev_block,
@@ -272,57 +300,38 @@ pub(super) fn handle_interact_block(
         }
         BlockId::Sapling => {
             if p.gamemode == 1 || p.held_block() == Some(BlockId::BoneMeal) {
-                let mut changes = Vec::new();
-                let trunk_h = 4 + (pos.x.wrapping_mul(7) ^ pos.z.wrapping_mul(13)).rem_euclid(2);
-                for i in 0..trunk_h {
-                    changes.push((IVec3::new(pos.x, pos.y + i, pos.z), BlockId::Wood));
-                }
-                for dx in -2..=2 {
-                    for dz in -2..=2 {
-                        for dy in 0..=2 {
-                            if dx * dx + dz * dz + (dy - 1) * (dy - 1) * 2 <= 6 {
-                                let lp = IVec3::new(pos.x + dx, pos.y + trunk_h - 1 + dy, pos.z + dz);
-                                if core.world.get_block(dim, lp) == BlockId::Air {
-                                    changes.push((lp, BlockId::Leaves));
-                                }
-                            }
-                        }
+                let is_survival = p.gamemode == 0;
+                if grow_sapling_tree(core, dim, pos) {
+                    if is_survival && consume_prefer_selected(core, player_id, BlockId::BoneMeal) {
+                        emit_inventory_sync(core, player_id);
                     }
-                }
-                for (bp, bid) in changes {
-                    if core.world.set_block(dim, bp, bid) {
-                        broadcast_dim_block_change(core, dim, bp, bid);
-                    }
-                }
-                if core.players.get(&player_id).is_some_and(|pl| pl.gamemode == 0)
-                    && consume_prefer_selected(core, player_id, BlockId::BoneMeal)
-                {
+                } else if is_survival {
+                    // Cofnij optymistyczne zużycie mączki kostnej na kliencie, gdy sadzonka nie miała miejsca.
                     emit_inventory_sync(core, player_id);
                 }
             }
         }
         crop @ (BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop) => {
             if p.gamemode == 1 || p.held_block() == Some(BlockId::BoneMeal) {
-                if core.world.set_block(dim, pos, BlockId::Air) {
-                    broadcast_dim_block_change(core, dim, pos, BlockId::Air);
-                    let vel = Vec3::new(0.0, 2.5, 0.0);
-                    match crop {
-                        BlockId::WheatCrop => {
-                            core.entities.spawn_item(dim, center, vel, BlockId::Wheat, 1);
-                            core.entities.spawn_item(dim, center, vel, BlockId::WheatSeeds, 2);
-                        }
-                        BlockId::CarrotCrop => {
-                            core.entities.spawn_item(dim, center, vel, BlockId::Carrot, 2);
-                        }
-                        _ => {
-                            core.entities.spawn_item(dim, center, vel, BlockId::Potato, 2);
+                let is_survival = p.gamemode == 0;
+                let stage = core.world.get_crop_stage(dim, pos);
+                if stage < CROP_MAX_STAGE {
+                    let hash = (pos.x as u32).wrapping_mul(73856093)
+                        ^ (pos.y as u32).wrapping_mul(19349663)
+                        ^ (pos.z as u32).wrapping_mul(83492791)
+                        ^ (core.sim.sim_tick as u32).wrapping_mul(2654435761);
+                    let boost = 2 + (hash % 3) as u8;
+                    let next_stage = stage.saturating_add(boost).min(CROP_MAX_STAGE);
+                    if core.world.set_crop_stage(dim, pos, next_stage) {
+                        core.mark_block_dirty(dim, pos, crop, next_stage);
+                        if is_survival
+                            && consume_prefer_selected(core, player_id, BlockId::BoneMeal)
+                        {
+                            emit_inventory_sync(core, player_id);
                         }
                     }
-                    if core.players.get(&player_id).is_some_and(|pl| pl.gamemode == 0)
-                        && consume_prefer_selected(core, player_id, BlockId::BoneMeal)
-                    {
-                        emit_inventory_sync(core, player_id);
-                    }
+                } else if is_survival {
+                    emit_inventory_sync(core, player_id);
                 }
             }
         }

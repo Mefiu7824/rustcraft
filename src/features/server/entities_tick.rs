@@ -128,7 +128,7 @@ pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
 
 fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
     let dim_u8 = dim.to_u8();
-    let players_ctx: Vec<MobPlayerContext> = core
+    let mut players_ctx: Vec<MobPlayerContext> = core
         .players
         .values()
         .filter(|p| !p.is_dead && p.dimension == dim_u8)
@@ -138,6 +138,29 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
             is_creative: p.gamemode == 1,
         })
         .collect();
+
+    // DLACZEGO: Gdy gracz patrzy przez otwarty portal, moby po drugiej stronie muszą się spawnować
+    // i animować mimo braku żywego gracza w wymiarze docelowym; `is_creative: true` zapobiega
+    // fałszywemu aggro/strzelaniu w niewidzialny punkt obserwacyjny zanim gracz przejdzie przez portal.
+    let other_dim = dim.opposite();
+    let other_dim_u8 = other_dim.to_u8();
+    const PORTAL_OBSERVER_RANGE_SQ: f32 = 48.0 * 48.0;
+    for link in &core.portals {
+        let src_center = link.frame_for(other_dim).center();
+        let has_nearby_viewer = core.players.values().any(|p| {
+            !p.is_dead
+                && p.dimension == other_dim_u8
+                && (Vec3::new(p.x, p.y, p.z) - src_center).length_sq() <= PORTAL_OBSERVER_RANGE_SQ
+        });
+        if has_nearby_viewer {
+            players_ctx.push(MobPlayerContext {
+                position: link.frame_for(dim).center(),
+                held_item: None,
+                is_creative: true,
+            });
+        }
+    }
+
     if players_ctx.is_empty() {
         for mob in &mut core.entities.mob_manager_mut(dim).mobs {
             mob.pending_sound = None;
@@ -243,8 +266,10 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
     emit_mob_sound_events(core, dim, mob_sounds);
 
     for (bpos, bid) in block_changes {
+        let prev_block = core.world.get_block(dim, bpos);
         if core.world.set_block(dim, bpos, bid) {
             broadcast_dim_block_change(core, dim, bpos, bid);
+            super::sim_interact::on_block_changed(core, dim, bpos, prev_block, bid);
         }
     }
     for exp_pos in explosions {

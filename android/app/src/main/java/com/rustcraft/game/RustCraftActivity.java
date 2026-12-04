@@ -45,6 +45,8 @@ import android.widget.Toast;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Main Android Activity hosting the RustCraft native engine.
@@ -68,12 +70,18 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     private InputManager.InputDeviceListener inputDeviceListener;
 
     private final Object surfaceLock = new Object();
+    private final ExecutorService lifecycleExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "RustCraft-Lifecycle");
+        t.setDaemon(true);
+        return t;
+    });
     private Surface pendingSurface = null;
     private int pendingSurfaceW = 0;
     private int pendingSurfaceH = 0;
 
     private volatile boolean isEngineInitialized = false;
     private volatile boolean isSurfaceReady = false;
+    private volatile boolean isActivityPaused = false;
     private volatile boolean isKeyboardVisible = false;
     private volatile boolean wasImeInsetVisible = false;
     private volatile boolean otaSkipRequested = false;
@@ -380,7 +388,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         }
         new AlertDialog.Builder(RustCraftActivity.this)
                 .setTitle("Performance Warning")
-                .setMessage("Failed to initialize hardware graphics acceleration (OpenGL / GLES).\n\n"
+                .setMessage("Failed to initialize hardware graphics acceleration (Vulkan / OpenGL ES).\n\n"
                         + "The game has started in Software Rasterizer fallback mode. "
                         + "Performance on mobile devices will be significantly lower.")
                 .setPositiveButton("OK", null)
@@ -620,9 +628,6 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         synchronized (surfaceLock) {
             pendingSurface = null;
             isSurfaceReady = false;
-            if (isEngineInitialized) {
-                RustCraftNative.nativeSetSurface(null);
-            }
             if (renderThread != null) {
                 renderThread.stopRunning();
                 toJoin = renderThread;
@@ -633,6 +638,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             try {
                 toJoin.join(500);
             } catch (InterruptedException ignored) {}
+        }
+        if (isEngineInitialized) {
+            RustCraftNative.nativeSetSurface(null);
         }
     }
 
@@ -826,32 +834,50 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     @Override
     protected void onResume() {
         super.onResume();
+        isActivityPaused = false;
         if (isEngineInitialized) {
-            RustCraftNative.nativeResume();
+            lifecycleExecutor.execute(RustCraftNative::nativeResume);
         }
         syncConnectedGamepads();
     }
 
     @Override
     protected void onPause() {
+        isActivityPaused = true;
         super.onPause();
         setKeyboardVisible(false);
         if (isEngineInitialized) {
-            RustCraftNative.nativeSaveAndPause();
+            lifecycleExecutor.execute(RustCraftNative::nativeSaveAndPause);
         }
     }
 
     @Override
     protected void onDestroy() {
         activityDestroyed = true;
+        isActivityPaused = true;
         if (inputManager != null && inputDeviceListener != null) {
             inputManager.unregisterInputDeviceListener(inputDeviceListener);
             inputDeviceListener = null;
         }
+        RenderThread toJoin = null;
+        synchronized (surfaceLock) {
+            isSurfaceReady = false;
+            if (renderThread != null) {
+                renderThread.stopRunning();
+                toJoin = renderThread;
+                renderThread = null;
+            }
+        }
+        if (toJoin != null) {
+            try {
+                toJoin.join(500);
+            } catch (InterruptedException ignored) {}
+        }
         super.onDestroy();
         if (isEngineInitialized) {
-            RustCraftNative.nativeDestroy();
+            lifecycleExecutor.execute(RustCraftNative::nativeDestroy);
         }
+        lifecycleExecutor.shutdown();
     }
 
     private class GameSurfaceView extends SurfaceView {
@@ -1005,7 +1031,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             final long targetFrameNs = 1_000_000_000L / 60L;
 
             while (running) {
-                if (isSurfaceReady && isEngineInitialized) {
+                if (isSurfaceReady && isEngineInitialized && !isActivityPaused) {
                     long now = System.nanoTime();
                     float dt = (now - lastTime) / 1_000_000_000.0f;
                     lastTime = now;
@@ -1040,8 +1066,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                         } catch (InterruptedException ignored) {}
                     }
                 } else {
+                    lastTime = System.nanoTime();
                     try {
-                        Thread.sleep(16);
+                        Thread.sleep(32);
                     } catch (InterruptedException ignored) {}
                 }
             }

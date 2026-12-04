@@ -62,6 +62,8 @@ pub struct AudioEngine {
     pub(super) ambient_rocks_timer: f32,
     pub(super) ambient_sand_timer: f32,
     pub(super) ambient_rain_timer: f32,
+    pub(super) rain_gain: f32,
+    pub(super) last_sent_rain_gain: f32,
     pub(super) rng_seed: u32,
     pub(super) reverb_wet: f32,
     pub(super) reverb_decay_seconds: f32,
@@ -108,6 +110,8 @@ fn apply_command_to_mixer(
                         occlusion,
                         looping,
                     );
+                } else if sound_id == SoundId::Rain {
+                    mixer.play_rain_sample(sample, volume, pitch, 1.0);
                 } else {
                     let angle = (pan.clamp(-1.0, 1.0) + 1.0) * (std::f32::consts::PI * 0.25);
                     mixer.play_sample(
@@ -156,6 +160,12 @@ fn apply_command_to_mixer(
         }
         AudioCommand::SetReverb { wet, decay_seconds } => {
             mixer.set_reverb(wet, decay_seconds);
+        }
+        AudioCommand::SetAmbientRainGain {
+            volume,
+            filter_alpha,
+        } => {
+            mixer.set_rain_gain(volume, filter_alpha);
         }
         AudioCommand::StopAll { fade_out_seconds } => {
             mixer.stop_all(fade_out_seconds);
@@ -275,6 +285,8 @@ impl AudioEngine {
             ambient_rocks_timer: 9.0,
             ambient_sand_timer: 6.5,
             ambient_rain_timer: 0.5,
+            rain_gain: 0.0,
+            last_sent_rain_gain: -1.0,
             rng_seed: 0x9E3779B9,
             reverb_wet: 0.0,
             reverb_decay_seconds: 0.35,

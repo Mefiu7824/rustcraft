@@ -378,3 +378,34 @@ fn swimming_on_water_surface_does_not_trigger_hover() {
         );
     }
 }
+
+#[test]
+fn creative_flight_sliding_against_wall_does_not_rubberband() {
+    let mut core = test_core();
+    fill_floor(&mut core, 0, 0, 49);
+    let y = 52.0 + STANDING_EYE_OFFSET;
+    // Wall along x = 9 from z = 5..=12, y = 50..=55.
+    for wy in 50..=55 {
+        for wz in 5..=12 {
+            core.world.set_block(DimensionId::Overworld, IVec3::new(9, wy, wz), BlockId::Stone);
+        }
+    }
+    // Creative player flying right beside wall at x = 8.65, z = 6.5
+    core.add_player(1, "Builder".to_string(), Some(1), true, (8.65, y, 6.5), 0);
+
+    // Slight diagonal graze into x = 9 wall while sliding along +Z should clamp cleanly with zero Teleport rollback.
+    core.sim_time += 0.05;
+    validate_player_move(&mut core, 1, 8.85, y, 7.1, 0.0, 0.0, false, false, false, 0, 0);
+    assert!(
+        count_teleports(&mut core).is_empty(),
+        "minor creative flight wall graze should clamp smoothly without rubberband"
+    );
+    assert!(core.players[&1].x <= 8.71, "x must be clamped outside wall");
+    assert!((core.players[&1].z - 7.1).abs() < 1e-3, "z slide must be preserved");
+
+    // Deep noclip straight into/through the wall (> 0.65 blocks) must still be corrected to wall surface.
+    core.sim_time += 0.05;
+    validate_player_move(&mut core, 1, 9.8, y, 7.5, 0.0, 0.0, false, false, false, 0, 0);
+    assert!(!count_teleports(&mut core).is_empty(), "deep wall penetration must still be rejected");
+    assert!(core.players[&1].x <= 8.71);
+}

@@ -33,6 +33,7 @@ impl RustCraftApp {
         if target_dim != self.world.active_dimension {
             self.world.swap_active_dimension();
             self.renderer.swap_dimension_caches();
+            std::mem::swap(&mut self.mob_manager, &mut self.portal_mob_manager);
         }
         self.camera.position = Vec3::new(data.x, data.y, data.z);
         self.prev_camera_pos = self.camera.position;

@@ -9,17 +9,29 @@ use super::codec::read_bytes;
 use super::storage::{load_thumbnail, save_path};
 use super::world_state::World;
 
-const SUPPORTED_FORMATS: [&[u8]; 9] = [
-    b"RUSTCRAFT1",
-    b"RUSTCRAFT2",
-    b"RUSTCRAFT3",
-    b"RUSTCRAFT4",
-    b"RUSTCRAFT5",
-    b"RUSTCRAFT6",
-    b"RUSTCRAFT7",
-    b"RUSTCRAFT8",
-    b"RUSTCRAFT9",
-];
+fn parse_format_version(bytes: &[u8], cursor: &mut usize) -> Option<u8> {
+    if bytes.starts_with(b"RUSTCRAFT11") {
+        *cursor += 11;
+        return Some(11);
+    }
+    if bytes.starts_with(b"RUSTCRAFT10") {
+        *cursor += 11;
+        return Some(10);
+    }
+    let fmt = read_bytes(bytes, cursor, 10).ok()?;
+    match fmt {
+        b"RUSTCRAFT1" => Some(1),
+        b"RUSTCRAFT2" => Some(2),
+        b"RUSTCRAFT3" => Some(3),
+        b"RUSTCRAFT4" => Some(4),
+        b"RUSTCRAFT5" => Some(5),
+        b"RUSTCRAFT6" => Some(6),
+        b"RUSTCRAFT7" => Some(7),
+        b"RUSTCRAFT8" => Some(8),
+        b"RUSTCRAFT9" => Some(9),
+        _ => None,
+    }
+}
 
 /// Metadata header describing an individual world save slot.
 #[derive(Clone, Debug)]
@@ -81,7 +93,7 @@ fn read_header_name(bytes: &[u8], cursor: &mut usize, seed: u32) -> String {
     format!("World {}", seed)
 }
 
-fn parse_save_header(
+pub(crate) fn parse_save_header(
     slot: u8,
     bytes: &[u8],
     file_size_bytes: u64,
@@ -92,13 +104,10 @@ fn parse_save_header(
         return None;
     }
     let mut cursor = 0;
-    let fmt = read_bytes(bytes, &mut cursor, 10).ok()?;
-    if !SUPPORTED_FORMATS.contains(&fmt) {
-        return None;
-    }
+    let version = parse_format_version(bytes, &mut cursor)?;
     let seed = u32::from_le_bytes(read_bytes(bytes, &mut cursor, 4).ok()?.try_into().unwrap_or_default());
 
-    let (gamemode, generator_type, name) = if matches!(fmt, b"RUSTCRAFT8" | b"RUSTCRAFT9") {
+    let (gamemode, generator_type, name) = if version >= 8 {
         let gm = if read_bytes(bytes, &mut cursor, 1).map(|b| b[0]).unwrap_or(0) == 1 {
             GameMode::Creative
         } else {
@@ -110,7 +119,7 @@ fn parse_save_header(
             WorldGeneratorType::Default
         };
         (gm, gen, read_header_name(bytes, &mut cursor, seed))
-    } else if matches!(fmt, b"RUSTCRAFT4" | b"RUSTCRAFT5" | b"RUSTCRAFT6" | b"RUSTCRAFT7") {
+    } else if version >= 4 {
         let gm = if read_bytes(bytes, &mut cursor, 1).map(|b| b[0]).unwrap_or(0) == 1 {
             GameMode::Creative
         } else {
@@ -122,7 +131,7 @@ fn parse_save_header(
     };
 
     let mut player_pos = World::find_spawn_position_for_type(seed, generator_type);
-    if fmt != b"RUSTCRAFT1" && bytes.len() >= cursor + 12 {
+    if version >= 2 && bytes.len() >= cursor + 12 {
         if let (Ok(x), Ok(y), Ok(z)) = (
             read_bytes(bytes, &mut cursor, 4),
             read_bytes(bytes, &mut cursor, 4),
@@ -204,27 +213,37 @@ pub fn get_save_metadata(slot: u8) -> SaveMetadata {
 mod tests {
     use super::*;
 
-    #[test]
-    fn parses_rustcraft9_header_metadata() {
+    fn build_header(magic: &[u8], seed: u32, name: &str, chunk_count: u32) -> Vec<u8> {
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(b"RUSTCRAFT9");
-        bytes.extend_from_slice(&133742u32.to_le_bytes());
+        bytes.extend_from_slice(magic);
+        bytes.extend_from_slice(&seed.to_le_bytes());
         bytes.push(1); // Creative
         bytes.push(1); // Superflat
-        let name = b"Web World";
         bytes.push(name.len() as u8);
-        bytes.extend_from_slice(name);
+        bytes.extend_from_slice(name.as_bytes());
         for coord in [12.5f32, 68.0f32, -4.0f32] {
             bytes.extend_from_slice(&coord.to_le_bytes());
         }
-        bytes.extend_from_slice(&42u32.to_le_bytes());
+        bytes.extend_from_slice(&chunk_count.to_le_bytes());
+        bytes
+    }
 
-        let meta = parse_save_header(1, &bytes, bytes.len() as u64, "just now", &None)
-            .expect("RUSTCRAFT9 header should parse");
-        assert_eq!(meta.name, "Web World");
-        assert_eq!(meta.gamemode, GameMode::Creative);
-        assert_eq!(meta.generator_type, WorldGeneratorType::Superflat);
-        assert_eq!(meta.seed, 133742);
-        assert_eq!(meta.chunk_count, 42);
+    #[test]
+    fn parses_rustcraft9_10_11_header_metadata() {
+        for (magic, seed, name, chunks) in [
+            (b"RUSTCRAFT9".as_slice(), 133742u32, "Web World", 42u32),
+            (b"RUSTCRAFT10".as_slice(), 987654u32, "Ten World", 17u32),
+            (b"RUSTCRAFT11".as_slice(), 555111u32, "Eleven World", 99u32),
+        ] {
+            let bytes = build_header(magic, seed, name, chunks);
+            let meta = parse_save_header(1, &bytes, bytes.len() as u64, "just now", &None)
+                .expect("header should parse");
+            assert_eq!(meta.name, name);
+            assert_eq!(meta.gamemode, GameMode::Creative);
+            assert_eq!(meta.generator_type, WorldGeneratorType::Superflat);
+            assert_eq!(meta.seed, seed);
+            assert_eq!(meta.chunk_count, chunks as usize);
+            assert_eq!(meta.player_pos, Vec3::new(12.5, 68.0, -4.0));
+        }
     }
 }

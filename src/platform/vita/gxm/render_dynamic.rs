@@ -117,11 +117,14 @@ impl GxmRenderer {
                 let dy = pos.y as f32 + 0.5 - input.camera.position.y;
                 let dz = pos.z as f32 + 0.5 - input.camera.position.z;
                 if dx * dx + dy * dy + dz * dz <= chest_max_dist_sq {
+                    let (sky_light, block_light) = input.world.sample_block_lights(pos);
                     append_chest_lid(
                         &mut batch,
                         pos,
                         input.world.chest_facing_yaw(pos),
                         input.world.chest_lid_angle(pos),
+                        sky_light,
+                        block_light,
                         input.camera.position,
                         input.daylight,
                         input.brightness,

@@ -309,6 +309,7 @@ impl RustCraftApp {
                     if self.world.active_dimension != DimensionId::Overworld {
                         self.world.swap_active_dimension();
                         self.renderer.swap_dimension_caches();
+                        std::mem::swap(&mut self.mob_manager, &mut self.portal_mob_manager);
                     }
                     let spawn_pos = if let Some(sp) = self.player.spawn_point {
                         if self.world.get_block(sp) == BlockId::Bed {

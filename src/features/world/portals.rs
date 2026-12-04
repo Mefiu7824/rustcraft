@@ -240,6 +240,30 @@ impl PortalLink {
     pub fn translation_from(&self, src_dim: DimensionId) -> Vec3 {
         self.other_frame_for(src_dim).center() - self.frame_for(src_dim).center()
     }
+
+    /// Transforms a velocity vector from `src_dim` into the linked destination frame orientation.
+    #[inline]
+    pub fn transform_velocity(&self, src_dim: DimensionId, velocity: Vec3) -> Vec3 {
+        let src_axis = self.frame_for(src_dim).axis;
+        let dst_axis = self.other_frame_for(src_dim).axis;
+        match (src_axis, dst_axis) {
+            (PortalAxis::X, PortalAxis::Z) => Vec3::new(velocity.z, velocity.y, -velocity.x),
+            (PortalAxis::Z, PortalAxis::X) => Vec3::new(-velocity.z, velocity.y, velocity.x),
+            _ => velocity,
+        }
+    }
+
+    /// Returns the yaw rotation delta (radians) aligning `src_dim`'s portal normal with the destination frame.
+    #[inline]
+    pub fn yaw_delta_from(&self, src_dim: DimensionId) -> f32 {
+        let src_axis = self.frame_for(src_dim).axis;
+        let dst_axis = self.other_frame_for(src_dim).axis;
+        match (src_axis, dst_axis) {
+            (PortalAxis::X, PortalAxis::Z) => -std::f32::consts::FRAC_PI_2,
+            (PortalAxis::Z, PortalAxis::X) => std::f32::consts::FRAC_PI_2,
+            _ => 0.0,
+        }
+    }
 }
 
 /// GPU/software portal render descriptor prepared once per visible portal per frame.

@@ -4,12 +4,14 @@ use std::collections::HashMap;
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
-use crate::features::entities::{MobKind, MobManager, MobWorldView};
+use crate::features::entities::{Mob, MobKind, MobManager, MobWorldView};
 use crate::features::net::protocol::{
     ArrowEntry, MobSyncEntry, ServerPacket, WorldItemEntry, MAX_SYNCED_PROJECTILES,
     MAX_SYNCED_WORLD_ITEMS, WORLD_EVENT_ITEM_POP, WORLD_EVENT_MOB_HIT,
 };
-use crate::features::world::{DimensionId, WeatherState};
+use crate::features::world::{
+    DimensionId, SavedArrow, SavedItemEntity, SavedMob, SavedWorldEntities, WeatherState,
+};
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::entities_arrows::ServerArrow;
@@ -191,6 +193,156 @@ impl ServerEntities {
             .take(MAX_SYNCED_PROJECTILES)
             .map(ServerArrow::to_entry)
             .collect()
+    }
+
+    pub fn to_saved_entities(&self) -> SavedWorldEntities {
+        let mut mobs = Vec::with_capacity(
+            self.overworld_mobs.mobs.len() + self.rether_mobs.mobs.len(),
+        );
+        for (dim, mgr) in [
+            (DimensionId::Overworld, &self.overworld_mobs),
+            (DimensionId::Rether, &self.rether_mobs),
+        ] {
+            for mob in &mgr.mobs {
+                if mob.is_dead || mob.despawn_pending {
+                    continue;
+                }
+                mobs.push(SavedMob {
+                    dimension: dim,
+                    id: mob.id,
+                    kind: mob.kind as u8,
+                    pos: mob.pos,
+                    velocity: mob.velocity,
+                    yaw: mob.yaw,
+                    health: mob.health,
+                    is_baby: mob.is_baby,
+                    age: mob.age,
+                    wool_color: mob.wool_color,
+                    is_sheared: mob.is_sheared,
+                    fish_variant: mob.fish_variant,
+                    villager_profession: mob.villager_profession,
+                    home_pos: mob.home_pos,
+                    in_love: mob.in_love,
+                    breed_cooldown: mob.breed_cooldown,
+                    trades: mob.trades.clone(),
+                });
+            }
+        }
+        let items = self
+            .items
+            .iter()
+            .filter(|it| it.block != BlockId::Air && it.count > 0)
+            .map(|it| SavedItemEntity {
+                dimension: it.dimension,
+                pos: it.pos,
+                vel: it.vel,
+                block: it.block,
+                count: it.count,
+                pickup_delay: it.pickup_delay.max(0.0),
+                age: it.age.max(0.0),
+            })
+            .collect();
+        let arrows = self
+            .arrows
+            .iter()
+            .map(|ar| SavedArrow {
+                dimension: ar.dimension,
+                pos: ar.pos,
+                vel: ar.vel,
+                shooter_is_player: ar.shooter_is_player,
+                in_ground: ar.in_ground,
+                stuck_block: ar.stuck_block,
+                lifetime: ar.lifetime.max(0.0),
+                damage: ar.damage,
+            })
+            .collect();
+        SavedWorldEntities {
+            mobs,
+            items,
+            arrows,
+        }
+    }
+
+    pub fn restore_saved_entities(&mut self, saved: &SavedWorldEntities) {
+        self.overworld_mobs.mobs.clear();
+        self.rether_mobs.mobs.clear();
+        self.items.clear();
+        self.arrows.clear();
+
+        let mut max_ow_id = 0u32;
+        let mut max_re_id = 0x4000_0000u32;
+        for sm in &saved.mobs {
+            let Some(&kind) = MobKind::ALL.get(sm.kind as usize) else {
+                continue;
+            };
+            let mut mob = Mob::new(sm.id.max(1), kind, sm.pos);
+            mob.velocity = sm.velocity;
+            mob.yaw = sm.yaw;
+            mob.target_yaw = sm.yaw;
+            mob.health = sm.health.clamp(0.5, kind.max_health());
+            mob.is_baby = sm.is_baby;
+            mob.age = sm.age.max(0.0);
+            mob.wool_color = sm.wool_color;
+            mob.is_sheared = sm.is_sheared;
+            mob.fish_variant = sm.fish_variant;
+            mob.villager_profession = sm.villager_profession;
+            mob.home_pos = sm.home_pos;
+            mob.in_love = sm.in_love.max(0.0);
+            mob.breed_cooldown = sm.breed_cooldown.max(0.0);
+            if !sm.trades.is_empty() {
+                mob.trades = sm.trades.clone();
+            }
+            match sm.dimension {
+                DimensionId::Overworld => {
+                    max_ow_id = max_ow_id.max(mob.id);
+                    self.overworld_mobs.mobs.push(mob);
+                }
+                DimensionId::Rether => {
+                    max_re_id = max_re_id.max(mob.id);
+                    self.rether_mobs.mobs.push(mob);
+                }
+            }
+        }
+        self.overworld_mobs.next_mob_id = max_ow_id.saturating_add(1).max(1);
+        self.rether_mobs.next_mob_id = max_re_id.saturating_add(1).max(0x4000_0001);
+
+        for si in &saved.items {
+            if si.block == BlockId::Air || si.count == 0 {
+                continue;
+            }
+            let id = self.next_item_id.max(1);
+            self.next_item_id = id.wrapping_add(1).max(1);
+            self.items.push(ServerItemEntity {
+                id,
+                dimension: si.dimension,
+                pos: si.pos,
+                vel: si.vel,
+                block: si.block,
+                count: si.count,
+                pickup_delay: si.pickup_delay.max(0.0),
+                age: si.age.max(0.0),
+            });
+        }
+
+        for sa in &saved.arrows {
+            let id = self.alloc_arrow_id();
+            self.arrows.push(ServerArrow {
+                id,
+                dimension: sa.dimension,
+                pos: sa.pos,
+                vel: sa.vel,
+                shooter_id: None,
+                shooter_is_player: sa.shooter_is_player,
+                in_ground: sa.in_ground,
+                stuck_block: sa.stuck_block,
+                lifetime: sa.lifetime.max(0.0),
+                damage: sa.damage,
+            });
+        }
+
+        self.mobs_dirty = !saved.mobs.is_empty();
+        self.items_dirty = !self.items.is_empty();
+        self.arrows_dirty = !self.arrows.is_empty();
     }
 }
 

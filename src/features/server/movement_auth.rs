@@ -17,9 +17,9 @@ use super::world_store::ServerWorld;
 pub(super) fn validate_player_move(
     core: &mut ServerCore,
     player_id: u32,
-    x: f32,
-    y: f32,
-    z: f32,
+    mut x: f32,
+    mut y: f32,
+    mut z: f32,
     yaw: f32,
     pitch: f32,
     is_sneaking: bool,
@@ -76,7 +76,7 @@ pub(super) fn validate_player_move(
     }
 
     let current_dim = DimensionId::from_u8(player.dimension);
-    let target_pos = Vec3::new(x, y, z);
+    let mut target_pos = Vec3::new(x, y, z);
     if dimension > 1 {
         correct_movement(core, &player, target_pos, "invalid dimension", None);
         return;
@@ -169,8 +169,26 @@ pub(super) fn validate_player_move(
         World::world_to_chunk(target_pos.x.floor() as i32, target_pos.z.floor() as i32);
     let chunk_loaded = core.world.has_chunk(target_dim, target_cx, target_cz);
     if chunk_loaded && core.player_position_collides(dimension, target_pos, is_sneaking) {
-        correct_movement(core, &player, target_pos, "block collision", None);
-        return;
+        if can_fly
+            && !portal_transition
+            && !core.player_position_collides(dimension, old_pos, is_sneaking)
+        {
+            let resolved =
+                resolve_flying_slide_on_server(core, dimension, old_pos, target_pos, is_sneaking);
+            let penetration = (target_pos - resolved).length();
+            if penetration <= 0.65 {
+                target_pos = resolved;
+                x = resolved.x;
+                y = resolved.y;
+                z = resolved.z;
+            } else {
+                correct_movement(core, &player, target_pos, "block collision", Some(resolved));
+                return;
+            }
+        } else {
+            correct_movement(core, &player, target_pos, "block collision", None);
+            return;
+        }
     }
 
     let eye_offset = if is_sneaking {
@@ -313,8 +331,66 @@ pub(super) fn validate_player_move(
         is_dead: false,
     });
     if portal_transition {
+        if let Some(p) = core.players.get_mut(&player_id) {
+            // DLACZEGO: Replenish movement budget so seamless client-predicted portal momentum
+            // is not rubber-banded when the post-portal Teleport ack arrives after RTT.
+            p.horizontal_move_budget = p.horizontal_move_budget.max(3.0);
+            p.vertical_move_budget = p.vertical_move_budget.max(3.0);
+        }
         core.emit_teleport(player_id, x, y, z, dimension);
     }
+}
+
+/// Resolves a flying player's displacement axis-by-axis against server world geometry
+/// so minor wall/floor/ceiling grazes slide cleanly instead of rubber-banding.
+fn resolve_flying_slide_on_server(
+    core: &ServerCore,
+    dimension: u8,
+    old_pos: Vec3,
+    target_pos: Vec3,
+    is_sneaking: bool,
+) -> Vec3 {
+    let delta = target_pos - old_pos;
+    let max_axis = delta.x.abs().max(delta.y.abs()).max(delta.z.abs());
+    let steps = if max_axis > 0.25 {
+        (max_axis / 0.25).ceil().clamp(1.0, 8.0) as usize
+    } else {
+        1
+    };
+    let step = delta * (1.0 / steps as f32);
+    let mut pos = old_pos;
+
+    let clamp_axis = |cur: Vec3, d: f32, axis: u8| -> f32 {
+        if d == 0.0 {
+            return 0.0;
+        }
+        let make = |v: f32| match axis {
+            0 => Vec3::new(cur.x + v, cur.y, cur.z),
+            1 => Vec3::new(cur.x, cur.y + v, cur.z),
+            _ => Vec3::new(cur.x, cur.y, cur.z + v),
+        };
+        if !core.player_position_collides(dimension, make(d), is_sneaking) {
+            return d;
+        }
+        let mut low = 0.0f32;
+        let mut high = d;
+        for _ in 0..6 {
+            let mid = (low + high) * 0.5;
+            if !core.player_position_collides(dimension, make(mid), is_sneaking) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        low
+    };
+
+    for _ in 0..steps {
+        pos.x += clamp_axis(pos, step.x, 0);
+        pos.z += clamp_axis(pos, step.z, 2);
+        pos.y += clamp_axis(pos, step.y, 1);
+    }
+    pos
 }
 
 pub(super) fn is_player_supported(

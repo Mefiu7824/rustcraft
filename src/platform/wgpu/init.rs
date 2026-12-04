@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::features::rendering::atlas::TextureAtlas;
 
-use super::types::{VulkanContext, TEXTURE_LAYER_COUNT};
+use super::types::{GpuVertex, VulkanContext, TEXTURE_LAYER_COUNT};
 
 impl VulkanContext {
     /// Creates a WGPU offscreen renderer using `WGPU_BACKEND` or primary + GL auto-selection.
@@ -46,48 +46,135 @@ impl VulkanContext {
             })
         };
 
-        let instance = create_instance(requested_backends);
-        let mut adapter =
+        let request_hw_adapter = |backends: ::wgpu::Backends| -> Option<::wgpu::Adapter> {
+            let instance = create_instance(backends);
             pollster::block_on(instance.request_adapter(&::wgpu::RequestAdapterOptions {
                 power_preference: ::wgpu::PowerPreference::HighPerformance,
                 compatible_surface: None,
                 force_fallback_adapter: false,
-            }));
+            }))
+        };
 
-        // DLACZEGO: Older Intel iGPUs may expose a CPU Vulkan fallback (Lavapipe/LLVMpipe)
-        // while supporting hardware OpenGL; upgrade to GL unless a backend was pinned.
-        if preferred_backends.is_none()
-            && adapter.as_ref().map(|a| a.get_info().device_type) == Some(::wgpu::DeviceType::Cpu)
-        {
-            let gl_instance = create_instance(::wgpu::Backends::GL);
-            if let Some(gl_adapter) =
-                pollster::block_on(gl_instance.request_adapter(&::wgpu::RequestAdapterOptions {
-                    power_preference: ::wgpu::PowerPreference::HighPerformance,
-                    compatible_surface: None,
-                    force_fallback_adapter: false,
-                }))
+        let mut candidate_backends: Vec<::wgpu::Backends> = Vec::with_capacity(3);
+        if preferred_backends.is_some() || std::env::var("WGPU_BACKEND").is_ok() {
+            candidate_backends.push(requested_backends);
+            if requested_backends != ::wgpu::Backends::all() {
+                candidate_backends.push(::wgpu::Backends::all());
+            }
+        } else {
+            // Try primary hardware API (Vulkan on Linux/Android, DX12/Vulkan on Windows, Metal on macOS)
+            // first, then explicitly fall back to OpenGL/GLES if Vulkan fails limits or device init.
+            candidate_backends.push(::wgpu::Backends::PRIMARY);
+            candidate_backends.push(::wgpu::Backends::GL);
+            candidate_backends.push(::wgpu::Backends::all());
+        }
+
+        let mut last_error = "no compatible GPU adapter found supporting rendering".to_owned();
+        let mut initialized: Option<(
+            ::wgpu::AdapterInfo,
+            ::wgpu::Device,
+            ::wgpu::Queue,
+        )> = None;
+
+        for (idx, backends) in candidate_backends.iter().copied().enumerate() {
+            let mut adapter = match request_hw_adapter(backends) {
+                Some(a) => a,
+                None => continue,
+            };
+
+            // DLACZEGO: Older Intel iGPUs (or mobile emulators) may expose a CPU Vulkan fallback
+            // (Lavapipe/SwiftShader) while supporting hardware OpenGL/GLES; prefer GL if available.
+            if preferred_backends.is_none()
+                && idx == 0
+                && adapter.get_info().device_type == ::wgpu::DeviceType::Cpu
             {
-                if gl_adapter.get_info().device_type != ::wgpu::DeviceType::Cpu {
-                    adapter = Some(gl_adapter);
+                if let Some(gl_adapter) = request_hw_adapter(::wgpu::Backends::GL) {
+                    if gl_adapter.get_info().device_type != ::wgpu::DeviceType::Cpu {
+                        adapter = gl_adapter;
+                    }
+                }
+            }
+
+            let adapter_info = adapter.get_info();
+            let adapter_limits = adapter.limits();
+
+            if adapter_limits.max_texture_array_layers < TEXTURE_LAYER_COUNT {
+                last_error = format!(
+                    "GPU adapter '{}' ({:?}) supports at most {} texture array layers, but RustCraft requires at least {}.",
+                    adapter_info.name,
+                    adapter_info.backend,
+                    adapter_limits.max_texture_array_layers,
+                    TEXTURE_LAYER_COUNT
+                );
+                continue;
+            }
+
+            // Verify compute shader limits required by POST_PROCESS_SHADER before requesting a device
+            // so GLES 3.0 / restricted mobile drivers fall back cleanly instead of panicking.
+            if adapter_limits.max_storage_buffers_per_shader_stage < 2
+                || adapter_limits.max_compute_invocations_per_workgroup < 256
+                || adapter_limits.max_compute_workgroup_size_x < 16
+                || adapter_limits.max_compute_workgroup_size_y < 16
+            {
+                last_error = format!(
+                    "GPU adapter '{}' ({:?}) lacks required compute limits (ssbo={}, wg={}x{}, inv={}).",
+                    adapter_info.name,
+                    adapter_info.backend,
+                    adapter_limits.max_storage_buffers_per_shader_stage,
+                    adapter_limits.max_compute_workgroup_size_x,
+                    adapter_limits.max_compute_workgroup_size_y,
+                    adapter_limits.max_compute_invocations_per_workgroup
+                );
+                continue;
+            }
+
+            // DLACZEGO: Mobile GPUs (Android Vulkan / GLES) often expose smaller limits than
+            // `wgpu::Limits::default()` (e.g. uniform/storage counts, buffer sizes). Request
+            // downlevel-safe defaults merged with the adapter's real resolution & array layer cap.
+            let mut required_limits = ::wgpu::Limits::downlevel_defaults()
+                .using_resolution(adapter_limits.clone());
+            required_limits.max_texture_array_layers = adapter_limits.max_texture_array_layers;
+            required_limits.max_storage_buffers_per_shader_stage =
+                adapter_limits.max_storage_buffers_per_shader_stage.min(8).max(2);
+            required_limits.max_compute_workgroup_storage_size =
+                adapter_limits.max_compute_workgroup_storage_size.min(16384);
+            required_limits.max_compute_invocations_per_workgroup =
+                adapter_limits.max_compute_invocations_per_workgroup.min(256);
+            required_limits.max_compute_workgroup_size_x =
+                adapter_limits.max_compute_workgroup_size_x.min(256);
+            required_limits.max_compute_workgroup_size_y =
+                adapter_limits.max_compute_workgroup_size_y.min(256);
+            required_limits.max_compute_workgroup_size_z =
+                adapter_limits.max_compute_workgroup_size_z.min(64);
+            required_limits.max_compute_workgroups_per_dimension =
+                adapter_limits.max_compute_workgroups_per_dimension.min(65535);
+            required_limits.max_buffer_size = adapter_limits.max_buffer_size.min(256 * 1024 * 1024);
+            required_limits.max_storage_buffer_binding_size =
+                adapter_limits.max_storage_buffer_binding_size.min(128 * 1024 * 1024);
+
+            match pollster::block_on(adapter.request_device(
+                &::wgpu::DeviceDescriptor {
+                    label: Some("RustCraft GPU device"),
+                    required_features: ::wgpu::Features::empty(),
+                    required_limits,
+                },
+                None,
+            )) {
+                Ok((device, queue)) => {
+                    initialized = Some((adapter_info, device, queue));
+                    break;
+                }
+                Err(error) => {
+                    last_error = format!(
+                        "failed to create GPU device on '{}' ({:?}): {error}",
+                        adapter_info.name, adapter_info.backend
+                    );
                 }
             }
         }
 
-        if adapter.is_none() && requested_backends != ::wgpu::Backends::all() {
-            let all_instance = create_instance(::wgpu::Backends::all());
-            adapter = pollster::block_on(all_instance.request_adapter(
-                &::wgpu::RequestAdapterOptions {
-                    power_preference: ::wgpu::PowerPreference::HighPerformance,
-                    compatible_surface: None,
-                    force_fallback_adapter: false,
-                },
-            ));
-        }
+        let (adapter_info, device, queue) = initialized.ok_or(last_error)?;
 
-        let adapter = adapter
-            .ok_or_else(|| "no compatible GPU adapter found supporting rendering".to_owned())?;
-
-        let adapter_info = adapter.get_info();
         let backend = adapter_info.backend;
         let gpu_name = adapter_info.name.clone();
         let driver_info = if !adapter_info.driver_info.is_empty() {
@@ -111,34 +198,6 @@ impl VulkanContext {
             ::wgpu::Backend::BrowserWebGpu => "WebGPU".to_string(),
             _ => format!("{:?}", adapter_info.backend),
         };
-
-        let adapter_limits = adapter.limits();
-        if adapter_limits.max_texture_array_layers < TEXTURE_LAYER_COUNT {
-            return Err(format!(
-                "GPU adapter '{}' ({:?}) supports at most {} texture array layers, but RustCraft requires at least {}.",
-                gpu_name,
-                adapter_info.backend,
-                adapter_limits.max_texture_array_layers,
-                TEXTURE_LAYER_COUNT
-            ));
-        }
-
-        // DLACZEGO: Forward the adapter's full max_texture_array_layers so the D2Array atlas
-        // never gets clipped below TEXTURE_LAYER_COUNT by wgpu's default limits.
-        let required_limits = ::wgpu::Limits {
-            max_texture_array_layers: adapter_limits.max_texture_array_layers,
-            ..::wgpu::Limits::default()
-        };
-
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &::wgpu::DeviceDescriptor {
-                label: Some("RustCraft GPU device"),
-                required_features: ::wgpu::Features::empty(),
-                required_limits,
-            },
-            None,
-        ))
-        .map_err(|error| format!("failed to create GPU device: {error}"))?;
 
         let texture = Self::create_texture_array(&device, &queue, atlas);
         let built = Self::build_pipelines(&device, &texture);
@@ -182,6 +241,22 @@ impl VulkanContext {
             instance_capacity: 8192,
             chunk_buffers: HashMap::new(),
             portal_chunk_buffers: HashMap::new(),
+            portal_entity_buffers: {
+                let init_cap = std::mem::size_of::<GpuVertex>().max(64);
+                let make_buf = |label: &'static str| {
+                    let buf = device.create_buffer(&::wgpu::BufferDescriptor {
+                        label: Some(label),
+                        size: init_cap as u64,
+                        usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                    (buf, init_cap, 0u32)
+                };
+                [
+                    make_buf("RustCraft portal 0 entity buffer"),
+                    make_buf("RustCraft portal 1 entity buffer"),
+                ]
+            },
             target_view,
             linear_depth_view,
             depth_view,

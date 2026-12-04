@@ -91,6 +91,9 @@ impl RustCraftApp {
         };
         let pos = IVec3::new(x, y, z);
         if kind == 1 {
+            if self.world.get_block(pos) != BlockId::Chest {
+                return;
+            }
             if let Some(chest) = chest {
                 self.world.chests.insert(
                     pos,
@@ -100,6 +103,12 @@ impl RustCraftApp {
                 );
             }
         } else if kind == 2 {
+            if !matches!(
+                self.world.get_block(pos),
+                BlockId::Furnace | BlockId::FurnaceLit
+            ) {
+                return;
+            }
             if let Some(furnace) = furnace {
                 self.world.furnaces.insert(
                     pos,
@@ -155,13 +164,33 @@ impl RustCraftApp {
             }
             crate::net::protocol::WORLD_EVENT_LIGHTNING => {
                 self.particles.spawn_explosion(pos);
-                if dist < 24.0 {
-                    self.audio
-                        .play_sound(crate::audio::SoundId::ThunderClose, 1.0, 1.0);
-                    self.request_rumble(0.9, 1.0, 600);
+                let shelter_scale = if self.cached_ambient_ctx.is_underground {
+                    0.22
+                } else if !self.cached_ambient_ctx.sky_exposed {
+                    0.45
                 } else {
-                    self.audio
-                        .play_sound(crate::audio::SoundId::ThunderDistant, 0.85, 0.95);
+                    1.0
+                };
+                let pitch_scale = if self.cached_ambient_ctx.sky_exposed {
+                    1.0
+                } else {
+                    0.82
+                };
+                if dist < 24.0 {
+                    self.audio.play_sound(
+                        crate::audio::SoundId::ThunderClose,
+                        1.0 * shelter_scale,
+                        1.0 * pitch_scale,
+                    );
+                    if self.cached_ambient_ctx.sky_exposed {
+                        self.request_rumble(0.9, 1.0, 600);
+                    }
+                } else {
+                    self.audio.play_sound(
+                        crate::audio::SoundId::ThunderDistant,
+                        0.85 * shelter_scale,
+                        0.95 * pitch_scale,
+                    );
                 }
             }
             crate::net::protocol::WORLD_EVENT_BOW_SHOOT => {
@@ -260,12 +289,21 @@ impl RustCraftApp {
         let current_dim = self.world.active_dimension.to_u8();
         match pkt {
             ServerPacket::BlockChange { x, y, z, block, meta, dimension } => {
+                let pos = IVec3::new(x, y, z);
+                let new_block = BlockId::from_u8(block);
                 self.world.set_network_block_in_dimension_with_meta(
                     DimensionId::from_u8(dimension),
-                    IVec3::new(x, y, z),
-                    BlockId::from_u8(block),
+                    pos,
+                    new_block,
                     meta,
                 );
+                if dimension == current_dim {
+                    let broken_open = matches!(self.state, GameState::Chest(p) if p == pos && new_block != BlockId::Chest)
+                        || matches!(self.state, GameState::Furnace(p) if p == pos && !matches!(new_block, BlockId::Furnace | BlockId::FurnaceLit));
+                    if broken_open {
+                        self.close_destroyed_container(out);
+                    }
+                }
             }
             ServerPacket::ChunkUnload { dimension, cx, cz } => {
                 self.world.unload_network_chunk(DimensionId::from_u8(dimension), cx, cz);
@@ -286,16 +324,38 @@ impl RustCraftApp {
                     session.last_acknowledged_teleport_id = teleport_id;
                 }
                 let target_dim = DimensionId::from_u8(dimension);
-                if target_dim != self.world.active_dimension {
-                    self.world.swap_active_dimension();
-                    self.renderer.swap_dimension_caches();
+                let tp_pos = Vec3::new(x, y, z);
+                let is_portal_confirm = self.pending_portal_confirm.is_some_and(
+                    |(dim, exit_pos, ts)| {
+                        dim == target_dim
+                            && dim == self.world.active_dimension
+                            && (self.total_time - ts) <= 2.0
+                            && (tp_pos - exit_pos).length_sq() <= 0.25
+                    },
+                );
+                if is_portal_confirm {
+                    // DLACZEGO: Server confirms every seamless portal crossing with a Teleport packet;
+                    // preserve client momentum and avoid snapping back during network RTT.
+                    self.pending_portal_confirm = None;
+                    if (self.camera.position - tp_pos).length_sq() > 3.0 * 3.0 {
+                        self.camera.position = tp_pos;
+                        self.prev_camera_pos = tp_pos;
+                        self.world.player_position = tp_pos;
+                    }
+                } else {
+                    self.pending_portal_confirm = None;
+                    if target_dim != self.world.active_dimension {
+                        self.world.swap_active_dimension();
+                        self.renderer.swap_dimension_caches();
+                        std::mem::swap(&mut self.mob_manager, &mut self.portal_mob_manager);
+                    }
+                    self.camera.position = tp_pos;
+                    self.prev_camera_pos = self.camera.position;
+                    self.world.player_position = self.camera.position;
+                    self.vertical_velocity = 0.0;
+                    self.horiz_velocity = Vec3::zero();
+                    self.fly_velocity = Vec3::zero();
                 }
-                self.camera.position = Vec3::new(x, y, z);
-                self.prev_camera_pos = self.camera.position;
-                self.world.player_position = self.camera.position;
-                self.vertical_velocity = 0.0;
-                self.horiz_velocity = Vec3::zero();
-                self.fly_velocity = Vec3::zero();
             }
             ServerPacket::PlayerHurt { victim_id, attacker_id, damage, knockback_x, knockback_z } => {
                 if local_player_id == Some(victim_id) && !self.player.is_dead() && damage > 0.0 {
@@ -347,6 +407,13 @@ impl RustCraftApp {
             ServerPacket::MobSnapshot { mobs } => {
                 if let Err(error) = self.mob_manager.apply_network_snapshot_for_dim(&mobs, current_dim) {
                     crate::log_warn!("NETWORK", "Rejected mob snapshot: {}", error);
+                }
+                let other_dim = self.world.other_dim.dimension.to_u8();
+                if let Err(error) = self
+                    .portal_mob_manager
+                    .apply_network_snapshot_for_dim(&mobs, other_dim)
+                {
+                    crate::log_warn!("NETWORK", "Rejected portal mob snapshot: {}", error);
                 }
             }
             ServerPacket::ItemSync { items } => self.apply_item_sync(items),

@@ -379,4 +379,16 @@ impl WebGame {
             .soundtrack
             .set_external_playback(playing, title, artist, category, progress, duration_sec);
     }
+
+    pub fn language_code(&self) -> String {
+        self.app.settings.language.code().to_string()
+    }
+
+    pub fn has_active_world_session(&self) -> bool {
+        self.app.has_active_world_session()
+    }
+
+    pub fn save_and_prepare_quit(&mut self) {
+        self.app.save_for_web_quit();
+    }
 }

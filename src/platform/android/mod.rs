@@ -6,6 +6,7 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 
+mod event_queue;
 mod ffi;
 mod gamepad;
 mod input_bridge;

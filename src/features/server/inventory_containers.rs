@@ -362,7 +362,10 @@ impl ServerCore {
                 self.sim.bump_container_rev(dim, pos);
                 self.mark_container_dirty(dim, pos);
             }
-            _ => return Err("Container block mismatch"),
+            _ => {
+                emit_inventory_sync(self, id);
+                return Err("Container block mismatch");
+            }
         }
         Ok(())
     }

@@ -12,6 +12,7 @@ use crate::features::player::{GameMode, SavedPlayerData};
 
 use super::biome::WorldGeneratorType;
 use super::chunk::Chunk;
+use super::codec_entities::SavedWorldEntities;
 use super::constants::DEFAULT_WORLD_SEED;
 use super::dimension::{DimensionId, DimensionStorage};
 use super::portals::PortalLink;
@@ -44,6 +45,7 @@ pub struct World {
     pub chest_animations: HashMap<IVec3, ChestAnimState>,
     pub furnaces: HashMap<IVec3, FurnaceData>,
     pub saved_player: Option<SavedPlayerData>,
+    pub saved_entities: SavedWorldEntities,
     pub sim_tick: u64,
     pub time_of_day: f32,
     pub torches: HashSet<IVec3>,

@@ -80,6 +80,16 @@ const warningModal = document.getElementById('warning-modal');
 const warningCloseBtn = document.getElementById('warning-close-btn');
 const warningDontShow = document.getElementById('warning-dont-show');
 const warningAcceptBtn = document.getElementById('warning-accept-btn');
+const quitModal = document.getElementById('quit-modal');
+const quitModalTitle = document.getElementById('quit-modal-title');
+const quitModalDesc = document.getElementById('quit-modal-desc');
+const quitCloseBtn = document.getElementById('quit-close-btn');
+const quitCancelBtn = document.getElementById('quit-cancel-btn');
+const quitConfirmBtn = document.getElementById('quit-confirm-btn');
+const quitClosedOverlay = document.getElementById('quit-closed-overlay');
+const quitClosedTitle = document.getElementById('quit-closed-title');
+const quitClosedDesc = document.getElementById('quit-closed-desc');
+const quitReloadBtn = document.getElementById('quit-reload-btn');
 const gamepadDot = document.getElementById('gamepad-dot');
 const gamepadName = document.getElementById('gamepad-name');
 const gamepadBadge = document.getElementById('gamepad-badge');
@@ -95,13 +105,17 @@ function unlockAllAudio() {
   musicPlayer.unlock();
 }
 
-function flushWebStorage() {
-  webStorage.flushFromWasm({
+function flushWebStorageAsync() {
+  return webStorage.flushFromWasm({
     hasPending: has_pending_storage_ops,
     takeNextOp: take_next_storage_op,
     getBytes: get_storage_file_bytes,
     getModifiedSecs: get_storage_file_modified_secs,
   });
+}
+
+function flushWebStorage() {
+  void flushWebStorageAsync();
 }
 
 function parseBoolParam(params, key) {
@@ -166,6 +180,8 @@ let gameHeight = 540;
 let isPointerLocked = false;
 let isGameCurrentlyPlaying = false;
 let hasActiveGameSession = false;
+let hasQuitGame = false;
+let isQuitInProgress = false;
 let isTextInputActive = false;
 let isGamepadActive = false;
 let expectedPointerRelease = false;
@@ -433,20 +449,32 @@ function isWarningModalOpen() {
   return Boolean(warningModal && !warningModal.classList.contains('hidden'));
 }
 
+function isQuitModalOpen() {
+  return Boolean(quitModal && !quitModal.classList.contains('hidden'));
+}
+
 function isAnyModalOpen() {
-  return isEmbedModalOpen() || isWarningModalOpen();
+  return isEmbedModalOpen() || isWarningModalOpen() || isQuitModalOpen();
 }
 
 window.addEventListener('keydown', (e) => {
+  if (hasQuitGame) return;
+
   if (isAnyModalOpen()) {
     const modalCode = e.code || '';
     if (modalCode === 'Escape') {
       e.preventDefault();
+      if (isQuitModalOpen()) closeQuitModal();
       if (isWarningModalOpen()) closeWarningModal(true);
       if (isEmbedModalOpen()) closeEmbedModal();
-    } else if ((modalCode === 'Enter' || modalCode === 'NumpadEnter') && isWarningModalOpen()) {
-      e.preventDefault();
-      closeWarningModal(true);
+    } else if (modalCode === 'Enter' || modalCode === 'NumpadEnter') {
+      if (isQuitModalOpen()) {
+        e.preventDefault();
+        void confirmQuitGame();
+      } else if (isWarningModalOpen()) {
+        e.preventDefault();
+        closeWarningModal(true);
+      }
     }
     return;
   }
@@ -525,7 +553,7 @@ window.addEventListener('paste', (e) => {
 // --- Mouse & Pointer Lock Listeners ---
 
 window.addEventListener('mousemove', (e) => {
-  if (!game) return;
+  if (!game || hasQuitGame) return;
   updateCanvasMousePos(e);
 
   if (isPointerLocked) {
@@ -546,6 +574,7 @@ window.addEventListener('mousemove', (e) => {
 });
 
 function handlePlayOverlayOrCanvasClick(e) {
+  if (hasQuitGame || isAnyModalOpen()) return;
   focusGameCanvas();
   unlockAllAudio();
   if (!game) return;
@@ -579,19 +608,19 @@ if (pointerlockPrompt) {
 }
 
 window.addEventListener('mouseup', (e) => {
-  if (!game) return;
+  if (!game || hasQuitGame) return;
   game.set_mouse_button(e.button, false);
 });
 
 canvas.addEventListener('mouseleave', () => {
-  if (game && !isPointerLocked) {
+  if (game && !hasQuitGame && !isPointerLocked) {
     game.set_mouse_valid(false);
   }
 });
 
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  if (!game || !game.chat_is_open() || !navigator.clipboard) return;
+  if (!game || hasQuitGame || !game.chat_is_open() || !navigator.clipboard) return;
   lastWasmClipboardText = null;
   navigator.clipboard
     .readText()
@@ -604,7 +633,7 @@ canvas.addEventListener('contextmenu', (e) => {
 canvas.addEventListener(
   'wheel',
   (e) => {
-    if (!game) return;
+    if (!game || hasQuitGame) return;
     if (Math.abs(e.deltaY) > 0) {
       game.add_scroll_delta(e.deltaY < 0 ? 1 : -1);
     }
@@ -702,7 +731,7 @@ document.addEventListener('visibilitychange', () => {
         game.request_pause();
       }
     }
-  } else {
+  } else if (!hasQuitGame) {
     audioPlayer.resume();
     musicPlayer.resume();
   }
@@ -876,6 +905,186 @@ if (warningModal) {
   });
 }
 
+// --- Quit Game Confirmation & Tab-Close Flow ---
+
+function getQuitCopy(lang, hasWorld) {
+  if (lang === 'pl') {
+    return {
+      title: 'Wyjść z gry?',
+      desc: hasWorld
+        ? 'Świat i ustawienia zostaną zapisane w przeglądarce, a następnie karta zostanie zamknięta.'
+        : 'Ustawienia zostaną zapisane w przeglądarce, a następnie karta zostanie zamknięta.',
+      cancel: 'Anuluj',
+      confirm: hasWorld ? 'Zapisz i wyjdź' : 'Wyjdź z gry',
+      saving: 'Zapisywanie...',
+      closedTitle: hasWorld ? 'Gra została zapisana' : 'Zakończono grę',
+      closedDesc: 'Możesz teraz bezpiecznie zamknąć tę kartę przeglądarki.',
+      reload: 'Uruchom ponownie',
+    };
+  }
+  return {
+    title: 'Quit Game?',
+    desc: hasWorld
+      ? 'Your world and settings will be saved in browser storage, then this tab will close.'
+      : 'Your settings will be saved in browser storage, then this tab will close.',
+    cancel: 'Cancel',
+    confirm: hasWorld ? 'Save & Quit' : 'Quit Game',
+    saving: 'Saving...',
+    closedTitle: hasWorld ? 'Game Saved' : 'Session Closed',
+    closedDesc: 'You can close this tab now.',
+    reload: 'Reload Game',
+  };
+}
+
+function currentQuitLanguage() {
+  if (game && typeof game.language_code === 'function') {
+    try {
+      return game.language_code();
+    } catch {
+      // Fall through to browser language
+    }
+  }
+  const navLang = (navigator.language || '').toLowerCase();
+  return navLang.startsWith('pl') ? 'pl' : 'en';
+}
+
+function openQuitModal() {
+  if (hasQuitGame || isQuitInProgress) return;
+  if (isPointerLocked) {
+    releasePlayLock();
+  }
+  if (game) {
+    game.clear_inputs();
+  }
+  if (!quitModal) {
+    void confirmQuitGame();
+    return;
+  }
+  if (isQuitModalOpen()) return;
+
+  const hasWorld = Boolean(
+    game && typeof game.has_active_world_session === 'function' && game.has_active_world_session()
+  );
+  const copy = getQuitCopy(currentQuitLanguage(), hasWorld);
+  if (quitModalTitle) quitModalTitle.textContent = copy.title;
+  if (quitModalDesc) quitModalDesc.textContent = copy.desc;
+  if (quitCancelBtn) {
+    quitCancelBtn.textContent = copy.cancel;
+    quitCancelBtn.disabled = false;
+  }
+  if (quitConfirmBtn) {
+    quitConfirmBtn.textContent = copy.confirm;
+    quitConfirmBtn.disabled = false;
+  }
+  quitModal.classList.remove('hidden');
+  if (quitConfirmBtn) {
+    quitConfirmBtn.focus();
+  }
+}
+
+function closeQuitModal() {
+  if (isQuitInProgress || !quitModal) return;
+  quitModal.classList.add('hidden');
+  focusGameCanvas();
+}
+
+async function confirmQuitGame() {
+  if (isQuitInProgress || hasQuitGame) return;
+  isQuitInProgress = true;
+
+  const hasWorld = Boolean(
+    game && typeof game.has_active_world_session === 'function' && game.has_active_world_session()
+  );
+  const copy = getQuitCopy(currentQuitLanguage(), hasWorld);
+
+  if (quitConfirmBtn) {
+    quitConfirmBtn.disabled = true;
+    quitConfirmBtn.textContent = copy.saving;
+  }
+  if (quitCancelBtn) {
+    quitCancelBtn.disabled = true;
+  }
+
+  try {
+    if (game && typeof game.save_and_prepare_quit === 'function') {
+      game.save_and_prepare_quit();
+    }
+    await flushWebStorageAsync();
+  } catch (err) {
+    console.warn('Error while saving world before closing tab:', err);
+  }
+
+  hasActiveGameSession = false;
+  isGameCurrentlyPlaying = false;
+  hasQuitGame = true;
+  isQuitInProgress = false;
+
+  audioPlayer.suspend();
+  musicPlayer.suspend();
+  if (isPointerLocked) {
+    releasePlayLock();
+  }
+  if (isFullscreen()) {
+    exitFullscreenCompat();
+  }
+  if (quitModal) {
+    quitModal.classList.add('hidden');
+  }
+  if (pointerlockPrompt) {
+    pointerlockPrompt.classList.add('hidden');
+  }
+  if (quitClosedTitle) quitClosedTitle.textContent = copy.closedTitle;
+  if (quitClosedDesc) quitClosedDesc.textContent = copy.closedDesc;
+  if (quitReloadBtn) quitReloadBtn.textContent = copy.reload;
+  if (quitClosedOverlay) {
+    quitClosedOverlay.classList.add('active');
+  }
+
+  if (window.self !== window.top) {
+    try {
+      window.parent.postMessage({ type: 'rustcraft:quit' }, '*');
+    } catch {
+      // Ignore restricted parent origin messaging
+    }
+  }
+
+  // Attempt to close the browser tab; browsers block window.close() for tabs not opened by script,
+  // in which case the clean "You can close this tab now" overlay remains visible with all data saved.
+  try {
+    window.close();
+  } catch {
+    // Fallback overlay is already active
+  }
+}
+
+if (quitCloseBtn) {
+  quitCloseBtn.addEventListener('click', closeQuitModal);
+}
+
+if (quitCancelBtn) {
+  quitCancelBtn.addEventListener('click', closeQuitModal);
+}
+
+if (quitConfirmBtn) {
+  quitConfirmBtn.addEventListener('click', () => {
+    void confirmQuitGame();
+  });
+}
+
+if (quitModal) {
+  quitModal.addEventListener('click', (e) => {
+    if (e.target === quitModal) {
+      closeQuitModal();
+    }
+  });
+}
+
+if (quitReloadBtn) {
+  quitReloadBtn.addEventListener('click', () => {
+    window.location.reload();
+  });
+}
+
 [embedOptAutofullscreen, embedOptControls, embedOptMuted].forEach((checkbox) => {
   if (checkbox) {
     checkbox.addEventListener('change', updateEmbedSnippet);
@@ -947,6 +1156,8 @@ let fpsFrames = 0;
 let fpsTimer = performance.now();
 
 function frameLoop(now) {
+  if (hasQuitGame) return;
+
   const dt = Math.min(Math.max((now - lastTime) / 1000.0, 0.0001), 0.1);
   lastTime = now;
 
@@ -974,9 +1185,6 @@ function frameLoop(now) {
       isGameCurrentlyPlaying = playingNow;
       if (playingNow) {
         hasActiveGameSession = true;
-      }
-      if (quitRequested) {
-        hasActiveGameSession = false;
       }
 
       // Zero-copy blit for CPU Software fallback (WebGL2 presents directly to <canvas>)
@@ -1020,8 +1228,11 @@ function frameLoop(now) {
         acquirePlayLock();
       }
 
-      if (quitRequested && isFullscreen()) {
-        exitFullscreenCompat();
+      if (quitRequested) {
+        if (isFullscreen()) {
+          exitFullscreenCompat();
+        }
+        openQuitModal();
       }
 
       canvas.style.cursor = cursorHidden && !isPointerLocked ? 'none' : playingNow ? 'crosshair' : 'default';
@@ -1047,7 +1258,9 @@ function frameLoop(now) {
     fpsTimer = now;
   }
 
-  requestAnimationFrame(frameLoop);
+  if (!hasQuitGame) {
+    requestAnimationFrame(frameLoop);
+  }
 }
 
 canvas.addEventListener('webglcontextlost', (e) => {

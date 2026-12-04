@@ -97,14 +97,10 @@ pub fn run_vita_app() {
         let output = app.update_and_render(dt, &input);
 
         if output.quit_requested {
-            crate::vita_log!("Quit requested from menu. Saving world state...");
-            let _ = crate::world::storage::save_current_world(
-                &mut app.world,
-                &app.camera,
-                &app.player,
-                app.save_slot,
-                app.last_clean_thumbnail.as_deref(),
-            );
+            if app.local_session.is_some() {
+                crate::vita_log!("Quit requested from menu. Saving world state...");
+                let _ = app.save_world_progress();
+            }
             break;
         }
 

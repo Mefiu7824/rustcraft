@@ -11,6 +11,7 @@ use crate::platform::threading::{configure_worker_thread_affinity, worker_thread
 
 use super::biome::WorldGeneratorType;
 use super::chunk::Chunk;
+use super::codec_entities::SavedWorldEntities;
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Z};
 use super::dimension::{DimensionId, DimensionStorage};
 use super::weather::WeatherState;
@@ -37,6 +38,7 @@ impl World {
             chest_animations: HashMap::new(),
             furnaces: HashMap::new(),
             saved_player: None,
+            saved_entities: SavedWorldEntities::default(),
             sim_tick: 0,
             time_of_day: 120.0,
             torches: HashSet::new(),
@@ -147,6 +149,7 @@ impl World {
             chest_animations: HashMap::new(),
             furnaces: HashMap::new(),
             saved_player: None,
+            saved_entities: SavedWorldEntities::default(),
             sim_tick: 0,
             time_of_day: 120.0,
             torches: HashSet::new(),

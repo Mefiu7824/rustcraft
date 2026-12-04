@@ -1,4 +1,4 @@
-//! Persystencja świata serwera (`WorldPersistence`): katalog `world/` dla serwera dedykowanego, slot `RUSTCRAFT10` dla SP oraz tryb `Memory`.
+//! Persystencja świata serwera (`WorldPersistence`): katalog `world/` dla serwera dedykowanego, slot `RUSTCRAFT11` dla SP oraz tryb `Memory`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use crate::core::math::IVec3;
 use crate::features::net::protocol::{PortalFrameEntry, PortalLinkEntry, MAX_SYNCED_PORTALS};
 use crate::features::world::{
-    decode_chunk_payload, encode_chunk_payload, save_path, ChestData, Chunk, DimensionId,
-    FurnaceData, WeatherType, World, WorldGeneratorType,
+    decode_chunk_payload, decode_world_entities, encode_chunk_payload, encode_world_entities,
+    save_path, ChestData, Chunk, DimensionId, FurnaceData, SavedWorldEntities, WeatherType, World,
+    WorldGeneratorType,
 };
 
 use super::persistence_containers::{load_dir_containers, save_dir_containers};
@@ -17,6 +18,7 @@ const LEVEL_MAGIC: &[u8; 8] = b"RCWORLD1";
 const CHUNK_MAGIC_V1: &[u8; 6] = b"RCCHK1";
 const CHUNK_MAGIC: &[u8; 6] = b"RCCHK2";
 const PORTALS_MAGIC: &[u8; 6] = b"RCPRT1";
+const ENTITIES_FILE_MAGIC: &[u8; 6] = b"RCENT1";
 const PORTAL_FRAME_BYTES: usize = 1 + 5 * 4 + 1;
 const PORTAL_LINK_BYTES: usize = 4 + 2 * PORTAL_FRAME_BYTES;
 
@@ -196,6 +198,40 @@ impl WorldPersistence {
             Self::SaveSlot(_) | Self::Memory => Ok(()),
         }
     }
+
+    pub fn load_entities(&self) -> SavedWorldEntities {
+        match self {
+            Self::Directory(root) => load_dir_entities(&root.join("entities.dat")),
+            Self::SaveSlot(_) | Self::Memory => SavedWorldEntities::default(),
+        }
+    }
+
+    pub fn save_entities(&self, entities: &SavedWorldEntities) -> Result<(), String> {
+        match self {
+            Self::Directory(root) => save_dir_entities(&root.join("entities.dat"), entities),
+            Self::SaveSlot(_) | Self::Memory => Ok(()),
+        }
+    }
+}
+
+fn load_dir_entities(path: &Path) -> SavedWorldEntities {
+    let Ok(bytes) = std::fs::read(path) else {
+        return SavedWorldEntities::default();
+    };
+    if bytes.len() < ENTITIES_FILE_MAGIC.len()
+        || &bytes[..ENTITIES_FILE_MAGIC.len()] != ENTITIES_FILE_MAGIC
+    {
+        return SavedWorldEntities::default();
+    }
+    let mut cursor = ENTITIES_FILE_MAGIC.len();
+    decode_world_entities(&bytes, &mut cursor).unwrap_or_default()
+}
+
+fn save_dir_entities(path: &Path, entities: &SavedWorldEntities) -> Result<(), String> {
+    let mut bytes = Vec::with_capacity(ENTITIES_FILE_MAGIC.len() + 64);
+    bytes.extend_from_slice(ENTITIES_FILE_MAGIC);
+    encode_world_entities(&mut bytes, entities);
+    atomic_write(path, &bytes)
 }
 
 
@@ -453,6 +489,78 @@ mod tests {
         assert!(reloaded.is_falling_fluid_at(4, 30, 5));
         assert_eq!(reloaded.fluid_level_at(4, 29, 5), 8);
         assert!(!reloaded.is_falling_fluid_at(4, 29, 5));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn directory_persistence_roundtrips_entities_with_villager_trades_items_and_arrows() {
+        use crate::core::math::Vec3;
+        use crate::features::player::trading::TradeOffer;
+        use crate::features::player::ItemStack;
+        use crate::features::world::{SavedArrow, SavedItemEntity, SavedMob};
+
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "rustcraft_ent_persist_{}_{}",
+            std::process::id(),
+            unique
+        ));
+        let p = WorldPersistence::Directory(root.clone());
+
+        let entities = SavedWorldEntities {
+            mobs: vec![SavedMob {
+                dimension: DimensionId::Overworld,
+                id: 7,
+                kind: 6,
+                pos: Vec3::new(10.5, 42.0, -3.25),
+                velocity: Vec3::new(0.1, 0.0, -0.2),
+                yaw: 1.25,
+                health: 18.0,
+                is_baby: false,
+                age: 120.0,
+                wool_color: 4,
+                is_sheared: true,
+                fish_variant: 2,
+                villager_profession: 3,
+                home_pos: Some(Vec3::new(8.0, 42.0, 0.0)),
+                in_love: 0.0,
+                breed_cooldown: 45.0,
+                trades: vec![TradeOffer {
+                    cost_a: ItemStack::new(BlockId::Emerald, 3),
+                    cost_b: None,
+                    result: ItemStack::new(BlockId::Bread, 6),
+                    uses: 2,
+                    max_uses: 12,
+                }],
+            }],
+            items: vec![SavedItemEntity {
+                dimension: DimensionId::Rether,
+                pos: Vec3::new(2.0, 24.5, 4.0),
+                vel: Vec3::new(0.0, 1.0, 0.0),
+                block: BlockId::Glowstone,
+                count: 5,
+                pickup_delay: 0.2,
+                age: 14.0,
+            }],
+            arrows: vec![SavedArrow {
+                dimension: DimensionId::Overworld,
+                pos: Vec3::new(5.5, 41.2, 7.1),
+                vel: Vec3::new(0.0, 0.0, 0.0),
+                shooter_is_player: true,
+                in_ground: true,
+                stuck_block: Some(IVec3::new(5, 41, 7)),
+                lifetime: 4.5,
+                damage: 6.0,
+            }],
+        };
+
+        p.save_entities(&entities).unwrap();
+        let loaded = p.load_entities();
+        assert_eq!(loaded, entities);
 
         let _ = std::fs::remove_dir_all(&root);
     }

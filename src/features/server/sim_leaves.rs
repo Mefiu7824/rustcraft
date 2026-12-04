@@ -66,10 +66,10 @@ pub(super) fn tick_leaf_decay(core: &mut ServerCore, dim: DimensionId, center: I
     let mut decay: Vec<IVec3> = unsupported.into_iter().collect();
     decay.sort_unstable_by_key(|pos| (pos.y, pos.z, pos.x));
     for pos in decay {
-        if core.world.get_block(dim, pos).is_leaves()
-            && core.world.set_block(dim, pos, BlockId::Air)
-        {
+        let leaf_block = core.world.get_block(dim, pos);
+        if leaf_block.is_leaves() && core.world.set_block(dim, pos, BlockId::Air) {
             broadcast_dim_block_change(core, dim, pos, BlockId::Air);
+            super::block_drops::spawn_block_drops_at(core, dim, pos, leaf_block, 0, None);
         }
     }
 }

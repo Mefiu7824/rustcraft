@@ -286,19 +286,22 @@ pub fn append_tnt(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn append_chest_lid(
     batch: &mut impl EntityQuadSink,
     pos: IVec3,
     facing_yaw: f32,
     lid_angle: f32,
+    sky_light: f32,
+    block_light: f32,
     camera_pos: Vec3,
     daylight: f32,
     brightness: f32,
 ) {
     crate::features::rendering::emit_chest_lid_boxes(pos, facing_yaw, lid_angle, |part| {
         part.emit_visible_faces(camera_pos, |p0, p1, p2, p3, tex, shade| {
-            let color = entity_lit_color(shade, daylight, brightness);
-            batch.push_textured_quad(p0, p1, p2, p3, tex, color, [0; 4]);
+            let [r, g, b] = compute_entity_light_rgb(shade, sky_light, block_light, daylight, brightness);
+            batch.push_textured_quad(p0, p1, p2, p3, tex, [r, g, b, 1.0], [0; 4]);
         });
     });
 }

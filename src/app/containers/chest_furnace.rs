@@ -89,6 +89,10 @@ impl RustCraftApp {
         pos: IVec3,
         out: &mut AppOutput,
     ) {
+        if self.world.get_block(pos) != BlockId::Chest {
+            self.close_destroyed_container(out);
+            return;
+        }
         let mouse_pos = input.mouse_pos;
         let left_down = input.mouse_left;
         let right_down = input.mouse_right;
@@ -149,8 +153,8 @@ impl RustCraftApp {
         }
 
         if synced && (click_left || click_right) {
-            let chest = self.world.get_or_create_chest(pos);
             if let Some(target) = hovered_target {
+                let chest = self.world.get_or_create_chest(pos);
                 container_dirty = true;
                 self.audio
                     .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
@@ -198,6 +202,12 @@ impl RustCraftApp {
                         );
                     }
                 }
+            } else if !close_clicked
+                && self.player.inventory.held_item.is_some()
+                && mouse_pos
+                    .is_some_and(|(mx, my)| !layout.panel_rect().contains_point(mx as i32, my as i32))
+            {
+                self.drop_held_cursor_item(click_left, false);
             }
         }
 
@@ -225,6 +235,13 @@ impl RustCraftApp {
         pos: IVec3,
         out: &mut AppOutput,
     ) {
+        if !matches!(
+            self.world.get_block(pos),
+            BlockId::Furnace | BlockId::FurnaceLit
+        ) {
+            self.close_destroyed_container(out);
+            return;
+        }
         let mouse_pos = input.mouse_pos;
         let left_down = input.mouse_left;
         let right_down = input.mouse_right;
@@ -299,8 +316,8 @@ impl RustCraftApp {
 
         if synced && (click_left || click_right) {
             let mut furnace_smelted: Option<(BlockId, u8)> = None;
-            let furnace = self.world.get_or_create_furnace(pos);
             if let Some(target) = hovered_target {
+                let furnace = self.world.get_or_create_furnace(pos);
                 container_dirty = true;
                 self.audio
                     .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
@@ -410,6 +427,12 @@ impl RustCraftApp {
                         );
                     }
                 }
+            } else if !close_clicked
+                && self.player.inventory.held_item.is_some()
+                && mouse_pos
+                    .is_some_and(|(mx, my)| !layout.panel_rect().contains_point(mx as i32, my as i32))
+            {
+                self.drop_held_cursor_item(click_left, false);
             }
             if let Some((block, count)) = furnace_smelted {
                 let q_smelt = self.quests.record_smelted(block, count);
@@ -474,6 +497,31 @@ impl RustCraftApp {
         }
         self.container_dirty = false;
         self.waiting_initial_container_sync = None;
+        self.state = GameState::Playing;
+        out.request_capture_mouse = true;
+    }
+
+    pub(crate) fn close_destroyed_container(&mut self, out: &mut AppOutput) {
+        if self.player.gamemode == GameMode::Creative {
+            self.player.inventory.held_item = None;
+        } else if let Some(held) = self.player.inventory.held_item.take() {
+            let rem = self.player.inventory.add_stack(held);
+            if rem > 0 {
+                let forward = self.camera.forward().normalized();
+                let dim = self.world.active_dimension.to_u8();
+                self.send_session_drop_item(
+                    dim,
+                    self.camera.position,
+                    forward * 4.0,
+                    held.block.to_u8(),
+                    rem,
+                );
+            }
+        }
+        self.player.inventory.held_item = None;
+        self.container_dirty = false;
+        self.waiting_initial_container_sync = None;
+        self.pending_container_edits = 0;
         self.state = GameState::Playing;
         out.request_capture_mouse = true;
     }
