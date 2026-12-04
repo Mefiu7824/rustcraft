@@ -232,11 +232,15 @@ unsafe fn create_blank_cursor(
     window: c_ulong,
 ) -> c_ulong {
     let data: [u8; 1] = [0];
-    let pixmap = (lib.XCreateBitmapFromData)(display, window, data.as_ptr() as *const c_char, 1, 1);
-    let mut color: xlib::XColor = std::mem::zeroed();
-    let cursor = (lib.XCreatePixmapCursor)(display, pixmap, pixmap, &mut color, &mut color, 0, 0);
-    (lib.XFreePixmap)(display, pixmap);
-    cursor
+    unsafe {
+        let pixmap =
+            (lib.XCreateBitmapFromData)(display, window, data.as_ptr() as *const c_char, 1, 1);
+        let mut color: xlib::XColor = std::mem::zeroed();
+        let cursor =
+            (lib.XCreatePixmapCursor)(display, pixmap, pixmap, &mut color, &mut color, 0, 0);
+        (lib.XFreePixmap)(display, pixmap);
+        cursor
+    }
 }
 
 pub fn maximize_x11(window: &minifb::Window) {

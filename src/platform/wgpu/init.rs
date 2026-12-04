@@ -218,6 +218,23 @@ impl VulkanContext {
             height as u32,
         );
 
+        let portal_entity_buffers = {
+            let init_cap = size_of::<GpuVertex>().max(64);
+            let make_buf = |label: &'static str| {
+                let buf = device.create_buffer(&::wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: init_cap as u64,
+                    usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                (buf, init_cap, 0u32)
+            };
+            [
+                make_buf("RustCraft portal 0 entity buffer"),
+                make_buf("RustCraft portal 1 entity buffer"),
+            ]
+        };
+
         Ok(Self {
             device,
             queue,
@@ -241,22 +258,7 @@ impl VulkanContext {
             instance_capacity: 8192,
             chunk_buffers: HashMap::new(),
             portal_chunk_buffers: HashMap::new(),
-            portal_entity_buffers: {
-                let init_cap = size_of::<GpuVertex>().max(64);
-                let make_buf = |label: &'static str| {
-                    let buf = device.create_buffer(&::wgpu::BufferDescriptor {
-                        label: Some(label),
-                        size: init_cap as u64,
-                        usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    });
-                    (buf, init_cap, 0u32)
-                };
-                [
-                    make_buf("RustCraft portal 0 entity buffer"),
-                    make_buf("RustCraft portal 1 entity buffer"),
-                ]
-            },
+            portal_entity_buffers,
             target_view,
             linear_depth_view,
             depth_view,
