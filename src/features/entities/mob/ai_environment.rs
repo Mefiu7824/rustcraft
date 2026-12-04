@@ -10,7 +10,7 @@ use crate::features::blocks::BlockId;
 use super::ai::{next_rng_f32, wrap_angle_delta};
 use super::constants::MOB_GRAVITY;
 use super::kind::MobKind;
-use super::state::Mob;
+use super::state::{Mob, MobDamageSource};
 use super::MobWorldView;
 
 impl Mob {
@@ -46,9 +46,8 @@ impl Mob {
                 self.velocity.y = -3.0;
             }
             if self.hurt_timer <= 0.0 {
-                let rx = (next_rng_f32(rng) - 0.5) * 0.4;
-                let rz = (next_rng_f32(rng) - 0.5) * 0.4;
-                self.take_damage(4.0, Vec3::new(rx, 0.8, rz));
+                let _ = next_rng_f32(rng);
+                self.hurt(4.0, MobDamageSource::Environment);
             }
         }
 
@@ -63,7 +62,7 @@ impl Mob {
                 blk.is_solid() || blk == BlockId::Leaves || blk == BlockId::SnowLeaves
             });
             if !covered && self.hurt_timer <= 0.0 {
-                self.take_damage(2.0, Vec3::new(0.0, 0.5, 0.0));
+                self.hurt(2.0, MobDamageSource::Environment);
             }
         }
 
@@ -181,7 +180,7 @@ impl Mob {
         }
 
         if self.out_of_water_timer >= 12.0 && self.hurt_timer <= 0.0 {
-            self.take_damage(2.0, Vec3::new(0.0, 1.0, 0.0));
+            self.hurt(2.0, MobDamageSource::Environment);
         }
         let _ = self.apply_movement(dt, world);
     }

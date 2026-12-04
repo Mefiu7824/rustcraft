@@ -10,6 +10,14 @@ use crate::features::player::trading::{TradeOffer, VillagerProfession};
 use super::kind::MobKind;
 use super::MobWorldView;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MobDamageSource {
+    /// Entity-sourced attack (melee, arrow, explosion/lightning) that applies directional knockback.
+    Attack { knockback_dir: Vec3 },
+    /// Environmental hazard (sunlight, lava, suffocation, fire, drowning, fall) with no knockback.
+    Environment,
+}
+
 #[derive(Clone, Debug)]
 pub struct Mob {
     pub id: u32,
@@ -225,7 +233,8 @@ impl Mob {
         best.map(|(_, yaw)| yaw)
     }
 
-    pub fn take_damage(&mut self, damage: f32, knockback_dir: Vec3) {
+    /// Damage source for `Mob::hurt`, separating entity knockback from environmental hazards.
+    pub fn hurt(&mut self, damage: f32, source: MobDamageSource) {
         if self.is_dead {
             return;
         }
@@ -233,24 +242,26 @@ impl Mob {
         self.hurt_timer = 0.35;
         self.panic_timer = 5.0;
 
-        let horiz_sq = knockback_dir.x * knockback_dir.x + knockback_dir.z * knockback_dir.z;
-        let (hx, hz) = if horiz_sq > 1e-4 {
-            let inv = horiz_sq.sqrt().recip();
-            (knockback_dir.x * inv, knockback_dir.z * inv)
-        } else {
-            (0.0, 1.0)
-        };
-        let (kb_horiz, kb_vert) = if self.kind == MobKind::IronGolem {
-            (2.0, 2.6)
-        } else {
-            (7.2, 6.2)
-        };
-        // DLACZEGO: Przy grawitacji MOB_GRAVITY = 22.0 poprzedni impuls (2.2 / 1.6) trwał ~0.14 s
-        // i był natychmiast tłumiony przez AI pościgu. Zerowanie części starego pędu daje wyraźny łuk odrzutu.
-        self.velocity.x = self.velocity.x * 0.25 + hx * kb_horiz;
-        self.velocity.z = self.velocity.z * 0.25 + hz * kb_horiz;
-        self.velocity.y = kb_vert;
-        self.on_ground = false;
+        if let MobDamageSource::Attack { knockback_dir } = source {
+            let horiz_sq = knockback_dir.x * knockback_dir.x + knockback_dir.z * knockback_dir.z;
+            let (hx, hz) = if horiz_sq > 1e-4 {
+                let inv = horiz_sq.sqrt().recip();
+                (knockback_dir.x * inv, knockback_dir.z * inv)
+            } else {
+                (0.0, 1.0)
+            };
+            let (kb_horiz, kb_vert) = if self.kind == MobKind::IronGolem {
+                (2.0, 2.6)
+            } else {
+                (7.2, 6.2)
+            };
+            // DLACZEGO: Przy grawitacji MOB_GRAVITY = 22.0 poprzedni impuls (2.2 / 1.6) trwał ~0.14 s
+            // i był natychmiast tłumiony przez AI pościgu. Zerowanie części starego pędu daje wyraźny łuk odrzutu.
+            self.velocity.x = self.velocity.x * 0.25 + hx * kb_horiz;
+            self.velocity.z = self.velocity.z * 0.25 + hz * kb_horiz;
+            self.velocity.y = kb_vert;
+            self.on_ground = false;
+        }
 
         if self.health <= 0.0 {
             self.health = 0.0;
@@ -260,6 +271,10 @@ impl Mob {
         } else {
             self.pending_sound = Some(self.kind.hurt_sound());
         }
+    }
+
+    pub fn take_damage(&mut self, damage: f32, knockback_dir: Vec3) {
+        self.hurt(damage, MobDamageSource::Attack { knockback_dir });
     }
 
     pub(super) fn apply_movement<W: MobWorldView + ?Sized>(&mut self, dt: f32, world: &W) -> bool {

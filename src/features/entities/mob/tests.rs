@@ -594,3 +594,39 @@ fn mob_knockback_launches_backward_and_upward_even_when_charging() {
         "knocked-back zombie must rise in an arc (max_y={max_y})"
     );
 }
+
+#[test]
+fn sunlight_and_environment_damage_never_apply_knockback() {
+    let mut world = World::new_with_seed(77);
+    world.chunks.clear();
+    let chunk = Chunk::new(0, 0, vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false);
+    world.chunks.insert((0, 0), chunk);
+    world.time_of_day = 240.0; // noon: sunlight_factor > 0.65
+    for x in 0..16 {
+        for z in 0..16 {
+            world.set_block(IVec3::new(x, 4, z), BlockId::Stone);
+            for y in 5..=20 {
+                world.set_block(IVec3::new(x, y, z), BlockId::Air);
+            }
+        }
+    }
+
+    let mut manager = MobManager::new();
+    let id = manager.spawn_mob(MobKind::Zombie, Vec3::new(8.5, 5.0, 8.5));
+    manager.mobs[0].on_ground = true;
+    manager.mobs[0].velocity = Vec3::zero();
+
+    // Update once in bright sunlight -> zombie takes sun damage, flashes red, plays hurt sound,
+    // and stays on the ground with zero upward/horizontal knockback.
+    manager.update(0.05, &world, Vec3::new(40.0, 5.0, 40.0), None, false);
+    let z = manager.mobs.iter().find(|m| m.id == id).unwrap();
+    assert!(z.health < 20.0, "zombie should take sunlight damage");
+    assert!(z.hurt_timer > 0.0, "zombie should flash red");
+    assert!(z.pending_sound.is_some(), "zombie should queue hurt sound");
+    assert!(
+        z.velocity.y <= 0.0 && z.pos.y <= 5.01,
+        "sunlight damage must not launch zombie upward (vel_y={}, pos_y={})",
+        z.velocity.y,
+        z.pos.y
+    );
+}
