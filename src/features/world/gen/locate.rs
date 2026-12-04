@@ -407,14 +407,6 @@ pub fn locate_nearest_structure(
     let max_dist_sq = max_dist_blocks * max_dist_blocks;
 
     let mut best: Option<(i32, i32, i32, i64)> = None;
-    let mut consider = |wx: i32, wy: i32, wz: i32| {
-        let dx = (wx - origin_x) as i64;
-        let dz = (wz - origin_z) as i64;
-        let d2 = dx * dx + dz * dz;
-        if d2 <= max_dist_sq && best.map_or(true, |b| d2 < b.3) {
-            best = Some((wx, wy, wz, d2));
-        }
-    };
 
     if kind == StructureKind::Village {
         let origin_rx = origin_cx.div_euclid(20);
@@ -422,8 +414,18 @@ pub fn locate_nearest_structure(
         let max_reg_r = (max_radius_chunks + 19) / 20 + 1;
         for r in 0..=max_reg_r {
             visit_ring(r, |dx, dz| {
-                if let Some((v_cx, v_cz, v_y)) = village_in_region(origin_rx + dx, origin_rz + dz, seed) {
-                    consider(v_cx * CHUNK_SIZE_X + 8, v_y, v_cz * CHUNK_SIZE_Z + 8);
+                if let Some((v_cx, v_cz, v_y)) =
+                    village_in_region(origin_rx + dx, origin_rz + dz, seed)
+                {
+                    consider_candidate(
+                        &mut best,
+                        origin_x,
+                        origin_z,
+                        max_dist_sq,
+                        v_cx * CHUNK_SIZE_X + 8,
+                        v_y,
+                        v_cz * CHUNK_SIZE_Z + 8,
+                    );
                 }
             });
             if let Some((_, _, _, best_d2)) = best {
@@ -441,7 +443,7 @@ pub fn locate_nearest_structure(
                 let cz = origin_cz + dz;
                 if let Some((found_kind, wx, wy, wz)) = structure_at_chunk(dim, cx, cz, seed) {
                     if found_kind == kind {
-                        consider(wx, wy, wz);
+                        consider_candidate(&mut best, origin_x, origin_z, max_dist_sq, wx, wy, wz);
                     }
                 }
             });
@@ -460,6 +462,23 @@ pub fn locate_nearest_structure(
         z,
         distance: (d2 as f64).sqrt() as f32,
     })
+}
+
+fn consider_candidate(
+    best: &mut Option<(i32, i32, i32, i64)>,
+    origin_x: i32,
+    origin_z: i32,
+    max_dist_sq: i64,
+    wx: i32,
+    wy: i32,
+    wz: i32,
+) {
+    let dx = (wx - origin_x) as i64;
+    let dz = (wz - origin_z) as i64;
+    let d2 = dx * dx + dz * dz;
+    if d2 <= max_dist_sq && best.map_or(true, |b| d2 < b.3) {
+        *best = Some((wx, wy, wz, d2));
+    }
 }
 
 fn visit_ring(r: i32, mut f: impl FnMut(i32, i32)) {

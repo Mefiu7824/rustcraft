@@ -321,14 +321,15 @@ pub(super) fn cmd_ban(
     } else {
         format!("Banned by {caller_name}")
     };
-    let added = core.bans.ban_player(&display_name);
+    let was_banned = core.bans.is_banned(&display_name).is_some();
+    let _ = core.bans.ban_player(&display_name, &reason);
     if let Some((pid, _, _, _)) = online {
         core.emit(ServerOutgoing::Kick {
             player_id: pid,
             reason: reason.clone(),
         });
     }
-    if added {
+    if !was_banned {
         core.send_system(
             sender_id,
             crate::core::i18n::t_fmt("cmd.ban.banned", &[&display_name, &reason]),
@@ -360,8 +361,30 @@ pub(super) fn cmd_unban(core: &mut ServerCore, sender_id: Option<u32>, args: &[&
 }
 
 pub(super) fn cmd_banlist(core: &mut ServerCore, sender_id: Option<u32>) {
-    let players = core.bans.banned_players();
-    let ips = core.bans.banned_ips();
+    let players: Vec<String> = core
+        .bans
+        .banned_players()
+        .into_iter()
+        .map(|(nick, reason)| {
+            if reason.is_empty() {
+                nick.to_string()
+            } else {
+                format!("{nick} ({reason})")
+            }
+        })
+        .collect();
+    let ips: Vec<String> = core
+        .bans
+        .banned_ips()
+        .into_iter()
+        .map(|(ip, reason)| {
+            if reason.is_empty() {
+                ip.to_string()
+            } else {
+                format!("{ip} ({reason})")
+            }
+        })
+        .collect();
     if players.is_empty() && ips.is_empty() {
         core.send_system(sender_id, crate::core::i18n::t("cmd.banlist.empty"));
         return;

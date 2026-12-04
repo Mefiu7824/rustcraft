@@ -170,6 +170,13 @@ impl BanStore {
             .collect()
     }
 
+    pub fn banned_ips(&self) -> Vec<(&str, &str)> {
+        self.ips
+            .iter()
+            .map(|(ip, reason)| (ip.as_str(), reason.as_str()))
+            .collect()
+    }
+
     fn save_players(&self) {
         let Some(path) = &self.players_path else {
             return;

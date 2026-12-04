@@ -65,7 +65,7 @@ fn p3_05_ban_unban_and_banlist_commands_update_store_and_kick_online_target() {
     core.drain_outgoing();
 
     core.execute_command(Some(1), "/ban Griefer Breaking bases");
-    assert!(core.bans.is_player_banned("griefer"));
+    assert!(core.bans.is_banned("griefer").is_some());
     let out = core.drain_outgoing();
     assert!(out.iter().any(|ev| matches!(
         ev,
@@ -81,7 +81,7 @@ fn p3_05_ban_unban_and_banlist_commands_update_store_and_kick_online_target() {
     )));
 
     core.execute_command(Some(1), "/unban Griefer");
-    assert!(!core.bans.is_player_banned("Griefer"));
+    assert!(core.bans.is_banned("Griefer").is_none());
 }
 
 #[test]
