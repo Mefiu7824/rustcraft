@@ -99,10 +99,10 @@ impl GxmRenderer {
     pub const MAX_ENTITY_VERTS: usize = 12288;
     pub const MAX_ENTITY_INDICES: usize = 18432;
 
-    pub(super) const VB_SIZE: usize = Self::MAX_CHUNK_SLOTS * Self::MAX_VERTS_PER_SLOT * core::mem::size_of::<GxmVertex>();
-    pub(super) const IB_SIZE: usize = Self::MAX_CHUNK_SLOTS * Self::MAX_INDICES_PER_SLOT * core::mem::size_of::<u16>();
-    pub(super) const ENTITY_VB_SIZE: usize = DISPLAY_BUFFER_COUNT * Self::MAX_ENTITY_VERTS * core::mem::size_of::<GxmEntityVertex>();
-    pub(super) const ENTITY_IB_SIZE: usize = DISPLAY_BUFFER_COUNT * Self::MAX_ENTITY_INDICES * core::mem::size_of::<u16>();
+    pub(super) const VB_SIZE: usize = Self::MAX_CHUNK_SLOTS * Self::MAX_VERTS_PER_SLOT * size_of::<GxmVertex>();
+    pub(super) const IB_SIZE: usize = Self::MAX_CHUNK_SLOTS * Self::MAX_INDICES_PER_SLOT * size_of::<u16>();
+    pub(super) const ENTITY_VB_SIZE: usize = DISPLAY_BUFFER_COUNT * Self::MAX_ENTITY_VERTS * size_of::<GxmEntityVertex>();
+    pub(super) const ENTITY_IB_SIZE: usize = DISPLAY_BUFFER_COUNT * Self::MAX_ENTITY_INDICES * size_of::<u16>();
 
     pub fn new(atlas: &TextureAtlas) -> Self {
         unsafe { Self::init_unsafe(atlas) }

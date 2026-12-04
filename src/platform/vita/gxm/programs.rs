@@ -69,11 +69,11 @@ pub(super) static CLEAR_FRAG_GXP: AlignedGxp<232> = AlignedGxp([
 ]);
 
 pub(super) unsafe extern "C" fn patcher_host_alloc(_: *mut core::ffi::c_void, size: u32) -> *mut core::ffi::c_void {
-    malloc(size as usize)
+    unsafe { malloc(size as usize) }
 }
 
 pub(super) unsafe extern "C" fn patcher_host_free(_: *mut core::ffi::c_void, ptr: *mut core::ffi::c_void) {
-    free(ptr);
+    unsafe { free(ptr) }
 }
 
 pub(super) struct LinkedGxmShaders {
@@ -181,40 +181,42 @@ impl LinkedGxmShaders {
         if patcher.is_null() {
             return;
         }
-        let vert_progs = [
-            self.vert_prog,
-            self.sky_vert_prog,
-            self.entity_vert_prog,
-            self.postfx_vert_prog,
-            self.clear_vert_prog,
-        ];
-        for vp in vert_progs {
-            if !vp.is_null() {
-                let _ = sceGxmShaderPatcherReleaseVertexProgram(patcher, vp);
+        unsafe {
+            let vert_progs = [
+                self.vert_prog,
+                self.sky_vert_prog,
+                self.entity_vert_prog,
+                self.postfx_vert_prog,
+                self.clear_vert_prog,
+            ];
+            for vp in vert_progs {
+                if !vp.is_null() {
+                    let _ = sceGxmShaderPatcherReleaseVertexProgram(patcher, vp);
+                }
             }
-        }
-        let frag_progs = [
-            self.frag_prog_opaque,
-            self.frag_prog_cutout,
-            self.frag_prog_trans,
-            self.sky_frag_prog,
-            self.entity_frag_opaque,
-            self.entity_frag_blend,
-            self.postfx_frag_prog,
-            self.biome_tint_mul_prog,
-            self.biome_tint_add_prog,
-            self.hud_frag_prog,
-            self.clear_frag_prog,
-            self.clear_frag_depth_only,
-        ];
-        for fp in frag_progs {
-            if !fp.is_null() {
-                let _ = sceGxmShaderPatcherReleaseFragmentProgram(patcher, fp);
+            let frag_progs = [
+                self.frag_prog_opaque,
+                self.frag_prog_cutout,
+                self.frag_prog_trans,
+                self.sky_frag_prog,
+                self.entity_frag_opaque,
+                self.entity_frag_blend,
+                self.postfx_frag_prog,
+                self.biome_tint_mul_prog,
+                self.biome_tint_add_prog,
+                self.hud_frag_prog,
+                self.clear_frag_prog,
+                self.clear_frag_depth_only,
+            ];
+            for fp in frag_progs {
+                if !fp.is_null() {
+                    let _ = sceGxmShaderPatcherReleaseFragmentProgram(patcher, fp);
+                }
             }
-        }
-        for &id in &self.registered_ids {
-            if !id.is_null() {
-                let _ = sceGxmShaderPatcherUnregisterProgram(patcher, id);
+            for &id in &self.registered_ids {
+                if !id.is_null() {
+                    let _ = sceGxmShaderPatcherUnregisterProgram(patcher, id);
+                }
             }
         }
         self.registered_ids.clear();
@@ -229,10 +231,10 @@ pub(super) unsafe fn register_gxp_program(
     assert!(bytes.len() > 64, "Missing or placeholder GXP bytecode for {}", name);
     let aligned = alloc_aligned_gxp(bytes);
     let hdr = aligned.as_ptr() as *const SceGxmProgram;
-    let chk = sceGxmProgramCheck(hdr);
+    let chk = unsafe { sceGxmProgramCheck(hdr) };
     assert_eq!(chk, SCE_OK, "sceGxmProgramCheck({}) failed: 0x{:08X}", name, chk);
     let mut id: SceGxmShaderPatcherId = core::ptr::null_mut();
-    let rc = sceGxmShaderPatcherRegisterProgram(patcher, hdr, &mut id);
+    let rc = unsafe { sceGxmShaderPatcherRegisterProgram(patcher, hdr, &mut id) };
     assert_eq!(rc, SCE_OK, "RegisterProgram({}) failed: 0x{:08X}", name, rc);
     (aligned, id)
 }
@@ -248,15 +250,17 @@ pub(super) unsafe fn create_frag_program(
         .map(|b| b as *const SceGxmBlendInfo as *const core::ffi::c_void)
         .unwrap_or(core::ptr::null());
     let mut prog: *mut SceGxmFragmentProgram = core::ptr::null_mut();
-    let rc = sceGxmShaderPatcherCreateFragmentProgram(
-        patcher,
-        frag_id,
-        SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
-        SCE_GXM_MULTISAMPLE_NONE,
-        blend_ptr,
-        vert_gxp,
-        &mut prog,
-    );
+    let rc = unsafe {
+        sceGxmShaderPatcherCreateFragmentProgram(
+            patcher,
+            frag_id,
+            SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4,
+            SCE_GXM_MULTISAMPLE_NONE,
+            blend_ptr,
+            vert_gxp,
+            &mut prog,
+        )
+    };
     assert_eq!(rc, SCE_OK, "CreateFragmentProgram({}) failed: 0x{:08X}", name, rc);
     prog
 }
@@ -267,116 +271,120 @@ pub(super) unsafe fn create_fullscreen_vert_program(
     vert_hdr: *const SceGxmProgram,
     name: &str,
 ) -> *mut SceGxmVertexProgram {
-    let reg_pos = reg_index_or(vert_hdr, b"aPosition\0", 0);
-    let attrs = [SceGxmVertexAttribute {
-        streamIndex: 0,
-        offset: 0,
-        format: SCE_GXM_ATTRIBUTE_FORMAT_F32 as u8,
-        componentCount: 2,
-        regIndex: reg_pos,
-    }];
-    let streams = [SceGxmVertexStream {
-        stride: (2 * core::mem::size_of::<f32>()) as u16,
-        indexSource: SCE_GXM_INDEX_SOURCE_INDEX_16BIT,
-    }];
-    let mut prog: *mut SceGxmVertexProgram = core::ptr::null_mut();
-    let rc = sceGxmShaderPatcherCreateVertexProgram(
-        patcher,
-        vert_id,
-        attrs.as_ptr(),
-        1,
-        streams.as_ptr(),
-        1,
-        &mut prog,
-    );
-    assert_eq!(rc, SCE_OK, "CreateVertexProgram({}) failed: 0x{:08X}", name, rc);
-    prog
+    unsafe {
+        let reg_pos = reg_index_or(vert_hdr, b"aPosition\0", 0);
+        let attrs = [SceGxmVertexAttribute {
+            streamIndex: 0,
+            offset: 0,
+            format: SCE_GXM_ATTRIBUTE_FORMAT_F32 as u8,
+            componentCount: 2,
+            regIndex: reg_pos,
+        }];
+        let streams = [SceGxmVertexStream {
+            stride: (2 * size_of::<f32>()) as u16,
+            indexSource: SCE_GXM_INDEX_SOURCE_INDEX_16BIT,
+        }];
+        let mut prog: *mut SceGxmVertexProgram = core::ptr::null_mut();
+        let rc = sceGxmShaderPatcherCreateVertexProgram(
+            patcher,
+            vert_id,
+            attrs.as_ptr(),
+            1,
+            streams.as_ptr(),
+            1,
+            &mut prog,
+        );
+        assert_eq!(rc, SCE_OK, "CreateVertexProgram({}) failed: 0x{:08X}", name, rc);
+        prog
+    }
 }
 
 pub(super) unsafe fn find_param(prog: *const SceGxmProgram, name: &[u8]) -> *const SceGxmProgramParameter {
-    sceGxmProgramFindParameterByName(prog, name.as_ptr())
+    unsafe { sceGxmProgramFindParameterByName(prog, name.as_ptr()) }
 }
 
 pub(super) unsafe fn register_and_link_shaders(patcher: *mut SceGxmShaderPatcher) -> LinkedGxmShaders {
     let mut shaders = LinkedGxmShaders::empty();
 
-    let (vox_vgxp, vox_v_id) = register_gxp_program(patcher, OUT_VOXEL_VERT_GXP, "voxel.vert");
-    let (op_fgxp, op_f_id) = register_gxp_program(patcher, OUT_VOXEL_OPAQUE_FRAG_GXP, "voxel_opaque.frag");
-    let (cut_fgxp, cut_f_id) = register_gxp_program(patcher, OUT_VOXEL_CUTOUT_FRAG_GXP, "voxel_cutout.frag");
-    let (tr_fgxp, tr_f_id) = register_gxp_program(patcher, OUT_VOXEL_TRANS_FRAG_GXP, "voxel_trans.frag");
+    unsafe {
+        let (vox_vgxp, vox_v_id) = register_gxp_program(patcher, OUT_VOXEL_VERT_GXP, "voxel.vert");
+        let (op_fgxp, op_f_id) = register_gxp_program(patcher, OUT_VOXEL_OPAQUE_FRAG_GXP, "voxel_opaque.frag");
+        let (cut_fgxp, cut_f_id) = register_gxp_program(patcher, OUT_VOXEL_CUTOUT_FRAG_GXP, "voxel_cutout.frag");
+        let (tr_fgxp, tr_f_id) = register_gxp_program(patcher, OUT_VOXEL_TRANS_FRAG_GXP, "voxel_trans.frag");
 
-    let vox_v_hdr = vox_vgxp.as_ptr() as *const SceGxmProgram;
-    let op_f_hdr = op_fgxp.as_ptr() as *const SceGxmProgram;
-    let cut_f_hdr = cut_fgxp.as_ptr() as *const SceGxmProgram;
-    let tr_f_hdr = tr_fgxp.as_ptr() as *const SceGxmProgram;
+        let vox_v_hdr = vox_vgxp.as_ptr() as *const SceGxmProgram;
+        let op_f_hdr = op_fgxp.as_ptr() as *const SceGxmProgram;
+        let cut_f_hdr = cut_fgxp.as_ptr() as *const SceGxmProgram;
+        let tr_f_hdr = tr_fgxp.as_ptr() as *const SceGxmProgram;
 
-    let reg_pos = reg_index_or(vox_v_hdr, b"aPosition\0", 0);
-    let reg_uv = reg_index_or(vox_v_hdr, b"aUV\0", 1);
-    let reg_light = reg_index_or(vox_v_hdr, b"aLight\0", 2);
+        let reg_pos = reg_index_or(vox_v_hdr, b"aPosition\0", 0);
+        let reg_uv = reg_index_or(vox_v_hdr, b"aUV\0", 1);
+        let reg_light = reg_index_or(vox_v_hdr, b"aLight\0", 2);
 
-    let vox_attrs = [
-        SceGxmVertexAttribute {
-            streamIndex: 0,
-            offset: 0,
-            format: SCE_GXM_ATTRIBUTE_FORMAT_F32 as u8,
-            componentCount: 3,
-            regIndex: reg_pos,
-        },
-        SceGxmVertexAttribute {
-            streamIndex: 0,
-            offset: 12,
-            format: SCE_GXM_ATTRIBUTE_FORMAT_F32 as u8,
-            componentCount: 2,
-            regIndex: reg_uv,
-        },
-        SceGxmVertexAttribute {
-            streamIndex: 0,
-            offset: 20,
-            format: SCE_GXM_ATTRIBUTE_FORMAT_U8N as u8,
-            componentCount: 4,
-            regIndex: reg_light,
-        },
-    ];
-    let vox_streams = [SceGxmVertexStream {
-        stride: core::mem::size_of::<GxmVertex>() as u16,
-        indexSource: SCE_GXM_INDEX_SOURCE_INDEX_16BIT,
-    }];
-    let rc = sceGxmShaderPatcherCreateVertexProgram(
-        patcher,
-        vox_v_id,
-        vox_attrs.as_ptr(),
-        vox_attrs.len() as u32,
-        vox_streams.as_ptr(),
-        1,
-        &mut shaders.vert_prog,
-    );
-    assert_eq!(rc, SCE_OK, "CreateVertexProgram(voxel) failed: 0x{:08X}", rc);
+        let vox_attrs = [
+            SceGxmVertexAttribute {
+                streamIndex: 0,
+                offset: 0,
+                format: SCE_GXM_ATTRIBUTE_FORMAT_F32 as u8,
+                componentCount: 3,
+                regIndex: reg_pos,
+            },
+            SceGxmVertexAttribute {
+                streamIndex: 0,
+                offset: 12,
+                format: SCE_GXM_ATTRIBUTE_FORMAT_F32 as u8,
+                componentCount: 2,
+                regIndex: reg_uv,
+            },
+            SceGxmVertexAttribute {
+                streamIndex: 0,
+                offset: 20,
+                format: SCE_GXM_ATTRIBUTE_FORMAT_U8N as u8,
+                componentCount: 4,
+                regIndex: reg_light,
+            },
+        ];
+        let vox_streams = [SceGxmVertexStream {
+            stride: size_of::<GxmVertex>() as u16,
+            indexSource: SCE_GXM_INDEX_SOURCE_INDEX_16BIT,
+        }];
+        let rc = sceGxmShaderPatcherCreateVertexProgram(
+            patcher,
+            vox_v_id,
+            vox_attrs.as_ptr(),
+            vox_attrs.len() as u32,
+            vox_streams.as_ptr(),
+            1,
+            &mut shaders.vert_prog,
+        );
+        assert_eq!(rc, SCE_OK, "CreateVertexProgram(voxel) failed: 0x{:08X}", rc);
 
-    let alpha_blend = SceGxmBlendInfo::alpha_blend();
-    shaders.frag_prog_opaque = create_frag_program(patcher, op_f_id, vox_v_hdr, None, "voxel_opaque");
-    shaders.frag_prog_cutout = create_frag_program(patcher, cut_f_id, vox_v_hdr, None, "voxel_cutout");
-    shaders.frag_prog_trans = create_frag_program(patcher, tr_f_id, vox_v_hdr, Some(&alpha_blend), "voxel_trans");
+        let alpha_blend = SceGxmBlendInfo::alpha_blend();
+        shaders.frag_prog_opaque = create_frag_program(patcher, op_f_id, vox_v_hdr, None, "voxel_opaque");
+        shaders.frag_prog_cutout = create_frag_program(patcher, cut_f_id, vox_v_hdr, None, "voxel_cutout");
+        shaders.frag_prog_trans = create_frag_program(patcher, tr_f_id, vox_v_hdr, Some(&alpha_blend), "voxel_trans");
 
-    shaders.param_voxel_mvp = find_param(vox_v_hdr, b"uViewProj\0");
-    shaders.param_voxel_sky_daylight = find_param(vox_v_hdr, b"uSkyBotAndDaylight\0");
-    shaders.param_voxel_chunk_offset = find_param(vox_v_hdr, b"uChunkOffset\0");
+        shaders.param_voxel_mvp = find_param(vox_v_hdr, b"uViewProj\0");
+        shaders.param_voxel_sky_daylight = find_param(vox_v_hdr, b"uSkyBotAndDaylight\0");
+        shaders.param_voxel_chunk_offset = find_param(vox_v_hdr, b"uChunkOffset\0");
 
-    shaders.param_opaque_cam_fog = find_param(op_f_hdr, b"uCameraPosAndFog\0");
-    shaders.param_opaque_fog_color = find_param(op_f_hdr, b"uFogColor\0");
-    shaders.param_cutout_cam_fog = find_param(cut_f_hdr, b"uCameraPosAndFog\0");
-    shaders.param_cutout_fog_color = find_param(cut_f_hdr, b"uFogColor\0");
-    shaders.param_trans_cam_fog = find_param(tr_f_hdr, b"uCameraPosAndFog\0");
-    shaders.param_trans_fog_color = find_param(tr_f_hdr, b"uFogColor\0");
+        shaders.param_opaque_cam_fog = find_param(op_f_hdr, b"uCameraPosAndFog\0");
+        shaders.param_opaque_fog_color = find_param(op_f_hdr, b"uFogColor\0");
+        shaders.param_cutout_cam_fog = find_param(cut_f_hdr, b"uCameraPosAndFog\0");
+        shaders.param_cutout_fog_color = find_param(cut_f_hdr, b"uFogColor\0");
+        shaders.param_trans_cam_fog = find_param(tr_f_hdr, b"uCameraPosAndFog\0");
+        shaders.param_trans_fog_color = find_param(tr_f_hdr, b"uFogColor\0");
 
-    shaders.aligned_gxps.push(vox_vgxp);
-    shaders.aligned_gxps.push(op_fgxp);
-    shaders.aligned_gxps.push(cut_fgxp);
-    shaders.aligned_gxps.push(tr_fgxp);
-    shaders.registered_ids.push(vox_v_id);
-    shaders.registered_ids.push(op_f_id);
-    shaders.registered_ids.push(cut_f_id);
-    shaders.registered_ids.push(tr_f_id);
+        shaders.aligned_gxps.push(vox_vgxp);
+        shaders.aligned_gxps.push(op_fgxp);
+        shaders.aligned_gxps.push(cut_fgxp);
+        shaders.aligned_gxps.push(tr_fgxp);
+        shaders.registered_ids.push(vox_v_id);
+        shaders.registered_ids.push(op_f_id);
+        shaders.registered_ids.push(cut_f_id);
+        shaders.registered_ids.push(tr_f_id);
 
-    link_fx_and_entity_shaders(patcher, &mut shaders);
+        link_fx_and_entity_shaders(patcher, &mut shaders);
+    }
     shaders
 }

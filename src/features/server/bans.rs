@@ -56,7 +56,6 @@ pub struct BanStore {
     /// IP string -> optional reason
     ips: BTreeMap<String, String>,
     players_path: Option<PathBuf>,
-    ips_path: Option<PathBuf>,
 }
 
 impl BanStore {
@@ -71,7 +70,6 @@ impl BanStore {
             players: BTreeMap::new(),
             ips: BTreeMap::new(),
             players_path: Some(p_path.clone()),
-            ips_path: Some(i_path.clone()),
         };
 
         if !p_path.exists() {

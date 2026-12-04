@@ -18,7 +18,7 @@ pub struct GxmVertex {
     pub light: [u8; 4],
 }
 
-const _: () = assert!(core::mem::size_of::<GxmVertex>() == 24);
+const _: () = assert!(size_of::<GxmVertex>() == 24);
 
 impl GxmVertex {
     #[inline(always)]
@@ -57,7 +57,7 @@ pub struct GxmEntityVertex {
     pub tint: [u8; 4],
 }
 
-const _: () = assert!(core::mem::size_of::<GxmEntityVertex>() == 40);
+const _: () = assert!(size_of::<GxmEntityVertex>() == 40);
 
 /// Compact packed 8-byte vertex format reserved for streaming experiments.
 #[repr(C, packed)]

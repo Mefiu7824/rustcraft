@@ -82,15 +82,16 @@ pub(super) unsafe fn bind_or_resize_surface(
     phys_h: i32,
 ) {
     if !ctx.native_window.is_null() {
-        ANativeWindow_release(ctx.native_window);
+        unsafe { ANativeWindow_release(ctx.native_window) };
         ctx.native_window = std::ptr::null_mut();
     }
 
     if !surface.is_null() {
-        let window = ANativeWindow_fromSurface(env, surface);
+        let window = unsafe { ANativeWindow_fromSurface(env, surface) };
         if !window.is_null() {
-            let native_w = ANativeWindow_getWidth(window);
-            let native_h = ANativeWindow_getHeight(window);
+            let (native_w, native_h) = unsafe {
+                (ANativeWindow_getWidth(window), ANativeWindow_getHeight(window))
+            };
             let (surface_w, surface_h) = if native_w > 0 && native_h > 0 {
                 (native_w, native_h)
             } else {
@@ -108,12 +109,14 @@ pub(super) unsafe fn bind_or_resize_surface(
                 // DLACZEGO: Size the ANativeWindow buffer to the logical render dimensions so
                 // Android SurfaceFlinger/HWC performs fullscreen upscaling in hardware instead
                 // of a 2.5M-pixel CPU scaling loop every frame.
-                ANativeWindow_setBuffersGeometry(
-                    window,
-                    ctx.width as i32,
-                    ctx.height as i32,
-                    WINDOW_FORMAT_RGBA_8888,
-                );
+                unsafe {
+                    ANativeWindow_setBuffersGeometry(
+                        window,
+                        ctx.width as i32,
+                        ctx.height as i32,
+                        WINDOW_FORMAT_RGBA_8888,
+                    );
+                }
             }
             ctx.native_window = window;
         }

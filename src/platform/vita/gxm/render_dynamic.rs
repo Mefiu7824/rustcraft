@@ -71,8 +71,12 @@ impl GxmRenderer {
     ) -> (usize, usize) {
         let t_ent_start = now_us();
         let mut cloud_build_us = 0u64;
-        let vb_base = (self.entity_vb_mem.as_mut_ptr::<GxmEntityVertex>()).add(buf_idx * Self::MAX_ENTITY_VERTS);
-        let ib_base = (self.entity_ib_mem.as_mut_ptr::<u16>()).add(buf_idx * Self::MAX_ENTITY_INDICES);
+        let (vb_base, ib_base) = unsafe {
+            (
+                (self.entity_vb_mem.as_mut_ptr::<GxmEntityVertex>()).add(buf_idx * Self::MAX_ENTITY_VERTS),
+                (self.entity_ib_mem.as_mut_ptr::<u16>()).add(buf_idx * Self::MAX_ENTITY_INDICES),
+            )
+        };
         let mut batch = EntityBatch::new(vb_base, ib_base, Self::MAX_ENTITY_VERTS, Self::MAX_ENTITY_INDICES);
 
         let a1_start = 0usize;
@@ -184,16 +188,18 @@ impl GxmRenderer {
             return (batch.v_count, batch.i_count);
         }
 
-        sceGxmSetVertexProgram(self.context, self.shaders.entity_vert_prog);
-        sceGxmSetFragmentTexture(self.context, 0, &self.atlas_tex);
-        sceGxmSetCullMode(self.context, SCE_GXM_CULL_NONE);
-        bind_entity_vs_uniforms(self.context, &self.shaders, input.mvp);
-        sceGxmSetVertexStream(self.context, 0, vb_base as *const core::ffi::c_void);
+        unsafe {
+            sceGxmSetVertexProgram(self.context, self.shaders.entity_vert_prog);
+            sceGxmSetFragmentTexture(self.context, 0, &self.atlas_tex);
+            sceGxmSetCullMode(self.context, SCE_GXM_CULL_NONE);
+            bind_entity_vs_uniforms(self.context, &self.shaders, input.mvp);
+            sceGxmSetVertexStream(self.context, 0, vb_base as *const core::ffi::c_void);
 
-        self.draw_entity_subbatch(vb_base, ib_base, a1_start, a1_end, true, input.fog_enabled, input.camera.position, input.max_fog, input.fog_col, stats);
-        self.draw_entity_subbatch(vb_base, ib_base, a2_start, a2_end, true, false, input.camera.position, 0.0, input.fog_col, stats);
-        self.draw_entity_subbatch(vb_base, ib_base, b1_start, b1_end, false, input.fog_enabled, input.camera.position, input.max_fog, input.fog_col, stats);
-        self.draw_entity_subbatch(vb_base, ib_base, b2_start, b2_end, false, false, input.camera.position, 0.0, input.fog_col, stats);
+            self.draw_entity_subbatch(vb_base, ib_base, a1_start, a1_end, true, input.fog_enabled, input.camera.position, input.max_fog, input.fog_col, stats);
+            self.draw_entity_subbatch(vb_base, ib_base, a2_start, a2_end, true, false, input.camera.position, 0.0, input.fog_col, stats);
+            self.draw_entity_subbatch(vb_base, ib_base, b1_start, b1_end, false, input.fog_enabled, input.camera.position, input.max_fog, input.fog_col, stats);
+            self.draw_entity_subbatch(vb_base, ib_base, b2_start, b2_end, false, false, input.camera.position, 0.0, input.fog_col, stats);
+        }
 
         timings.entities_us += now_us().saturating_sub(t_ent_start).saturating_sub(cloud_build_us);
         (batch.v_count, batch.i_count)
@@ -222,16 +228,18 @@ impl GxmRenderer {
         } else {
             (self.shaders.entity_frag_blend, SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_WRITE_DISABLED)
         };
-        sceGxmSetFragmentProgram(self.context, frag_prog);
-        sceGxmSetFrontDepthFunc(self.context, depth_func);
-        sceGxmSetBackDepthFunc(self.context, depth_func);
-        sceGxmSetFrontDepthWriteEnable(self.context, depth_write);
-        sceGxmSetBackDepthWriteEnable(self.context, depth_write);
-        bind_entity_fs_uniforms(self.context, &self.shaders, cam_pos, max_fog, fog_col, fog_enabled);
+        unsafe {
+            sceGxmSetFragmentProgram(self.context, frag_prog);
+            sceGxmSetFrontDepthFunc(self.context, depth_func);
+            sceGxmSetBackDepthFunc(self.context, depth_func);
+            sceGxmSetFrontDepthWriteEnable(self.context, depth_write);
+            sceGxmSetBackDepthWriteEnable(self.context, depth_write);
+            bind_entity_fs_uniforms(self.context, &self.shaders, cam_pos, max_fog, fog_col, fog_enabled);
 
-        if sceGxmDraw(self.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, ib_base.add(start) as *const core::ffi::c_void, count as u32) == SCE_OK {
-            stats.tri_count += count as u32 / 3;
-            stats.draw_calls += 1;
+            if sceGxmDraw(self.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, ib_base.add(start) as *const core::ffi::c_void, count as u32) == SCE_OK {
+                stats.tri_count += count as u32 / 3;
+                stats.draw_calls += 1;
+            }
         }
     }
 
@@ -255,8 +263,12 @@ impl GxmRenderer {
         timings: &mut FrameTimingsUs,
     ) {
         let t_hand = now_us();
-        let vb_base = (self.entity_vb_mem.as_mut_ptr::<GxmEntityVertex>()).add(buf_idx * Self::MAX_ENTITY_VERTS);
-        let ib_base = (self.entity_ib_mem.as_mut_ptr::<u16>()).add(buf_idx * Self::MAX_ENTITY_INDICES);
+        let (vb_base, ib_base) = unsafe {
+            (
+                (self.entity_vb_mem.as_mut_ptr::<GxmEntityVertex>()).add(buf_idx * Self::MAX_ENTITY_VERTS),
+                (self.entity_ib_mem.as_mut_ptr::<u16>()).add(buf_idx * Self::MAX_ENTITY_INDICES),
+            )
+        };
         let mut batch = EntityBatch::with_cursor(vb_base, ib_base, v_start, i_start, Self::MAX_ENTITY_VERTS, Self::MAX_ENTITY_INDICES);
 
         append_hand_3d(&mut batch, camera, hand_block, walk_phase, speed, attack_animation, daylight, brightness);
@@ -267,46 +279,48 @@ impl GxmRenderer {
         }
 
         // Depth-only clear (color mask NONE) so world pixels behind the hand remain intact
-        sceGxmSetViewport(self.context, 480.0, 480.0, 272.0, -272.0, 1.0, 0.0);
-        sceGxmSetCullMode(self.context, SCE_GXM_CULL_NONE);
-        sceGxmSetFrontDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS_PASS);
-        sceGxmSetBackDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS_PASS);
-        sceGxmSetFrontDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_ENABLED);
-        sceGxmSetBackDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_ENABLED);
-        sceGxmSetVertexProgram(self.context, self.shaders.clear_vert_prog);
-        sceGxmSetFragmentProgram(self.context, self.shaders.clear_frag_depth_only);
+        unsafe {
+            sceGxmSetViewport(self.context, 480.0, 480.0, 272.0, -272.0, 1.0, 0.0);
+            sceGxmSetCullMode(self.context, SCE_GXM_CULL_NONE);
+            sceGxmSetFrontDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS_PASS);
+            sceGxmSetBackDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS_PASS);
+            sceGxmSetFrontDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_ENABLED);
+            sceGxmSetBackDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_ENABLED);
+            sceGxmSetVertexProgram(self.context, self.shaders.clear_vert_prog);
+            sceGxmSetFragmentProgram(self.context, self.shaders.clear_frag_depth_only);
 
-        let mut clear_buf: *mut core::ffi::c_void = core::ptr::null_mut();
-        sceGxmReserveFragmentDefaultUniformBuffer(self.context, &mut clear_buf);
-        if !clear_buf.is_null() && !self.shaders.param_clear_color.is_null() {
-            let dummy = [0.0f32, 0.0, 0.0, 1.0];
-            sceGxmSetUniformDataF(clear_buf, self.shaders.param_clear_color, 0, 4, dummy.as_ptr());
-        }
-        sceGxmSetVertexStream(self.context, 0, self.clear_vb_mem.ptr);
-        if sceGxmDraw(self.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, self.clear_ib_mem.ptr, 3) == SCE_OK {
-            stats.draw_calls += 1;
-        }
+            let mut clear_buf: *mut core::ffi::c_void = core::ptr::null_mut();
+            sceGxmReserveFragmentDefaultUniformBuffer(self.context, &mut clear_buf);
+            if !clear_buf.is_null() && !self.shaders.param_clear_color.is_null() {
+                let dummy = [0.0f32, 0.0, 0.0, 1.0];
+                sceGxmSetUniformDataF(clear_buf, self.shaders.param_clear_color, 0, 4, dummy.as_ptr());
+            }
+            sceGxmSetVertexStream(self.context, 0, self.clear_vb_mem.ptr);
+            if sceGxmDraw(self.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, self.clear_ib_mem.ptr, 3) == SCE_OK {
+                stats.draw_calls += 1;
+            }
 
-        sceGxmSetViewport(self.context, 480.0, 480.0, 272.0, -272.0, 0.0, 1.0);
-        let aspect = VITA_WIDTH as f32 / VITA_HEIGHT as f32;
-        let hand_proj = Self::gxm_perspective_matrix(68.0_f32.to_radians(), aspect, 0.01, 20.0);
-        let hand_mvp = hand_proj.mul(&camera.view_matrix());
+            sceGxmSetViewport(self.context, 480.0, 480.0, 272.0, -272.0, 0.0, 1.0);
+            let aspect = VITA_WIDTH as f32 / VITA_HEIGHT as f32;
+            let hand_proj = Self::gxm_perspective_matrix(68.0_f32.to_radians(), aspect, 0.01, 20.0);
+            let hand_mvp = hand_proj.mul(&camera.view_matrix());
 
-        sceGxmSetVertexProgram(self.context, self.shaders.entity_vert_prog);
-        sceGxmSetFragmentProgram(self.context, self.shaders.entity_frag_opaque);
-        sceGxmSetFragmentTexture(self.context, 0, &self.atlas_tex);
-        sceGxmSetCullMode(self.context, SCE_GXM_CULL_NONE);
-        sceGxmSetFrontDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_LESS);
-        sceGxmSetBackDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_LESS);
-        sceGxmSetFrontDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_ENABLED);
-        sceGxmSetBackDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_ENABLED);
+            sceGxmSetVertexProgram(self.context, self.shaders.entity_vert_prog);
+            sceGxmSetFragmentProgram(self.context, self.shaders.entity_frag_opaque);
+            sceGxmSetFragmentTexture(self.context, 0, &self.atlas_tex);
+            sceGxmSetCullMode(self.context, SCE_GXM_CULL_NONE);
+            sceGxmSetFrontDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_LESS);
+            sceGxmSetBackDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_LESS);
+            sceGxmSetFrontDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_ENABLED);
+            sceGxmSetBackDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_ENABLED);
 
-        bind_entity_vs_uniforms(self.context, &self.shaders, &hand_mvp);
-        bind_entity_fs_uniforms(self.context, &self.shaders, camera.position, 0.0, [0.0; 3], false);
-        sceGxmSetVertexStream(self.context, 0, vb_base as *const core::ffi::c_void);
-        if sceGxmDraw(self.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, ib_base.add(i_start) as *const core::ffi::c_void, hand_indices as u32) == SCE_OK {
-            stats.tri_count += hand_indices as u32 / 3;
-            stats.draw_calls += 1;
+            bind_entity_vs_uniforms(self.context, &self.shaders, &hand_mvp);
+            bind_entity_fs_uniforms(self.context, &self.shaders, camera.position, 0.0, [0.0; 3], false);
+            sceGxmSetVertexStream(self.context, 0, vb_base as *const core::ffi::c_void);
+            if sceGxmDraw(self.context, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, ib_base.add(i_start) as *const core::ffi::c_void, hand_indices as u32) == SCE_OK {
+                stats.tri_count += hand_indices as u32 / 3;
+                stats.draw_calls += 1;
+            }
         }
         timings.hand_us += now_us().saturating_sub(t_hand);
     }
@@ -317,10 +331,12 @@ unsafe fn bind_entity_vs_uniforms(
     shaders: &super::programs::LinkedGxmShaders,
     mvp: &Mat4,
 ) {
-    let mut buf: *mut core::ffi::c_void = core::ptr::null_mut();
-    sceGxmReserveVertexDefaultUniformBuffer(ctx, &mut buf);
-    if !buf.is_null() && !shaders.param_entity_mvp.is_null() {
-        sceGxmSetUniformDataF(buf, shaders.param_entity_mvp, 0, 16, mvp.m.as_ptr());
+    unsafe {
+        let mut buf: *mut core::ffi::c_void = core::ptr::null_mut();
+        sceGxmReserveVertexDefaultUniformBuffer(ctx, &mut buf);
+        if !buf.is_null() && !shaders.param_entity_mvp.is_null() {
+            sceGxmSetUniformDataF(buf, shaders.param_entity_mvp, 0, 16, mvp.m.as_ptr());
+        }
     }
 }
 
@@ -332,17 +348,19 @@ unsafe fn bind_entity_fs_uniforms(
     fog_col: [f32; 3],
     fog_enabled: bool,
 ) {
-    let mut buf: *mut core::ffi::c_void = core::ptr::null_mut();
-    sceGxmReserveFragmentDefaultUniformBuffer(ctx, &mut buf);
-    if buf.is_null() {
-        return;
-    }
-    if !shaders.param_entity_cam_fog.is_null() {
-        let data = [cam_pos.x, cam_pos.y, cam_pos.z, max_fog];
-        sceGxmSetUniformDataF(buf, shaders.param_entity_cam_fog, 0, 4, data.as_ptr());
-    }
-    if !shaders.param_entity_fog_color.is_null() {
-        let data = [fog_col[0], fog_col[1], fog_col[2], if fog_enabled { 1.0 } else { 0.0 }];
-        sceGxmSetUniformDataF(buf, shaders.param_entity_fog_color, 0, 4, data.as_ptr());
+    unsafe {
+        let mut buf: *mut core::ffi::c_void = core::ptr::null_mut();
+        sceGxmReserveFragmentDefaultUniformBuffer(ctx, &mut buf);
+        if buf.is_null() {
+            return;
+        }
+        if !shaders.param_entity_cam_fog.is_null() {
+            let data = [cam_pos.x, cam_pos.y, cam_pos.z, max_fog];
+            sceGxmSetUniformDataF(buf, shaders.param_entity_cam_fog, 0, 4, data.as_ptr());
+        }
+        if !shaders.param_entity_fog_color.is_null() {
+            let data = [fog_col[0], fog_col[1], fog_col[2], if fog_enabled { 1.0 } else { 0.0 }];
+            sceGxmSetUniformDataF(buf, shaders.param_entity_fog_color, 0, 4, data.as_ptr());
+        }
     }
 }

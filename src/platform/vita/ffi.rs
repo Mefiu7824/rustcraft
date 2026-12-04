@@ -276,10 +276,13 @@ pub struct SceImeDialogParam {
 
 #[inline]
 pub unsafe fn sceImeDialogParamInit(param: *mut SceImeDialogParam) {
-    core::ptr::write_bytes(param, 0, 1);
-    let common_ptr = core::ptr::addr_of_mut!((*param).common_param);
-    (*common_ptr).magic = SCE_COMMON_DIALOG_MAGIC_NUMBER.wrapping_add(common_ptr as usize as u32);
-    (*param).sdk_version = PSP2_SDK_VERSION;
+    unsafe {
+        core::ptr::write_bytes(param, 0, 1);
+        let common_ptr = core::ptr::addr_of_mut!((*param).common_param);
+        (*common_ptr).magic =
+            SCE_COMMON_DIALOG_MAGIC_NUMBER.wrapping_add(common_ptr as usize as u32);
+        (*param).sdk_version = PSP2_SDK_VERSION;
+    }
 }
 
 #[repr(C)]

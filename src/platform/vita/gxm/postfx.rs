@@ -28,7 +28,7 @@ impl GxmRenderer {
             time,
         ];
         let p1 = [0.0, 0.0, VITA_WIDTH as f32, VITA_HEIGHT as f32];
-        self.draw_postfx_pass(p0, p1, stats);
+        unsafe { self.draw_postfx_pass(p0, p1, stats) };
     }
 
     /// Applies exact biome RGB color multiplier across the rendered 3D framebuffer.
@@ -48,7 +48,7 @@ impl GxmRenderer {
                 tint[2].clamp(0.0, 1.0),
                 1.0,
             ];
-            self.draw_biome_tint_pass(self.shaders.biome_tint_mul_prog, mul, stats);
+            unsafe { self.draw_biome_tint_pass(self.shaders.biome_tint_mul_prog, mul, stats) };
         }
 
         if tint[0] > 1.003 || tint[1] > 1.003 || tint[2] > 1.003 {
@@ -58,7 +58,7 @@ impl GxmRenderer {
                 (tint[2] - 1.0).clamp(0.0, 1.0),
                 1.0,
             ];
-            self.draw_biome_tint_pass(self.shaders.biome_tint_add_prog, add, stats);
+            unsafe { self.draw_biome_tint_pass(self.shaders.biome_tint_add_prog, add, stats) };
         }
     }
 
@@ -80,7 +80,7 @@ impl GxmRenderer {
             VITA_WIDTH as f32,
             VITA_HEIGHT as f32,
         ];
-        self.draw_postfx_pass(p0, p1, stats);
+        unsafe { self.draw_postfx_pass(p0, p1, stats) };
     }
 
     /// Uploads the 960x544 premultiplied-alpha HUD/UI buffer into CDRAM and composites it on the GPU.
@@ -92,39 +92,43 @@ impl GxmRenderer {
         height: usize,
         stats: &mut FrameRenderStats,
     ) {
-        upload_hud_buffer(
-            self.hud_bufs[buf_idx].ptr as *mut u32,
-            hud_pixels,
-            width,
-            height,
-            &mut self.hud_row_bounds[buf_idx],
-        );
+        unsafe {
+            upload_hud_buffer(
+                self.hud_bufs[buf_idx].ptr as *mut u32,
+                hud_pixels,
+                width,
+                height,
+                &mut self.hud_row_bounds[buf_idx],
+            );
 
-        self.prepare_fullscreen_overlay_state();
-        sceGxmSetVertexProgram(self.context, self.shaders.postfx_vert_prog);
-        sceGxmSetFragmentProgram(self.context, self.shaders.hud_frag_prog);
-        sceGxmSetFragmentTexture(self.context, 0, &self.hud_texs[buf_idx]);
-        sceGxmSetVertexStream(self.context, 0, self.clear_vb_mem.ptr);
+            self.prepare_fullscreen_overlay_state();
+            sceGxmSetVertexProgram(self.context, self.shaders.postfx_vert_prog);
+            sceGxmSetFragmentProgram(self.context, self.shaders.hud_frag_prog);
+            sceGxmSetFragmentTexture(self.context, 0, &self.hud_texs[buf_idx]);
+            sceGxmSetVertexStream(self.context, 0, self.clear_vb_mem.ptr);
 
-        if sceGxmDraw(
-            self.context,
-            SCE_GXM_PRIMITIVE_TRIANGLES,
-            SCE_GXM_INDEX_FORMAT_U16,
-            self.clear_ib_mem.ptr,
-            3,
-        ) == SCE_OK
-        {
-            stats.draw_calls += 1;
-            stats.tri_count += 1;
+            if sceGxmDraw(
+                self.context,
+                SCE_GXM_PRIMITIVE_TRIANGLES,
+                SCE_GXM_INDEX_FORMAT_U16,
+                self.clear_ib_mem.ptr,
+                3,
+            ) == SCE_OK
+            {
+                stats.draw_calls += 1;
+                stats.tri_count += 1;
+            }
         }
     }
 
     unsafe fn prepare_fullscreen_overlay_state(&self) {
-        sceGxmSetCullMode(self.context, SCE_GXM_CULL_NONE);
-        sceGxmSetFrontDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS_PASS);
-        sceGxmSetBackDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS_PASS);
-        sceGxmSetFrontDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_DISABLED);
-        sceGxmSetBackDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_DISABLED);
+        unsafe {
+            sceGxmSetCullMode(self.context, SCE_GXM_CULL_NONE);
+            sceGxmSetFrontDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS_PASS);
+            sceGxmSetBackDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS_PASS);
+            sceGxmSetFrontDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_DISABLED);
+            sceGxmSetBackDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_DISABLED);
+        }
     }
 
     unsafe fn draw_postfx_pass(
@@ -133,32 +137,34 @@ impl GxmRenderer {
         params1: [f32; 4],
         stats: &mut FrameRenderStats,
     ) {
-        self.prepare_fullscreen_overlay_state();
-        sceGxmSetVertexProgram(self.context, self.shaders.postfx_vert_prog);
-        sceGxmSetFragmentProgram(self.context, self.shaders.postfx_frag_prog);
+        unsafe {
+            self.prepare_fullscreen_overlay_state();
+            sceGxmSetVertexProgram(self.context, self.shaders.postfx_vert_prog);
+            sceGxmSetFragmentProgram(self.context, self.shaders.postfx_frag_prog);
 
-        let mut buf: *mut core::ffi::c_void = core::ptr::null_mut();
-        sceGxmReserveFragmentDefaultUniformBuffer(self.context, &mut buf);
-        if !buf.is_null() {
-            if !self.shaders.param_postfx_p0.is_null() {
-                sceGxmSetUniformDataF(buf, self.shaders.param_postfx_p0, 0, 4, params0.as_ptr());
+            let mut buf: *mut core::ffi::c_void = core::ptr::null_mut();
+            sceGxmReserveFragmentDefaultUniformBuffer(self.context, &mut buf);
+            if !buf.is_null() {
+                if !self.shaders.param_postfx_p0.is_null() {
+                    sceGxmSetUniformDataF(buf, self.shaders.param_postfx_p0, 0, 4, params0.as_ptr());
+                }
+                if !self.shaders.param_postfx_p1.is_null() {
+                    sceGxmSetUniformDataF(buf, self.shaders.param_postfx_p1, 0, 4, params1.as_ptr());
+                }
             }
-            if !self.shaders.param_postfx_p1.is_null() {
-                sceGxmSetUniformDataF(buf, self.shaders.param_postfx_p1, 0, 4, params1.as_ptr());
-            }
-        }
 
-        sceGxmSetVertexStream(self.context, 0, self.clear_vb_mem.ptr);
-        if sceGxmDraw(
-            self.context,
-            SCE_GXM_PRIMITIVE_TRIANGLES,
-            SCE_GXM_INDEX_FORMAT_U16,
-            self.clear_ib_mem.ptr,
-            3,
-        ) == SCE_OK
-        {
-            stats.draw_calls += 1;
-            stats.tri_count += 1;
+            sceGxmSetVertexStream(self.context, 0, self.clear_vb_mem.ptr);
+            if sceGxmDraw(
+                self.context,
+                SCE_GXM_PRIMITIVE_TRIANGLES,
+                SCE_GXM_INDEX_FORMAT_U16,
+                self.clear_ib_mem.ptr,
+                3,
+            ) == SCE_OK
+            {
+                stats.draw_calls += 1;
+                stats.tri_count += 1;
+            }
         }
     }
 
@@ -168,27 +174,29 @@ impl GxmRenderer {
         rgba: [f32; 4],
         stats: &mut FrameRenderStats,
     ) {
-        self.prepare_fullscreen_overlay_state();
-        sceGxmSetVertexProgram(self.context, self.shaders.postfx_vert_prog);
-        sceGxmSetFragmentProgram(self.context, frag_prog);
+        unsafe {
+            self.prepare_fullscreen_overlay_state();
+            sceGxmSetVertexProgram(self.context, self.shaders.postfx_vert_prog);
+            sceGxmSetFragmentProgram(self.context, frag_prog);
 
-        let mut buf: *mut core::ffi::c_void = core::ptr::null_mut();
-        sceGxmReserveFragmentDefaultUniformBuffer(self.context, &mut buf);
-        if !buf.is_null() && !self.shaders.param_biome_tint.is_null() {
-            sceGxmSetUniformDataF(buf, self.shaders.param_biome_tint, 0, 4, rgba.as_ptr());
-        }
+            let mut buf: *mut core::ffi::c_void = core::ptr::null_mut();
+            sceGxmReserveFragmentDefaultUniformBuffer(self.context, &mut buf);
+            if !buf.is_null() && !self.shaders.param_biome_tint.is_null() {
+                sceGxmSetUniformDataF(buf, self.shaders.param_biome_tint, 0, 4, rgba.as_ptr());
+            }
 
-        sceGxmSetVertexStream(self.context, 0, self.clear_vb_mem.ptr);
-        if sceGxmDraw(
-            self.context,
-            SCE_GXM_PRIMITIVE_TRIANGLES,
-            SCE_GXM_INDEX_FORMAT_U16,
-            self.clear_ib_mem.ptr,
-            3,
-        ) == SCE_OK
-        {
-            stats.draw_calls += 1;
-            stats.tri_count += 1;
+            sceGxmSetVertexStream(self.context, 0, self.clear_vb_mem.ptr);
+            if sceGxmDraw(
+                self.context,
+                SCE_GXM_PRIMITIVE_TRIANGLES,
+                SCE_GXM_INDEX_FORMAT_U16,
+                self.clear_ib_mem.ptr,
+                3,
+            ) == SCE_OK
+            {
+                stats.draw_calls += 1;
+                stats.tri_count += 1;
+            }
         }
     }
 }

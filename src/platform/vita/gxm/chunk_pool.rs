@@ -227,30 +227,51 @@ impl GxmRenderer {
             target_ib.push(base + 2);
         }
 
-        let slot_vb = vb_base.add(slot_idx * Self::MAX_VERTS_PER_SLOT);
-        let slot_ib = ib_base.add(slot_idx * Self::MAX_INDICES_PER_SLOT);
-        if !scratch_vb.is_empty() {
-            core::ptr::copy_nonoverlapping(scratch_vb.as_ptr(), slot_vb, scratch_vb.len());
-        }
+        unsafe {
+            let slot_vb = vb_base.add(slot_idx * Self::MAX_VERTS_PER_SLOT);
+            let slot_ib = ib_base.add(slot_idx * Self::MAX_INDICES_PER_SLOT);
+            if !scratch_vb.is_empty() {
+                core::ptr::copy_nonoverlapping(scratch_vb.as_ptr(), slot_vb, scratch_vb.len());
+            }
 
-        let mut offset = 0usize;
-        let opaque_start = offset as u32;
-        let opaque_count = scratch_opaque_ib.len() as u32;
-        if !scratch_opaque_ib.is_empty() {
-            core::ptr::copy_nonoverlapping(scratch_opaque_ib.as_ptr(), slot_ib.add(offset), scratch_opaque_ib.len());
-            offset += scratch_opaque_ib.len();
+            let mut offset = 0usize;
+            let opaque_start = offset as u32;
+            let opaque_count = scratch_opaque_ib.len() as u32;
+            if !scratch_opaque_ib.is_empty() {
+                core::ptr::copy_nonoverlapping(
+                    scratch_opaque_ib.as_ptr(),
+                    slot_ib.add(offset),
+                    scratch_opaque_ib.len(),
+                );
+                offset += scratch_opaque_ib.len();
+            }
+            let cutout_start = offset as u32;
+            let cutout_count = scratch_cutout_ib.len() as u32;
+            if !scratch_cutout_ib.is_empty() {
+                core::ptr::copy_nonoverlapping(
+                    scratch_cutout_ib.as_ptr(),
+                    slot_ib.add(offset),
+                    scratch_cutout_ib.len(),
+                );
+                offset += scratch_cutout_ib.len();
+            }
+            let trans_start = offset as u32;
+            let trans_count = scratch_trans_ib.len() as u32;
+            if !scratch_trans_ib.is_empty() {
+                core::ptr::copy_nonoverlapping(
+                    scratch_trans_ib.as_ptr(),
+                    slot_ib.add(offset),
+                    scratch_trans_ib.len(),
+                );
+            }
+            ChunkSlotRanges {
+                opaque_start,
+                opaque_count,
+                cutout_start,
+                cutout_count,
+                trans_start,
+                trans_count,
+            }
         }
-        let cutout_start = offset as u32;
-        let cutout_count = scratch_cutout_ib.len() as u32;
-        if !scratch_cutout_ib.is_empty() {
-            core::ptr::copy_nonoverlapping(scratch_cutout_ib.as_ptr(), slot_ib.add(offset), scratch_cutout_ib.len());
-            offset += scratch_cutout_ib.len();
-        }
-        let trans_start = offset as u32;
-        let trans_count = scratch_trans_ib.len() as u32;
-        if !scratch_trans_ib.is_empty() {
-            core::ptr::copy_nonoverlapping(scratch_trans_ib.as_ptr(), slot_ib.add(offset), scratch_trans_ib.len());
-        }
-        ChunkSlotRanges { opaque_start, opaque_count, cutout_start, cutout_count, trans_start, trans_count }
     }
 }

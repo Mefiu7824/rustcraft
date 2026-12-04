@@ -112,7 +112,7 @@ impl VitaDisplay {
 
             // Set framebuffer display registers and wait for VBlank
             let fb_struct = SceDisplayFrameBuf {
-                size: core::mem::size_of::<SceDisplayFrameBuf>() as SceSize,
+                size: size_of::<SceDisplayFrameBuf>() as SceSize,
                 base: draw_buf as *mut core::ffi::c_void,
                 pitch: VITA_SCREEN_STRIDE as u32,
                 pixelformat: SCE_DISPLAY_PIXELFORMAT_A8B8G8R8 as u32,

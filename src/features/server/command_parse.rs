@@ -52,7 +52,3 @@ pub fn parse_coord(token: &str, current: f32) -> Option<f32> {
     };
     val.is_finite().then_some(val)
 }
-
-pub fn format_help_lines(level: PermissionLevel, allow_spawn: bool) -> Vec<String> {
-    super::command_help::format_help_summary(level, allow_spawn)
-}

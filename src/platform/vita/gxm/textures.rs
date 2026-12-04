@@ -53,7 +53,9 @@ pub(super) unsafe fn populate_atlas(pixels: *mut u32, atlas: &TextureAtlas) {
                     255u32
                 };
                 let abgr = (a << 24) | ((bi as u32) << 16) | ((gi as u32) << 8) | (ri as u32);
-                *pixels.add((cell_y + cy) * ATLAS_SIZE + (cell_x + cx)) = abgr;
+                unsafe {
+                    *pixels.add((cell_y + cy) * ATLAS_SIZE + (cell_x + cx)) = abgr;
+                }
             }
         }
     }
@@ -202,12 +204,16 @@ fn find_nonzero_span(row: &[u32]) -> (u16, u16) {
 
 #[inline]
 unsafe fn zero_u32_range(dst_row: *mut u32, start: usize, end: usize) {
-    core::ptr::write_bytes(dst_row.add(start), 0, end - start);
+    unsafe {
+        core::ptr::write_bytes(dst_row.add(start), 0, end - start);
+    }
 }
 
 #[inline]
 unsafe fn copy_u32_range(dst_row: *mut u32, src_row: *const u32, start: usize, end: usize) {
-    core::ptr::copy_nonoverlapping(src_row.add(start), dst_row.add(start), end - start);
+    unsafe {
+        core::ptr::copy_nonoverlapping(src_row.add(start), dst_row.add(start), end - start);
+    }
 }
 
 /// Copies dirty non-zero ARGB8888 HUD spans to a 960x544 ABGR8888 GXM texture using 32-bit aligned writes.
@@ -223,39 +229,41 @@ pub(super) unsafe fn upload_hud_buffer(
     let copy_w = width.min(vita_w);
     let copy_h = height.min(vita_h).min(src.len() / width.max(1));
 
-    for y in 0..copy_h {
-        let row_slice = &src[y * width..y * width + copy_w];
-        let (new_min, new_max) = find_nonzero_span(row_slice);
-        let (prev_min, prev_max) = prev_bounds[y];
-        let dst_row = dst.add(y * vita_w);
+    unsafe {
+        for y in 0..copy_h {
+            let row_slice = &src[y * width..y * width + copy_w];
+            let (new_min, new_max) = find_nonzero_span(row_slice);
+            let (prev_min, prev_max) = prev_bounds[y];
+            let dst_row = dst.add(y * vita_w);
 
-        if new_min >= new_max {
-            if prev_min < prev_max {
-                zero_u32_range(dst_row, prev_min as usize, prev_max as usize);
-            }
-        } else {
-            if prev_min < prev_max {
-                if prev_max <= new_min || new_max <= prev_min {
+            if new_min >= new_max {
+                if prev_min < prev_max {
                     zero_u32_range(dst_row, prev_min as usize, prev_max as usize);
-                } else {
-                    if prev_min < new_min {
-                        zero_u32_range(dst_row, prev_min as usize, new_min as usize);
-                    }
-                    if new_max < prev_max {
-                        zero_u32_range(dst_row, new_max as usize, prev_max as usize);
+                }
+            } else {
+                if prev_min < prev_max {
+                    if prev_max <= new_min || new_max <= prev_min {
+                        zero_u32_range(dst_row, prev_min as usize, prev_max as usize);
+                    } else {
+                        if prev_min < new_min {
+                            zero_u32_range(dst_row, prev_min as usize, new_min as usize);
+                        }
+                        if new_max < prev_max {
+                            zero_u32_range(dst_row, new_max as usize, prev_max as usize);
+                        }
                     }
                 }
+                copy_u32_range(dst_row, row_slice.as_ptr(), new_min as usize, new_max as usize);
             }
-            copy_u32_range(dst_row, row_slice.as_ptr(), new_min as usize, new_max as usize);
+            prev_bounds[y] = (new_min, new_max);
         }
-        prev_bounds[y] = (new_min, new_max);
-    }
 
-    for y in copy_h..vita_h {
-        let (prev_min, prev_max) = prev_bounds[y];
-        if prev_min < prev_max {
-            zero_u32_range(dst.add(y * vita_w), prev_min as usize, prev_max as usize);
-            prev_bounds[y] = (0, 0);
+        for y in copy_h..vita_h {
+            let (prev_min, prev_max) = prev_bounds[y];
+            if prev_min < prev_max {
+                zero_u32_range(dst.add(y * vita_w), prev_min as usize, prev_max as usize);
+                prev_bounds[y] = (0, 0);
+            }
         }
     }
 }

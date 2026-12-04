@@ -132,15 +132,17 @@ pub(super) struct DisplayData {
 }
 
 pub(super) unsafe extern "C" fn display_callback(data: *const core::ffi::c_void) {
-    let d = &*(data as *const DisplayData);
-    let fb = SceDisplayFrameBuf {
-        size: core::mem::size_of::<SceDisplayFrameBuf>() as u32,
-        base: d.address,
-        pitch: VITA_STRIDE,
-        pixelformat: 0, // SCE_DISPLAY_PIXELFORMAT_A8B8G8R8
-        width: VITA_WIDTH,
-        height: VITA_HEIGHT,
-    };
-    sceDisplaySetFrameBuf(&fb, 1 /* SCE_DISPLAY_SETBUF_NEXTFRAME */);
+    unsafe {
+        let d = &*(data as *const DisplayData);
+        let fb = SceDisplayFrameBuf {
+            size: size_of::<SceDisplayFrameBuf>() as u32,
+            base: d.address,
+            pitch: VITA_STRIDE,
+            pixelformat: 0, // SCE_DISPLAY_PIXELFORMAT_A8B8G8R8
+            width: VITA_WIDTH,
+            height: VITA_HEIGHT,
+        };
+        sceDisplaySetFrameBuf(&fb, 1 /* SCE_DISPLAY_SETBUF_NEXTFRAME */);
+    }
 }
 

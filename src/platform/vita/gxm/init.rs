@@ -21,10 +21,10 @@ impl GxmRenderer {
             flags: 0,
             displayQueueMaxPendingCount: MAX_PENDING_SWAPS,
             displayQueueCallback: Some(display_callback),
-            displayQueueCallbackDataSize: core::mem::size_of::<DisplayData>() as u32,
+            displayQueueCallbackDataSize: size_of::<DisplayData>() as u32,
             parameterBufferSize: SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE as u32,
         };
-        let rc = sceGxmInitialize(&init_params);
+        let rc = unsafe { sceGxmInitialize(&init_params) };
         assert_eq!(rc, SCE_OK, "sceGxmInitialize failed: 0x{:08X}", rc);
 
         let vdm_mem = GpuMem::alloc_gpu(
@@ -59,7 +59,7 @@ impl GxmRenderer {
         )
         .expect("FUSSE alloc failed");
 
-        let host_mem = malloc(SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE);
+        let host_mem = unsafe { malloc(SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE) };
         assert!(!host_mem.is_null(), "malloc hostMem failed");
 
         let ctx_params = SceGxmContextParams {
@@ -77,7 +77,7 @@ impl GxmRenderer {
         };
 
         let mut context: *mut SceGxmContext = core::ptr::null_mut();
-        let rc = sceGxmCreateContext(&ctx_params, &mut context);
+        let rc = unsafe { sceGxmCreateContext(&ctx_params, &mut context) };
         assert_eq!(rc, SCE_OK, "sceGxmCreateContext failed: 0x{:08X}", rc);
 
         let rt_params = SceGxmRenderTargetParams {
@@ -90,7 +90,7 @@ impl GxmRenderer {
             driverMemBlock: -1,
         };
         let mut render_target: *mut SceGxmRenderTarget = core::ptr::null_mut();
-        let rc = sceGxmCreateRenderTarget(&rt_params, &mut render_target);
+        let rc = unsafe { sceGxmCreateRenderTarget(&rt_params, &mut render_target) };
         assert_eq!(rc, SCE_OK, "sceGxmCreateRenderTarget failed: 0x{:08X}", rc);
 
         // Triple Display Buffers in CDRAM (with hardware dithering)
@@ -117,25 +117,27 @@ impl GxmRenderer {
 
         for i in 0..DISPLAY_BUFFER_COUNT {
             let ptr = display_bufs[i].ptr;
-            core::ptr::write_bytes(ptr as *mut u8, 0, color_surface_size);
+            unsafe {
+                core::ptr::write_bytes(ptr as *mut u8, 0, color_surface_size);
 
-            sceGxmColorSurfaceInit(
-                &mut color_surfaces[i],
-                SCE_GXM_COLOR_FORMAT_A8B8G8R8,
-                SCE_GXM_COLOR_SURFACE_LINEAR,
-                SCE_GXM_COLOR_SURFACE_SCALE_NONE,
-                SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT,
-                VITA_WIDTH,
-                VITA_HEIGHT,
-                VITA_STRIDE,
-                ptr,
-            );
-            sceGxmColorSurfaceSetDitherMode(&mut color_surfaces[i], SCE_GXM_COLOR_SURFACE_DITHER_ENABLED);
-            display_data[i].address = ptr;
+                sceGxmColorSurfaceInit(
+                    &mut color_surfaces[i],
+                    SCE_GXM_COLOR_FORMAT_A8B8G8R8,
+                    SCE_GXM_COLOR_SURFACE_LINEAR,
+                    SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+                    SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT,
+                    VITA_WIDTH,
+                    VITA_HEIGHT,
+                    VITA_STRIDE,
+                    ptr,
+                );
+                sceGxmColorSurfaceSetDitherMode(&mut color_surfaces[i], SCE_GXM_COLOR_SURFACE_DITHER_ENABLED);
+                display_data[i].address = ptr;
 
-            let mut sync: *mut SceGxmSyncObject = core::ptr::null_mut();
-            sceGxmSyncObjectCreate(&mut sync);
-            display_sync[i] = sync;
+                let mut sync: *mut SceGxmSyncObject = core::ptr::null_mut();
+                sceGxmSyncObjectCreate(&mut sync);
+                display_sync[i] = sync;
+            }
         }
 
         // Tiled DF32 Depth Buffer in CDRAM
@@ -149,14 +151,16 @@ impl GxmRenderer {
         .unwrap();
 
         let mut depth_surface = SceGxmDepthStencilSurface { _private: [0u32; 5] };
-        let depth_init_rc = sceGxmDepthStencilSurfaceInit(
-            &mut depth_surface,
-            SCE_GXM_DEPTH_STENCIL_FORMAT_DF32,
-            SCE_GXM_DEPTH_STENCIL_SURFACE_TILED,
-            VITA_WIDTH,
-            depth_mem.ptr,
-            core::ptr::null_mut(),
-        );
+        let depth_init_rc = unsafe {
+            sceGxmDepthStencilSurfaceInit(
+                &mut depth_surface,
+                SCE_GXM_DEPTH_STENCIL_FORMAT_DF32,
+                SCE_GXM_DEPTH_STENCIL_SURFACE_TILED,
+                VITA_WIDTH,
+                depth_mem.ptr,
+                core::ptr::null_mut(),
+            )
+        };
         assert_eq!(depth_init_rc, SCE_OK, "sceGxmDepthStencilSurfaceInit failed: 0x{:08X}", depth_init_rc);
 
         // Shader Patcher & Linking
@@ -205,40 +209,44 @@ impl GxmRenderer {
         };
 
         let mut patcher: *mut SceGxmShaderPatcher = core::ptr::null_mut();
-        let rc = sceGxmShaderPatcherCreate(&patcher_params, &mut patcher);
+        let rc = unsafe { sceGxmShaderPatcherCreate(&patcher_params, &mut patcher) };
         assert_eq!(rc, SCE_OK, "sceGxmShaderPatcherCreate failed: 0x{:08X}", rc);
 
-        let shaders = register_and_link_shaders(patcher);
+        let shaders = unsafe { register_and_link_shaders(patcher) };
 
         // Shared fullscreen triangle VB/IB for clear, Early-Z sky, Post-FX, biome tint & HUD
         let clear_vb_mem = GpuMem::alloc_gpu(
             b"RC_GXM_ClearVB\0",
-            3 * 2 * core::mem::size_of::<f32>(),
+            3 * 2 * size_of::<f32>(),
             SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
             SCE_GXM_MEMORY_ATTRIB_READ,
         )
         .unwrap();
 
         let clear_verts = clear_vb_mem.ptr as *mut f32;
-        *clear_verts.add(0) = -1.0f32;
-        *clear_verts.add(1) = -1.0f32;
-        *clear_verts.add(2) = 3.0f32;
-        *clear_verts.add(3) = -1.0f32;
-        *clear_verts.add(4) = -1.0f32;
-        *clear_verts.add(5) = 3.0f32;
+        unsafe {
+            *clear_verts.add(0) = -1.0f32;
+            *clear_verts.add(1) = -1.0f32;
+            *clear_verts.add(2) = 3.0f32;
+            *clear_verts.add(3) = -1.0f32;
+            *clear_verts.add(4) = -1.0f32;
+            *clear_verts.add(5) = 3.0f32;
+        }
 
         let clear_ib_mem = GpuMem::alloc_gpu(
             b"RC_GXM_ClearIB\0",
-            3 * core::mem::size_of::<u16>(),
+            3 * size_of::<u16>(),
             SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE,
             SCE_GXM_MEMORY_ATTRIB_READ,
         )
         .unwrap();
 
         let clear_indices = clear_ib_mem.ptr as *mut u16;
-        *clear_indices.add(0) = 0;
-        *clear_indices.add(1) = 1;
-        *clear_indices.add(2) = 2;
+        unsafe {
+            *clear_indices.add(0) = 0;
+            *clear_indices.add(1) = 1;
+            *clear_indices.add(2) = 2;
+        }
 
         let (atlas_mem, atlas_tex) = build_gpu_texture(atlas);
         let (hud_bufs, hud_texs) = build_hud_textures();
