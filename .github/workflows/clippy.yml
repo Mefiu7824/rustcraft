@@ -1,0 +1,70 @@
+name: Clippy Lint Check
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+concurrency:
+  group: "clippy-${{ github.ref }}"
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  clippy-linux:
+    name: Clippy (Linux x86_64)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libx11-dev \
+            libxcursor-dev \
+            libxrandr-dev \
+            libxi-dev \
+            libxinerama-dev \
+            libxext-dev \
+            libxfixes-dev \
+            libasound2-dev \
+            libudev-dev \
+            pkg-config \
+            libxkbcommon-dev
+
+      - name: Install Rust Stable + Clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: clippy
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Run Clippy (all targets)
+        # Once existing warnings are cleared, append `-- -D warnings` to enforce warning-free builds.
+        run: cargo clippy --all-targets
+
+  clippy-wasm:
+    name: Clippy (WASM)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust Stable + Clippy + WASM Target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Run Clippy (wasm32 lib)
+        # Once existing warnings are cleared, append `-- -D warnings` to enforce warning-free builds.
+        run: cargo clippy --target wasm32-unknown-unknown --lib
