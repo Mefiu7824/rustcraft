@@ -2,8 +2,6 @@
 
 use crate::features::entities::MobKind;
 
-use super::permissions::PermissionLevel;
-
 pub fn parse_time_value(value: &str) -> Option<f32> {
     match value.to_ascii_lowercase().as_str() {
         "day" | "1000" => Some(120.0),

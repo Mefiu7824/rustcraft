@@ -8,7 +8,9 @@ use crate::app::{GameState, RustCraftApp};
 use super::ffi::*;
 use super::ime::VitaImeManager;
 use super::input::VitaInputTracker;
-use super::panic_log::{install_vita_panic_hook, write_crash_bytes};
+use super::panic_log::install_vita_panic_hook;
+#[cfg(debug_assertions)]
+use super::panic_log::write_crash_bytes;
 
 /// Loads a PS Vita system PRX module if not already loaded.
 fn load_module(path: &[u8]) {

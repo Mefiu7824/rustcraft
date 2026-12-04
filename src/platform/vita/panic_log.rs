@@ -45,7 +45,7 @@ pub fn install_vita_panic_hook() {
             pos: usize,
         }
 
-        impl core::fmt::Write for StackBuf {
+        impl Write for StackBuf {
             fn write_str(&mut self, s: &str) -> core::fmt::Result {
                 let bytes = s.as_bytes();
                 let rem = self.buf.len().saturating_sub(self.pos + 1); // reserve 1 byte for NUL
