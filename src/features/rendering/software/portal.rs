@@ -13,6 +13,7 @@ use super::clip::{
 };
 use super::raster::shade_and_write_pixel;
 use super::types::Renderer;
+use super::world::FrustumPlanes;
 
 const MAX_PORTAL_RENDER_MOBS: usize = 24;
 const MAX_PORTAL_MOB_DIST_SQ: f32 = 40.0 * 40.0;
@@ -295,38 +296,62 @@ impl Renderer {
         views
     }
 
+    pub(super) fn prune_other_dim_caches_if_needed(&mut self, world: &World) {
+        let needs_prune = world.other_dim.chunk_unload_version != self.portal_synced_unload_version
+            || world.other_dim.chunks.len() < self.last_portal_chunk_count;
+        if needs_prune {
+            self.portal_mesh_cache
+                .retain(|k, _| world.other_dim.chunks.contains_key(k));
+            self.portal_chunk_spawn_times
+                .retain(|k, _| world.other_dim.chunks.contains_key(k));
+            self.portal_pending_mesh_keys
+                .retain(|k| world.other_dim.chunks.contains_key(k));
+            if self.gpu.is_active() {
+                let unloaded = &mut self.portal_unloaded_gpu_keys;
+                self.portal_gpu_mesh_tris.retain(|k, _| {
+                    if world.other_dim.chunks.contains_key(k) {
+                        true
+                    } else {
+                        unloaded.push(*k);
+                        false
+                    }
+                });
+            }
+            self.portal_synced_unload_version = world.other_dim.chunk_unload_version;
+        }
+        self.last_portal_chunk_count = world.other_dim.chunks.len();
+    }
+
     pub(super) fn prepare_other_dim_meshes(
         &mut self,
         world: &mut World,
         portal_views: &[PortalRenderView],
     ) {
-        self.portal_loaded_keys.clear();
-        self.portal_loaded_keys.extend(world.other_dim.chunks.keys().copied());
-        self.portal_mesh_cache
-            .retain(|k, _| world.other_dim.chunks.contains_key(k));
-        self.portal_chunk_spawn_times
-            .retain(|k, _| world.other_dim.chunks.contains_key(k));
-        self.portal_pending_mesh_keys
-            .retain(|k| world.other_dim.chunks.contains_key(k));
+        self.prune_other_dim_caches_if_needed(world);
 
-        for key in &self.portal_loaded_keys {
-            self.portal_chunk_spawn_times
-                .entry(*key)
-                .or_insert(self.total_time);
+        if !self.portal_chunk_spawn_times.is_empty() {
+            if !self.chunk_anim {
+                self.portal_chunk_spawn_times.clear();
+            } else {
+                let now = self.total_time;
+                self.portal_chunk_spawn_times.retain(|_, &mut t| now - t < 0.40);
+            }
         }
 
-        let to_build: Vec<(i32, i32)> = self
-            .portal_loaded_keys
+        let gpu_active = self.gpu.is_active();
+        let to_build: Vec<(i32, i32)> = world
+            .other_dim
+            .chunks
             .iter()
-            .copied()
-            .filter(|key| {
-                !self.portal_pending_mesh_keys.contains(key)
-                    && world
-                        .other_dim
-                        .chunks
-                        .get(key)
-                        .map_or(false, |c| c.dirty || !self.portal_mesh_cache.contains_key(key))
+            .filter_map(|(&key, chunk)| {
+                if self.portal_pending_mesh_keys.contains(&key) {
+                    return None;
+                }
+                let is_unmeshed = !self.portal_mesh_cache.contains_key(&key)
+                    && (!gpu_active || !self.portal_gpu_mesh_tris.contains_key(&key));
+                (chunk.dirty || is_unmeshed).then_some(key)
             })
+            .take(16)
             .collect();
 
         for key in to_build {
@@ -339,9 +364,9 @@ impl Renderer {
             }
         }
 
-        self.portal_visible_keys.clear();
-        for key in &self.portal_loaded_keys {
-            let vis = portal_views.iter().any(|pv| {
+        let portal_frustums: Vec<FrustumPlanes> = portal_views
+            .iter()
+            .map(|pv| {
                 let vp = Mat4 {
                     m: [
                         pv.virtual_view_proj[0][0], pv.virtual_view_proj[0][1], pv.virtual_view_proj[0][2], pv.virtual_view_proj[0][3],
@@ -350,10 +375,14 @@ impl Renderer {
                         pv.virtual_view_proj[3][0], pv.virtual_view_proj[3][1], pv.virtual_view_proj[3][2], pv.virtual_view_proj[3][3],
                     ],
                 };
-                Self::chunk_visible(*key, &vp)
-            });
-            if vis {
-                self.portal_visible_keys.push(*key);
+                FrustumPlanes::from_view_proj(&vp)
+            })
+            .collect();
+
+        self.portal_visible_keys.clear();
+        for &key in world.other_dim.chunks.keys() {
+            if portal_frustums.iter().any(|f| f.chunk_visible(key)) {
+                self.portal_visible_keys.push(key);
             }
         }
     }

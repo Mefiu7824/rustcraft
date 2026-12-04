@@ -4,11 +4,11 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::core::math::Mat4;
-use crate::features::meshing::AsyncMesher;
+use crate::features::meshing::{AsyncMesher, Triangle};
 use crate::features::player::Camera;
 use crate::features::rendering::atlas::TextureAtlas;
 use crate::features::rendering::traits::RenderBackend;
-use crate::features::world::World;
+use crate::features::world::{DimensionId, World};
 use crate::platform::gpu_bridge::GpuBridge;
 use crate::platform::{capabilities, threading};
 
@@ -25,6 +25,13 @@ impl Renderer {
             color_buffer: vec![0; width * height],
             depth_buffer: vec![f32::INFINITY; width * height],
             mesh_cache: HashMap::new(),
+            gpu_mesh_tris: HashMap::new(),
+            total_gpu_mesh_tris: 0,
+            synced_unload_version: 0,
+            last_world_chunk_count: 0,
+            last_world_dim: DimensionId::Overworld,
+            unloaded_gpu_keys: Vec::new(),
+            dirty_candidates: Vec::with_capacity(256),
             chunk_spawn_times: HashMap::new(),
             total_time: 0.0,
             chunk_anim: true,
@@ -38,13 +45,14 @@ impl Renderer {
             gpu: GpuBridge::none(),
             external_gpu_info: None,
             loaded_keys: Vec::with_capacity(128),
-            dirty_keys: HashSet::with_capacity(64),
             visible_keys: Vec::with_capacity(128),
             portal_mesh_cache: HashMap::new(),
+            portal_gpu_mesh_tris: HashMap::new(),
+            portal_synced_unload_version: 0,
+            last_portal_chunk_count: 0,
+            portal_unloaded_gpu_keys: Vec::new(),
             portal_chunk_spawn_times: HashMap::new(),
             portal_pending_mesh_keys: HashSet::new(),
-            portal_loaded_keys: Vec::with_capacity(64),
-            portal_dirty_keys: HashSet::with_capacity(32),
             portal_visible_keys: Vec::with_capacity(64),
             portal_mask: vec![0; width * height],
             portal_mob_tris: [Vec::with_capacity(512), Vec::with_capacity(512)],
@@ -77,12 +85,33 @@ impl Renderer {
 
     #[inline(always)]
     pub fn mesh_cache_triangles_count(&self) -> usize {
-        self.mesh_cache.values().map(|v| v.len()).sum()
+        if self.gpu.is_active() {
+            self.total_gpu_mesh_tris
+        } else {
+            self.mesh_cache.values().map(|v| v.len()).sum()
+        }
     }
 
     #[inline(always)]
     pub fn mesh_cache_len(&self) -> usize {
-        self.mesh_cache.len()
+        if self.gpu.is_active() {
+            self.gpu_mesh_tris.len()
+        } else {
+            self.mesh_cache.len()
+        }
+    }
+
+    /// Actual CPU RAM used by staged/software chunk meshes and lightweight GPU mesh metadata.
+    #[inline(always)]
+    pub fn cpu_mesh_cache_bytes(&self) -> usize {
+        let staged_tris: usize = self.mesh_cache.values().map(|v| v.capacity()).sum::<usize>()
+            + self
+                .portal_mesh_cache
+                .values()
+                .map(|v| v.capacity())
+                .sum::<usize>();
+        let gpu_meta_bytes = (self.gpu_mesh_tris.len() + self.portal_gpu_mesh_tris.len()) * 24;
+        staged_tris * size_of::<Triangle>() + gpu_meta_bytes
     }
 
     #[inline(always)]
@@ -237,12 +266,20 @@ impl Renderer {
     }
 
     pub fn clear_mesh_cache(&mut self) {
-        let count = self.mesh_cache.len() + self.portal_mesh_cache.len();
+        let count = self.mesh_cache.len()
+            + self.portal_mesh_cache.len()
+            + self.gpu_mesh_tris.len()
+            + self.portal_gpu_mesh_tris.len();
         self.mesh_cache.clear();
-        self.dirty_keys.clear();
+        self.gpu_mesh_tris.clear();
+        self.total_gpu_mesh_tris = 0;
+        self.unloaded_gpu_keys.clear();
+        self.last_world_chunk_count = 0;
         self.pending_mesh_keys.clear();
         self.portal_mesh_cache.clear();
-        self.portal_dirty_keys.clear();
+        self.portal_gpu_mesh_tris.clear();
+        self.portal_unloaded_gpu_keys.clear();
+        self.last_portal_chunk_count = 0;
         self.portal_pending_mesh_keys.clear();
         self.portal_chunk_spawn_times.clear();
         self.async_mesher.invalidate_pending();
@@ -259,9 +296,19 @@ impl Renderer {
     /// O(1) swap of active and portal dimension mesh caches on seamless portal crossing.
     pub fn swap_dimension_caches(&mut self) {
         std::mem::swap(&mut self.mesh_cache, &mut self.portal_mesh_cache);
+        std::mem::swap(&mut self.gpu_mesh_tris, &mut self.portal_gpu_mesh_tris);
         std::mem::swap(&mut self.chunk_spawn_times, &mut self.portal_chunk_spawn_times);
         std::mem::swap(&mut self.pending_mesh_keys, &mut self.portal_pending_mesh_keys);
-        std::mem::swap(&mut self.dirty_keys, &mut self.portal_dirty_keys);
+        std::mem::swap(
+            &mut self.synced_unload_version,
+            &mut self.portal_synced_unload_version,
+        );
+        std::mem::swap(
+            &mut self.last_world_chunk_count,
+            &mut self.last_portal_chunk_count,
+        );
+        std::mem::swap(&mut self.unloaded_gpu_keys, &mut self.portal_unloaded_gpu_keys);
+        self.total_gpu_mesh_tris = self.gpu_mesh_tris.values().map(|&n| n as usize).sum();
         self.gpu.swap_dimension_buffers();
     }
 

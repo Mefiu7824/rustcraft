@@ -1,6 +1,6 @@
 //! WGPU frame rendering: chunk sorting, 4-pass render, compute post-process, and async readback.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -18,8 +18,13 @@ fn chunk_y_offset(
     spawn_times: &HashMap<(i32, i32), f32>,
     key: &(i32, i32),
 ) -> f32 {
-    let spawn_time = spawn_times.get(key).copied().unwrap_or(total_time);
-    chunk_spawn_y_offset(chunk_anim, total_time, spawn_time)
+    if !chunk_anim || spawn_times.is_empty() {
+        return 0.0;
+    }
+    match spawn_times.get(key) {
+        Some(&spawn_time) => chunk_spawn_y_offset(true, total_time, spawn_time),
+        None => 0.0,
+    }
 }
 
 fn mat4_cols(m: &Mat4) -> [[f32; 4]; 4] {
@@ -44,40 +49,58 @@ fn collect_draw_lists<'a>(
     Vec<(&'a GpuChunk, u32)>,
     Vec<(&'a GpuChunk, u32)>,
 ) {
-    let mut culled = visible_keys.to_vec();
-    culled.sort_by(|&(a_x, a_z), &(b_x, b_z)| {
-        let da = VulkanContext::chunk_dist_sq(a_x, a_z, camera.x, camera.z);
-        let db = VulkanContext::chunk_dist_sq(b_x, b_z, camera.x, camera.z);
-        da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-    });
+    let cam_x_i = camera.x.floor() as i64;
+    let cam_z_i = camera.z.floor() as i64;
+    let mut culled: Vec<((i32, i32), i64)> = visible_keys
+        .iter()
+        .copied()
+        .map(|(cx, cz)| {
+            let dx = (cx as i64 * 16 + 8) - cam_x_i;
+            let dz = (cz as i64 * 16 + 8) - cam_z_i;
+            ((cx, cz), dx * dx + dz * dz)
+        })
+        .collect();
+    culled.sort_unstable_by_key(|&(_, d)| d);
 
     let mut opaque = Vec::with_capacity(culled.len());
-    let mut cutout = Vec::with_capacity(culled.len());
-    let mut trans = Vec::with_capacity(culled.len());
+    let mut cutout = Vec::with_capacity(culled.len() / 2);
+    let mut trans = Vec::with_capacity(culled.len() / 4);
 
-    for key in &culled {
-        if let Some(chunk) = chunk_buffers.get(key) {
-            let y_offset = chunk_y_offset(chunk_anim, total_time, chunk_spawn_times, key);
-            if chunk.opaque_count > 0 {
-                let idx = all_offsets.len() as u32;
+    // DLACZEGO: Index 0 in `all_offsets` is always 0.0; all settled chunks reuse index 0 so the
+    // instance buffer stays tiny even when 4,000+ chunks are visible at render distance 32-64.
+    for &(key, _) in &culled {
+        if let Some(chunk) = chunk_buffers.get(&key) {
+            if chunk.opaque_count == 0 && chunk.cutout_count == 0 {
+                continue;
+            }
+            let y_offset = chunk_y_offset(chunk_anim, total_time, chunk_spawn_times, &key);
+            let idx = if y_offset == 0.0 {
+                0
+            } else {
+                let i = all_offsets.len() as u32;
                 all_offsets.push(y_offset);
+                i
+            };
+            if chunk.opaque_count > 0 {
                 opaque.push((chunk, idx));
             }
             if chunk.cutout_count > 0 {
-                let idx = all_offsets.len() as u32;
-                all_offsets.push(y_offset);
                 cutout.push((chunk, idx));
             }
         }
     }
 
-    culled.reverse();
-    for key in &culled {
-        if let Some(chunk) = chunk_buffers.get(key) {
+    for &(key, _) in culled.iter().rev() {
+        if let Some(chunk) = chunk_buffers.get(&key) {
             if chunk.transparent_count > 0 {
-                let y_offset = chunk_y_offset(chunk_anim, total_time, chunk_spawn_times, key);
-                let idx = all_offsets.len() as u32;
-                all_offsets.push(y_offset);
+                let y_offset = chunk_y_offset(chunk_anim, total_time, chunk_spawn_times, &key);
+                let idx = if y_offset == 0.0 {
+                    0
+                } else {
+                    let i = all_offsets.len() as u32;
+                    all_offsets.push(y_offset);
+                    i
+                };
                 trans.push((chunk, idx));
             }
         }
@@ -105,20 +128,13 @@ impl VulkanContext {
         (&self.gpu_name, &self.driver_info, &self.backend_version)
     }
 
-    #[inline]
-    fn chunk_dist_sq(cx: i32, cz: i32, cam_x: f32, cam_z: f32) -> f32 {
-        let dx = (cx as f32 * 16.0 + 8.0) - cam_x;
-        let dz = (cz as f32 * 16.0 + 8.0) - cam_z;
-        dx * dx + dz * dz
-    }
-
     /// Renders visible chunks + procedural sky + stencil portals on GPU and copies color/depth readback into CPU slices.
-    #[allow(clippy::too_many_arguments)]
+    /// Consumes newly uploaded CPU meshes from `mesh_cache` / `portal_mesh_cache` and returns their `(key, tri_count)` lists.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     pub fn render_world(
         &mut self,
-        mesh_cache: &HashMap<(i32, i32), Vec<Triangle>>,
-        loaded_keys: &[(i32, i32)],
-        dirty_keys: &HashSet<(i32, i32)>,
+        mesh_cache: &mut HashMap<(i32, i32), Vec<Triangle>>,
+        unloaded_keys: &[(i32, i32)],
         visible_keys: &[(i32, i32)],
         view_proj: &Mat4,
         camera: Vec3,
@@ -135,15 +151,14 @@ impl VulkanContext {
         sky_colors: ([f32; 3], [f32; 3], [f32; 3]),
         is_rether: bool,
         portal_views: &[PortalRenderView],
-        portal_mesh_cache: &HashMap<(i32, i32), Vec<Triangle>>,
-        portal_loaded_keys: &[(i32, i32)],
-        portal_dirty_keys: &HashSet<(i32, i32)>,
+        portal_mesh_cache: &mut HashMap<(i32, i32), Vec<Triangle>>,
+        portal_unloaded_keys: &[(i32, i32)],
         portal_visible_keys: &[(i32, i32)],
         portal_chunk_spawn_times: &HashMap<(i32, i32), f32>,
         portal_entity_tris: &[Vec<Triangle>; 2],
         out_pixels: &mut [u32],
         out_depths: &mut [f32],
-    ) {
+    ) -> (Vec<((i32, i32), u32)>, Vec<((i32, i32), u32)>) {
         let current_slot = self.frame_index % 2;
         let prev_slot = (self.frame_index + 1) % 2;
 
@@ -171,15 +186,23 @@ impl VulkanContext {
             }
         }
 
-        self.upload_dirty_chunks(mesh_cache, loaded_keys, dirty_keys);
-        if !portal_views.is_empty() {
-            self.upload_portal_dirty_chunks(
+        let uploaded_main = self.upload_dirty_chunks(mesh_cache, unloaded_keys, camera);
+        let uploaded_portal = if !portal_views.is_empty() || !portal_unloaded_keys.is_empty() {
+            let portal_cam = portal_views
+                .first()
+                .map_or(camera, |pv| pv.virtual_camera_pos);
+            let uploaded = self.upload_portal_dirty_chunks(
                 portal_mesh_cache,
-                portal_loaded_keys,
-                portal_dirty_keys,
+                portal_unloaded_keys,
+                portal_cam,
             );
-            self.upload_portal_entity_tris(portal_entity_tris);
-        }
+            if !portal_views.is_empty() {
+                self.upload_portal_entity_tris(portal_entity_tris);
+            }
+            uploaded
+        } else {
+            Vec::new()
+        };
 
         let max_fog_dist = if fog_enabled {
             (render_distance as f32 * 16.0).max(32.0)
@@ -226,8 +249,8 @@ impl VulkanContext {
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
         let active_portals = portal_views.len().min(2);
-        let mut all_offsets = Vec::with_capacity(visible_keys.len() * 3 + 128);
-        // DLACZEGO: Instance index 0 is reserved for y_offset = 0.0 (used by portal entity draws).
+        let mut all_offsets = Vec::with_capacity(64);
+        // DLACZEGO: Instance index 0 is reserved for y_offset = 0.0 (used by settled chunks & portal entities).
         all_offsets.push(0.0);
         let (opaque_draws, cutout_draws, trans_draws) = collect_draw_lists(
             &self.chunk_buffers,
@@ -398,18 +421,22 @@ impl VulkanContext {
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
             for &(chunk, idx) in &opaque_draws {
-                if (idx as usize) < 8192 {
-                    pass.set_vertex_buffer(0, chunk.opaque.slice(..));
-                    pass.draw(0..chunk.opaque_count, idx..(idx + 1));
+                if let Some(ref buf) = chunk.opaque {
+                    if (idx as usize) < self.instance_capacity {
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..chunk.opaque_count, idx..(idx + 1));
+                    }
                 }
             }
 
             pass.set_pipeline(&self.cutout_pipeline);
             pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
             for &(chunk, idx) in &cutout_draws {
-                if (idx as usize) < 8192 {
-                    pass.set_vertex_buffer(0, chunk.cutout.slice(..));
-                    pass.draw(0..chunk.cutout_count, idx..(idx + 1));
+                if let Some(ref buf) = chunk.cutout {
+                    if (idx as usize) < self.instance_capacity {
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..chunk.cutout_count, idx..(idx + 1));
+                    }
                 }
             }
 
@@ -420,9 +447,11 @@ impl VulkanContext {
             pass.set_pipeline(&self.transparent_pipeline);
             pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
             for &(chunk, idx) in &trans_draws {
-                if (idx as usize) < 8192 {
-                    pass.set_vertex_buffer(0, chunk.transparent.slice(..));
-                    pass.draw(0..chunk.transparent_count, idx..(idx + 1));
+                if let Some(ref buf) = chunk.transparent {
+                    if (idx as usize) < self.instance_capacity {
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..chunk.transparent_count, idx..(idx + 1));
+                    }
                 }
             }
 
@@ -447,9 +476,11 @@ impl VulkanContext {
                 pass.set_bind_group(0, &self.portal_bind_groups[p_idx], &[]);
                 pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
                 for &(chunk, idx) in &p_opaque {
-                    if (idx as usize) < 8192 {
-                        pass.set_vertex_buffer(0, chunk.opaque.slice(..));
-                        pass.draw(0..chunk.opaque_count, idx..(idx + 1));
+                    if let Some(ref buf) = chunk.opaque {
+                        if (idx as usize) < self.instance_capacity {
+                            pass.set_vertex_buffer(0, buf.slice(..));
+                            pass.draw(0..chunk.opaque_count, idx..(idx + 1));
+                        }
                     }
                 }
                 let (ref ent_buf, _, ent_count) = self.portal_entity_buffers[p_idx];
@@ -461,9 +492,11 @@ impl VulkanContext {
                 pass.set_pipeline(&self.portal_cutout_pipeline);
                 pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
                 for &(chunk, idx) in &p_cutout {
-                    if (idx as usize) < 8192 {
-                        pass.set_vertex_buffer(0, chunk.cutout.slice(..));
-                        pass.draw(0..chunk.cutout_count, idx..(idx + 1));
+                    if let Some(ref buf) = chunk.cutout {
+                        if (idx as usize) < self.instance_capacity {
+                            pass.set_vertex_buffer(0, buf.slice(..));
+                            pass.draw(0..chunk.cutout_count, idx..(idx + 1));
+                        }
                     }
                 }
 
@@ -474,9 +507,11 @@ impl VulkanContext {
                 pass.set_pipeline(&self.portal_transparent_pipeline);
                 pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
                 for &(chunk, idx) in &p_trans {
-                    if (idx as usize) < 8192 {
-                        pass.set_vertex_buffer(0, chunk.transparent.slice(..));
-                        pass.draw(0..chunk.transparent_count, idx..(idx + 1));
+                    if let Some(ref buf) = chunk.transparent {
+                        if (idx as usize) < self.instance_capacity {
+                            pass.set_vertex_buffer(0, buf.slice(..));
+                            pass.draw(0..chunk.transparent_count, idx..(idx + 1));
+                        }
                     }
                 }
             }
@@ -550,5 +585,6 @@ impl VulkanContext {
         }
 
         self.frame_index += 1;
+        (uploaded_main, uploaded_portal)
     }
 }

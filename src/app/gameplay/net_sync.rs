@@ -220,8 +220,9 @@ impl RustCraftApp {
                 NetworkEvent::ChunkData { dimension, cx, cz, compressed } => {
                     if self.world.is_remote_world {
                         let dim = crate::world::DimensionId::from_u8(dimension);
-                        match self.world.apply_network_chunk(dim, cx, cz, &compressed) {
-                            Ok(()) => self.worldmap.invalidate_chunk(dimension, cx, cz),
+                        match self.world.queue_network_chunk(dim, cx, cz, compressed) {
+                            Ok(true) => self.worldmap.invalidate_chunk(dimension, cx, cz),
+                            Ok(false) => {}
                             Err(err) => {
                                 crate::log_warn!(
                                     "NETWORK",
@@ -368,6 +369,12 @@ impl RustCraftApp {
                 local_id,
                 out,
             );
+        }
+        if self.world.is_remote_world {
+            let budget = (crate::platform::capabilities().max_chunks_integrated_per_frame * 3).max(4);
+            for (dim, cx, cz) in self.world.poll_decoded_network_chunks(budget) {
+                self.worldmap.invalidate_chunk(dim.to_u8(), cx, cz);
+            }
         }
     }
 }

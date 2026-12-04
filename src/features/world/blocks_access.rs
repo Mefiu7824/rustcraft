@@ -12,7 +12,7 @@ use crate::features::physics::{
 use super::biome::{Biome, WorldGeneratorType};
 use super::chunk::{decode_chunk_payload, Chunk};
 use super::constants::{CARDINAL_OFFSETS, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
-use super::dimension::{apply_block_overrides_map, DimensionId};
+use super::dimension::{apply_block_overrides_map, ChunkLightScan, DimensionId};
 use super::gen::{get_biome_at, get_height_at};
 use super::tile_entity::{ChestData, FurnaceData};
 use super::world_state::{ruststone_light_params, World};
@@ -226,15 +226,20 @@ impl World {
 
             if matches!(block, BlockId::Water | BlockId::Lava) { self.set_fluid_level(pos, 8); }
             if block == BlockId::Sand { self.active_sand.insert(pos); } else { self.active_sand.remove(&pos); }
-            if block == BlockId::Torch { self.torches.insert(pos); } else { self.torches.remove(&pos); }
-            if let Some(params) = ruststone_light_params(block) { self.ruststone_lights.insert(pos, params); } else { self.ruststone_lights.remove(&pos); }
+            self.spatial_index.update_block(
+                pos,
+                block == BlockId::Torch,
+                ruststone_light_params(block),
+                block == BlockId::Chest,
+                &mut self.torches,
+                &mut self.ruststone_lights,
+                &mut self.chest_positions,
+            );
             if block == BlockId::PressurePlatePressed { self.active_pressure_plates.insert(pos); } else { self.active_pressure_plates.remove(&pos); }
             if block == BlockId::Chest {
                 self.chests.entry(pos).or_insert_with(ChestData::new);
-                self.chest_positions.insert(pos);
             } else {
                 self.chests.remove(&pos);
-                self.chest_positions.remove(&pos);
                 self.chest_animations.remove(&pos);
             }
             if matches!(block, BlockId::Furnace | BlockId::FurnaceLit) { self.furnaces.entry(pos).or_insert_with(FurnaceData::new); } else { self.furnaces.remove(&pos); }
@@ -277,6 +282,13 @@ impl World {
         let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
         if !self.chunks.contains_key(&(cx, cz)) {
             if self.is_remote_world {
+                let pending_key = (self.active_dimension, cx, cz);
+                if self.pending_net_chunks.contains_key(&pending_key) {
+                    self.pending_net_block_edits
+                        .entry(pending_key)
+                        .or_default()
+                        .push((pos, block, meta));
+                }
                 return;
             }
             let mut chunk = Chunk::generate_for_dimension(
@@ -340,6 +352,14 @@ impl World {
                     nb.dirty = true;
                 }
             }
+        } else if self.is_remote_world {
+            let pending_key = (dimension, cx, cz);
+            if self.pending_net_chunks.contains_key(&pending_key) {
+                self.pending_net_block_edits
+                    .entry(pending_key)
+                    .or_default()
+                    .push((pos, block, meta));
+            }
         }
         self.other_dim
             .block_overrides
@@ -358,8 +378,85 @@ impl World {
         let (blocks, biomes, fluid_meta) = decode_chunk_payload(compressed)?;
         let mut chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
         chunk.fluid_meta = fluid_meta.map(Arc::new);
-        self.insert_streamed_chunk(dimension, cx, cz, chunk);
+        self.pending_net_chunks.remove(&(dimension, cx, cz));
+        self.pending_net_block_edits.remove(&(dimension, cx, cz));
+        self.insert_streamed_chunk(dimension, cx, cz, chunk, None);
         Ok(())
+    }
+
+    /// Offloads zlib chunk decompression + light scanning to background workers when available.
+    /// Returns `Ok(true)` if applied synchronously (single-threaded/WASM) or `Ok(false)` if queued asynchronously.
+    pub fn queue_network_chunk(
+        &mut self,
+        dimension: DimensionId,
+        cx: i32,
+        cz: i32,
+        compressed: Vec<u8>,
+    ) -> Result<bool, String> {
+        if self.ensure_net_chunk_decoder() {
+            if let Some(tx) = &self.net_chunk_req_tx {
+                self.net_chunk_seq = self.net_chunk_seq.wrapping_add(1);
+                let seq = self.net_chunk_seq;
+                self.pending_net_chunks.insert((dimension, cx, cz), seq);
+                self.pending_net_block_edits.remove(&(dimension, cx, cz));
+                if tx.send((seq, dimension, cx, cz, compressed)).is_ok() {
+                    return Ok(false);
+                }
+            }
+        }
+        self.apply_network_chunk(dimension, cx, cz, &compressed)?;
+        Ok(true)
+    }
+
+    /// Integrates up to `max_per_frame` background-decoded multiplayer chunks into `World`.
+    pub fn poll_decoded_network_chunks(&mut self, max_per_frame: usize) -> Vec<(DimensionId, i32, i32)> {
+        let budget = max_per_frame.max(1);
+        let mut ready = Vec::with_capacity(budget);
+        if let Some(rx_mutex) = &self.net_chunk_res_rx {
+            if let Ok(rx) = rx_mutex.lock() {
+                while ready.len() < budget {
+                    match rx.try_recv() {
+                        Ok((seq, dim, cx, cz, res)) => {
+                            let is_current = self
+                                .pending_net_chunks
+                                .get(&(dim, cx, cz))
+                                .is_some_and(|&expected| expected == seq);
+                            if !is_current {
+                                continue;
+                            }
+                            self.pending_net_chunks.remove(&(dim, cx, cz));
+                            ready.push((dim, cx, cz, res));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            }
+        }
+        let mut applied = Vec::with_capacity(ready.len());
+        for (dim, cx, cz, res) in ready {
+            match res {
+                Ok((chunk, scan)) => {
+                    self.insert_streamed_chunk(dim, cx, cz, chunk, Some(scan));
+                    if let Some(edits) = self.pending_net_block_edits.remove(&(dim, cx, cz)) {
+                        for (pos, block, meta) in edits {
+                            self.set_network_block_in_dimension_with_meta(dim, pos, block, meta);
+                        }
+                    }
+                    applied.push((dim, cx, cz));
+                }
+                Err(err) => {
+                    self.pending_net_block_edits.remove(&(dim, cx, cz));
+                    crate::log_warn!(
+                        "NETWORK",
+                        "Failed to apply streamed chunk ({}, {}): {}",
+                        cx,
+                        cz,
+                        err
+                    );
+                }
+            }
+        }
+        applied
     }
 
     pub fn apply_local_chunk_arc(
@@ -372,18 +469,33 @@ impl World {
         fluid_meta: Option<Arc<Vec<u8>>>,
     ) {
         let chunk = Chunk::from_arcs_with_fluid_meta(cx, cz, blocks, biomes, fluid_meta, true);
-        self.insert_streamed_chunk(dimension, cx, cz, chunk);
+        self.insert_streamed_chunk(dimension, cx, cz, chunk, None);
     }
 
-    fn insert_streamed_chunk(&mut self, dimension: DimensionId, cx: i32, cz: i32, chunk: Chunk) {
+    fn insert_streamed_chunk(
+        &mut self,
+        dimension: DimensionId,
+        cx: i32,
+        cz: i32,
+        chunk: Chunk,
+        pre_scan: Option<ChunkLightScan>,
+    ) {
         if dimension == self.active_dimension {
             self.pending_chunks.remove(&(cx, cz));
-            self.index_chunk_lights(&chunk);
+            if let Some(scan) = pre_scan {
+                self.apply_scanned_chunk_lights(cx, cz, scan);
+            } else {
+                self.index_chunk_lights(&chunk);
+            }
             self.chunks.insert((cx, cz), chunk);
             self.mark_neighbors_dirty(cx, cz);
         } else if dimension == self.other_dim.dimension {
             self.other_dim.pending_chunks.remove(&(cx, cz));
-            self.other_dim.index_chunk_lights(&chunk);
+            if let Some(scan) = pre_scan {
+                self.other_dim.apply_scanned_chunk_lights(cx, cz, scan);
+            } else {
+                self.other_dim.index_chunk_lights(&chunk);
+            }
             self.other_dim.chunks.insert((cx, cz), chunk);
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 if let Some(nb) = self.other_dim.chunks.get_mut(&(cx + dx, cz + dz)) {
@@ -394,19 +506,33 @@ impl World {
     }
 
     pub fn unload_network_chunk(&mut self, dimension: DimensionId, cx: i32, cz: i32) {
-        let in_chunk = |pos: &IVec3| (pos.x >> 4) == cx && (pos.z >> 4) == cz;
+        self.pending_net_chunks.remove(&(dimension, cx, cz));
+        self.pending_net_block_edits.remove(&(dimension, cx, cz));
         if dimension == self.active_dimension {
-            self.chunks.remove(&(cx, cz));
+            if self.chunks.remove(&(cx, cz)).is_some() {
+                self.chunk_unload_version = self.chunk_unload_version.wrapping_add(1);
+            }
             self.pending_chunks.remove(&(cx, cz));
-            self.torches.retain(|p| !in_chunk(p));
-            self.ruststone_lights.retain(|p, _| !in_chunk(p));
-            self.chest_positions.retain(|p| !in_chunk(p));
+            self.spatial_index.remove_chunk(
+                cx,
+                cz,
+                &mut self.torches,
+                &mut self.ruststone_lights,
+                &mut self.chest_positions,
+            );
         } else if dimension == self.other_dim.dimension {
-            self.other_dim.chunks.remove(&(cx, cz));
+            if self.other_dim.chunks.remove(&(cx, cz)).is_some() {
+                self.other_dim.chunk_unload_version =
+                    self.other_dim.chunk_unload_version.wrapping_add(1);
+            }
             self.other_dim.pending_chunks.remove(&(cx, cz));
-            self.other_dim.torches.retain(|p| !in_chunk(p));
-            self.other_dim.ruststone_lights.retain(|p, _| !in_chunk(p));
-            self.other_dim.chest_positions.retain(|p| !in_chunk(p));
+            self.other_dim.spatial_index.remove_chunk(
+                cx,
+                cz,
+                &mut self.other_dim.torches,
+                &mut self.other_dim.ruststone_lights,
+                &mut self.other_dim.chest_positions,
+            );
         }
     }
 

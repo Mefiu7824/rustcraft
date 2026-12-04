@@ -276,6 +276,7 @@ impl World {
             world.torches.clear();
             world.ruststone_lights.clear();
             world.chest_positions.clear();
+            world.spatial_index.clear();
             world.chest_animations.clear();
         }
 

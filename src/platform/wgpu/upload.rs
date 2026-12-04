@@ -1,14 +1,23 @@
 //! Chunk mesh partitioning into opaque/cutout/transparent GPU vertex buffers.
+//! Consumes staged CPU `Vec<Triangle>` meshes on upload so CPU RAM is released immediately.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use bytemuck::Zeroable;
 use rayon::prelude::*;
 
+use crate::core::math::Vec3;
 use crate::features::meshing::{Triangle, Vertex};
 use crate::features::rendering::atlas::TextureRenderPass;
 
 use super::types::{GpuChunk, GpuVertex, VulkanContext};
+
+struct PackedChunk {
+    key: (i32, i32),
+    tri_count: u32,
+    opaque: Vec<GpuVertex>,
+    cutout: Vec<GpuVertex>,
+    trans: Vec<GpuVertex>,
+}
 
 #[inline]
 fn pack_gpu_vertex(v: &Vertex, texture_layer: u32) -> GpuVertex {
@@ -43,34 +52,34 @@ impl VulkanContext {
 
     pub(super) fn upload_dirty_chunks(
         &mut self,
-        mesh_cache: &HashMap<(i32, i32), Vec<Triangle>>,
-        loaded_keys: &[(i32, i32)],
-        dirty_keys: &HashSet<(i32, i32)>,
-    ) {
+        mesh_cache: &mut HashMap<(i32, i32), Vec<Triangle>>,
+        unloaded_keys: &[(i32, i32)],
+        camera_pos: Vec3,
+    ) -> Vec<((i32, i32), u32)> {
         upload_chunks_into(
             &self.device,
             &self.queue,
             &mut self.chunk_buffers,
             mesh_cache,
-            loaded_keys,
-            dirty_keys,
-        );
+            unloaded_keys,
+            camera_pos,
+        )
     }
 
     pub(super) fn upload_portal_dirty_chunks(
         &mut self,
-        mesh_cache: &HashMap<(i32, i32), Vec<Triangle>>,
-        loaded_keys: &[(i32, i32)],
-        dirty_keys: &HashSet<(i32, i32)>,
-    ) {
+        mesh_cache: &mut HashMap<(i32, i32), Vec<Triangle>>,
+        unloaded_keys: &[(i32, i32)],
+        camera_pos: Vec3,
+    ) -> Vec<((i32, i32), u32)> {
         upload_chunks_into(
             &self.device,
             &self.queue,
             &mut self.portal_chunk_buffers,
             mesh_cache,
-            loaded_keys,
-            dirty_keys,
-        );
+            unloaded_keys,
+            camera_pos,
+        )
     }
 
     pub(super) fn upload_portal_entity_tris(&mut self, portal_entity_tris: &[Vec<Triangle>; 2]) {
@@ -114,136 +123,148 @@ fn upload_chunks_into(
     device: &::wgpu::Device,
     queue: &::wgpu::Queue,
     target_buffers: &mut HashMap<(i32, i32), GpuChunk>,
-    mesh_cache: &HashMap<(i32, i32), Vec<Triangle>>,
-    loaded_keys: &[(i32, i32)],
-    dirty_keys: &HashSet<(i32, i32)>,
-) {
-        target_buffers.retain(|key, _| mesh_cache.contains_key(key));
+    mesh_cache: &mut HashMap<(i32, i32), Vec<Triangle>>,
+    unloaded_keys: &[(i32, i32)],
+    camera_pos: Vec3,
+) -> Vec<((i32, i32), u32)> {
+    for key in unloaded_keys {
+        target_buffers.remove(key);
+    }
 
-        #[allow(unused_mut)]
-        let mut chunks_to_update: Vec<(i32, i32)> = loaded_keys
-            .iter()
-            .copied()
-            .filter(|key| {
-                mesh_cache.contains_key(key)
-                    && (dirty_keys.contains(key) || !target_buffers.contains_key(key))
-            })
-            .collect();
+    if mesh_cache.is_empty() {
+        return Vec::new();
+    }
 
-        if chunks_to_update.is_empty() {
-            return;
-        }
+    let mut chunks_to_update: Vec<(i32, i32)> = mesh_cache.keys().copied().collect();
 
-        // DLACZEGO: On mobile GPUs (Android), uploading dozens of fresh chunks in a single frame
-        // stalls the command queue and causes frame spikes; budget to 4 chunks per frame.
-        #[cfg(target_os = "android")]
-        {
-            const ANDROID_MAX_CHUNK_UPLOADS_PER_FRAME: usize = 4;
-            if chunks_to_update.len() > ANDROID_MAX_CHUNK_UPLOADS_PER_FRAME {
-                chunks_to_update.truncate(ANDROID_MAX_CHUNK_UPLOADS_PER_FRAME);
-            }
-        }
+    // DLACZEGO: Uploading dozens or hundreds of fresh chunks in one frame stalls GPU command
+    // submission and causes severe frame spikes at high render distances; pick nearest chunks
+    // within a per-frame budget.
+    #[cfg(target_os = "android")]
+    const MAX_CHUNK_UPLOADS_PER_FRAME: usize = 4;
+    #[cfg(not(target_os = "android"))]
+    const MAX_CHUNK_UPLOADS_PER_FRAME: usize = 16;
 
-        let updated_buffers: Vec<((i32, i32), Vec<GpuVertex>, Vec<GpuVertex>, Vec<GpuVertex>)> =
-            chunks_to_update
-                .par_iter()
-                .map(|key| {
-                    let triangles = mesh_cache.get(key).map(Vec::as_slice).unwrap_or(&[]);
-                    let mut opaque = Vec::with_capacity(triangles.len() * 3);
-                    let mut cutout = Vec::with_capacity(triangles.len() / 4 * 3);
-                    let mut trans = Vec::with_capacity(triangles.len() / 4 * 3);
+    if chunks_to_update.len() > MAX_CHUNK_UPLOADS_PER_FRAME {
+        let cam_cx = (camera_pos.x / 16.0).floor() as i32;
+        let cam_cz = (camera_pos.z / 16.0).floor() as i32;
+        chunks_to_update.select_nth_unstable_by_key(MAX_CHUNK_UPLOADS_PER_FRAME, |&(cx, cz)| {
+            let dx = (cx - cam_cx) as i64;
+            let dz = (cz - cam_cz) as i64;
+            dx * dx + dz * dz
+        });
+        chunks_to_update.truncate(MAX_CHUNK_UPLOADS_PER_FRAME);
+    }
 
-                    for triangle in triangles {
-                        let layer = VulkanContext::texture_layer(triangle.texture);
-                        let dest = match triangle.texture.render_pass() {
-                            TextureRenderPass::Transparent => &mut trans,
-                            TextureRenderPass::Cutout => &mut cutout,
-                            TextureRenderPass::Opaque => &mut opaque,
-                        };
+    // DLACZEGO: Drain staged CPU Vec<Triangle> meshes on upload so WGPU does not retain >2 GB
+    // of redundant CPU geometry alongside VRAM vertex buffers at high render distances.
+    let batch: Vec<((i32, i32), Vec<Triangle>)> = chunks_to_update
+        .into_iter()
+        .filter_map(|key| mesh_cache.remove(&key).map(|tris| (key, tris)))
+        .collect();
 
-                        dest.push(pack_gpu_vertex(&triangle.v0, layer));
-                        dest.push(pack_gpu_vertex(&triangle.v1, layer));
-                        dest.push(pack_gpu_vertex(&triangle.v2, layer));
-                    }
-                    (*key, opaque, cutout, trans)
-                })
-                .collect();
+    let updated_buffers: Vec<PackedChunk> = batch
+        .into_par_iter()
+        .map(|(key, triangles)| {
+            let tri_count = triangles.len() as u32;
+            let mut opaque = Vec::with_capacity(triangles.len() * 3);
+            let mut cutout = Vec::new();
+            let mut trans = Vec::new();
 
-        let empty_vertex = GpuVertex::zeroed();
-        for (key, opaque_verts, cutout_verts, trans_verts) in updated_buffers {
-            let opaque_bytes: &[u8] = if opaque_verts.is_empty() {
-                bytemuck::bytes_of(&empty_vertex)
-            } else {
-                bytemuck::cast_slice(&opaque_verts)
-            };
-            let cutout_bytes: &[u8] = if cutout_verts.is_empty() {
-                bytemuck::bytes_of(&empty_vertex)
-            } else {
-                bytemuck::cast_slice(&cutout_verts)
-            };
-            let trans_bytes: &[u8] = if trans_verts.is_empty() {
-                bytemuck::bytes_of(&empty_vertex)
-            } else {
-                bytemuck::cast_slice(&trans_verts)
-            };
-
-            let update_or_create =
-                |existing_buf: Option<(::wgpu::Buffer, usize)>, bytes: &[u8], label: &'static str| -> (::wgpu::Buffer, usize) {
-                    if let Some((buf, cap)) = existing_buf {
-                        if bytes.len() <= cap {
-                            queue.write_buffer(&buf, 0, bytes);
-                            return (buf, cap);
-                        }
-                    }
-                    let new_cap = bytes.len().max(4096);
-                    let buf = device.create_buffer(&::wgpu::BufferDescriptor {
-                        label: Some(label),
-                        size: new_cap as u64,
-                        usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    });
-                    queue.write_buffer(&buf, 0, bytes);
-                    (buf, new_cap)
+            for triangle in &triangles {
+                let layer = VulkanContext::texture_layer(triangle.texture);
+                let dest = match triangle.texture.render_pass() {
+                    TextureRenderPass::Transparent => &mut trans,
+                    TextureRenderPass::Cutout => &mut cutout,
+                    TextureRenderPass::Opaque => &mut opaque,
                 };
 
-            let (existing_opaque, existing_cutout, existing_trans) = match target_buffers.remove(&key) {
-                Some(c) => (
-                    Some((c.opaque, c.opaque_capacity)),
-                    Some((c.cutout, c.cutout_capacity)),
-                    Some((c.transparent, c.transparent_capacity)),
-                ),
-                None => (None, None, None),
-            };
-
-            let (opaque_buf, opaque_cap) = update_or_create(
-                existing_opaque,
-                opaque_bytes,
-                "RustCraft opaque chunk buffer",
-            );
-            let (cutout_buf, cutout_cap) = update_or_create(
-                existing_cutout,
-                cutout_bytes,
-                "RustCraft cutout chunk buffer",
-            );
-            let (trans_buf, trans_cap) = update_or_create(
-                existing_trans,
-                trans_bytes,
-                "RustCraft transparent chunk buffer",
-            );
-
-            target_buffers.insert(
+                dest.push(pack_gpu_vertex(&triangle.v0, layer));
+                dest.push(pack_gpu_vertex(&triangle.v1, layer));
+                dest.push(pack_gpu_vertex(&triangle.v2, layer));
+            }
+            PackedChunk {
                 key,
-                GpuChunk {
-                    opaque: opaque_buf,
-                    opaque_capacity: opaque_cap,
-                    opaque_count: opaque_verts.len() as u32,
-                    cutout: cutout_buf,
-                    cutout_capacity: cutout_cap,
-                    cutout_count: cutout_verts.len() as u32,
-                    transparent: trans_buf,
-                    transparent_capacity: trans_cap,
-                    transparent_count: trans_verts.len() as u32,
-                },
-            );
-        }
+                tri_count,
+                opaque,
+                cutout,
+                trans,
+            }
+        })
+        .collect();
+
+    let mut uploaded_counts = Vec::with_capacity(updated_buffers.len());
+    for packed in updated_buffers {
+        let key = packed.key;
+        uploaded_counts.push((key, packed.tri_count));
+
+        let update_or_create = |existing: Option<(::wgpu::Buffer, usize)>,
+                                verts: &[GpuVertex],
+                                label: &'static str|
+         -> (Option<::wgpu::Buffer>, usize) {
+            if verts.is_empty() {
+                // DLACZEGO: Avoid allocating 4KB+ dummy GPU buffers for empty cutout/transparent
+                // passes across thousands of chunks.
+                return (None, 0);
+            }
+            let bytes: &[u8] = bytemuck::cast_slice(verts);
+            if let Some((buf, cap)) = existing {
+                if bytes.len() <= cap {
+                    queue.write_buffer(&buf, 0, bytes);
+                    return (Some(buf), cap);
+                }
+            }
+            let new_cap = bytes.len().max(1024);
+            let buf = device.create_buffer(&::wgpu::BufferDescriptor {
+                label: Some(label),
+                size: new_cap as u64,
+                usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&buf, 0, bytes);
+            (Some(buf), new_cap)
+        };
+
+        let (existing_opaque, existing_cutout, existing_trans) = match target_buffers.remove(&key) {
+            Some(c) => (
+                c.opaque.map(|b| (b, c.opaque_capacity)),
+                c.cutout.map(|b| (b, c.cutout_capacity)),
+                c.transparent.map(|b| (b, c.transparent_capacity)),
+            ),
+            None => (None, None, None),
+        };
+
+        let (opaque_buf, opaque_cap) = update_or_create(
+            existing_opaque,
+            &packed.opaque,
+            "RustCraft opaque chunk buffer",
+        );
+        let (cutout_buf, cutout_cap) = update_or_create(
+            existing_cutout,
+            &packed.cutout,
+            "RustCraft cutout chunk buffer",
+        );
+        let (trans_buf, trans_cap) = update_or_create(
+            existing_trans,
+            &packed.trans,
+            "RustCraft transparent chunk buffer",
+        );
+
+        target_buffers.insert(
+            key,
+            GpuChunk {
+                opaque: opaque_buf,
+                opaque_capacity: opaque_cap,
+                opaque_count: packed.opaque.len() as u32,
+                cutout: cutout_buf,
+                cutout_capacity: cutout_cap,
+                cutout_count: packed.cutout.len() as u32,
+                transparent: trans_buf,
+                transparent_capacity: trans_cap,
+                transparent_count: packed.trans.len() as u32,
+            },
+        );
+    }
+
+    uploaded_counts
 }

@@ -10,12 +10,14 @@ use crate::features::player::GameMode;
 use crate::platform::threading::{configure_worker_thread_affinity, worker_thread_count};
 
 use super::biome::WorldGeneratorType;
-use super::chunk::Chunk;
+use super::chunk::{decode_chunk_payload, Chunk};
 use super::codec_entities::SavedWorldEntities;
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Z};
-use super::dimension::{DimensionId, DimensionStorage};
+use super::dimension::{
+    scan_chunk_lights_and_chests, ChunkSpatialIndex, DimensionId, DimensionStorage,
+};
 use super::weather::WeatherState;
-use super::world_state::World;
+use super::world_state::{NetChunkDecodeReq, NetChunkDecodeRes, World};
 
 impl World {
     pub fn new_client(initial_dimension: DimensionId) -> Self {
@@ -43,6 +45,7 @@ impl World {
             time_of_day: 120.0,
             torches: HashSet::new(),
             ruststone_lights: HashMap::new(),
+            spatial_index: ChunkSpatialIndex::default(),
             button_timers: HashMap::new(),
             active_pressure_plates: HashSet::new(),
             ruststone_sound_events: Vec::new(),
@@ -51,9 +54,64 @@ impl World {
             weather: WeatherState::new(0),
             chunk_req_tx: None,
             chunk_res_rx: None,
+            net_chunk_req_tx: None,
+            net_chunk_res_rx: None,
+            pending_net_chunks: HashMap::new(),
+            pending_net_block_edits: HashMap::new(),
+            net_chunk_seq: 0,
             pending_chunks: HashSet::new(),
             last_stream_regions: Vec::new(),
+            chunk_unload_version: 0,
             is_remote_world: true,
+        }
+    }
+
+    pub(super) fn ensure_net_chunk_decoder(&mut self) -> bool {
+        if self.net_chunk_req_tx.is_some() {
+            return true;
+        }
+        let num_threads = worker_thread_count(1, 2, 1);
+        if num_threads == 0 {
+            return false;
+        }
+        let (req_tx, req_rx) = std::sync::mpsc::channel::<NetChunkDecodeReq>();
+        let (res_tx, res_rx) = std::sync::mpsc::channel::<NetChunkDecodeRes>();
+        let req_rx = Arc::new(std::sync::Mutex::new(req_rx));
+        let mut spawned = 0usize;
+        for i in 0..num_threads {
+            let req_rx_clone = Arc::clone(&req_rx);
+            let res_tx_clone = res_tx.clone();
+            if std::thread::Builder::new()
+                .name(format!("net_chunk_dec_{}", i))
+                .spawn(move || {
+                    configure_worker_thread_affinity(i, false);
+                    while let Some((seq, dim, cx, cz, compressed)) =
+                        req_rx_clone.lock().ok().and_then(|rx| rx.recv().ok())
+                    {
+                        let decoded = decode_chunk_payload(&compressed).map(
+                            |(blocks, biomes, fluid_meta)| {
+                                let mut chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
+                                chunk.fluid_meta = fluid_meta.map(Arc::new);
+                                let scan = scan_chunk_lights_and_chests(&chunk);
+                                (chunk, scan)
+                            },
+                        );
+                        if res_tx_clone.send((seq, dim, cx, cz, decoded)).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .is_ok()
+            {
+                spawned += 1;
+            }
+        }
+        if spawned > 0 {
+            self.net_chunk_req_tx = Some(req_tx);
+            self.net_chunk_res_rx = Some(std::sync::Mutex::new(res_rx));
+            true
+        } else {
+            false
         }
     }
 
@@ -154,6 +212,7 @@ impl World {
             time_of_day: 120.0,
             torches: HashSet::new(),
             ruststone_lights: HashMap::new(),
+            spatial_index: ChunkSpatialIndex::default(),
             button_timers: HashMap::new(),
             active_pressure_plates: HashSet::new(),
             ruststone_sound_events: Vec::new(),
@@ -162,8 +221,14 @@ impl World {
             weather: WeatherState::new(seed),
             chunk_req_tx,
             chunk_res_rx,
+            net_chunk_req_tx: None,
+            net_chunk_res_rx: None,
+            pending_net_chunks: HashMap::new(),
+            pending_net_block_edits: HashMap::new(),
+            net_chunk_seq: 0,
             pending_chunks: HashSet::new(),
             last_stream_regions: Vec::new(),
+            chunk_unload_version: 0,
             is_remote_world: false,
         };
 
@@ -212,7 +277,7 @@ impl World {
     }
 
     pub fn pending_chunks_count(&self) -> usize {
-        self.pending_chunks.len()
+        self.pending_chunks.len() + self.pending_net_chunks.len()
     }
 
     pub fn create_mesh_job(&self, key: (i32, i32)) -> Option<ChunkMeshJob> {
@@ -222,6 +287,7 @@ impl World {
             &self.chunks,
             &self.torches,
             &self.ruststone_lights,
+            &self.spatial_index,
             self.seed,
             self.generator_type,
         )
@@ -234,6 +300,7 @@ impl World {
             &self.other_dim.chunks,
             &self.other_dim.torches,
             &self.other_dim.ruststone_lights,
+            &self.other_dim.spatial_index,
             self.seed,
             self.generator_type,
         )
@@ -246,6 +313,7 @@ impl World {
         chunks: &HashMap<(i32, i32), Chunk>,
         torches: &HashSet<crate::core::math::IVec3>,
         ruststone_lights: &HashMap<crate::core::math::IVec3, (f32, f32)>,
+        spatial_index: &ChunkSpatialIndex,
         seed: u32,
         generator_type: WorldGeneratorType,
     ) -> Option<ChunkMeshJob> {
@@ -254,20 +322,18 @@ impl World {
         let (center_x, center_z) = (cx * CHUNK_SIZE_X + 8, cz * CHUNK_SIZE_Z + 8);
 
         let mut lights = Vec::new();
-        if !torches.is_empty() {
-            for &pos in torches {
-                if (pos.x - center_x).abs() <= 24 && (pos.z - center_z).abs() <= 24 {
-                    lights.push(LightSource { pos, radius: 14.0, intensity: 1.0 });
-                }
-            }
-        }
-        if !ruststone_lights.is_empty() {
-            for (&pos, &(radius, intensity)) in ruststone_lights {
+        spatial_index.for_each_nearby_light(
+            cx,
+            cz,
+            torches,
+            ruststone_lights,
+            |pos, radius, intensity| {
                 if (pos.x - center_x).abs() <= 24 && (pos.z - center_z).abs() <= 24 {
                     lights.push(LightSource { pos, radius, intensity });
                 }
-            }
-        }
+                true
+            },
+        );
 
         let get_nb = |dx: i32, dz: i32| chunks.get(&(cx + dx, cz + dz)).map(|c| Arc::clone(&c.blocks));
         let get_nb_fm = |dx: i32, dz: i32| {
@@ -449,11 +515,27 @@ impl World {
         };
 
         let count_before = self.chunks.len();
-        self.chunks
-        .retain(|&(cx, cz), _| is_within_region(cx, cz, true));
+        let mut unloaded = Vec::new();
+        self.chunks.retain(|&(cx, cz), _| {
+            let keep = is_within_region(cx, cz, true);
+            if !keep {
+                unloaded.push((cx, cz));
+            }
+            keep
+        });
+        for (cx, cz) in unloaded {
+            self.spatial_index.remove_chunk(
+                cx,
+                cz,
+                &mut self.torches,
+                &mut self.ruststone_lights,
+                &mut self.chest_positions,
+            );
+        }
         self.pending_chunks
-        .retain(|&(cx, cz)| is_within_region(cx, cz, true));
+            .retain(|&(cx, cz)| is_within_region(cx, cz, true));
         if self.chunks.len() < count_before {
+            self.chunk_unload_version = self.chunk_unload_version.wrapping_add(1);
             crate::log_debug!("CHUNK", "Unloaded {} distant chunks (remaining active: {})", count_before - self.chunks.len(), self.chunks.len());
         }
     }
@@ -523,11 +605,16 @@ impl World {
         }
 
         let retain_r_sq = (radius + 2) * (radius + 2);
+        let other_before = self.other_dim.chunks.len();
         self.other_dim.chunks.retain(|&(cx, cz), _| {
             portal_centers
                 .iter()
                 .any(|&(pcx, pcz)| (cx - pcx) * (cx - pcx) + (cz - pcz) * (cz - pcz) <= retain_r_sq)
         });
+        if self.other_dim.chunks.len() < other_before {
+            self.other_dim.chunk_unload_version =
+                self.other_dim.chunk_unload_version.wrapping_add(1);
+        }
         self.other_dim.pending_chunks.retain(|&(cx, cz)| {
             portal_centers
                 .iter()
@@ -550,7 +637,26 @@ impl World {
         let unload_dist_sq = (view_distance + 2) * (view_distance + 2);
         let before_count = self.chunks.len();
 
-        self.chunks.retain(|&(cx, cz), _| (cx - pcx) * (cx - pcx) + (cz - pcz) * (cz - pcz) <= unload_dist_sq);
+        let mut unloaded = Vec::new();
+        self.chunks.retain(|&(cx, cz), _| {
+            let keep = (cx - pcx) * (cx - pcx) + (cz - pcz) * (cz - pcz) <= unload_dist_sq;
+            if !keep {
+                unloaded.push((cx, cz));
+            }
+            keep
+        });
+        for (cx, cz) in unloaded {
+            self.spatial_index.remove_chunk(
+                cx,
+                cz,
+                &mut self.torches,
+                &mut self.ruststone_lights,
+                &mut self.chest_positions,
+            );
+        }
+        if self.chunks.len() < before_count {
+            self.chunk_unload_version = self.chunk_unload_version.wrapping_add(1);
+        }
         self.pending_chunks.retain(|&(cx, cz)| (cx - pcx) * (cx - pcx) + (cz - pcz) * (cz - pcz) <= unload_dist_sq);
         for chunk in self.chunks.values_mut() { chunk.dirty = true; }
 

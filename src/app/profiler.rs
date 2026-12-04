@@ -32,8 +32,7 @@ impl RustCraftApp {
         let mesh_cache_bytes = if caps.is_vita {
             self.chunk_slots_info.0 * (18432 * 24 + 18432 * 2)
         } else {
-            self.renderer.mesh_cache_triangles_count()
-                * size_of::<crate::world::Triangle>()
+            self.renderer.cpu_mesh_cache_bytes()
         };
 
         let textures_and_fonts_bytes = 256 * 256 * 4 + 256 * 1024;

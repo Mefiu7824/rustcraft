@@ -58,28 +58,24 @@ impl<'a> ChunkNeighborCache<'a> {
         let base_z = cz * CHUNK_SIZE_Z;
 
         let mut lights = Vec::new();
-        for &t_pos in &world.torches {
-            let dx = (t_pos.x - (base_x + 8)).abs();
-            let dz = (t_pos.z - (base_z + 8)).abs();
-            if dx <= 24 && dz <= 24 {
-                lights.push(LightSource {
-                    pos: t_pos,
-                    radius: 14.0,
-                    intensity: 1.0,
-                });
-            }
-        }
-        for (&pos, &(radius, intensity)) in &world.ruststone_lights {
-            let dx = (pos.x - (base_x + 8)).abs();
-            let dz = (pos.z - (base_z + 8)).abs();
-            if dx <= 24 && dz <= 24 {
-                lights.push(LightSource {
-                    pos,
-                    radius,
-                    intensity,
-                });
-            }
-        }
+        world.spatial_index.for_each_nearby_light(
+            cx,
+            cz,
+            &world.torches,
+            &world.ruststone_lights,
+            |pos, radius, intensity| {
+                let dx = (pos.x - (base_x + 8)).abs();
+                let dz = (pos.z - (base_z + 8)).abs();
+                if dx <= 24 && dz <= 24 {
+                    lights.push(LightSource {
+                        pos,
+                        radius,
+                        intensity,
+                    });
+                }
+                true
+            },
+        );
 
         let block_light_cache = if lights.is_empty() {
             Vec::new()

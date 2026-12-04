@@ -14,10 +14,14 @@ use super::biome::WorldGeneratorType;
 use super::chunk::Chunk;
 use super::codec_entities::SavedWorldEntities;
 use super::constants::DEFAULT_WORLD_SEED;
-use super::dimension::{DimensionId, DimensionStorage};
+use super::dimension::{ChunkLightScan, ChunkSpatialIndex, DimensionId, DimensionStorage};
 use super::portals::PortalLink;
 use super::tile_entity::{ChestAnimState, ChestData, FurnaceData};
 use super::weather::WeatherState;
+
+pub(super) type NetChunkDecodeReq = (u64, DimensionId, i32, i32, Vec<u8>);
+pub(super) type NetChunkDecodeRes =
+    (u64, DimensionId, i32, i32, Result<(Chunk, ChunkLightScan), String>);
 
 #[derive(Clone)]
 pub struct PrimedTnt {
@@ -50,6 +54,7 @@ pub struct World {
     pub time_of_day: f32,
     pub torches: HashSet<IVec3>,
     pub ruststone_lights: HashMap<IVec3, (f32, f32)>,
+    pub(crate) spatial_index: ChunkSpatialIndex,
     pub button_timers: HashMap<IVec3, f32>,
     pub active_pressure_plates: HashSet<IVec3>,
     pub ruststone_sound_events: Vec<(IVec3, bool)>,
@@ -58,8 +63,14 @@ pub struct World {
     pub weather: WeatherState,
     pub(super) chunk_req_tx: Option<Sender<(i32, i32, u32, WorldGeneratorType, DimensionId)>>,
     pub(super) chunk_res_rx: Option<Mutex<Receiver<(DimensionId, Chunk)>>>,
+    pub(super) net_chunk_req_tx: Option<Sender<NetChunkDecodeReq>>,
+    pub(super) net_chunk_res_rx: Option<Mutex<Receiver<NetChunkDecodeRes>>>,
+    pub(super) pending_net_chunks: HashMap<(DimensionId, i32, i32), u64>,
+    pub(super) pending_net_block_edits: HashMap<(DimensionId, i32, i32), Vec<(IVec3, BlockId, u8)>>,
+    pub(super) net_chunk_seq: u64,
     pub(super) pending_chunks: HashSet<(i32, i32)>,
     pub(super) last_stream_regions: Vec<(i32, i32, i32, i32)>,
+    pub chunk_unload_version: u64,
     pub is_remote_world: bool,
 }
 
@@ -100,8 +111,10 @@ impl World {
         std::mem::swap(&mut self.furnaces, &mut self.other_dim.furnaces);
         std::mem::swap(&mut self.torches, &mut self.other_dim.torches);
         std::mem::swap(&mut self.ruststone_lights, &mut self.other_dim.ruststone_lights);
+        std::mem::swap(&mut self.spatial_index, &mut self.other_dim.spatial_index);
         std::mem::swap(&mut self.pending_chunks, &mut self.other_dim.pending_chunks);
         std::mem::swap(&mut self.last_stream_regions, &mut self.other_dim.last_stream_regions);
+        std::mem::swap(&mut self.chunk_unload_version, &mut self.other_dim.chunk_unload_version);
         self.active_sand.clear();
         self.chest_animations.clear();
         self.button_timers.clear();

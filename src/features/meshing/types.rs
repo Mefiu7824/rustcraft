@@ -94,20 +94,20 @@ impl ChunkMeshJob {
         let base_z = cz * CHUNK_SIZE_Z;
 
         let mut lights = Vec::new();
-        for &pos in &world.torches {
-            let dx = (pos.x - (base_x + 8)).abs();
-            let dz = (pos.z - (base_z + 8)).abs();
-            if dx <= 24 && dz <= 24 {
-                lights.push(LightSource { pos, radius: 14.0, intensity: 1.0 });
-            }
-        }
-        for (&pos, &(radius, intensity)) in &world.ruststone_lights {
-            let dx = (pos.x - (base_x + 8)).abs();
-            let dz = (pos.z - (base_z + 8)).abs();
-            if dx <= 24 && dz <= 24 {
-                lights.push(LightSource { pos, radius, intensity });
-            }
-        }
+        world.spatial_index.for_each_nearby_light(
+            cx,
+            cz,
+            &world.torches,
+            &world.ruststone_lights,
+            |pos, radius, intensity| {
+                let dx = (pos.x - (base_x + 8)).abs();
+                let dz = (pos.z - (base_z + 8)).abs();
+                if dx <= 24 && dz <= 24 {
+                    lights.push(LightSource { pos, radius, intensity });
+                }
+                true
+            },
+        );
 
         Self {
             key: (cx, cz),

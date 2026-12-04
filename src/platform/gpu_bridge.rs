@@ -1,12 +1,18 @@
 //! Unconditional hardware GPU bridge for `features::rendering` without platform `#[cfg]`.
 //! Wraps optional `platform::wgpu::VulkanContext` on WGPU-enabled targets and no-ops elsewhere.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::core::math::{Mat4, Vec3};
 use crate::features::meshing::Triangle;
 use crate::features::rendering::atlas::TextureAtlas;
 use crate::features::world::PortalRenderView;
+
+/// Uploaded chunk triangle counts reported back after a WGPU frame consumes staged CPU meshes.
+pub struct GpuRenderResult {
+    pub uploaded_main: Vec<((i32, i32), u32)>,
+    pub uploaded_portal: Vec<((i32, i32), u32)>,
+}
 
 /// Target-agnostic handle to an optional WGPU hardware world renderer.
 pub struct GpuBridge {
@@ -266,9 +272,8 @@ impl GpuBridge {
     #[allow(clippy::too_many_arguments)]
     pub fn render_world(
         &mut self,
-        mesh_cache: &HashMap<(i32, i32), Vec<Triangle>>,
-        loaded_keys: &[(i32, i32)],
-        dirty_keys: &HashSet<(i32, i32)>,
+        mesh_cache: &mut HashMap<(i32, i32), Vec<Triangle>>,
+        unloaded_keys: &[(i32, i32)],
         visible_keys: &[(i32, i32)],
         view_proj: &Mat4,
         camera: Vec3,
@@ -285,15 +290,14 @@ impl GpuBridge {
         sky_colors: ([f32; 3], [f32; 3], [f32; 3]),
         is_rether: bool,
         portal_views: &[PortalRenderView],
-        portal_mesh_cache: &HashMap<(i32, i32), Vec<Triangle>>,
-        portal_loaded_keys: &[(i32, i32)],
-        portal_dirty_keys: &HashSet<(i32, i32)>,
+        portal_mesh_cache: &mut HashMap<(i32, i32), Vec<Triangle>>,
+        portal_unloaded_keys: &[(i32, i32)],
         portal_visible_keys: &[(i32, i32)],
         portal_chunk_spawn_times: &HashMap<(i32, i32), f32>,
         portal_entity_tris: &[Vec<Triangle>; 2],
         out_pixels: &mut [u32],
         out_depths: &mut [f32],
-    ) -> bool {
+    ) -> Option<GpuRenderResult> {
         #[cfg(all(
             not(target_arch = "wasm32"),
             not(target_arch = "powerpc"),
@@ -303,10 +307,9 @@ impl GpuBridge {
             not(feature = "xbox360")
         ))]
         if let Some(vk) = self.inner.as_mut() {
-            vk.render_world(
+            let (uploaded_main, uploaded_portal) = vk.render_world(
                 mesh_cache,
-                loaded_keys,
-                dirty_keys,
+                unloaded_keys,
                 visible_keys,
                 view_proj,
                 camera,
@@ -324,15 +327,17 @@ impl GpuBridge {
                 is_rether,
                 portal_views,
                 portal_mesh_cache,
-                portal_loaded_keys,
-                portal_dirty_keys,
+                portal_unloaded_keys,
                 portal_visible_keys,
                 portal_chunk_spawn_times,
                 portal_entity_tris,
                 out_pixels,
                 out_depths,
             );
-            return true;
+            return Some(GpuRenderResult {
+                uploaded_main,
+                uploaded_portal,
+            });
         }
         #[cfg(any(
             target_arch = "wasm32",
@@ -344,8 +349,7 @@ impl GpuBridge {
         ))]
         let _ = (
             mesh_cache,
-            loaded_keys,
-            dirty_keys,
+            unloaded_keys,
             visible_keys,
             view_proj,
             camera,
@@ -363,14 +367,13 @@ impl GpuBridge {
             is_rether,
             portal_views,
             portal_mesh_cache,
-            portal_loaded_keys,
-            portal_dirty_keys,
+            portal_unloaded_keys,
             portal_visible_keys,
             portal_chunk_spawn_times,
             portal_entity_tris,
             out_pixels,
             out_depths,
         );
-        false
+        None
     }
 }

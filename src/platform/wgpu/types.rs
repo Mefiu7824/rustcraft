@@ -37,13 +37,13 @@ pub(super) struct Globals {
 }
 
 pub(super) struct GpuChunk {
-    pub(super) opaque: ::wgpu::Buffer,
+    pub(super) opaque: Option<::wgpu::Buffer>,
     pub(super) opaque_capacity: usize,
     pub(super) opaque_count: u32,
-    pub(super) cutout: ::wgpu::Buffer,
+    pub(super) cutout: Option<::wgpu::Buffer>,
     pub(super) cutout_capacity: usize,
     pub(super) cutout_count: u32,
-    pub(super) transparent: ::wgpu::Buffer,
+    pub(super) transparent: Option<::wgpu::Buffer>,
     pub(super) transparent_capacity: usize,
     pub(super) transparent_count: u32,
 }

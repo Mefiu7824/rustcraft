@@ -6,7 +6,9 @@ use crate::features::blocks::BlockId;
 
 use super::chunk::Chunk;
 use super::constants::{CHUNK_SIZE_Y, MAX_BLOCK_LIGHT_RADIUS};
-use super::dimension::{index_chunk_lights_into, DimensionId};
+use super::dimension::{
+    apply_chunk_light_scan, scan_chunk_lights_and_chests, ChunkLightScan, DimensionId,
+};
 use super::world_state::World;
 
 impl World {
@@ -167,18 +169,17 @@ impl World {
             current_max
         };
 
-        for &t_pos in &self.torches {
-            max_l = eval_light(t_pos, MAX_BLOCK_LIGHT_RADIUS as f32, 1.0, max_l);
-            if max_l >= 1.0 {
-                return (sky, 1.0);
-            }
-        }
-        for (&r_pos, &(radius, intensity)) in &self.ruststone_lights {
-            max_l = eval_light(r_pos, radius, intensity, max_l);
-            if max_l >= 1.0 {
-                return (sky, 1.0);
-            }
-        }
+        let (cx, cz) = (pos.x >> 4, pos.z >> 4);
+        self.spatial_index.for_each_nearby_light(
+            cx,
+            cz,
+            &self.torches,
+            &self.ruststone_lights,
+            |source, radius, intensity| {
+                max_l = eval_light(source, radius, intensity, max_l);
+                max_l < 1.0
+            },
+        );
 
         (sky, max_l.min(1.0))
     }
@@ -251,11 +252,25 @@ impl World {
 
     #[inline(always)]
     pub fn index_chunk_lights(&mut self, chunk: &Chunk) {
-        index_chunk_lights_into(
-            chunk,
+        let scan = scan_chunk_lights_and_chests(chunk);
+        self.apply_scanned_chunk_lights(chunk.cx, chunk.cz, scan);
+    }
+
+    #[inline(always)]
+    pub(crate) fn apply_scanned_chunk_lights(
+        &mut self,
+        cx: i32,
+        cz: i32,
+        scan: ChunkLightScan,
+    ) {
+        apply_chunk_light_scan(
+            cx,
+            cz,
+            scan,
             &mut self.torches,
             &mut self.ruststone_lights,
             &mut self.chest_positions,
+            &mut self.spatial_index,
             &mut self.chunks,
         );
     }
@@ -279,20 +294,25 @@ impl World {
     }
 
     pub(super) fn has_nearby_light_source(&self, pos: IVec3) -> bool {
-        let is_within_radius = |source: IVec3, radius: f32| {
-            let dx = (pos.x - source.x) as f32;
-            let dy = (pos.y - source.y) as f32;
-            let dz = (pos.z - source.z) as f32;
-            dx * dx + dy * dy + dz * dz <= radius * radius
-        };
-
-        self.torches
-        .iter()
-        .any(|&source| is_within_radius(source, MAX_BLOCK_LIGHT_RADIUS as f32))
-        || self
-        .ruststone_lights
-        .iter()
-        .any(|(&source, &(radius, _))| is_within_radius(source, radius))
+        let mut found = false;
+        let (cx, cz) = (pos.x >> 4, pos.z >> 4);
+        self.spatial_index.for_each_nearby_light(
+            cx,
+            cz,
+            &self.torches,
+            &self.ruststone_lights,
+            |source, radius, _| {
+                let dx = (pos.x - source.x) as f32;
+                let dy = (pos.y - source.y) as f32;
+                let dz = (pos.z - source.z) as f32;
+                if dx * dx + dy * dy + dz * dz <= radius * radius {
+                    found = true;
+                    return false;
+                }
+                true
+            },
+        );
+        found
     }
 
     pub(super) fn mark_neighbors_dirty(&mut self, cx: i32, cz: i32) {
