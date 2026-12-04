@@ -245,6 +245,7 @@ impl VulkanContext {
             sky_pipeline: built.sky_pipeline,
             portal_mask_pipeline: built.portal_mask_pipeline,
             portal_depth_clear_pipeline: built.portal_depth_clear_pipeline,
+            portal_depth_restore_pipeline: built.portal_depth_restore_pipeline,
             portal_pipeline: built.portal_pipeline,
             portal_cutout_pipeline: built.portal_cutout_pipeline,
             portal_transparent_pipeline: built.portal_transparent_pipeline,

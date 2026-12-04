@@ -514,6 +514,12 @@ impl VulkanContext {
                         }
                     }
                 }
+
+                // 4. Restore portal quad linear depth so main-dimension entities behind the portal are occluded.
+                pass.set_pipeline(&self.portal_depth_restore_pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_vertex_buffer(0, self.portal_quad_buffers[p_idx].slice(..));
+                pass.draw(0..6, 0..1);
             }
         }
 

@@ -10,6 +10,7 @@ pub(super) struct BuiltPipelines {
     pub(super) sky_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_mask_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_depth_clear_pipeline: ::wgpu::RenderPipeline,
+    pub(super) portal_depth_restore_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_cutout_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_transparent_pipeline: ::wgpu::RenderPipeline,
@@ -394,7 +395,7 @@ impl VulkanContext {
             vertex: ::wgpu::VertexState {
                 module: &shader,
                 entry_point: "portal_quad_vertex",
-                buffers: &[portal_quad_layout],
+                buffers: &[portal_quad_layout.clone()],
             },
             fragment: Some(::wgpu::FragmentState {
                 module: &shader,
@@ -451,6 +452,34 @@ impl VulkanContext {
                 depth_stencil: Some(::wgpu::DepthStencilState {
                     format: ::wgpu::TextureFormat::Depth24PlusStencil8,
                     depth_write_enabled: true,
+                    depth_compare: ::wgpu::CompareFunction::Always,
+                    stencil: portal_stencil_eq.clone(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview: None,
+            });
+        let portal_depth_restore_pipeline =
+            device.create_render_pipeline(&::wgpu::RenderPipelineDescriptor {
+                label: Some("RustCraft portal depth restore pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: ::wgpu::VertexState {
+                    module: &shader,
+                    entry_point: "portal_quad_vertex",
+                    buffers: &[portal_quad_layout],
+                },
+                fragment: Some(::wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: "portal_quad_depth_fragment",
+                    targets: &depth_clear_targets,
+                }),
+                primitive: ::wgpu::PrimitiveState {
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(::wgpu::DepthStencilState {
+                    format: ::wgpu::TextureFormat::Depth24PlusStencil8,
+                    depth_write_enabled: false,
                     depth_compare: ::wgpu::CompareFunction::Always,
                     stencil: portal_stencil_eq,
                     bias: Default::default(),
@@ -537,6 +566,7 @@ impl VulkanContext {
             sky_pipeline,
             portal_mask_pipeline,
             portal_depth_clear_pipeline,
+            portal_depth_restore_pipeline,
             portal_pipeline,
             portal_cutout_pipeline,
             portal_transparent_pipeline,

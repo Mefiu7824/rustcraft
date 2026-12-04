@@ -191,15 +191,28 @@ fn sky_fragment(input: SkyOutput) -> SkyFragmentOutput {
     return SkyFragmentOutput(vec4<f32>(col, 1.0), bitcast<f32>(0x7F800000u));
 }
 
+struct PortalQuadOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) linear_depth: f32,
+};
+
 @vertex
-fn portal_quad_vertex(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+fn portal_quad_vertex(@location(0) pos: vec3<f32>) -> PortalQuadOut {
     let clip = globals.view_proj * vec4<f32>(pos, 1.0);
-    return vec4<f32>(clip.x, clip.y, clip.z * 0.5 + clip.w * 0.5, clip.w);
+    return PortalQuadOut(
+        vec4<f32>(clip.x, clip.y, clip.z * 0.5 + clip.w * 0.5, clip.w),
+        clip.w,
+    );
 }
 
 @fragment
 fn portal_mask_fragment() -> FragmentOutput {
     return FragmentOutput(vec4<f32>(0.0), 1e9);
+}
+
+@fragment
+fn portal_quad_depth_fragment(input: PortalQuadOut) -> FragmentOutput {
+    return FragmentOutput(vec4<f32>(0.0), input.linear_depth);
 }
 
 @vertex

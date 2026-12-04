@@ -59,6 +59,7 @@ pub struct VulkanContext {
     pub(super) sky_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_mask_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_depth_clear_pipeline: ::wgpu::RenderPipeline,
+    pub(super) portal_depth_restore_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_cutout_pipeline: ::wgpu::RenderPipeline,
     pub(super) portal_transparent_pipeline: ::wgpu::RenderPipeline,

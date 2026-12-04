@@ -402,6 +402,9 @@ impl Renderer {
         if self.portal_mask.len() != total_px {
             self.portal_mask.resize(total_px, 0);
         }
+        if self.portal_quad_depth.len() != total_px {
+            self.portal_quad_depth.resize(total_px, f32::INFINITY);
+        }
         self.portal_mask.fill(0);
 
         let fog_dist = if self.fog_enabled {
@@ -463,6 +466,7 @@ impl Renderer {
                                     let idx = py as usize * width + px as usize;
                                     if depth <= self.depth_buffer[idx] {
                                         self.portal_mask[idx] = mask_id;
+                                        self.portal_quad_depth[idx] = depth;
                                         mask_min_x = mask_min_x.min(px);
                                         mask_max_x = mask_max_x.max(px);
                                         mask_min_y = mask_min_y.min(py);
@@ -552,6 +556,14 @@ impl Renderer {
                         self.brightness,
                     );
                 }
+            }
+        }
+
+        // DLACZEGO: Po wyrenderowaniu docelowego wymiaru przywracamy głębokość samego portalu w buforze głębi,
+        // aby moby i gracze z bieżącego wymiaru znajdujący się ZA portalem nie prześwitywali przez niego.
+        for idx in 0..total_px {
+            if self.portal_mask[idx] != 0 {
+                self.depth_buffer[idx] = self.portal_quad_depth[idx];
             }
         }
     }

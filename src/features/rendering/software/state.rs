@@ -55,6 +55,7 @@ impl Renderer {
             portal_pending_mesh_keys: HashSet::new(),
             portal_visible_keys: Vec::with_capacity(64),
             portal_mask: vec![0; width * height],
+            portal_quad_depth: vec![f32::INFINITY; width * height],
             portal_mob_tris: [Vec::with_capacity(512), Vec::with_capacity(512)],
             opaque_tris_buf: Vec::with_capacity(16384),
             transparent_tris_buf: Vec::with_capacity(4096),
@@ -238,6 +239,7 @@ impl Renderer {
         self.color_buffer.resize(width * height, 0);
         self.depth_buffer.resize(width * height, f32::INFINITY);
         self.portal_mask.resize(width * height, 0);
+        self.portal_quad_depth.resize(width * height, f32::INFINITY);
         self.gpu.resize(width, height);
         if size_changed {
             self.gpu_slot_views = [None, None];
