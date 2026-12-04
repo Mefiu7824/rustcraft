@@ -109,14 +109,30 @@ pub(super) fn on_block_changed(
     }
     if matches!(
         prev_block,
-        BlockId::RustStone | BlockId::RustStoneWireLit | BlockId::RustStoneBlock | BlockId::Lever | BlockId::LeverOn
-    ) || matches!(
-        new_block,
         BlockId::RustStone
             | BlockId::RustStoneWireLit
             | BlockId::RustStoneBlock
             | BlockId::Lever
             | BlockId::LeverOn
+            | BlockId::Button
+            | BlockId::ButtonPressed
+            | BlockId::PressurePlate
+            | BlockId::PressurePlatePressed
+    ) || matches!(
+        new_block,
+        BlockId::RustStone
+            | BlockId::RustStoneWireLit
+            | BlockId::RustStoneBlock
+            | BlockId::RustStoneLamp
+            | BlockId::RustStoneLampLit
+            | BlockId::Door
+            | BlockId::DoorOpen
+            | BlockId::Lever
+            | BlockId::LeverOn
+            | BlockId::Button
+            | BlockId::ButtonPressed
+            | BlockId::PressurePlate
+            | BlockId::PressurePlatePressed
             | BlockId::Tnt
     ) {
         update_ruststone_network(core, dim, pos, 16);

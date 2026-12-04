@@ -387,3 +387,50 @@ fn local_session_view_distance_scales_beyond_32_and_streams_distant_chunks() {
     );
 }
 
+#[test]
+fn ruststone_block_below_powers_lamp_in_both_placement_orders() {
+    let mut world = World::new_with_generator(4242, WorldGeneratorType::Superflat);
+    world.name = "LampTest".into();
+    let pos = world.player_position;
+    let (mut session, _client_world) =
+        LocalServerSession::from_world(1, world, pos, "Single".into(), 3, empty_inv());
+    let _ = session.tick(0.05);
+    let (px, py, pz) = {
+        let p = session.core.players.get(&1).unwrap();
+        (p.x.floor() as i32, (p.y - STANDING_EYE_OFFSET).floor() as i32, p.z.floor() as i32)
+    };
+
+    // Give player creative mode so block placement doesn't require inventory items.
+    session.core.players.get_mut(&1).unwrap().gamemode = 1;
+
+    // Order 1: Place RustStoneBlock first, then RustStoneLamp on top of it.
+    let block_pos = IVec3::new(px + 2, py, pz);
+    let lamp_pos = IVec3::new(px + 2, py + 1, pz);
+    session.send_block_change(block_pos.x, block_pos.y, block_pos.z, BlockId::RustStoneBlock.to_u8(), 0);
+    session.send_block_change(lamp_pos.x, lamp_pos.y, lamp_pos.z, BlockId::RustStoneLamp.to_u8(), 0);
+    let _ = session.tick(0.05);
+    assert_eq!(
+        session.core.world.get_block(DimensionId::Overworld, lamp_pos),
+        BlockId::RustStoneLampLit,
+        "Lamp placed above RustStoneBlock must light up"
+    );
+
+    // Removing RustStoneBlock below turns the lamp off.
+    session.send_block_change(block_pos.x, block_pos.y, block_pos.z, BlockId::Air.to_u8(), 0);
+    let _ = session.tick(0.05);
+    assert_eq!(
+        session.core.world.get_block(DimensionId::Overworld, lamp_pos),
+        BlockId::RustStoneLamp,
+        "Lamp must turn off when RustStoneBlock below is removed"
+    );
+
+    // Order 2: Lamp is already placed, then RustStoneBlock is placed below it.
+    session.send_block_change(block_pos.x, block_pos.y, block_pos.z, BlockId::RustStoneBlock.to_u8(), 0);
+    let _ = session.tick(0.05);
+    assert_eq!(
+        session.core.world.get_block(DimensionId::Overworld, lamp_pos),
+        BlockId::RustStoneLampLit,
+        "Lamp must light up when RustStoneBlock is placed below it"
+    );
+}
+
