@@ -185,6 +185,10 @@ impl RustCraftApp {
             soundtrack.show_current_toast();
         }
 
+        let mut worldmap = WorldMapState::new(start_player_pos);
+        worldmap.use_tile_mode = settings.worldmap_tile_mode;
+        worldmap.show_chunk_grid = settings.worldmap_chunk_grid;
+
         let mut app = Self {
             width,
             height,
@@ -394,12 +398,7 @@ impl RustCraftApp {
             prev_space_down: false,
             controls: ControlsManager::new(),
             minimap: MinimapState::new(1, 0),
-            worldmap: {
-                let mut wm = WorldMapState::new(start_player_pos);
-                wm.use_tile_mode = settings.worldmap_tile_mode;
-                wm.show_chunk_grid = settings.worldmap_chunk_grid;
-                wm
-            },
+            worldmap,
             splash_index: (seed as usize) % SPLASH_TEXTS.len(),
             dev_logo,
             dev_logo_timer: 0.0,
