@@ -163,7 +163,7 @@ fn test_music_toast_lifecycle_and_rendering() {
 fn test_decode_user_opus_if_present() {
     let path = "soundtracks/uncategorized/Buant Groove.opus";
     if std::path::Path::new(path).exists() {
-        let bytes = std::fs::read(path).unwrap();
+        let bytes = fs::read(path).unwrap();
         let sample = SoundSample::from_file_bytes(&bytes).unwrap();
         assert_eq!(sample.channels, 2);
         assert_eq!(sample.sample_rate, 48000);

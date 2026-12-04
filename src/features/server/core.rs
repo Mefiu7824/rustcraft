@@ -631,7 +631,7 @@ impl ServerCore {
     pub fn handle_player_death(
         &mut self,
         id: u32,
-        cause: crate::features::player::DeathCause,
+        cause: DeathCause,
     ) -> bool {
         handle_player_death(self, id, cause)
     }
@@ -648,7 +648,7 @@ impl ServerCore {
         amount: f32,
         knockback_x: f32,
         knockback_z: f32,
-        cause: crate::features::player::DeathCause,
+        cause: DeathCause,
         attacker_pos: Option<crate::core::math::Vec3>,
     ) -> bool {
         apply_player_damage(

@@ -164,7 +164,6 @@ impl World {
     }
 
     #[inline]
-
     pub fn fluid_level(&self, pos: IVec3) -> u8 {
         if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
             let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);

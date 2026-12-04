@@ -242,7 +242,7 @@ impl VulkanContext {
             chunk_buffers: HashMap::new(),
             portal_chunk_buffers: HashMap::new(),
             portal_entity_buffers: {
-                let init_cap = std::mem::size_of::<GpuVertex>().max(64);
+                let init_cap = size_of::<GpuVertex>().max(64);
                 let make_buf = |label: &'static str| {
                     let buf = device.create_buffer(&::wgpu::BufferDescriptor {
                         label: Some(label),

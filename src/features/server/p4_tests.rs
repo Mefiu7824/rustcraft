@@ -156,14 +156,18 @@ fn p4_03_worldmap_streaming_respects_flags_visibility_zoom_limit_and_rate_limits
     });
     disabled.add_player(1, "Mapper".to_string(), Some(0), true, (8.5, 40.0, 8.5), 0);
     disabled.drain_outgoing();
-    disabled.handle_packet(
-        1,
-        ClientPacket::WorldMapTileRequest {
-            dimension: 0,
-            zoom: 0,
-            tiles: vec![(0, 0)],
-        },
-    );
+    disabled
+        .handle_client_packet(
+            1,
+            ClientPacket::WorldMapTileRequest {
+                dimension: 0,
+                zoom: 0,
+                tiles: vec![(0, 0)],
+            },
+            None,
+            true,
+        )
+        .unwrap();
     disabled.tick(0.5);
     assert!(!disabled.drain_outgoing().iter().any(|ev| matches!(
         ev,
@@ -185,14 +189,17 @@ fn p4_03_worldmap_streaming_respects_flags_visibility_zoom_limit_and_rate_limits
     core.drain_outgoing();
 
     // Request zoom 4 (exceeds max_zoom_out=2) for an unexplored far tile (10, 10) + 5 more tiles.
-    core.handle_packet(
+    core.handle_client_packet(
         1,
         ClientPacket::WorldMapTileRequest {
             dimension: 0,
             zoom: 4,
             tiles: vec![(10, 10), (11, 10), (12, 10), (13, 10), (14, 10), (15, 10)],
         },
-    );
+        None,
+        true,
+    )
+    .unwrap();
     core.tick(0.5); // 2 tiles/sec * 0.5s = 1 tile token (plus initial 2) -> bounded per tick.
     let batch1: Vec<_> = core
         .drain_outgoing()
@@ -224,14 +231,17 @@ fn p4_03_worldmap_streaming_respects_flags_visibility_zoom_limit_and_rate_limits
     });
     full.add_player(1, "Cartographer".to_string(), Some(0), true, (8.5, 40.0, 8.5), 0);
     full.drain_outgoing();
-    full.handle_packet(
+    full.handle_client_packet(
         1,
         ClientPacket::WorldMapTileRequest {
             dimension: 0,
             zoom: 1,
             tiles: vec![(20, -15)],
         },
-    );
+        None,
+        true,
+    )
+    .unwrap();
     full.tick(0.5);
     let tile_bytes = full
         .drain_outgoing()

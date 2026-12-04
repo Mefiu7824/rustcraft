@@ -421,7 +421,7 @@ use super::*;
 
         let mut ow_furnace = FurnaceData::new();
         ow_furnace.input = Some(ItemStack::new(BlockId::IronOre, 9));
-        ow_furnace.fuel = Some(ItemStack::new(BlockId::Coal, 4));
+        ow_furnace.fuel = Some(ItemStack::new(BlockId::CoalOre, 4));
         ow_furnace.output = Some(ItemStack::new(BlockId::IronIngot, 3));
         ow_furnace.burn_time_remaining = 42.5;
         ow_furnace.burn_time_total = 80.0;
@@ -514,7 +514,7 @@ use super::*;
                     breed_cooldown: 12.0,
                     trades: vec![TradeOffer {
                         cost_a: ItemStack::new(BlockId::Emerald, 2),
-                        cost_b: Some(ItemStack::new(BlockId::Coal, 4)),
+                        cost_b: Some(ItemStack::new(BlockId::CoalOre, 4)),
                         result: ItemStack::new(BlockId::IronIngot, 3),
                         uses: 1,
                         max_uses: 8,
@@ -564,7 +564,7 @@ use super::*;
         world.save(&path_str).expect("RUSTCRAFT11 save must succeed");
 
         let raw = std::fs::read(&path).expect("saved file must exist");
-        let meta = super::save_meta::parse_save_header(1, &raw, raw.len() as u64, "just now", &None)
+        let meta = save_meta::parse_save_header(1, &raw, raw.len() as u64, "just now", &None)
             .expect("RUSTCRAFT11 header must parse in save_meta");
         assert_eq!(meta.name, "Rether Fortress");
         assert_eq!(meta.seed, 777333);

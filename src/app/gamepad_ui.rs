@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn dpad_snaps_between_slots_and_rt_quick_moves_stack() {
         let mut app = RustCraftApp::new(960, 540, "software", 42);
-        app.enter_superflat_local_session(42, crate::features::player::GameMode::Survival);
+        app.enter_superflat_local_session(42, GameMode::Survival);
         app.player.inventory.hotbar[0] = Some(ItemStack::new(BlockId::Dirt, 16));
         app.player.selected_hotbar_slot = 0;
         app.sync_authoritative_local_inventory();
@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn gamepad_dpad_up_cycles_camera_and_select_toggles_worldmap() {
         let mut app = RustCraftApp::new(960, 540, "software", 99);
-        app.enter_superflat_local_session(99, crate::features::player::GameMode::Survival);
+        app.enter_superflat_local_session(99, GameMode::Survival);
         assert_eq!(app.camera_perspective, CameraPerspective::FirstPerson);
 
         let dpad_up = InputState {

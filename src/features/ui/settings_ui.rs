@@ -183,7 +183,7 @@ fn fit_label_in_rect(text: &str, rect: Rect) -> FittedLabel {
 
     // Last-resort split for ultra-narrow viewports without discarding any text.
     let line_h = font::GLYPH_H as i32;
-    if line_h * 2 + 1 <= rect.h {
+    if line_h * 2 < rect.h {
         let chars: Vec<char> = text.chars().collect();
         if chars.len() >= 2 {
             let mid = chars.len() / 2;
@@ -565,7 +565,7 @@ pub fn draw_settings_menu(
 mod tests {
     use super::*;
     use crate::core::i18n::{Language, current_language, set_language};
-    use crate::core::settings::{JumpMode, LeafQuality, ToggleHoldMode};
+    use crate::core::settings::{JumpMode, LeafQuality, SneakMode, SprintMode};
 
     #[test]
     fn graphics_options_fit_below_tabs_across_screen_sizes() {
@@ -593,8 +593,8 @@ mod tests {
         settings.brightness = 0.0;
         settings.fps_limit = 0;
         settings.msaa = 0;
-        settings.sprint_mode = ToggleHoldMode::Toggle;
-        settings.sneak_mode = ToggleHoldMode::Toggle;
+        settings.sprint_mode = SprintMode::Toggle;
+        settings.sneak_mode = SneakMode::Toggle;
         settings.jump_mode = JumpMode::AutoJump;
         settings.profiler_server = true;
 

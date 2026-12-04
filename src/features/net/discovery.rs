@@ -415,13 +415,13 @@ mod tests {
         let mut client = LanDiscoveryClient::new();
 
         host.update(3);
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
 
         client.refresh();
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
 
         host.update(3);
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
 
         let servers = client.update();
         if let Some(s) = servers.iter().find(|s| s.motd == "My Test Server") {

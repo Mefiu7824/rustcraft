@@ -397,7 +397,7 @@ pub(super) fn handle_attack_mob(
     if distance > 4.5 || distance < 0.001 {
         return Err("Target mob out of reach");
     }
-    if super::entities_tick::raycast_server_world_dist(&core.world, dim, ppos, delta, distance)
+    if raycast_server_world_dist(&core.world, dim, ppos, delta, distance)
         + 0.15
         < distance
     {

@@ -213,9 +213,9 @@ pub fn apply_biome_color_filter(buffer: &mut [u32], tint: [f32; 3]) {
             if skip_transparent && (p >> 24) == 0 {
                 continue;
             }
-            let r = (((p >> 16) & 0xFF) * mr >> 8).min(255);
-            let g = (((p >> 8) & 0xFF) * mg >> 8).min(255);
-            let b = ((p & 0xFF) * mb >> 8).min(255);
+            let r = ((((p >> 16) & 0xFF) * mr) >> 8).min(255);
+            let g = ((((p >> 8) & 0xFF) * mg) >> 8).min(255);
+            let b = (((p & 0xFF) * mb) >> 8).min(255);
             *pixel = (p & 0xFF000000) | (r << 16) | (g << 8) | b;
         }
     });

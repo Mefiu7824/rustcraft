@@ -250,7 +250,6 @@ impl World {
     }
 
     #[inline(always)]
-
     pub fn index_chunk_lights(&mut self, chunk: &Chunk) {
         index_chunk_lights_into(
             chunk,

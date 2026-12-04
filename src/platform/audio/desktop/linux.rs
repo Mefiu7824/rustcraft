@@ -152,7 +152,7 @@ impl AudioBackend for PulseAudioDriver {
         if !self.active || self.pa_simple.is_null() {
             return;
         }
-        let byte_len = samples.len() * std::mem::size_of::<f32>();
+        let byte_len = samples.len() * size_of::<f32>();
         let mut error = 0i32;
         unsafe {
             (self.fn_write)(

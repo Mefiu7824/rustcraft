@@ -184,7 +184,7 @@ fn run_server(
     let (cmd_tx, cmd_rx): (mpsc::Sender<String>, Receiver<String>) = channel();
     if !embedded {
         let r_clone = Arc::clone(&running);
-        std::thread::spawn(move || {
+        thread::spawn(move || {
             let stdin = std::io::stdin();
             let mut line = String::new();
             while r_clone.load(Ordering::Relaxed) {
@@ -540,7 +540,7 @@ fn run_server(
             last_overrun_warn = Some(Instant::now());
         }
         if elapsed < tick_duration {
-            std::thread::sleep(tick_duration - elapsed);
+            thread::sleep(tick_duration - elapsed);
         }
     }
 

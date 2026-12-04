@@ -202,7 +202,7 @@ impl VulkanContext {
         let create_globals_buf = |label: &str| {
             device.create_buffer(&::wgpu::BufferDescriptor {
                 label: Some(label),
-                size: std::mem::size_of::<Globals>() as u64,
+                size: size_of::<Globals>() as u64,
                 usage: ::wgpu::BufferUsages::UNIFORM | ::wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
@@ -216,7 +216,7 @@ impl VulkanContext {
         let create_quad_buf = |label: &str| {
             device.create_buffer(&::wgpu::BufferDescriptor {
                 label: Some(label),
-                size: (6 * 3 * std::mem::size_of::<f32>()) as u64,
+                size: (6 * 3 * size_of::<f32>()) as u64,
                 usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
@@ -291,7 +291,7 @@ impl VulkanContext {
         });
 
         let vertex_layout = ::wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<GpuVertex>() as u64,
+            array_stride: size_of::<GpuVertex>() as u64,
             step_mode: ::wgpu::VertexStepMode::Vertex,
             attributes: &[
                 ::wgpu::VertexAttribute {

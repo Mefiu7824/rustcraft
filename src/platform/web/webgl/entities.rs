@@ -161,7 +161,7 @@ impl WebGlEntityDrawer {
 
         gl.bind_vertex_array(Some(&vao));
         gl.bind_buffer(GL::ARRAY_BUFFER, Some(&vbo));
-        let stride = std::mem::size_of::<WebGlEntityVertex>() as i32;
+        let stride = size_of::<WebGlEntityVertex>() as i32;
         gl.enable_vertex_attrib_array(0);
         gl.vertex_attrib_pointer_with_i32(0, 3, GL::FLOAT, false, stride, 0);
         gl.enable_vertex_attrib_array(1);
@@ -222,7 +222,7 @@ impl WebGlEntityDrawer {
             return 0;
         }
         gl.bind_vertex_array(Some(&self.vao));
-        let byte_offset = (start_idx * std::mem::size_of::<u32>()) as i32;
+        let byte_offset = (start_idx * size_of::<u32>()) as i32;
         gl.draw_elements_with_i32(GL::TRIANGLES, count as i32, GL::UNSIGNED_INT, byte_offset);
         (count / 3) as u32
     }
@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn emits_textured_and_untextured_entity_quads() {
-        assert_eq!(std::mem::size_of::<WebGlEntityVertex>(), 32);
+        assert_eq!(size_of::<WebGlEntityVertex>(), 32);
         let mut batch = WebGlEntityBatch::default();
         batch.push_textured_quad(
             Vec3::zero(),

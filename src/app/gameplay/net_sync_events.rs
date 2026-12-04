@@ -128,7 +128,7 @@ impl RustCraftApp {
 
     pub(crate) fn apply_arrow_hit_player(&mut self, _damage: f32, _knockback_x: f32, _knockback_z: f32) {
         if self.player.is_dead()
-            || self.player.gamemode != crate::gameplay::player::GameMode::Survival
+            || self.player.gamemode != GameMode::Survival
         {
             return;
         }

@@ -337,7 +337,7 @@ impl VulkanContext {
                 let new_capacity = all_offsets.len().next_power_of_two();
                 self.instance_buffer = self.device.create_buffer(&::wgpu::BufferDescriptor {
                     label: Some("RustCraft chunk instance buffer"),
-                    size: (new_capacity * std::mem::size_of::<f32>()) as u64,
+                    size: (new_capacity * size_of::<f32>()) as u64,
                     usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });

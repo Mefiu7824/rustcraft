@@ -135,13 +135,13 @@ pub fn toggle_fullscreen_win32(window: &minifb::Window) {
                 let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
                 if !IS_FULLSCREEN {
                     let mut mi: MONITORINFO = std::mem::zeroed();
-                    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                    mi.cbSize = size_of::<MONITORINFO>() as u32;
                     let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
                     if GetMonitorInfoW(monitor, &mut mi) != 0 {
                         let placement_ptr = std::ptr::addr_of_mut!(PREV_PLACEMENT);
-                        (*placement_ptr).length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+                        (*placement_ptr).length = size_of::<WINDOWPLACEMENT>() as u32;
                         GetWindowPlacement(hwnd, placement_ptr);
-                        SetWindowLongW(hwnd, GWL_STYLE, (style & !WS_OVERLAPPEDWINDOW | WS_POPUP) as i32);
+                        SetWindowLongW(hwnd, GWL_STYLE, ((style & !WS_OVERLAPPEDWINDOW) | WS_POPUP) as i32);
                         SetWindowPos(
                             hwnd,
                             HWND_TOP,

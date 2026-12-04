@@ -73,7 +73,7 @@ impl ChunkPassBuffer {
 
         gl.bind_vertex_array(Some(&vao));
         gl.bind_buffer(GL::ARRAY_BUFFER, Some(&vbo));
-        let stride = std::mem::size_of::<WebGlTerrainVertex>() as i32;
+        let stride = size_of::<WebGlTerrainVertex>() as i32;
         gl.enable_vertex_attrib_array(0);
         gl.vertex_attrib_pointer_with_i32(0, 3, GL::FLOAT, false, stride, 0);
         gl.enable_vertex_attrib_array(1);
@@ -395,7 +395,7 @@ mod tests {
 
     #[test]
     fn packs_terrain_vertex_with_24_byte_layout() {
-        assert_eq!(std::mem::size_of::<WebGlTerrainVertex>(), 24);
+        assert_eq!(size_of::<WebGlTerrainVertex>(), 24);
         let v = Vertex::lit(Vec3::new(1.5, 64.0, -3.25), (0.5, 1.0), 0.8, 1.0, 0.2);
         let packed = pack_terrain_vertex(&v, TextureId::GrassTop);
         assert_eq!(packed.position, [1.5, 64.0, -3.25]);

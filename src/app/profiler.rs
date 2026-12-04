@@ -33,7 +33,7 @@ impl RustCraftApp {
             self.chunk_slots_info.0 * (18432 * 24 + 18432 * 2)
         } else {
             self.renderer.mesh_cache_triangles_count()
-                * std::mem::size_of::<crate::world::Triangle>()
+                * size_of::<crate::world::Triangle>()
         };
 
         let textures_and_fonts_bytes = 256 * 256 * 4 + 256 * 1024;
@@ -185,7 +185,7 @@ impl RustCraftApp {
             player_pos: [self.camera.position.x, self.camera.position.y, self.camera.position.z],
             biome,
             daylight_factor: self.world.day_fraction(),
-            platform: crate::platform::capabilities().display_name.to_string(),
+            platform: capabilities().display_name.to_string(),
             is_paused,
             game_state: game_state_str,
             gamemode: gamemode_str,

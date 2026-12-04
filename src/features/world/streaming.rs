@@ -68,11 +68,11 @@ impl World {
             let (req_tx, req_rx) =
                 std::sync::mpsc::channel::<(i32, i32, u32, WorldGeneratorType, DimensionId)>();
             let (res_tx, res_rx) = std::sync::mpsc::channel::<(DimensionId, Chunk)>();
-            let req_rx = std::sync::Arc::new(std::sync::Mutex::new(req_rx));
+            let req_rx = Arc::new(std::sync::Mutex::new(req_rx));
             crate::log_debug!("WORLD", "Spawned {} asynchronous chunk generation worker threads", num_threads);
 
             for i in 0..num_threads {
-                let req_rx_clone = std::sync::Arc::clone(&req_rx);
+                let req_rx_clone = Arc::clone(&req_rx);
                 let res_tx_clone = res_tx.clone();
                 let _ = std::thread::Builder::new()
                     .name(format!("chunk_gen_{}", i))

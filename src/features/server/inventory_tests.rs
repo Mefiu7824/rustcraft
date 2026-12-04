@@ -351,7 +351,7 @@ fn crafting_output_can_be_placed_on_authoritative_cursor() {
         ServerOutgoing::ToPlayer(
             1,
             ServerPacket::InventorySync { inv, .. }
-        ) if inv.cursor == Some(crate::features::net::protocol::PlayerItemStack {
+        ) if inv.cursor == Some(PlayerItemStack {
             block: BlockId::Planks.to_u8(),
             count: 4,
             durability: 0,
@@ -626,7 +626,7 @@ fn breaking_populated_furnace_drops_input_fuel_output_and_cleans_up() {
         (DimensionId::Overworld, pos),
         crate::features::world::FurnaceData {
             input: Some(ItemStack::new(BlockId::IronOre, 5)),
-            fuel: Some(ItemStack::new(BlockId::Coal, 3)),
+            fuel: Some(ItemStack::new(BlockId::CoalOre, 3)),
             output: Some(ItemStack::new(BlockId::IronIngot, 2)),
             burn_time_remaining: 20.0,
             burn_time_total: 80.0,
@@ -645,7 +645,7 @@ fn breaking_populated_furnace_drops_input_fuel_output_and_cleans_up() {
         *counts.entry(item.block).or_insert(0) += item.count as u32;
     }
     assert_eq!(counts.get(&BlockId::IronOre), Some(&5));
-    assert_eq!(counts.get(&BlockId::Coal), Some(&3));
+    assert_eq!(counts.get(&BlockId::CoalOre), Some(&3));
     assert_eq!(counts.get(&BlockId::IronIngot), Some(&2));
     assert_eq!(counts.get(&BlockId::Furnace), Some(&1));
 }
@@ -670,7 +670,7 @@ fn explosion_destroying_chest_and_furnace_drops_all_stored_contents() {
         (DimensionId::Overworld, furnace_pos),
         crate::features::world::FurnaceData {
             input: Some(ItemStack::new(BlockId::GoldOre, 6)),
-            fuel: Some(ItemStack::new(BlockId::Coal, 2)),
+            fuel: Some(ItemStack::new(BlockId::CoalOre, 2)),
             output: Some(ItemStack::new(BlockId::GoldIngot, 1)),
             burn_time_remaining: 10.0,
             burn_time_total: 80.0,
@@ -688,6 +688,6 @@ fn explosion_destroying_chest_and_furnace_drops_all_stored_contents() {
     }
     assert_eq!(counts.get(&BlockId::Emerald), Some(&9));
     assert_eq!(counts.get(&BlockId::GoldOre), Some(&6));
-    assert_eq!(counts.get(&BlockId::Coal), Some(&2));
+    assert_eq!(counts.get(&BlockId::CoalOre), Some(&2));
     assert_eq!(counts.get(&BlockId::GoldIngot), Some(&1));
 }

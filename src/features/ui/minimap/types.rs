@@ -8,7 +8,7 @@ use crate::core::math::Vec3;
 use super::storage::load_waypoints;
 use super::tiles::{WorldMapTileCache, MAX_TILE_ZOOM_OUT};
 
-pub const WAYPOINT_COLORS: [(u32, &'static str); 8] = [
+pub const WAYPOINT_COLORS: [(u32, &str); 8] = [
     (0xFFFF3333, "Red"),
     (0xFF33FF33, "Green"),
     (0xFF3388FF, "Blue"),
