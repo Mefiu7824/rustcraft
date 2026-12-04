@@ -15,7 +15,7 @@ use crate::features::world::{
 use super::core::{ServerCore, ServerOutgoing};
 use super::portals::broadcast_dim_block_change;
 use super::sim_blocks::{tick_materials_and_farming, update_ruststone_network};
-use super::sim_fluids::{schedule_fluid_and_neighbors, tick_scheduled_fluids};
+use super::sim_fluids::tick_scheduled_fluids;
 use super::sim_pressure_plates::tick_pressure_plates;
 
 pub struct ServerSimulation {

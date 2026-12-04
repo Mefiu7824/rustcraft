@@ -242,13 +242,13 @@ fn has_growth_light(world: &super::world_store::ServerWorld, dim: DimensionId, p
     if sky_open {
         return true;
     }
-    for dy in -2..=3 {
+    for dy in -2i32..=3 {
         let y = pos.y + dy;
         if !(0..CHUNK_SIZE_Y).contains(&y) {
             continue;
         }
-        for dz in -5..=5 {
-            for dx in -5..=5 {
+        for dz in -5i32..=5 {
+            for dx in -5i32..=5 {
                 if dx.abs() + dy.abs() + dz.abs() > 6 {
                     continue;
                 }

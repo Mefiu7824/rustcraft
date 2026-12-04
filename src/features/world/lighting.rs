@@ -151,7 +151,7 @@ impl World {
         let wy = pos.y as f32 + 0.5;
         let wz = pos.z as f32 + 0.5;
         let mut max_l = 0.0f32;
-        let mut eval_light = |source: IVec3, radius: f32, intensity: f32| {
+        let eval_light = |source: IVec3, radius: f32, intensity: f32, current_max: f32| -> f32 {
             let dx = wx - (source.x as f32 + 0.5);
             let dy = wy - (source.y as f32 + 0.5);
             let dz = wz - (source.z as f32 + 0.5);
@@ -160,20 +160,21 @@ impl World {
                 let dist = d_sq.sqrt();
                 let t = (1.0 - dist / radius).max(0.0);
                 let l = t * t * (3.0 - 2.0 * t) * intensity;
-                if l > max_l && !self.is_block_light_occluded(source, pos) {
-                    max_l = l;
+                if l > current_max && !self.is_block_light_occluded(source, pos) {
+                    return l;
                 }
             }
+            current_max
         };
 
         for &t_pos in &self.torches {
-            eval_light(t_pos, MAX_BLOCK_LIGHT_RADIUS as f32, 1.0);
+            max_l = eval_light(t_pos, MAX_BLOCK_LIGHT_RADIUS as f32, 1.0, max_l);
             if max_l >= 1.0 {
                 return (sky, 1.0);
             }
         }
         for (&r_pos, &(radius, intensity)) in &self.ruststone_lights {
-            eval_light(r_pos, radius, intensity);
+            max_l = eval_light(r_pos, radius, intensity, max_l);
             if max_l >= 1.0 {
                 return (sky, 1.0);
             }

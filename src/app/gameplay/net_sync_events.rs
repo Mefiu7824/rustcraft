@@ -298,8 +298,8 @@ impl RustCraftApp {
                     meta,
                 );
                 if dimension == current_dim {
-                    let broken_open = matches!(self.state, GameState::Chest(p) if p == pos && new_block != BlockId::Chest)
-                        || matches!(self.state, GameState::Furnace(p) if p == pos && !matches!(new_block, BlockId::Furnace | BlockId::FurnaceLit));
+                    let broken_open = matches!(self.state, GameState::Chest { pos: p } if p == pos && new_block != BlockId::Chest)
+                        || matches!(self.state, GameState::Furnace { pos: p } if p == pos && !matches!(new_block, BlockId::Furnace | BlockId::FurnaceLit));
                     if broken_open {
                         self.close_destroyed_container(out);
                     }
