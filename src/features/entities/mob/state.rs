@@ -12,7 +12,6 @@ use super::MobWorldView;
 
 #[derive(Clone, Debug)]
 pub struct Mob {
-    #[allow(dead_code)]
     pub id: u32,
     pub kind: MobKind,
     pub pos: Vec3,

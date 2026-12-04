@@ -15,7 +15,6 @@ use crate::world::block::BlockId;
 use super::{ActiveSessionMode, AppOutput, GameState, RustCraftApp};
 
 impl RustCraftApp {
-    #[allow(dead_code)]
     pub fn active_session_mode(&self) -> ActiveSessionMode {
         if self.is_multiplayer && self.net_client.as_ref().is_some_and(|c| c.is_connected) {
             if self.is_hosting_multiplayer {

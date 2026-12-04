@@ -56,7 +56,6 @@ pub struct World {
     pub pending_explosions: Vec<Vec3>,
     pub primed_tnts: Vec<PrimedTnt>,
     pub weather: WeatherState,
-    #[allow(dead_code)]
     pub(super) chunk_req_tx: Option<Sender<(i32, i32, u32, WorldGeneratorType, DimensionId)>>,
     pub(super) chunk_res_rx: Option<Mutex<Receiver<(DimensionId, Chunk)>>>,
     pub(super) pending_chunks: HashSet<(i32, i32)>,

@@ -266,7 +266,6 @@ impl MobKind {
         self.spec().height
     }
 
-    #[allow(dead_code)]
     pub fn is_hostile(&self) -> bool {
         self.spec().is_hostile
     }
@@ -286,7 +285,6 @@ impl MobKind {
         }
     }
 
-    #[allow(dead_code)]
     pub fn name(&self) -> &'static str {
         self.spec().display_name
     }

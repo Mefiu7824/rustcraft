@@ -112,68 +112,6 @@ impl VulkanContext {
         dx * dx + dz * dz
     }
 
-    #[allow(dead_code)]
-    fn is_chunk_in_frustum(chunk_x: i32, chunk_z: i32, view_proj: &Mat4) -> bool {
-        let min_x = (chunk_x * 16) as f32;
-        let max_x = min_x + 16.0;
-        let min_y = -16.0f32;
-        let max_y = 66.0f32;
-        let min_z = (chunk_z * 16) as f32;
-        let max_z = min_z + 16.0;
-
-        let corners = [
-            [min_x, min_y, min_z],
-            [max_x, min_y, min_z],
-            [min_x, max_y, min_z],
-            [max_x, max_y, min_z],
-            [min_x, min_y, max_z],
-            [max_x, min_y, max_z],
-            [min_x, max_y, max_z],
-            [max_x, max_y, max_z],
-        ];
-
-        let m = &view_proj.m;
-
-        let mut out_left = true;
-        let mut out_right = true;
-        let mut out_bottom = true;
-        let mut out_top = true;
-        let mut out_near = true;
-        let mut out_far = true;
-
-        for corner in &corners {
-            let x = corner[0];
-            let y = corner[1];
-            let z = corner[2];
-
-            let clip_x = m[0] * x + m[4] * y + m[8] * z + m[12];
-            let clip_y = m[1] * x + m[5] * y + m[9] * z + m[13];
-            let clip_z = m[2] * x + m[6] * y + m[10] * z + m[14];
-            let clip_w = m[3] * x + m[7] * y + m[11] * z + m[15];
-
-            if clip_x >= -clip_w {
-                out_left = false;
-            }
-            if clip_x <= clip_w {
-                out_right = false;
-            }
-            if clip_y >= -clip_w {
-                out_bottom = false;
-            }
-            if clip_y <= clip_w {
-                out_top = false;
-            }
-            if clip_z >= -clip_w {
-                out_near = false;
-            }
-            if clip_z <= clip_w {
-                out_far = false;
-            }
-        }
-
-        !(out_left || out_right || out_bottom || out_top || out_near || out_far)
-    }
-
     /// Renders visible chunks + procedural sky + stencil portals on GPU and copies color/depth readback into CPU slices.
     #[allow(clippy::too_many_arguments)]
     pub fn render_world(

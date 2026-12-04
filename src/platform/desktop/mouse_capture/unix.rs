@@ -90,11 +90,6 @@ impl X11Capture {
         }
     }
 
-    #[allow(dead_code)]
-    pub fn is_captured(&self) -> bool {
-        self.grabbed
-    }
-
     pub fn resize(&mut self, width: i32, height: i32) {
         self.center_x = width / 2;
         self.center_y = height / 2;
