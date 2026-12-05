@@ -219,7 +219,7 @@ fn find_passive_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -
         if !block.is_solid() {
             continue;
         }
-        if matches!(block, BlockId::Grass | BlockId::SnowGrass) {
+        if matches!(block, BlockId::Grass | BlockId::Snow) {
             let above1 = world.get_block(IVec3::new(x, y + 1, z));
             let above2 = world.get_block(IVec3::new(x, y + 2, z));
             if !above1.is_solid()
