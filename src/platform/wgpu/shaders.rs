@@ -191,18 +191,10 @@ fn sky_fragment(input: SkyOutput) -> SkyFragmentOutput {
     return SkyFragmentOutput(vec4<f32>(col, 1.0), bitcast<f32>(0x7F800000u));
 }
 
-struct PortalQuadOut {
-    @builtin(position) position: vec4<f32>,
-    @location(0) linear_depth: f32,
-};
-
 @vertex
-fn portal_quad_vertex(@location(0) pos: vec3<f32>) -> PortalQuadOut {
+fn portal_quad_vertex(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     let clip = globals.view_proj * vec4<f32>(pos, 1.0);
-    return PortalQuadOut(
-        vec4<f32>(clip.x, clip.y, clip.z * 0.5 + clip.w * 0.5, clip.w),
-        clip.w,
-    );
+    return vec4<f32>(clip.x, clip.y, clip.z * 0.5 + clip.w * 0.5, clip.w);
 }
 
 @fragment
@@ -211,8 +203,11 @@ fn portal_mask_fragment() -> FragmentOutput {
 }
 
 @fragment
-fn portal_quad_depth_fragment(input: PortalQuadOut) -> FragmentOutput {
-    return FragmentOutput(vec4<f32>(0.0), input.linear_depth);
+fn portal_quad_depth_fragment(@builtin(position) pos: vec4<f32>) -> FragmentOutput {
+    // DLACZEGO: Match `world_fragment` (`1.0 / pos.w` = `clip.w`) without an extra inter-stage
+    // `@location(0)` output that `portal_mask_fragment` does not consume.
+    let clip_depth = 1.0 / max(pos.w, 1e-6);
+    return FragmentOutput(vec4<f32>(0.0), clip_depth);
 }
 
 @vertex
