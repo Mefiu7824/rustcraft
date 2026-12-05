@@ -123,6 +123,7 @@ pub fn draw_minimap(
         None,
         true,
         3,
+        None,
     );
 }
 
@@ -139,6 +140,7 @@ pub fn draw_minimap_with_tiles(
     tile_cache: Option<&mut WorldMapTileCache>,
     show_chunk_grid: bool,
     max_zoom_out: u8,
+    spawn_protection: Option<(i32, i32, u16)>,
 ) {
     if state.mode == MinimapMode::Hidden {
         return;
@@ -258,6 +260,7 @@ pub fn draw_minimap_with_tiles(
                 false,
                 true,
                 effective_zoom,
+                spawn_protection,
             );
             return;
         }
@@ -454,7 +457,88 @@ pub fn draw_minimap_with_tiles(
         is_circle,
         is_worldmap_tiles,
         effective_zoom,
+        spawn_protection,
     );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_spawn_protection_overlay(
+    buffer: &mut [u32],
+    buf_w: usize,
+    buf_h: usize,
+    player_pos: Vec3,
+    cx: i32,
+    cy: i32,
+    radius: i32,
+    inner_rad_sq: i32,
+    is_circle: bool,
+    effective_zoom: f32,
+    spawn_x: i32,
+    spawn_z: i32,
+    protect_radius: u16,
+) {
+    let r = protect_radius as i32;
+    if r <= 0 || effective_zoom <= 0.001 {
+        return;
+    }
+    let min_wx = (spawn_x - r) as f32;
+    let max_wx = (spawn_x + r + 1) as f32;
+    let min_wz = (spawn_z - r) as f32;
+    let max_wz = (spawn_z + r + 1) as f32;
+
+    let x0 = cx + ((min_wx - player_pos.x) / effective_zoom).floor() as i32;
+    let x1 = cx + ((max_wx - player_pos.x) / effective_zoom).ceil() as i32 - 1;
+    let y0 = cy + ((min_wz - player_pos.z) / effective_zoom).floor() as i32;
+    let y1 = cy + ((max_wz - player_pos.z) / effective_zoom).ceil() as i32 - 1;
+    if x1 < x0 || y1 < y0 {
+        return;
+    }
+
+    let inner = radius - 2;
+    let clip_x0 = (cx - inner).max(0);
+    let clip_x1 = (cx + inner).min(buf_w as i32 - 1);
+    let clip_y0 = (cy - inner).max(0);
+    let clip_y1 = (cy + inner).min(buf_h as i32 - 1);
+
+    let draw_x0 = x0.max(clip_x0);
+    let draw_x1 = x1.min(clip_x1);
+    let draw_y0 = y0.max(clip_y0);
+    let draw_y1 = y1.min(clip_y1);
+    if draw_x0 > draw_x1 || draw_y0 > draw_y1 {
+        return;
+    }
+
+    // Translucent amber fill (alpha ~24%) with a crisp warm-gold perimeter.
+    const FILL_ALPHA: u32 = 62;
+    const INV_FILL_ALPHA: u32 = 256 - FILL_ALPHA;
+    const BORDER_COLOR: u32 = 0xFFFF_C833;
+
+    for py in draw_y0..=draw_y1 {
+        let dy = py - cy;
+        let row_start = (py as usize) * buf_w;
+        let on_horiz_edge = py == y0 || py == y1;
+        for px in draw_x0..=draw_x1 {
+            if is_circle {
+                let dx = px - cx;
+                if dx * dx + dy * dy >= inner_rad_sq {
+                    continue;
+                }
+            }
+            let idx = row_start + (px as usize);
+            if on_horiz_edge || px == x0 || px == x1 {
+                buffer[idx] = BORDER_COLOR;
+            } else {
+                let cur = buffer[idx];
+                let cr = (cur >> 16) & 0xFF;
+                let cg = (cur >> 8) & 0xFF;
+                let cb = cur & 0xFF;
+                let nr = (cr * INV_FILL_ALPHA + 255 * FILL_ALPHA) >> 8;
+                let ng = (cg * INV_FILL_ALPHA + 185 * FILL_ALPHA) >> 8;
+                let nb = (cb * INV_FILL_ALPHA + 40 * FILL_ALPHA) >> 8;
+                buffer[idx] = 0xFF00_0000 | (nr << 16) | (ng << 8) | nb;
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -474,7 +558,25 @@ fn draw_minimap_overlays(
     is_circle: bool,
     is_worldmap_tiles: bool,
     effective_zoom: f32,
+    spawn_protection: Option<(i32, i32, u16)>,
 ) {
+    if let Some((sx, sz, protect_r)) = spawn_protection {
+        draw_spawn_protection_overlay(
+            buffer,
+            buf_w,
+            buf_h,
+            player_pos,
+            cx,
+            cy,
+            radius,
+            inner_rad_sq,
+            is_circle,
+            effective_zoom,
+            sx,
+            sz,
+            protect_r,
+        );
+    }
     let n_y = cy - radius + 6;
     draw_text_colored_shadowed(buffer, buf_w, buf_h, "N", cx - 2, n_y, 1, 1, 0xFFFF4444);
     draw_text_colored_shadowed(buffer, buf_w, buf_h, "S", cx - 2, cy + radius - 12, 1, 1, 0xFFE0E0E0);

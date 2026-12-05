@@ -338,6 +338,62 @@ where
     emit(pos + up * (0.16 * scale), [0.038 * scale, 0.05 * scale, 0.038 * scale], TextureId::Torch);
 }
 
+/// Emits 3D box parts `(center, half_extents, texture)` for a miniature 2-part held or dropped bed:
+/// wooden frame + 4 legs + red blanket + white pillow + headboard.
+pub fn emit_bed_boxes<F>(
+    pos: Vec3,
+    right: Vec3,
+    up: Vec3,
+    forward: Vec3,
+    scale: f32,
+    mut emit: F,
+) where
+    F: FnMut(Vec3, [f32; 3], TextureId),
+{
+    // Wooden frame base
+    emit(
+        pos - up * (0.012 * scale),
+        [0.075 * scale, 0.014 * scale, 0.145 * scale],
+        TextureId::Planks,
+    );
+    // 4 wooden corner legs
+    for sx in [-1.0_f32, 1.0_f32] {
+        for sz in [-1.0_f32, 1.0_f32] {
+            emit(
+                pos + right * (sx * 0.058 * scale)
+                    - up * (0.036 * scale)
+                    + forward * (sz * 0.128 * scale),
+                [0.016 * scale, 0.014 * scale, 0.016 * scale],
+                TextureId::WoodSide,
+            );
+        }
+    }
+    // Red blanket covering the main/foot portion
+    emit(
+        pos + up * (0.016 * scale) - forward * (0.028 * scale),
+        [0.074 * scale, 0.016 * scale, 0.114 * scale],
+        TextureId::RedWool,
+    );
+    // White sheet strip at the head end
+    emit(
+        pos + up * (0.016 * scale) + forward * (0.112 * scale),
+        [0.074 * scale, 0.016 * scale, 0.028 * scale],
+        TextureId::WhiteWool,
+    );
+    // Raised white pillow cushion
+    emit(
+        pos + up * (0.034 * scale) + forward * (0.104 * scale),
+        [0.054 * scale, 0.010 * scale, 0.026 * scale],
+        TextureId::WhiteWool,
+    );
+    // Low wooden headboard at head end
+    emit(
+        pos + up * (0.016 * scale) + forward * (0.142 * scale),
+        [0.076 * scale, 0.024 * scale, 0.008 * scale],
+        TextureId::Planks,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

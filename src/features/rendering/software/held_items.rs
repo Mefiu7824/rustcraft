@@ -181,6 +181,23 @@ impl Renderer {
                     TextureId::WhiteWool,
                     view_proj,
                 );
+            } else if block == BlockId::Bed {
+                let block_forward_dist = 0.92 + attack * 0.06;
+                let block_pos = camera.position
+                    + forward * block_forward_dist
+                    + right * (0.43 + swing * 0.4)
+                    + up * (-0.34 + bob * 0.4);
+
+                let block_yaw = -0.82f32;
+                let block_pitch = 0.44f32;
+                let b_forward =
+                    (forward * block_pitch.cos() - up * block_pitch.sin()).normalized();
+                let b_up = (up * block_pitch.cos() + forward * block_pitch.sin()).normalized();
+                let b_right =
+                    (right * block_yaw.cos() + b_forward * block_yaw.sin()).normalized();
+                let b_fwd =
+                    (b_forward * block_yaw.cos() - right * block_yaw.sin()).normalized();
+                self.draw_bed_3d(block_pos, b_right, b_up, b_fwd, 0.95, view_proj);
             } else {
                 let block_forward_dist = 0.92 + attack * 0.06;
                 let block_pos = camera.position

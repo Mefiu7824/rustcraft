@@ -1,7 +1,9 @@
 //! Walidacja kopania, stawiania bloków i efektów kaskadowych w `ServerCore`.
 
 use crate::core::math::{IVec3, Vec3};
-use crate::features::blocks::BlockId;
+use crate::features::blocks::{
+    bed_facing_offset, bed_halves_are_paired, bed_mate_offset, decode_bed_meta, BlockId,
+};
 use crate::features::net::protocol::ServerPacket;
 use crate::features::world::{DimensionId, CARDINAL_OFFSETS, CHUNK_SIZE_Y};
 
@@ -72,6 +74,87 @@ fn notify_spawn_protected(core: &mut ServerCore, player_id: u32) {
     }
 }
 
+/// Returns the paired half position of the bed at `pos` with metadata `meta`,
+/// never matching an adjacent unrelated bed when explicit metadata is present.
+pub(super) fn find_bed_mate(
+    core: &ServerCore,
+    dim: DimensionId,
+    pos: IVec3,
+    meta: u8,
+) -> Option<IVec3> {
+    if let Some((facing, is_head)) = decode_bed_meta(meta) {
+        let (dx, dz) = bed_mate_offset(facing, is_head);
+        let mate = pos + IVec3::new(dx, 0, dz);
+        if core.world.get_block(dim, mate) == BlockId::Bed {
+            let mate_meta = core.world.get_fluid_meta(dim, mate);
+            if bed_halves_are_paired(meta, (dx, dz), mate_meta)
+                || decode_bed_meta(mate_meta).is_none()
+            {
+                return Some(mate);
+            }
+        }
+        return None;
+    }
+    for off in CARDINAL_OFFSETS {
+        if off.y != 0 {
+            continue;
+        }
+        let nb = pos + off;
+        if core.world.get_block(dim, nb) == BlockId::Bed
+            && decode_bed_meta(core.world.get_fluid_meta(dim, nb)).is_none()
+        {
+            return Some(nb);
+        }
+    }
+    None
+}
+
+/// Returns true if the bed half at `pos` is already paired with its own mate.
+pub(super) fn bed_has_paired_mate(core: &ServerCore, dim: DimensionId, pos: IVec3) -> bool {
+    if core.world.get_block(dim, pos) != BlockId::Bed {
+        return false;
+    }
+    let meta = core.world.get_fluid_meta(dim, pos);
+    find_bed_mate(core, dim, pos, meta).is_some()
+}
+
+/// Finds an adjacent unpaired bed half waiting to pair with a newly placed half at `pos`.
+/// Returns `(neighbor_pos, offset_from_pos_to_neighbor)`.
+pub(super) fn find_unpaired_bed_neighbor(
+    core: &ServerCore,
+    dim: DimensionId,
+    pos: IVec3,
+    preferred_offset: Option<(i32, i32)>,
+) -> Option<(IVec3, (i32, i32))> {
+    let mut offsets = [(0, 1), (0, -1), (1, 0), (-1, 0)].to_vec();
+    if let Some(pref) = preferred_offset {
+        if let Some(idx) = offsets.iter().position(|&o| o == pref) {
+            offsets.swap(0, idx);
+        }
+    }
+    // Pass 1: prefer an unpaired foot half whose explicit facing points directly at `pos`.
+    for &(ox, oz) in &offsets {
+        let nb = pos + IVec3::new(ox, 0, oz);
+        if core.world.get_block(dim, nb) != BlockId::Bed || bed_has_paired_mate(core, dim, nb) {
+            continue;
+        }
+        if let Some((nb_facing, false)) = decode_bed_meta(core.world.get_fluid_meta(dim, nb)) {
+            let (fx, fz) = bed_facing_offset(nb_facing);
+            if nb + IVec3::new(fx, 0, fz) == pos {
+                return Some((nb, (ox, oz)));
+            }
+        }
+    }
+    // Pass 2: fall back to any unpaired adjacent bed half (e.g., yaw shifted slightly between packets).
+    for &(ox, oz) in &offsets {
+        let nb = pos + IVec3::new(ox, 0, oz);
+        if core.world.get_block(dim, nb) == BlockId::Bed && !bed_has_paired_mate(core, dim, nb) {
+            return Some((nb, (ox, oz)));
+        }
+    }
+    None
+}
+
 fn required_item_for_placement(
     core: &ServerCore,
     dim: DimensionId,
@@ -96,11 +179,7 @@ fn required_item_for_placement(
             }
         }
         BlockId::Bed => {
-            let has_bed_neighbor = CARDINAL_OFFSETS
-                .iter()
-                .filter(|o| o.y == 0)
-                .any(|&o| core.world.get_block(dim, pos + o) == BlockId::Bed);
-            if has_bed_neighbor {
+            if find_unpaired_bed_neighbor(core, dim, pos, None).is_some() {
                 Some(None)
             } else {
                 Some(Some(BlockId::Bed))
@@ -206,6 +285,7 @@ pub(super) fn cascade_broken_blocks(
     dim: DimensionId,
     pos: IVec3,
     prev_block: BlockId,
+    prev_meta: u8,
 ) {
     let is_survival = core.players.get(&player_id).is_some_and(|p| p.gamemode == 0);
     match prev_block {
@@ -221,16 +301,10 @@ pub(super) fn cascade_broken_blocks(
             }
         }
         BlockId::Bed => {
-            for off in CARDINAL_OFFSETS {
-                if off.y != 0 {
-                    continue;
-                }
-                let nb = pos + off;
-                if core.world.get_block(dim, nb) == BlockId::Bed
-                    && core.world.set_block(dim, nb, BlockId::Air)
-                {
-                    broadcast_dim_block_change(core, dim, nb, BlockId::Air);
-                    on_block_changed(core, dim, nb, BlockId::Bed, BlockId::Air);
+            if let Some(mate) = find_bed_mate(core, dim, pos, prev_meta) {
+                if core.world.set_block(dim, mate, BlockId::Air) {
+                    broadcast_dim_block_change(core, dim, mate, BlockId::Air);
+                    on_block_changed(core, dim, mate, BlockId::Bed, BlockId::Air);
                 }
             }
         }

@@ -229,10 +229,17 @@ impl Mob {
         }
 
         let mut returning_home = false;
-        if self.kind == MobKind::Villager {
+        if matches!(self.kind, MobKind::Villager | MobKind::IronGolem)
+            && self.player_anger_timer <= 0.0
+        {
             if let Some(home) = self.home_pos {
+                let leash_sq = if self.kind == MobKind::IronGolem {
+                    20.0 * 20.0
+                } else {
+                    14.0 * 14.0
+                };
                 let (dx, dz) = (home.x - self.pos.x, home.z - self.pos.z);
-                if dx * dx + dz * dz > 14.0 * 14.0 {
+                if dx * dx + dz * dz > leash_sq {
                     self.target_yaw = dx.atan2(dz);
                     self.ai_state_is_moving = true;
                     self.ai_timer = 0.5;

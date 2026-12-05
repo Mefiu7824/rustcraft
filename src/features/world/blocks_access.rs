@@ -595,6 +595,21 @@ impl World {
             return None;
         }
 
+        let meta = self.get_block_meta(pos);
+        if let Some((facing, is_head)) = crate::features::blocks::decode_bed_meta(meta) {
+            let (dx, dz) = crate::features::blocks::bed_mate_offset(facing, is_head);
+            let mate = pos + IVec3::new(dx, 0, dz);
+            if self.get_block(mate) == BlockId::Bed {
+                let mate_meta = self.get_block_meta(mate);
+                if crate::features::blocks::bed_halves_are_paired(meta, (dx, dz), mate_meta)
+                    || crate::features::blocks::decode_bed_meta(mate_meta).is_none()
+                {
+                    return Some((pos, mate));
+                }
+            }
+            return None;
+        }
+
         for offset in [
             IVec3::new(1, 0, 0),
             IVec3::new(-1, 0, 0),
@@ -602,7 +617,9 @@ impl World {
             IVec3::new(0, 0, -1),
         ] {
             let other = pos + offset;
-            if self.get_block(other) == BlockId::Bed {
+            if self.get_block(other) == BlockId::Bed
+                && crate::features::blocks::decode_bed_meta(self.get_block_meta(other)).is_none()
+            {
                 return Some((pos, other));
             }
         }

@@ -150,3 +150,30 @@ fn test_cycle_render_distance_reaches_128_on_desktop() {
     assert_eq!(settings.render_distance, 128);
 }
 
+#[test]
+fn test_minimap_spawn_protection_persistence_roundtrip() {
+    let mut settings = GameSettings::default();
+    assert!(!settings.minimap_spawn_protection);
+
+    settings.toggle_minimap_spawn_protection();
+    assert!(settings.minimap_spawn_protection);
+    let encoded_empty_skin = settings.encode_bytes();
+    let decoded_empty =
+        GameSettings::decode_bytes(&encoded_empty_skin).expect("valid RCST with empty skin");
+    assert!(decoded_empty.minimap_spawn_protection);
+
+    settings.skin_file = "custom_skin.png".to_string();
+    let encoded_with_skin = settings.encode_bytes();
+    let decoded_with_skin =
+        GameSettings::decode_bytes(&encoded_with_skin).expect("valid RCST with custom skin");
+    assert_eq!(decoded_with_skin.skin_file, "custom_skin.png");
+    assert!(decoded_with_skin.minimap_spawn_protection);
+
+    // Truncating the trailing byte simulates an older settings file and must default to false.
+    let legacy_bytes = &encoded_with_skin[..encoded_with_skin.len() - 1];
+    let decoded_legacy = GameSettings::decode_bytes(legacy_bytes).expect("legacy RCST bytes");
+    assert_eq!(decoded_legacy.skin_file, "custom_skin.png");
+    assert!(!decoded_legacy.minimap_spawn_protection);
+}
+
+

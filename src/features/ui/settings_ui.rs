@@ -81,7 +81,7 @@ pub fn settings_controls_rects(width: usize, height: usize) -> [(i32, i32, i32, 
     settings_column_rects(width, height, 26, 6, 6)
 }
 
-pub fn settings_debug_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 6] {
+pub fn settings_debug_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 7] {
     settings_column_rects(width, height, 30, 8, 8)
 }
 
@@ -459,7 +459,7 @@ fn build_controls_options(settings: &GameSettings) -> [String; 11] {
     ]
 }
 
-fn build_debug_options(settings: &GameSettings, server_ip: &str, profiler_copied: bool) -> [String; 6] {
+fn build_debug_options(settings: &GameSettings, server_ip: &str, profiler_copied: bool) -> [String; 7] {
     let on_str = t("settings.on");
     let off_str = t("settings.off");
     let status_str = if settings.profiler_server {
@@ -477,6 +477,10 @@ fn build_debug_options(settings: &GameSettings, server_ip: &str, profiler_copied
         t_fmt("settings.profiler_server_port", &[&settings.profiler_server_port.to_string()]),
         t_fmt("settings.debug_overlay", &[if settings.debug_overlay { on_str } else { off_str }]),
         t_fmt("settings.worldmap_grid", &[if settings.worldmap_chunk_grid { on_str } else { off_str }]),
+        t_fmt(
+            "settings.minimap_spawn_protection",
+            &[if settings.minimap_spawn_protection { on_str } else { off_str }],
+        ),
         t("settings.save_and_back").to_string(),
     ]
 }
@@ -548,7 +552,7 @@ pub fn draw_settings_menu(
                 let inner = Rect::new(r.x + 6, r.y + 2, (r.w - 12).max(1), (r.h - 4).max(1));
                 draw_fitted_label(&mut ui, inner, label, pack_color(0.4, 0.9, 0.5));
             } else {
-                draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 5, mouse_pos);
+                draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 6, mouse_pos);
             }
         }
     }

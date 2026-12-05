@@ -237,7 +237,7 @@ impl BiomeQuery {
 }
 
 /// Checks if a 20x20 chunk region spawns a valid village center and returns `(v_cx, v_cz, v_height)`.
-fn village_in_region(reg_x: i32, reg_z: i32, seed: u32) -> Option<(i32, i32, i32)> {
+pub fn village_in_region(reg_x: i32, reg_z: i32, seed: u32) -> Option<(i32, i32, i32)> {
     let v_hash = hash_coords(reg_x, reg_z, seed.wrapping_add(8881337));
     let v_cx = reg_x * 20 + ((v_hash % 16) as i32 + 2);
     let v_cz = reg_z * 20 + (((v_hash >> 16) % 16) as i32 + 2);

@@ -5,8 +5,8 @@ use crate::core::BlockFace;
 use crate::core::math::{Mat4, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::entities::item::{
-    emit_arrow_boxes, emit_feather_boxes, emit_meat_boxes, emit_procedural_tool_boxes,
-    emit_torch_boxes,
+    emit_arrow_boxes, emit_bed_boxes, emit_feather_boxes, emit_meat_boxes,
+    emit_procedural_tool_boxes, emit_torch_boxes,
 };
 use crate::features::meshing::{Triangle, Vertex};
 use crate::features::rendering::atlas::TextureId;
@@ -120,6 +120,20 @@ impl Renderer {
         });
     }
 
+    pub fn draw_bed_3d(
+        &mut self,
+        pos: Vec3,
+        right: Vec3,
+        up: Vec3,
+        forward: Vec3,
+        scale: f32,
+        view_proj: &Mat4,
+    ) {
+        emit_bed_boxes(pos, right, up, forward, scale, |part_pos, half, tex| {
+            self.draw_cube_3d(part_pos, right, up, forward, half, tex, view_proj);
+        });
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn draw_item_3d_oriented(
         &mut self,
@@ -133,6 +147,8 @@ impl Renderer {
     ) {
         if block == BlockId::Torch {
             self.draw_torch_3d(pos, right, up, forward, scale, view_proj);
+        } else if block == BlockId::Bed {
+            self.draw_bed_3d(pos, right, up, forward, scale * 1.15, view_proj);
         } else if block.is_tool() {
             let tilt_angle = 0.38f32;
             let tool_up = (up * tilt_angle.cos() + right * tilt_angle.sin()).normalized();

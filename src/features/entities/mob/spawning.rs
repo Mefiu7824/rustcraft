@@ -1,4 +1,4 @@
-//! Natural hostile (night surface / cave) and aquatic mob spawning rules.
+//! Natural hostile (night surface / cave), passive herd (daytime grass), and aquatic mob spawning rules.
 //! Evaluates loaded world blocks around a player center and spawns mobs into `MobManager`.
 
 use std::f32::consts::PI;
@@ -8,7 +8,9 @@ use crate::features::blocks::BlockId;
 
 use super::MobWorldView;
 
-use super::constants::{DESPAWN_DISTANCE_SQ, MAX_AQUATIC_NEARBY, MAX_HOSTILE_NEARBY};
+use super::constants::{
+    DESPAWN_DISTANCE_SQ, MAX_AQUATIC_NEARBY, MAX_HOSTILE_NEARBY, MAX_PASSIVE_NEARBY,
+};
 use super::kind::MobKind;
 use super::manager::MobManager;
 
@@ -43,6 +45,19 @@ fn pick_aquatic_kind(roll: f32) -> MobKind {
         MobKind::Pufferfish
     } else {
         MobKind::Dolphin
+    }
+}
+
+#[inline]
+fn pick_passive_kind(roll: f32) -> MobKind {
+    if roll < 0.28 {
+        MobKind::Pig
+    } else if roll < 0.54 {
+        MobKind::Cow
+    } else if roll < 0.80 {
+        MobKind::Sheep
+    } else {
+        MobKind::Chicken
     }
 }
 
@@ -128,6 +143,96 @@ impl MobManager {
             }
         }
     }
+
+    /// Spawns natural daytime passive animal herds (Pig, Cow, Sheep, Chicken) on open grassy terrain.
+    pub(super) fn try_passive_spawn<W: MobWorldView + ?Sized>(
+        &mut self,
+        world: &W,
+        player_pos: Vec3,
+        rng: &mut u32,
+    ) {
+        if !world.is_daytime() {
+            return;
+        }
+        let passive_count = self
+            .mobs
+            .iter()
+            .filter(|m| {
+                let (dx, dz) = (m.pos.x - player_pos.x, m.pos.z - player_pos.z);
+                matches!(
+                    m.kind,
+                    MobKind::Pig | MobKind::Cow | MobKind::Sheep | MobKind::Chicken
+                ) && !m.is_dead
+                    && dx * dx + dz * dz <= DESPAWN_DISTANCE_SQ
+            })
+            .count();
+        if passive_count >= MAX_PASSIVE_NEARBY {
+            return;
+        }
+
+        let remaining = MAX_PASSIVE_NEARBY - passive_count;
+        for _ in 0..6 {
+            let angle = next_rng_f32(rng) * PI * 2.0;
+            let dist = 16.0 + next_rng_f32(rng) * 26.0;
+            let base_x = (player_pos.x + angle.cos() * dist).floor() as i32;
+            let base_z = (player_pos.z + angle.sin() * dist).floor() as i32;
+            let Some(sy) = find_passive_surface_y(world, base_x, base_z) else {
+                continue;
+            };
+
+            let kind = pick_passive_kind(next_rng_f32(rng));
+            let desired_herd = (2 + (next_rng_f32(rng) * 2.0) as usize).min(remaining);
+            let mut spawned = 0usize;
+            for i in 0..desired_herd {
+                let (sx, sz) = if i == 0 {
+                    (base_x, base_z)
+                } else {
+                    let ox = (next_rng_f32(rng) * 7.0) as i32 - 3;
+                    let oz = (next_rng_f32(rng) * 7.0) as i32 - 3;
+                    (base_x + ox, base_z + oz)
+                };
+                if let Some(hy) = find_passive_surface_y(world, sx, sz) {
+                    let spawn_pos = Vec3::new(sx as f32 + 0.5, hy as f32, sz as f32 + 0.5);
+                    self.spawn_mob(kind, spawn_pos);
+                    spawned += 1;
+                }
+            }
+            if spawned > 0 {
+                crate::log_info!(
+                    "MOB",
+                    "Natural passive herd spawn: {}x {:?} near ({}, {}, {})",
+                    spawned,
+                    kind,
+                    base_x,
+                    sy,
+                    base_z
+                );
+                return;
+            }
+        }
+    }
+}
+
+fn find_passive_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> Option<i32> {
+    for y in (20..62).rev() {
+        let block = world.get_block(IVec3::new(x, y, z));
+        if !block.is_solid() {
+            continue;
+        }
+        if matches!(block, BlockId::Grass | BlockId::SnowGrass) {
+            let above1 = world.get_block(IVec3::new(x, y + 1, z));
+            let above2 = world.get_block(IVec3::new(x, y + 2, z));
+            if !above1.is_solid()
+                && !matches!(above1, BlockId::Water | BlockId::Lava)
+                && above2 == BlockId::Air
+            {
+                return Some(y + 1);
+            }
+        }
+        // First solid surface block wasn't valid open grass (e.g. tree canopy, stone, sand, roof).
+        return None;
+    }
+    None
 }
 
 fn find_night_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> Option<i32> {

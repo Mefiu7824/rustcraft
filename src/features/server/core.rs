@@ -60,6 +60,7 @@ pub struct ServerCoreConfig {
     pub skeleton_arrows_pickup: bool,
     pub arrow_despawn_seconds: f32,
     pub spawn_mobs: bool,
+    pub enable_villager_trading: bool,
     pub enable_weather: bool,
     pub do_daylight_cycle: bool,
     pub enable_explosions: bool,
@@ -96,6 +97,7 @@ impl Default for ServerCoreConfig {
             skeleton_arrows_pickup: true,
             arrow_despawn_seconds: 30.0,
             spawn_mobs: true,
+            enable_villager_trading: true,
             enable_weather: true,
             do_daylight_cycle: true,
             enable_explosions: true,
@@ -333,6 +335,22 @@ impl ServerCore {
             time_of_day: self.time_of_day,
             weather_type: self.weather_type,
             weather_timer: self.weather_timer,
+        }
+    }
+
+    pub fn server_features_packet(&self) -> ServerPacket {
+        ServerPacket::ServerFeatures {
+            enable_rether: self.config.enable_rether,
+            enable_quests: self.config.enable_quests,
+            enable_minimap: self.config.enable_minimap,
+            enable_worldmap: self.config.enable_worldmap,
+            worldmap_full_visibility: self.config.worldmap_full_visibility,
+            worldmap_max_zoom_out: self.config.worldmap_max_zoom_out.min(4),
+            pause_should_stop_player: self.config.pause_should_stop_player,
+            enable_villager_trading: self.config.enable_villager_trading,
+            spawn_protection: self.config.spawn_protection,
+            world_spawn_x: self.config.spawn_pos.0.floor() as i32,
+            world_spawn_z: self.config.spawn_pos.2.floor() as i32,
         }
     }
 

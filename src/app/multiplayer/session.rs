@@ -109,6 +109,9 @@ impl RustCraftApp {
         self.server_worldmap_full_visibility = false;
         self.server_worldmap_max_zoom_out = 3;
         self.server_pause_should_stop_player = false;
+        self.server_enable_villager_trading = true;
+        self.server_spawn_protection = 0;
+        self.server_world_spawn_xz = (8, 8);
         self.worldmap.max_zoom_out = 3;
         self.worldmap.full_visibility = false;
         self.worldmap.tile_cache.clear();

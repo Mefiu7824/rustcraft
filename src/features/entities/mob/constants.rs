@@ -7,6 +7,7 @@ pub(super) const HOSTILE_TARGET_Y_RANGE: f32 = 12.0;
 pub(super) const REAPER_FUSE_DURATION: f32 = 1.5;
 pub(super) const DESPAWN_DISTANCE_SQ: f32 = 75.0 * 75.0;
 pub(super) const MAX_HOSTILE_NEARBY: usize = 14;
+pub(super) const MAX_PASSIVE_NEARBY: usize = 16;
 pub(super) const MAX_AQUATIC_NEARBY: usize = 14;
 pub(super) const MOB_SNAPSHOT_CAP: usize = 512;
 pub(super) const GOLEM_VILLAGER_ANGER_RANGE_SQ: f32 = 16.0 * 16.0;

@@ -1,6 +1,6 @@
 //! Autorytatywne moby (`overworld_mobs`, `rether_mobs`) oraz dropnięte itemy w `ServerCore`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
@@ -96,6 +96,8 @@ pub struct ServerEntities {
     pub(super) items_dirty: bool,
     pub(super) arrows_dirty: bool,
     pub(super) mob_melee_cooldowns: HashMap<u32, f32>,
+    pub(super) populated_villages: HashSet<(i32, i32)>,
+    pub(super) village_check_timer: f32,
 }
 
 impl ServerEntities {
@@ -114,6 +116,8 @@ impl ServerEntities {
             items_dirty: false,
             arrows_dirty: false,
             mob_melee_cooldowns: HashMap::new(),
+            populated_villages: HashSet::new(),
+            village_check_timer: 0.0,
         }
     }
 

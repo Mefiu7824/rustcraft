@@ -44,8 +44,8 @@ pub use constants::{
 };
 pub use dimension::{DimensionId, DimensionStorage};
 pub use gen::{
-    get_biome_at, get_height_at, locate_nearest_structure, BiomeQuery, BiomeSearchJob,
-    BiomeSearchStep, LocatedPoint, StructureKind, ALL_BIOME_IDS, ALL_STRUCTURE_IDS,
+    get_biome_at, get_height_at, locate_nearest_structure, village_in_region, BiomeQuery,
+    BiomeSearchJob, BiomeSearchStep, LocatedPoint, StructureKind, ALL_BIOME_IDS, ALL_STRUCTURE_IDS,
     DEFAULT_BIOME_RADIUS_BLOCKS, DEFAULT_STRUCTURE_RADIUS_CHUNKS,
 };
 pub use portals::{PortalAxis, PortalFrame, PortalLink, PortalRenderView};

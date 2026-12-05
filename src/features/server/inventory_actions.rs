@@ -99,6 +99,10 @@ impl ServerCore {
         mob_id: u32,
         trade_idx: u8,
     ) -> Result<(), &'static str> {
+        if !self.config.enable_villager_trading {
+            self.send_system(Some(id), crate::core::i18n::t("server.villager_trading_disabled"));
+            return Err("Villager trading is disabled on this server");
+        }
         let (dim, ppos) = {
             let p = self.players.get(&id).ok_or("Unknown player")?;
             if p.is_dead {

@@ -260,6 +260,10 @@ fn test_server_packets_roundtrip() {
         worldmap_full_visibility: true,
         worldmap_max_zoom_out: 3,
         pause_should_stop_player: true,
+        enable_villager_trading: false,
+        spawn_protection: 24,
+        world_spawn_x: -12,
+        world_spawn_z: 48,
     });
     assert_server_roundtrip(ServerPacket::ServerFeatures {
         enable_rether: true,
@@ -269,6 +273,10 @@ fn test_server_packets_roundtrip() {
         worldmap_full_visibility: false,
         worldmap_max_zoom_out: 3,
         pause_should_stop_player: false,
+        enable_villager_trading: true,
+        spawn_protection: 16,
+        world_spawn_x: 8,
+        world_spawn_z: 8,
     });
     assert_server_roundtrip(ServerPacket::WorldMapTileData {
         dimension: 0,

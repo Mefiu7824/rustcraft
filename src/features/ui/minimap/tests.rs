@@ -133,3 +133,53 @@ fn test_worldmap_context_menu_rects() {
     assert!(card_edge.0 + card_edge.2 <= 796);
     assert!(card_edge.1 + card_edge.3 <= 596);
 }
+
+#[test]
+fn test_minimap_spawn_protection_overlay_draws_amber_border() {
+    let world = crate::features::world::World::new_client(crate::features::world::DimensionId::Overworld);
+    let mut state = MinimapState::new(1, 0);
+    state.mode = MinimapMode::Square;
+    state.zoom = 1.0;
+
+    let (w, h) = (320usize, 240usize);
+    let mut buf_off = vec![0xFF00_0000u32; w * h];
+    let mut buf_on = vec![0xFF00_0000u32; w * h];
+
+    let player_pos = Vec3::new(8.5, 65.0, 8.5);
+    draw_minimap_with_tiles(
+        &mut buf_off,
+        w,
+        h,
+        &world,
+        player_pos,
+        0.0,
+        &[],
+        &state,
+        None,
+        false,
+        3,
+        None,
+    );
+    draw_minimap_with_tiles(
+        &mut buf_on,
+        w,
+        h,
+        &world,
+        player_pos,
+        0.0,
+        &[],
+        &state,
+        None,
+        false,
+        3,
+        Some((8, 8, 12)),
+    );
+
+    let border_pixels = buf_on.iter().filter(|&&px| px == 0xFFFF_C833).count();
+    assert!(
+        border_pixels >= 80,
+        "expected crisp amber perimeter for spawn protection square, found {border_pixels} px"
+    );
+    assert_ne!(buf_off, buf_on, "spawn protection overlay must tint the minimap");
+}
+

@@ -90,7 +90,7 @@ impl RustCraftApp {
             0 => 16,
             1 => 8,
             2 => 11,
-            _ => 6,
+            _ => 7,
         };
 
         if input.gp_dpad_up_just_pressed || input.gp_menu_up || (up_arrow_down && !self.prev_up_arrow_down) {
@@ -446,6 +446,15 @@ impl RustCraftApp {
                             crate::log_info!("SETTINGS", "World map chunk grid toggled to {}", self.settings.worldmap_chunk_grid);
                         }
                         5 => {
+                            self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
+                            self.settings.toggle_minimap_spawn_protection();
+                            crate::log_info!(
+                                "SETTINGS",
+                                "Minimap spawn protection overlay toggled to {}",
+                                self.settings.minimap_spawn_protection
+                            );
+                        }
+                        6 => {
                             if is_click {
                                 self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                                 let _ = self.settings.save();

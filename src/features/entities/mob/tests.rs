@@ -630,3 +630,47 @@ fn sunlight_and_environment_damage_never_apply_knockback() {
         z.pos.y
     );
 }
+
+#[test]
+fn test_daytime_passive_herd_spawns_on_grass_and_village_npcs_never_despawn() {
+    let mut world = World::new_with_seed(1);
+    world.chunks.clear();
+    world.time_of_day = 240.0; // Noon
+    for cx in -3..=3 {
+        for cz in -3..=3 {
+            let mut chunk = Chunk::new(
+                cx,
+                cz,
+                vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize],
+                false,
+            );
+            for x in 0..CHUNK_SIZE_X {
+                for z in 0..CHUNK_SIZE_Z {
+                    chunk.set_local(x, 25, z, BlockId::Grass);
+                }
+            }
+            world.chunks.insert((cx, cz), chunk);
+        }
+    }
+
+    let mut manager = MobManager::new();
+    let mut rng = 4242;
+    for _ in 0..40 {
+        manager.try_passive_spawn(&world, Vec3::new(0.0, 26.0, 0.0), &mut rng);
+    }
+    assert!(
+        manager.mobs.iter().any(|m| matches!(
+            m.kind,
+            MobKind::Pig | MobKind::Cow | MobKind::Sheep | MobKind::Chicken
+        )),
+        "Daytime passive herds should spawn on open grass"
+    );
+
+    // Persistent village NPCs must not despawn when player walks >75 blocks away
+    let v_id = manager.spawn_mob(MobKind::Villager, Vec3::new(0.5, 26.0, 0.5));
+    let g_id = manager.spawn_mob(MobKind::IronGolem, Vec3::new(2.5, 26.0, 0.5));
+    manager.update(0.1, &world, Vec3::new(200.0, 26.0, 200.0), None, false);
+    assert!(manager.mobs.iter().any(|m| m.id == v_id && !m.is_dead));
+    assert!(manager.mobs.iter().any(|m| m.id == g_id && !m.is_dead));
+}
+

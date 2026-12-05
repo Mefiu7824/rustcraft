@@ -383,6 +383,10 @@ pub enum ServerPacket {
         worldmap_full_visibility: bool,
         worldmap_max_zoom_out: u8,
         pause_should_stop_player: bool,
+        enable_villager_trading: bool,
+        spawn_protection: u16,
+        world_spawn_x: i32,
+        world_spawn_z: i32,
     },
     /// Compressed top-down 64x64 RGB24 tile for the world map pyramid.
     WorldMapTileData {

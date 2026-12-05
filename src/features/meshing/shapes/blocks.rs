@@ -3,8 +3,8 @@
 
 use crate::core::math::Vec3;
 use crate::features::blocks::{
-    BlockId, Face, BED_META_HEAD, BED_META_VALID, STAIR_FACING_EAST, STAIR_FACING_NORTH,
-    STAIR_FACING_SOUTH, STAIR_FACING_WEST,
+    bed_halves_are_paired, BlockId, Face, BED_META_HEAD, BED_META_VALID, STAIR_FACING_EAST,
+    STAIR_FACING_NORTH, STAIR_FACING_SOUTH, STAIR_FACING_WEST,
 };
 use crate::features::rendering::atlas::TextureId;
 
@@ -262,14 +262,18 @@ fn resolve_bed_orientation(
     if (meta & BED_META_VALID) != 0 {
         return (meta & 0x03, (meta & BED_META_HEAD) != 0);
     }
-    // DLACZEGO: Legacy saves and village beds with meta==0 infer facing & half from their paired Bed neighbor.
-    if cache.sample_block(lx, wy, lz - 1) == BlockId::Bed {
+    // DLACZEGO: Legacy saves and village beds with meta==0 infer facing & half from their legacy Bed neighbor.
+    let is_legacy_bed = |nx: i32, nz: i32| {
+        cache.sample_block(nx, wy, nz) == BlockId::Bed
+            && (cache.fluid_meta_at(nx, wy, nz) & BED_META_VALID) == 0
+    };
+    if is_legacy_bed(lx, lz - 1) {
         (STAIR_FACING_NORTH, false)
-    } else if cache.sample_block(lx, wy, lz + 1) == BlockId::Bed {
+    } else if is_legacy_bed(lx, lz + 1) {
         (STAIR_FACING_NORTH, true)
-    } else if cache.sample_block(lx + 1, wy, lz) == BlockId::Bed {
+    } else if is_legacy_bed(lx + 1, lz) {
         (STAIR_FACING_EAST, false)
-    } else if cache.sample_block(lx - 1, wy, lz) == BlockId::Bed {
+    } else if is_legacy_bed(lx - 1, lz) {
         (STAIR_FACING_EAST, true)
     } else {
         (STAIR_FACING_NORTH, true)
@@ -348,8 +352,20 @@ pub(in crate::features::meshing) fn emit_bed(
 
     for (face_dir, (dx, dz), a, b, c, d, shade, left_dir) in faces {
         if face_dir == seam_dir {
-            if cache.sample_block(lx + dx, wy, lz + dz) == BlockId::Bed {
-                continue;
+            let nb_lx = lx + dx;
+            let nb_lz = lz + dz;
+            if cache.sample_block(nb_lx, wy, nb_lz) == BlockId::Bed {
+                let my_meta = cache.fluid_meta_at(lx, wy, lz);
+                let nb_meta = cache.fluid_meta_at(nb_lx, wy, nb_lz);
+                let is_our_mate =
+                    if (my_meta & BED_META_VALID) != 0 && (nb_meta & BED_META_VALID) != 0 {
+                        bed_halves_are_paired(my_meta, (dx, dz), nb_meta)
+                    } else {
+                        true
+                    };
+                if is_our_mate {
+                    continue;
+                }
             }
             push_quad_uv(
                 tris,

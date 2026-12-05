@@ -219,6 +219,9 @@ impl RustCraftApp {
                         self.stop_host_multiplayer();
                         self.is_multiplayer = false;
                         self.server_pause_should_stop_player = false;
+                        self.server_enable_villager_trading = true;
+                        self.server_spawn_protection = 0;
+                        self.server_world_spawn_xz = (8, 8);
                         self.multiplayer_is_connecting = false;
                         self.pending_network_events.clear();
                         let placeholder =
@@ -254,6 +257,9 @@ impl RustCraftApp {
                         self.net_client = None;
                         self.is_multiplayer = false;
                         self.server_pause_should_stop_player = false;
+                        self.server_enable_villager_trading = true;
+                        self.server_spawn_protection = 0;
+                        self.server_world_spawn_xz = (8, 8);
                         self.permission_level = 4;
                         self.allow_fly = false;
                         self.stop_host_multiplayer();
@@ -331,6 +337,9 @@ impl RustCraftApp {
                 self.net_client = None;
                 self.is_multiplayer = false;
                 self.server_pause_should_stop_player = false;
+                self.server_enable_villager_trading = true;
+                self.server_spawn_protection = 0;
+                self.server_world_spawn_xz = (8, 8);
                 self.permission_level = 4;
                 self.allow_fly = false;
                 self.stop_host_multiplayer();

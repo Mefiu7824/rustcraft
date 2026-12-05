@@ -3,8 +3,8 @@
 use crate::core::math::Vec3;
 use crate::core::BlockFace;
 use crate::features::entities::item::{
-    emit_arrow_boxes, emit_feather_boxes, emit_meat_boxes, emit_procedural_tool_boxes,
-    emit_torch_boxes, orthonormal_held_basis,
+    emit_arrow_boxes, emit_bed_boxes, emit_feather_boxes, emit_meat_boxes,
+    emit_procedural_tool_boxes, emit_torch_boxes, orthonormal_held_basis,
 };
 use crate::features::physics::STANDING_EYE_OFFSET;
 use crate::features::player::ItemStack;
@@ -103,6 +103,10 @@ pub fn append_item_3d_oriented(
 
     if block == BlockId::Torch {
         emit_torch_boxes(pos, up, scale, |p, half, tex| emit_part(p, right, up, forward, half, tex));
+    } else if block == BlockId::Bed {
+        emit_bed_boxes(pos, right, up, forward, scale * 1.15, |p, half, tex| {
+            emit_part(p, right, up, forward, half, tex);
+        });
     } else if block.is_tool() {
         let tilt = 0.38f32;
         let tool_up = (up * tilt.cos() + right * tilt.sin()).normalized();
@@ -276,6 +280,19 @@ pub fn append_hand_3d(
         let b_fwd = b_right.cross(up).normalized();
         append_cube_half(batch, b_pos, b_right, up, b_fwd, [0.015, 0.16, 0.015], TextureId::WoodSide, TextureId::WoodSide, TextureId::WoodSide, daylight, brightness, [0; 4]);
         append_cube_half(batch, b_pos - b_fwd * 0.04, b_right, up, b_fwd, [0.005, 0.14, 0.005], TextureId::WhiteWool, TextureId::WhiteWool, TextureId::WhiteWool, daylight, brightness, [0; 4]);
+    } else if block == BlockId::Bed {
+        let b_pos = camera.position
+            + forward * (0.92 + attack * 0.06)
+            + right * (0.43 + swing * 0.4)
+            + up * (-0.34 + bob * 0.4);
+        let (by, bp) = (-0.82f32, 0.44f32);
+        let bf = (forward * bp.cos() - up * bp.sin()).normalized();
+        let bu = (up * bp.cos() + forward * bp.sin()).normalized();
+        let br = (right * by.cos() + bf * by.sin()).normalized();
+        let b_fwd = (bf * by.cos() - right * by.sin()).normalized();
+        emit_bed_boxes(b_pos, br, bu, b_fwd, 0.95, |p, half, tex| {
+            append_cube_half(batch, p, br, bu, b_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
+        });
     } else {
         let b_pos = camera.position + forward * (0.92 + attack * 0.06) + right * (0.44 + swing * 0.4) + up * (-0.35 + bob * 0.4);
         let (by, bp) = (-0.62f32, 0.38f32);

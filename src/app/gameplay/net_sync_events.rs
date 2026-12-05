@@ -513,6 +513,10 @@ impl RustCraftApp {
                 worldmap_full_visibility,
                 worldmap_max_zoom_out,
                 pause_should_stop_player,
+                enable_villager_trading,
+                spawn_protection,
+                world_spawn_x,
+                world_spawn_z,
             } => {
                 let zoom_cap = worldmap_max_zoom_out.min(crate::features::ui::minimap::MAX_TILE_ZOOM_OUT);
                 if self.server_worldmap_full_visibility != worldmap_full_visibility
@@ -527,11 +531,16 @@ impl RustCraftApp {
                 self.server_worldmap_full_visibility = worldmap_full_visibility;
                 self.server_worldmap_max_zoom_out = zoom_cap;
                 self.server_pause_should_stop_player = pause_should_stop_player;
+                self.server_enable_villager_trading = enable_villager_trading;
+                self.server_spawn_protection = spawn_protection;
+                self.server_world_spawn_xz = (world_spawn_x, world_spawn_z);
                 self.worldmap.max_zoom_out = zoom_cap;
                 self.worldmap.full_visibility = worldmap_full_visibility;
                 if (!enable_quests && matches!(self.state, GameState::Questbook))
                     || ((!enable_minimap || !enable_worldmap)
                         && matches!(self.state, GameState::WorldMap))
+                    || (!enable_villager_trading
+                        && matches!(self.state, GameState::VillagerTrade { .. }))
                 {
                     self.state = GameState::Playing;
                     out.request_capture_mouse = true;

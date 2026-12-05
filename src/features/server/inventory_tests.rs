@@ -691,3 +691,97 @@ fn explosion_destroying_chest_and_furnace_drops_all_stored_contents() {
     assert_eq!(counts.get(&BlockId::CoalOre), Some(&2));
     assert_eq!(counts.get(&BlockId::GoldIngot), Some(&1));
 }
+
+#[test]
+fn adjacent_beds_pair_and_break_independently() {
+    use crate::features::blocks::{decode_bed_meta, STAIR_FACING_NORTH};
+
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    for x in 7..=11 {
+        for z in 6..=9 {
+            core.world
+                .set_block(DimensionId::Overworld, IVec3::new(x, 49, z), BlockId::Stone);
+            core.world
+                .set_block(DimensionId::Overworld, IVec3::new(x, 50, z), BlockId::Air);
+        }
+    }
+    core.add_player(1, "Sleeper".into(), Some(0), false, (8.5, 50.0, 9.5), 0);
+    core.players.get_mut(&1).unwrap().yaw = -std::f32::consts::FRAC_PI_2;
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] = Some(ItemStack::new(BlockId::Bed, 2));
+    core.drain_outgoing();
+
+    let b1_foot = IVec3::new(8, 50, 8);
+    let b1_head = IVec3::new(8, 50, 7);
+    let b2_foot = IVec3::new(9, 50, 8);
+    let b2_head = IVec3::new(9, 50, 7);
+
+    // Place Bed 1 (foot then head)
+    core.handle_block_change(1, 0, b1_foot.x, b1_foot.y, b1_foot.z, BlockId::Bed.to_u8())
+        .unwrap();
+    core.handle_block_change(1, 0, b1_head.x, b1_head.y, b1_head.z, BlockId::Bed.to_u8())
+        .unwrap();
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Bed), 1);
+
+    // Place Bed 2 directly side-by-side next to Bed 1 (foot then head)
+    core.handle_block_change(1, 0, b2_foot.x, b2_foot.y, b2_foot.z, BlockId::Bed.to_u8())
+        .unwrap();
+    core.handle_block_change(1, 0, b2_head.x, b2_head.y, b2_head.z, BlockId::Bed.to_u8())
+        .unwrap();
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Bed), 0);
+
+    // Both beds must have explicit North facing with distinct foot + head (pillow) halves
+    assert_eq!(
+        decode_bed_meta(core.world.get_fluid_meta(DimensionId::Overworld, b1_foot)),
+        Some((STAIR_FACING_NORTH, false))
+    );
+    assert_eq!(
+        decode_bed_meta(core.world.get_fluid_meta(DimensionId::Overworld, b1_head)),
+        Some((STAIR_FACING_NORTH, true))
+    );
+    assert_eq!(
+        decode_bed_meta(core.world.get_fluid_meta(DimensionId::Overworld, b2_foot)),
+        Some((STAIR_FACING_NORTH, false))
+    );
+    assert_eq!(
+        decode_bed_meta(core.world.get_fluid_meta(DimensionId::Overworld, b2_head)),
+        Some((STAIR_FACING_NORTH, true))
+    );
+
+    // Break Bed 1 foot -> must remove Bed 1 completely, drop 1 Bed, and keep Bed 2 intact!
+    core.handle_start_mining(1, 0, b1_foot.x, b1_foot.y, b1_foot.z);
+    core.sim_time += 2.0;
+    core.handle_block_change(1, 0, b1_foot.x, b1_foot.y, b1_foot.z, BlockId::Air.to_u8())
+        .unwrap();
+    assert_eq!(core.world.get_block(DimensionId::Overworld, b1_foot), BlockId::Air);
+    assert_eq!(core.world.get_block(DimensionId::Overworld, b1_head), BlockId::Air);
+    assert_eq!(core.world.get_block(DimensionId::Overworld, b2_foot), BlockId::Bed);
+    assert_eq!(core.world.get_block(DimensionId::Overworld, b2_head), BlockId::Bed);
+    assert_eq!(
+        core.entities
+            .items
+            .iter()
+            .filter(|i| i.block == BlockId::Bed)
+            .map(|i| i.count as u32)
+            .sum::<u32>(),
+        1
+    );
+
+    // Break Bed 2 head -> must remove Bed 2 completely and drop a 2nd Bed!
+    core.handle_start_mining(1, 0, b2_head.x, b2_head.y, b2_head.z);
+    core.sim_time += 2.0;
+    core.handle_block_change(1, 0, b2_head.x, b2_head.y, b2_head.z, BlockId::Air.to_u8())
+        .unwrap();
+    assert_eq!(core.world.get_block(DimensionId::Overworld, b2_foot), BlockId::Air);
+    assert_eq!(core.world.get_block(DimensionId::Overworld, b2_head), BlockId::Air);
+    assert_eq!(
+        core.entities
+            .items
+            .iter()
+            .filter(|i| i.block == BlockId::Bed)
+            .map(|i| i.count as u32)
+            .sum::<u32>(),
+        2
+    );
+}
+

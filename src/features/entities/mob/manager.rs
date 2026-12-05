@@ -282,6 +282,20 @@ impl MobManager {
         let mut zombie_attacks = Vec::new();
 
         for (mob_index, mob) in self.mobs.iter_mut().enumerate() {
+            let nearest_sq = players
+                .iter()
+                .map(|p| {
+                    let (dx, dz) = (mob.pos.x - p.position.x, mob.pos.z - p.position.z);
+                    dx * dx + dz * dz
+                })
+                .fold(f32::INFINITY, f32::min);
+            let is_persistent_npc =
+                matches!(mob.kind, MobKind::Villager | MobKind::IronGolem);
+            if is_persistent_npc && nearest_sq > DESPAWN_DISTANCE_SQ && !mob.is_dead {
+                // DLACZEGO: Village NPCs must not despawn or simulate into unloaded chunks when players leave.
+                continue;
+            }
+
             let target_player = nearest_target_player(mob, players)
                 .copied()
                 .unwrap_or(fallback_player);
@@ -346,14 +360,7 @@ impl MobManager {
                 }
             }
 
-            let nearest_sq = players
-                .iter()
-                .map(|p| {
-                    let (dx, dz) = (mob.pos.x - p.position.x, mob.pos.z - p.position.z);
-                    dx * dx + dz * dz
-                })
-                .fold(f32::INFINITY, f32::min);
-            if nearest_sq > DESPAWN_DISTANCE_SQ && !mob.is_dead {
+            if !is_persistent_npc && nearest_sq > DESPAWN_DISTANCE_SQ && !mob.is_dead {
                 mob.despawn_pending = true;
             }
         }
@@ -373,11 +380,12 @@ impl MobManager {
                 self.spawn_timer = if world.sunlight_factor() < 0.50 {
                     2.0
                 } else {
-                    4.0
+                    3.0
                 };
                 let spawn_player = players[self.spawn_center_cursor % players.len()];
                 self.spawn_center_cursor = self.spawn_center_cursor.wrapping_add(1);
                 self.try_natural_spawn(world, spawn_player.position, &mut rng);
+                self.try_passive_spawn(world, spawn_player.position, &mut rng);
             }
         }
 

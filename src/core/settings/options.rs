@@ -236,5 +236,9 @@ impl GameSettings {
     pub fn toggle_worldmap_chunk_grid(&mut self) {
         self.worldmap_chunk_grid = !self.worldmap_chunk_grid;
     }
+
+    pub fn toggle_minimap_spawn_protection(&mut self) {
+        self.minimap_spawn_protection = !self.minimap_spawn_protection;
+    }
 }
 

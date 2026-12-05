@@ -291,6 +291,8 @@ pub(super) fn cmd_setspawn(core: &mut ServerCore, sender_id: Option<u32>, args: 
         + crate::features::physics::STANDING_EYE_OFFSET;
     core.config.spawn_pos = (bx as f32 + 0.5, spawn_y, bz as f32 + 0.5);
     let _ = core.world.persistence.save_level_meta(&core.level_meta());
+    let features = core.server_features_packet();
+    core.emit(ServerOutgoing::Broadcast(features));
 
     let sx = bx.to_string();
     let sy = by.to_string();

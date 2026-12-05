@@ -123,15 +123,7 @@ impl ServerCore {
             ServerPacket::ArrowSync { arrows: self.arrow_sync_entries() },
             ServerPacket::TntSync { tnts: self.tnt_sync_entries() },
             ServerPacket::PlayerData { data: saved_data },
-            ServerPacket::ServerFeatures {
-                enable_rether: self.config.enable_rether,
-                enable_quests: self.config.enable_quests,
-                enable_minimap: self.config.enable_minimap,
-                enable_worldmap: self.config.enable_worldmap,
-                worldmap_full_visibility: self.config.worldmap_full_visibility,
-                worldmap_max_zoom_out: self.config.worldmap_max_zoom_out.min(4),
-                pause_should_stop_player: self.config.pause_should_stop_player,
-            },
+            self.server_features_packet(),
         ] {
             self.emit(ServerOutgoing::ToPlayer(id, pkt));
         }

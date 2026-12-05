@@ -3,7 +3,7 @@
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
-use crate::features::world::{DimensionId, CARDINAL_OFFSETS, CROP_MAX_STAGE};
+use crate::features::world::{DimensionId, CROP_MAX_STAGE};
 
 use super::core::ServerCore;
 
@@ -154,9 +154,9 @@ pub(super) fn spawn_break_drops(
 
     // Lozka i drzwi to dwa bloki: drop tylko za pierwsza polowke (druga nie ma juz sasiada).
     let has_mate = match prev_block {
-        BlockId::Bed => CARDINAL_OFFSETS
-            .iter()
-            .any(|&o| core.world.get_block(dim, pos + o) == BlockId::Bed),
+        BlockId::Bed => {
+            super::inventory_use::find_bed_mate(core, dim, pos, prev_meta).is_some()
+        }
         BlockId::Door | BlockId::DoorOpen => [IVec3::new(0, 1, 0), IVec3::new(0, -1, 0)]
             .iter()
             .any(|&o| matches!(core.world.get_block(dim, pos + o), BlockId::Door | BlockId::DoorOpen)),

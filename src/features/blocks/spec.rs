@@ -435,4 +435,33 @@ pub fn bed_facing_from_offset(dx: i32, dz: i32) -> u8 {
     }
 }
 
+/// Decodes explicit bed metadata into `Some((facing, is_head))`, or `None` for legacy `meta == 0` beds.
+#[inline]
+pub fn decode_bed_meta(meta: u8) -> Option<(u8, bool)> {
+    if (meta & BED_META_VALID) != 0 {
+        Some((meta & 0x03, (meta & BED_META_HEAD) != 0))
+    } else {
+        None
+    }
+}
 
+/// Returns the `(dx, dz)` step from this bed half to its paired partner given `(facing, is_head)`.
+#[inline]
+pub fn bed_mate_offset(facing: u8, is_head: bool) -> (i32, i32) {
+    let (dx, dz) = bed_facing_offset(facing);
+    if is_head {
+        (-dx, -dz)
+    } else {
+        (dx, dz)
+    }
+}
+
+/// Returns true iff two bed halves with explicit metadata point directly at each other as foot+head.
+#[inline]
+pub fn bed_halves_are_paired(meta_a: u8, offset_a_to_b: (i32, i32), meta_b: u8) -> bool {
+    let (Some((fa, ha)), Some((fb, hb))) = (decode_bed_meta(meta_a), decode_bed_meta(meta_b))
+    else {
+        return false;
+    };
+    fa == fb && ha != hb && bed_mate_offset(fa, ha) == offset_a_to_b
+}

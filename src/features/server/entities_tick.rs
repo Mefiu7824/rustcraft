@@ -9,7 +9,9 @@ use crate::features::net::protocol::{
     ServerPacket, WORLD_EVENT_BOW_SHOOT, WORLD_EVENT_DEATH_POOF, WORLD_EVENT_LAVA_BURN,
 };
 use crate::features::physics::{stair_collides, GRAVITY};
-use crate::features::world::{DimensionId, CHUNK_SIZE_Y};
+use crate::features::world::{
+    village_in_region, DimensionId, WorldGeneratorType, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z,
+};
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::entities::{emit_world_event, ServerWorldView};
@@ -98,6 +100,10 @@ pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
     }
     core.entities.mob_melee_cooldowns.retain(|_, cd| *cd > 0.0);
 
+    if core.config.spawn_mobs && core.world.generator_type == WorldGeneratorType::Default {
+        populate_nearby_villages(core, dt);
+    }
+
     tick_mobs_in_dim(core, DimensionId::Overworld, dt);
     tick_mobs_in_dim(core, DimensionId::Rether, dt);
     tick_items(core, dt);
@@ -130,6 +136,162 @@ pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
         core.entities.arrows_dirty = false;
         let arrows = core.entities.arrow_sync_entries();
         core.emit(ServerOutgoing::Broadcast(ServerPacket::ArrowSync { arrows }));
+    }
+}
+
+fn find_village_walkable_y(world: &ServerWorld, wx: i32, wz: i32, approx_y: i32, clearance: i32) -> Option<i32> {
+    let min_y = (approx_y - 3).max(2);
+    let max_y = (approx_y + 4).min(CHUNK_SIZE_Y - clearance - 1);
+    for y in min_y..=max_y {
+        let floor = world.get_block(DimensionId::Overworld, IVec3::new(wx, y - 1, wz));
+        if !floor.is_solid() || matches!(floor, BlockId::Water | BlockId::Lava | BlockId::Leaves | BlockId::SnowLeaves) {
+            continue;
+        }
+        let clear = (0..clearance).all(|dy| {
+            let b = world.get_block(DimensionId::Overworld, IVec3::new(wx, y + dy, wz));
+            !b.is_solid() && !matches!(b, BlockId::Water | BlockId::Lava)
+        });
+        if clear {
+            return Some(y);
+        }
+    }
+    None
+}
+
+pub(super) fn populate_nearby_villages(core: &mut ServerCore, dt: f32) {
+    core.entities.village_check_timer -= dt;
+    if core.entities.village_check_timer > 0.0 {
+        return;
+    }
+    core.entities.village_check_timer = 1.0;
+
+    let player_coords: Vec<(f32, f32)> = core
+        .players
+        .values()
+        .filter(|p| !p.is_dead && p.dimension == DimensionId::Overworld.to_u8())
+        .map(|p| (p.x, p.z))
+        .collect();
+    if player_coords.is_empty() {
+        return;
+    }
+
+    let seed = core.world.seed;
+    let mut candidate_villages: Vec<(i32, i32, i32)> = Vec::new();
+    for &(px, pz) in &player_coords {
+        let pcx = (px.floor() as i32) >> 4;
+        let pcz = (pz.floor() as i32) >> 4;
+        let min_rx = (pcx - 4).div_euclid(20);
+        let max_rx = (pcx + 4).div_euclid(20);
+        let min_rz = (pcz - 4).div_euclid(20);
+        let max_rz = (pcz + 4).div_euclid(20);
+        for rz in min_rz..=max_rz {
+            for rx in min_rx..=max_rx {
+                if let Some((vcx, vcz, vh)) = village_in_region(rx, rz, seed) {
+                    if core.entities.populated_villages.contains(&(vcx, vcz)) {
+                        continue;
+                    }
+                    let center_x = (vcx * CHUNK_SIZE_X + 8) as f32;
+                    let center_z = (vcz * CHUNK_SIZE_Z + 8) as f32;
+                    let dx = center_x - px;
+                    let dz = center_z - pz;
+                    if dx * dx + dz * dz <= 64.0 * 64.0
+                        && core.world.has_chunk(DimensionId::Overworld, vcx, vcz)
+                        && !candidate_villages.iter().any(|&(x, z, _)| x == vcx && z == vcz)
+                    {
+                        candidate_villages.push((vcx, vcz, vh));
+                    }
+                }
+            }
+        }
+    }
+
+    for (vcx, vcz, vh) in candidate_villages {
+        core.entities.populated_villages.insert((vcx, vcz));
+        let base_wx = vcx * CHUNK_SIZE_X;
+        let base_wz = vcz * CHUNK_SIZE_Z;
+        let center_x = (base_wx + 8) as f32 + 0.5;
+        let center_z = (base_wz + 8) as f32 + 0.5;
+        let home_center = Vec3::new(center_x, (vh + 1) as f32, center_z);
+
+        let existing_villagers = core
+            .entities
+            .overworld_mobs
+            .mobs
+            .iter()
+            .filter(|m| {
+                !m.is_dead
+                    && m.kind == MobKind::Villager
+                    && (m.pos.x - center_x).hypot(m.pos.z - center_z) <= 36.0
+            })
+            .count();
+        let existing_golems = core
+            .entities
+            .overworld_mobs
+            .mobs
+            .iter()
+            .filter(|m| {
+                !m.is_dead
+                    && m.kind == MobKind::IronGolem
+                    && (m.pos.x - center_x).hypot(m.pos.z - center_z) <= 36.0
+            })
+            .count();
+
+        let villager_spots: [(i32, i32); 8] = [
+            (2, 7),
+            (13, 8),
+            (7, 2),
+            (8, 13),
+            (2, 13),
+            (13, 2),
+            (2, 2),
+            (13, 13),
+        ];
+        let mut spawned_villagers = 0usize;
+        let target_villagers = 4usize.saturating_sub(existing_villagers);
+        for &(ox, oz) in &villager_spots {
+            if spawned_villagers >= target_villagers {
+                break;
+            }
+            let wx = base_wx + ox;
+            let wz = base_wz + oz;
+            if let Some(sy) = find_village_walkable_y(&core.world, wx, wz, vh + 1, 2) {
+                let pos = Vec3::new(wx as f32 + 0.5, sy as f32, wz as f32 + 0.5);
+                let mob_id = core.entities.spawn_mob(DimensionId::Overworld, MobKind::Villager, pos);
+                if let Some(mob) = core.entities.overworld_mobs.mobs.iter_mut().find(|m| m.id == mob_id) {
+                    mob.home_pos = Some(home_center);
+                }
+                spawned_villagers += 1;
+            }
+        }
+
+        let mut spawned_golems = 0usize;
+        if existing_golems == 0 {
+            let golem_spots: [(i32, i32); 6] = [(7, 13), (2, 8), (13, 7), (8, 2), (3, 12), (12, 3)];
+            for &(ox, oz) in &golem_spots {
+                let wx = base_wx + ox;
+                let wz = base_wz + oz;
+                if let Some(sy) = find_village_walkable_y(&core.world, wx, wz, vh + 1, 3) {
+                    let pos = Vec3::new(wx as f32 + 0.5, sy as f32, wz as f32 + 0.5);
+                    let mob_id = core.entities.spawn_mob(DimensionId::Overworld, MobKind::IronGolem, pos);
+                    if let Some(mob) = core.entities.overworld_mobs.mobs.iter_mut().find(|m| m.id == mob_id) {
+                        mob.home_pos = Some(home_center);
+                    }
+                    spawned_golems = 1;
+                    break;
+                }
+            }
+        }
+
+        if spawned_villagers > 0 || spawned_golems > 0 {
+            crate::log_info!(
+                "MOB",
+                "Populated village at chunk ({}, {}) with {} villagers and {} iron golem(s)",
+                vcx,
+                vcz,
+                spawned_villagers,
+                spawned_golems
+            );
+        }
     }
 }
 

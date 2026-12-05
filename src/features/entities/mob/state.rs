@@ -140,7 +140,7 @@ impl Mob {
             villager_profession,
             trades,
             attack_cooldown: 0.0,
-            home_pos: (kind == MobKind::Villager).then_some(pos),
+            home_pos: matches!(kind, MobKind::Villager | MobKind::IronGolem).then_some(pos),
             player_anger_timer: 0.0,
             network_start_pos: None,
             network_target_pos: None,

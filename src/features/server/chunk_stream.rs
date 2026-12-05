@@ -254,30 +254,20 @@ pub(super) fn handle_block_change(
     } else if new_block == BlockId::Bed {
         let yaw_facing = crate::features::blocks::stair_facing_from_yaw(player_yaw);
         let (dx, dz) = crate::features::blocks::bed_facing_offset(yaw_facing);
-        let candidate_offsets = [(-dx, -dz), (0, 1), (0, -1), (1, 0), (-1, 0)];
-        let mut paired = false;
-        for (ox, oz) in candidate_offsets {
-            let nb = pos + IVec3::new(ox, 0, oz);
-            if core.world.get_block(dim, nb) == BlockId::Bed {
-                let nb_already_paired = [(0, 1), (0, -1), (1, 0), (-1, 0)].iter().any(|&(px, pz)| {
-                    let other = nb + IVec3::new(px, 0, pz);
-                    other != pos && core.world.get_block(dim, other) == BlockId::Bed
-                });
-                if nb_already_paired {
-                    continue;
-                }
-                let pair_facing = crate::features::blocks::bed_facing_from_offset(-ox, -oz);
-                let foot_meta = crate::features::blocks::bed_meta(pair_facing, false);
-                if core.world.get_fluid_meta(dim, nb) != foot_meta {
-                    let _ = core.world.set_fluid_meta(dim, nb, foot_meta);
-                    core.mark_block_dirty(dim, nb, BlockId::Bed, foot_meta);
-                }
-                new_meta = crate::features::blocks::bed_meta(pair_facing, true);
-                paired = true;
-                break;
+        if let Some((nb, (ox, oz))) = super::inventory_use::find_unpaired_bed_neighbor(
+            core,
+            dim,
+            pos,
+            Some((-dx, -dz)),
+        ) {
+            let pair_facing = crate::features::blocks::bed_facing_from_offset(-ox, -oz);
+            let foot_meta = crate::features::blocks::bed_meta(pair_facing, false);
+            if core.world.get_fluid_meta(dim, nb) != foot_meta {
+                let _ = core.world.set_fluid_meta(dim, nb, foot_meta);
+                core.mark_block_dirty(dim, nb, BlockId::Bed, foot_meta);
             }
-        }
-        if !paired {
+            new_meta = crate::features::blocks::bed_meta(pair_facing, true);
+        } else {
             new_meta = crate::features::blocks::bed_meta(yaw_facing, false);
         }
         let _ = core.world.set_fluid_meta(dim, pos, new_meta);
@@ -298,7 +288,9 @@ pub(super) fn handle_block_change(
     if matches!(new_block, BlockId::Air | BlockId::Water)
         && !matches!(prev_block, BlockId::Air | BlockId::Water)
     {
-        super::inventory_use::cascade_broken_blocks(core, player_id, dim, pos, prev_block);
+        super::inventory_use::cascade_broken_blocks(
+            core, player_id, dim, pos, prev_block, prev_meta,
+        );
     }
     Ok(())
 }

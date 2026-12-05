@@ -111,6 +111,18 @@ impl RustCraftApp {
                 }
                 let use_tiles = self.server_enable_worldmap
                     && self.minimap.mode == crate::ui::minimap::MinimapMode::WorldMap;
+                let spawn_protection = if self.settings.minimap_spawn_protection
+                    && self.server_spawn_protection > 0
+                    && self.world.active_dimension == crate::world::DimensionId::Overworld
+                {
+                    Some((
+                        self.server_world_spawn_xz.0,
+                        self.server_world_spawn_xz.1,
+                        self.server_spawn_protection,
+                    ))
+                } else {
+                    None
+                };
                 crate::ui::minimap::draw_minimap_with_tiles(
                     &mut self.renderer.color_buffer,
                     self.width,
@@ -123,6 +135,7 @@ impl RustCraftApp {
                     if use_tiles { Some(&mut self.worldmap.tile_cache) } else { None },
                     self.settings.worldmap_chunk_grid,
                     self.server_worldmap_max_zoom_out,
+                    spawn_protection,
                 );
             }
         }

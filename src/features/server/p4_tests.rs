@@ -259,3 +259,100 @@ fn p4_03_worldmap_streaming_respects_flags_visibility_zoom_limit_and_rate_limits
         "worldmap_full_visibility=true must populate unexplored regions"
     );
 }
+
+#[test]
+fn villager_trading_toggle_and_setspawn_features_sync() {
+    use crate::core::math::Vec3;
+    use crate::features::entities::MobKind;
+
+    // 1) Server with enable_villager_trading=false rejects trades and emits a system notice.
+    let mut disabled = make_core(ServerCoreConfig {
+        enable_villager_trading: false,
+        spawn_protection: 24,
+        ..ServerCoreConfig::default()
+    });
+    disabled.on_player_join(1, "Trader".to_string(), None, true, true, false, &[]);
+    let join_features = disabled.drain_outgoing().into_iter().find_map(|ev| match ev {
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::ServerFeatures {
+                enable_villager_trading,
+                spawn_protection,
+                ..
+            },
+        ) => Some((enable_villager_trading, spawn_protection)),
+        _ => None,
+    });
+    assert_eq!(join_features, Some((false, 24)));
+
+    let vid = disabled
+        .entities
+        .mob_manager_mut(DimensionId::Overworld)
+        .spawn(MobKind::Villager, Vec3::new(9.0, 64.0, 8.5));
+    let trade_cost = disabled
+        .entities
+        .mob_manager_mut(DimensionId::Overworld)
+        .mobs
+        .iter()
+        .find(|m| m.id == vid)
+        .unwrap()
+        .trades[0]
+        .cost_a;
+    if let Some(p) = disabled.players.get_mut(&1) {
+        p.inventory.add_item(trade_cost.block, trade_cost.count);
+    }
+
+    assert!(disabled.handle_villager_trade(1, vid, 0).is_err());
+    let got_notice = disabled.drain_outgoing().into_iter().any(|ev| {
+        matches!(
+            ev,
+            ServerOutgoing::ToPlayer(1, ServerPacket::ChatMessage { is_system: true, .. })
+        )
+    });
+    assert!(got_notice, "disabled villager trading should notify the player");
+
+    // 2) Server with enable_villager_trading=true allows executing the trade and /setspawn broadcasts new spawn coords.
+    let mut enabled = make_core(ServerCoreConfig {
+        enable_villager_trading: true,
+        spawn_protection: 16,
+        ..ServerCoreConfig::default()
+    });
+    enabled.on_player_join(1, "Trader".to_string(), None, true, true, false, &[]);
+    enabled.drain_outgoing();
+    let vid2 = enabled
+        .entities
+        .mob_manager_mut(DimensionId::Overworld)
+        .spawn(MobKind::Villager, Vec3::new(9.0, 64.0, 8.5));
+    let (cost_a, cost_b) = {
+        let tr = enabled
+            .entities
+            .mob_manager_mut(DimensionId::Overworld)
+            .mobs
+            .iter()
+            .find(|m| m.id == vid2)
+            .unwrap()
+            .trades[0];
+        (tr.cost_a, tr.cost_b)
+    };
+    if let Some(p) = enabled.players.get_mut(&1) {
+        p.inventory.add_item(cost_a.block, cost_a.count);
+        if let Some(b) = cost_b {
+            p.inventory.add_item(b.block, b.count);
+        }
+    }
+    assert!(enabled.handle_villager_trade(1, vid2, 0).is_ok());
+
+    enabled.drain_outgoing();
+    enabled.execute_command(Some(1), "/setspawn 42 50 -19");
+    let broadcast_spawn = enabled.drain_outgoing().into_iter().find_map(|ev| match ev {
+        ServerOutgoing::Broadcast(ServerPacket::ServerFeatures {
+            spawn_protection,
+            world_spawn_x,
+            world_spawn_z,
+            ..
+        }) => Some((spawn_protection, world_spawn_x, world_spawn_z)),
+        _ => None,
+    });
+    assert_eq!(broadcast_spawn, Some((16, 42, -19)));
+}
+

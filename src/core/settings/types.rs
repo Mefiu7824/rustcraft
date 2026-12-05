@@ -203,6 +203,7 @@ pub struct GameSettings {
     pub show_music_toast: bool,
     pub worldmap_tile_mode: bool,
     pub worldmap_chunk_grid: bool,
+    pub minimap_spawn_protection: bool,
     pub skin_file: String,
     pub skin_slim: bool,
 }
@@ -248,6 +249,7 @@ impl Default for GameSettings {
             show_music_toast: true,
             worldmap_tile_mode: true,
             worldmap_chunk_grid: true,
+            minimap_spawn_protection: false,
             skin_file: String::new(),
             skin_slim: false,
         }

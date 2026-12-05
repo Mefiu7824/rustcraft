@@ -440,6 +440,10 @@ impl NetworkClient {
                     worldmap_full_visibility,
                     worldmap_max_zoom_out,
                     pause_should_stop_player,
+                    enable_villager_trading,
+                    spawn_protection,
+                    world_spawn_x,
+                    world_spawn_z,
                 }) => {
                     events.push(NetworkEvent::ServerFeatures {
                         enable_rether,
@@ -449,6 +453,10 @@ impl NetworkClient {
                         worldmap_full_visibility,
                         worldmap_max_zoom_out,
                         pause_should_stop_player,
+                        enable_villager_trading,
+                        spawn_protection,
+                        world_spawn_x,
+                        world_spawn_z,
                     });
                 }
                 Ok(ServerPacket::WorldMapTileData {

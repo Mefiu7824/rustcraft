@@ -146,7 +146,7 @@ impl Renderer {
     }
 
     #[inline(always)]
-    pub fn settings_debug_rects(&self) -> [(i32, i32, i32, i32); 6] {
+    pub fn settings_debug_rects(&self) -> [(i32, i32, i32, i32); 7] {
         crate::ui::settings_debug_rects(self.width, self.height)
     }
 

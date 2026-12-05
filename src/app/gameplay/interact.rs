@@ -194,6 +194,11 @@ impl RustCraftApp {
         let mob_id = self.mob_manager.mobs[mob_idx].id;
         let mob = &mut self.mob_manager.mobs[mob_idx];
         if mob.kind == crate::gameplay::mob::MobKind::Villager && !mob.is_dead {
+            if !self.server_enable_villager_trading {
+                self.chat
+                    .add_info(crate::core::i18n::t("server.villager_trading_disabled"));
+                return true;
+            }
             self.state = GameState::VillagerTrade {
                 mob_id: mob.id,
                 selected_trade: 0,

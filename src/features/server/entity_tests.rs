@@ -515,3 +515,64 @@ fn cursor_drop_supports_single_item_full_stack_and_clamps_overflow() {
     assert_eq!(core.players[&1].cursor_item, None);
 }
 
+#[test]
+fn village_population_spawns_villagers_and_iron_golem_once() {
+    use crate::features::world::village_in_region;
+
+    let mut core = test_core();
+    core.config.spawn_mobs = true;
+    let seed = core.world.seed;
+    // Find a valid village region deterministically
+    let mut found = None;
+    'outer: for rz in -5..=5 {
+        for rx in -5..=5 {
+            if let Some(v) = village_in_region(rx, rz, seed) {
+                found = Some(v);
+                break 'outer;
+            }
+        }
+    }
+    let (vcx, vcz, vh) = found.expect("default seed should produce at least one village");
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, vcx, vcz);
+    let px = (vcx * 16 + 8) as f32;
+    let pz = (vcz * 16 + 8) as f32;
+    core.add_player(1, "Explorer".into(), Some(1), true, (px, (vh + 2) as f32, pz), 0);
+
+    core.tick(0.05);
+    let villagers = core
+        .entities
+        .overworld_mobs
+        .mobs
+        .iter()
+        .filter(|m| m.kind == MobKind::Villager && !m.is_dead)
+        .count();
+    let golems = core
+        .entities
+        .overworld_mobs
+        .mobs
+        .iter()
+        .filter(|m| m.kind == MobKind::IronGolem && !m.is_dead)
+        .count();
+    assert!(villagers >= 3, "village should spawn villagers (got {villagers})");
+    assert_eq!(golems, 1, "village should spawn 1 iron golem");
+
+    // Subsequent ticks must not duplicate village NPCs
+    core.entities.village_check_timer = 0.0;
+    core.tick(0.05);
+    let villagers_after = core
+        .entities
+        .overworld_mobs
+        .mobs
+        .iter()
+        .filter(|m| m.kind == MobKind::Villager && !m.is_dead)
+        .count();
+    let golems_after = core
+        .entities
+        .overworld_mobs
+        .mobs
+        .iter()
+        .filter(|m| m.kind == MobKind::IronGolem && !m.is_dead)
+        .count();
+    assert_eq!(villagers_after, villagers);
+    assert_eq!(golems_after, 1);
+}

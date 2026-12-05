@@ -321,7 +321,7 @@ impl_packet_codec! {
     0xA6 => PlayerVitalsSync { health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause, fire_timer },
     0xA7 => QuestProgressSync { data },
     0xA8 => StatusResponse { motd, player_count, max_players, protocol_version },
-    0xA9 => ServerFeatures { enable_rether, enable_quests, enable_minimap, enable_worldmap, worldmap_full_visibility, worldmap_max_zoom_out, pause_should_stop_player },
+    0xA9 => ServerFeatures { enable_rether, enable_quests, enable_minimap, enable_worldmap, worldmap_full_visibility, worldmap_max_zoom_out, pause_should_stop_player, enable_villager_trading, spawn_protection, world_spawn_x, world_spawn_z },
     0xAA => WorldMapTileData { dimension, zoom, tx, tz, compressed_rgb },
     0xAB => AchievementProgressSync { data },
     0xAC => BlockBreakProgress { breaker_id, dimension, x, y, z, stage },
