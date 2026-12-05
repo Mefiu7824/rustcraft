@@ -62,9 +62,16 @@ pub struct SkinBoxPart {
     pub is_overlay: bool,
 }
 
+/// Either a 64x64 skinned body/overlay box or an atlas-textured armor box.
+#[derive(Copy, Clone, Debug)]
+pub enum SkinnedModelPart {
+    Skin(SkinBoxPart),
+    Armor(PlayerBoxPart),
+}
+
 /// Emits articulated 64x64 skinned player limbs + second-layer overlays, plus equipped armor boxes.
 #[allow(clippy::too_many_arguments)]
-pub fn emit_skinned_player_model_parts<FSkin, FArmor>(
+pub fn emit_skinned_player_model_parts<F>(
     pos: Vec3,
     yaw: f32,
     pitch: f32,
@@ -74,12 +81,10 @@ pub fn emit_skinned_player_model_parts<FSkin, FArmor>(
     variant: SkinModelVariant,
     held_block: Option<BlockId>,
     armor: &[Option<ItemStack>; 4],
-    mut emit_skin: FSkin,
-    mut emit_armor: FArmor,
+    mut emit: F,
 ) -> Option<PlayerHeldItemPose>
 where
-    FSkin: FnMut(SkinBoxPart),
-    FArmor: FnMut(PlayerBoxPart),
+    F: FnMut(SkinnedModelPart),
 {
     let player_forward = Vec3::new(yaw.cos(), 0.0, yaw.sin()).normalized();
     let player_right = Vec3::new(-yaw.sin(), 0.0, yaw.cos()).normalized();
@@ -103,7 +108,7 @@ where
     let head_origin = pos + player_up * (1.44 - sneak_y_drop) + sneak_forward;
     let head_forward = (player_forward * pitch.cos() + player_up * pitch.sin()).normalized();
     let head_up = (player_up * pitch.cos() - player_forward * pitch.sin()).normalized();
-    emit_skin(SkinBoxPart {
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: head_origin,
         center: Vec3::new(0.0, 0.24, 0.0),
         size: Vec3::new(0.48, 0.48, 0.48),
@@ -112,8 +117,8 @@ where
         up: head_up,
         uvs: SkinBoxUvs::mc_box(0, 0, 8, 8, 8),
         is_overlay: false,
-    });
-    emit_skin(SkinBoxPart {
+    }));
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: head_origin,
         center: Vec3::new(0.0, 0.24, 0.0),
         size: Vec3::new(0.525, 0.525, 0.525),
@@ -122,11 +127,11 @@ where
         up: head_up,
         uvs: SkinBoxUvs::mc_box(32, 0, 8, 8, 8),
         is_overlay: true,
-    });
+    }));
 
     if let Some(helmet) = &armor[0] {
         if let Some(tex) = armor_material_texture(helmet.block) {
-            emit_armor(PlayerBoxPart::uniform(
+            emit(SkinnedModelPart::Armor(PlayerBoxPart::uniform(
                 head_origin,
                 Vec3::new(0.0, 0.25, 0.0),
                 Vec3::new(0.56, 0.56, 0.56),
@@ -134,7 +139,7 @@ where
                 player_right,
                 head_up,
                 tex,
-            ));
+            )));
         }
     }
 
@@ -145,7 +150,7 @@ where
     let torso_up =
         (player_up * sneak_torso_pitch.cos() + player_forward * sneak_torso_pitch.sin()).normalized();
     let torso_center = Vec3::new(0.0, 0.35 - sneak_y_drop * 0.5, 0.0) + sneak_forward * 0.5;
-    emit_skin(SkinBoxPart {
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: body_origin,
         center: torso_center,
         size: Vec3::new(0.48, 0.70, 0.26),
@@ -154,8 +159,8 @@ where
         up: torso_up,
         uvs: SkinBoxUvs::mc_box(16, 16, 8, 12, 4),
         is_overlay: false,
-    });
-    emit_skin(SkinBoxPart {
+    }));
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: body_origin,
         center: torso_center,
         size: Vec3::new(0.515, 0.735, 0.295),
@@ -164,7 +169,7 @@ where
         up: torso_up,
         uvs: SkinBoxUvs::mc_box(16, 32, 8, 12, 4),
         is_overlay: true,
-    });
+    }));
 
     // 3. Left arm + Left sleeve overlay
     let left_shoulder_origin =
@@ -174,7 +179,7 @@ where
         (player_forward * left_arm_pitch.cos() + player_up * left_arm_pitch.sin()).normalized();
     let left_arm_up =
         (player_up * left_arm_pitch.cos() - player_forward * left_arm_pitch.sin()).normalized();
-    emit_skin(SkinBoxPart {
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: left_shoulder_origin,
         center: Vec3::new(0.0, -0.32, 0.0),
         size: Vec3::new(arm_w_world, 0.64, 0.24),
@@ -183,8 +188,8 @@ where
         up: left_arm_up,
         uvs: SkinBoxUvs::mc_box(32, 48, arm_w_px, 12, 4),
         is_overlay: false,
-    });
-    emit_skin(SkinBoxPart {
+    }));
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: left_shoulder_origin,
         center: Vec3::new(0.0, -0.32, 0.0),
         size: Vec3::new(arm_w_world + 0.035, 0.675, 0.275),
@@ -193,7 +198,7 @@ where
         up: left_arm_up,
         uvs: SkinBoxUvs::mc_box(48, 48, arm_w_px, 12, 4),
         is_overlay: true,
-    });
+    }));
 
     // 4. Right arm + Right sleeve overlay
     let arm_swing_angle = if swing_progress > 0.0 {
@@ -208,7 +213,7 @@ where
         (player_forward * arm_swing_angle.cos() + player_up * arm_swing_angle.sin()).normalized();
     let right_arm_up =
         (player_up * arm_swing_angle.cos() - player_forward * arm_swing_angle.sin()).normalized();
-    emit_skin(SkinBoxPart {
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: right_shoulder_origin,
         center: Vec3::new(0.0, -0.32, 0.0),
         size: Vec3::new(arm_w_world, 0.64, 0.24),
@@ -217,8 +222,8 @@ where
         up: right_arm_up,
         uvs: SkinBoxUvs::mc_box(40, 16, arm_w_px, 12, 4),
         is_overlay: false,
-    });
-    emit_skin(SkinBoxPart {
+    }));
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: right_shoulder_origin,
         center: Vec3::new(0.0, -0.32, 0.0),
         size: Vec3::new(arm_w_world + 0.035, 0.675, 0.275),
@@ -227,11 +232,11 @@ where
         up: right_arm_up,
         uvs: SkinBoxUvs::mc_box(40, 32, arm_w_px, 12, 4),
         is_overlay: true,
-    });
+    }));
 
     if let Some(chest) = &armor[1] {
         if let Some(tex) = armor_material_texture(chest.block) {
-            emit_armor(PlayerBoxPart::uniform(
+            emit(SkinnedModelPart::Armor(PlayerBoxPart::uniform(
                 body_origin,
                 torso_center,
                 Vec3::new(0.55, 0.74, 0.33),
@@ -239,12 +244,12 @@ where
                 player_right,
                 torso_up,
                 tex,
-            ));
+            )));
             for &(shoulder_origin, arm_forward, arm_up) in &[
                 (left_shoulder_origin, left_arm_forward, left_arm_up),
                 (right_shoulder_origin, right_arm_forward, right_arm_up),
             ] {
-                emit_armor(PlayerBoxPart::uniform(
+                emit(SkinnedModelPart::Armor(PlayerBoxPart::uniform(
                     shoulder_origin,
                     Vec3::new(0.0, -0.16, 0.0),
                     Vec3::new(arm_w_world + 0.05, 0.36, 0.29),
@@ -252,7 +257,7 @@ where
                     player_right,
                     arm_up,
                     tex,
-                ));
+                )));
             }
         }
     }
@@ -274,7 +279,7 @@ where
         (player_forward * left_leg_pitch.cos() + player_up * left_leg_pitch.sin()).normalized();
     let left_leg_up =
         (player_up * left_leg_pitch.cos() - player_forward * left_leg_pitch.sin()).normalized();
-    emit_skin(SkinBoxPart {
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: left_hip_origin,
         center: Vec3::new(0.0, -0.36, 0.0),
         size: Vec3::new(0.24, 0.72, 0.24),
@@ -283,8 +288,8 @@ where
         up: left_leg_up,
         uvs: SkinBoxUvs::mc_box(16, 48, 4, 12, 4),
         is_overlay: false,
-    });
-    emit_skin(SkinBoxPart {
+    }));
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: left_hip_origin,
         center: Vec3::new(0.0, -0.36, 0.0),
         size: Vec3::new(0.275, 0.755, 0.275),
@@ -293,7 +298,7 @@ where
         up: left_leg_up,
         uvs: SkinBoxUvs::mc_box(0, 48, 4, 12, 4),
         is_overlay: true,
-    });
+    }));
 
     // 6. Right leg + Right pants overlay
     let right_hip_origin = pos + player_right * 0.14 + player_up * 0.72;
@@ -302,7 +307,7 @@ where
         (player_forward * right_leg_pitch.cos() + player_up * right_leg_pitch.sin()).normalized();
     let right_leg_up =
         (player_up * right_leg_pitch.cos() - player_forward * right_leg_pitch.sin()).normalized();
-    emit_skin(SkinBoxPart {
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: right_hip_origin,
         center: Vec3::new(0.0, -0.36, 0.0),
         size: Vec3::new(0.24, 0.72, 0.24),
@@ -311,8 +316,8 @@ where
         up: right_leg_up,
         uvs: SkinBoxUvs::mc_box(0, 16, 4, 12, 4),
         is_overlay: false,
-    });
-    emit_skin(SkinBoxPart {
+    }));
+    emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: right_hip_origin,
         center: Vec3::new(0.0, -0.36, 0.0),
         size: Vec3::new(0.275, 0.755, 0.275),
@@ -321,11 +326,11 @@ where
         up: right_leg_up,
         uvs: SkinBoxUvs::mc_box(0, 32, 4, 12, 4),
         is_overlay: true,
-    });
+    }));
 
     if let Some(legs) = &armor[2] {
         if let Some(tex) = armor_material_texture(legs.block) {
-            emit_armor(PlayerBoxPart::uniform(
+            emit(SkinnedModelPart::Armor(PlayerBoxPart::uniform(
                 body_origin,
                 Vec3::new(0.0, 0.12 - sneak_y_drop * 0.5, 0.0) + sneak_forward * 0.5,
                 Vec3::new(0.54, 0.24, 0.32),
@@ -333,12 +338,12 @@ where
                 player_right,
                 torso_up,
                 tex,
-            ));
+            )));
             for &(hip_origin, leg_forward, leg_up) in &[
                 (left_hip_origin, left_leg_forward, left_leg_up),
                 (right_hip_origin, right_leg_forward, right_leg_up),
             ] {
-                emit_armor(PlayerBoxPart::uniform(
+                emit(SkinnedModelPart::Armor(PlayerBoxPart::uniform(
                     hip_origin,
                     Vec3::new(0.0, -0.24, 0.0),
                     Vec3::new(0.29, 0.48, 0.29),
@@ -346,7 +351,7 @@ where
                     player_right,
                     leg_up,
                     tex,
-                ));
+                )));
             }
         }
     }
@@ -357,7 +362,7 @@ where
                 (left_hip_origin, left_leg_forward, left_leg_up),
                 (right_hip_origin, right_leg_forward, right_leg_up),
             ] {
-                emit_armor(PlayerBoxPart::uniform(
+                emit(SkinnedModelPart::Armor(PlayerBoxPart::uniform(
                     hip_origin,
                     Vec3::new(0.0, -0.58, 0.0),
                     Vec3::new(0.30, 0.28, 0.30),
@@ -365,7 +370,7 @@ where
                     player_right,
                     leg_up,
                     tex,
-                ));
+                )));
             }
         }
     }

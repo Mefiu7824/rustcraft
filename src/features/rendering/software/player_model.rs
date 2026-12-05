@@ -6,7 +6,7 @@ use crate::features::blocks::BlockId;
 use crate::features::physics::STANDING_EYE_OFFSET;
 use crate::features::player::{Camera, ItemStack, RustcraftSkin};
 use crate::features::rendering::{
-    emit_player_model_parts, emit_skinned_player_model_parts, font,
+    emit_player_model_parts, emit_skinned_player_model_parts, font, SkinnedModelPart,
 };
 
 use super::types::Renderer;
@@ -74,27 +74,29 @@ impl Renderer {
                 skin.variant,
                 held_block,
                 armor,
-                |part| {
-                    self.draw_skinned_oriented_box(&part, skin, hurt_tint, camera_pos, view_proj);
-                },
-                |part| {
-                    self.draw_oriented_box(
-                        part.origin,
-                        part.center,
-                        part.size,
-                        part.forward,
-                        part.right,
-                        part.up,
-                        part.tex_top,
-                        part.tex_bottom,
-                        part.tex_front,
-                        part.tex_back,
-                        part.tex_left,
-                        part.tex_right,
-                        hurt_tint,
-                        camera_pos,
-                        view_proj,
-                    );
+                |part| match part {
+                    SkinnedModelPart::Skin(part) => {
+                        self.draw_skinned_oriented_box(&part, skin, hurt_tint, camera_pos, view_proj);
+                    }
+                    SkinnedModelPart::Armor(part) => {
+                        self.draw_oriented_box(
+                            part.origin,
+                            part.center,
+                            part.size,
+                            part.forward,
+                            part.right,
+                            part.up,
+                            part.tex_top,
+                            part.tex_bottom,
+                            part.tex_front,
+                            part.tex_back,
+                            part.tex_left,
+                            part.tex_right,
+                            hurt_tint,
+                            camera_pos,
+                            view_proj,
+                        );
+                    }
                 },
             )
         } else {

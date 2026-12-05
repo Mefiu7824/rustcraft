@@ -549,7 +549,7 @@ impl NetworkClient {
         }
         let _ = self.send_packet(&ClientPacket::PlayerSkin {
             variant,
-            png_data: crate::features::net::protocol::SkinPayload(png_bytes),
+            png_data: SkinPayload(png_bytes),
         });
     }
 

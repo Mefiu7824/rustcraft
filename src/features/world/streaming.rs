@@ -34,6 +34,7 @@ impl World {
             pending_network_changes: Vec::new(),
             seed: 0,
             player_position: Vec3::new(8.5, 65.0, 8.5),
+            world_spawn: None,
             active_sand: HashSet::new(),
             chests: HashMap::new(),
             chest_positions: HashSet::new(),

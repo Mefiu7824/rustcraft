@@ -590,7 +590,7 @@ impl RustCraftApp {
                         self.remote_break_progress.insert(
                             breaker_id,
                             (
-                                crate::features::world::DimensionId::from_u8(dimension),
+                                DimensionId::from_u8(dimension),
                                 IVec3::new(x, y, z),
                                 stage.min(10),
                             ),
