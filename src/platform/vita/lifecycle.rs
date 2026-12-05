@@ -160,6 +160,7 @@ pub fn run_vita_app() {
                 hud_height: app.height,
                 break_target: app.break_target,
                 break_progress: app.break_progress,
+                remote_break_progress: &app.remote_break_progress,
                 items: &app.items,
                 mobs: &app.mob_manager.mobs,
                 particles: if app.settings.particles { &app.particles.particles } else { &[] },

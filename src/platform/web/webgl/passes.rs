@@ -436,6 +436,24 @@ impl WebGl2Renderer {
                     }
                 }
             }
+
+            // DLACZEGO: Restore portal quad depth so subsequent overworld/main-dimension entities
+            // behind the portal plane fail the depth test instead of shining through the portal.
+            self.gl.color_mask(false, false, false, false);
+            self.gl.depth_mask(true);
+            self.gl.depth_func(GL::ALWAYS);
+            self.gl.disable(GL::CULL_FACE);
+            self.gl.use_program(Some(&self.portal_mask_prog));
+            self.gl.uniform_matrix4fv_with_f32_array(
+                self.portal_mask_vp.as_ref(),
+                false,
+                &main_view_proj.m,
+            );
+            self.gl.bind_vertex_array(Some(&self.portal_vao));
+            self.gl.draw_arrays(GL::TRIANGLES, 0, 6);
+            self.gl.color_mask(true, true, true, true);
+            self.gl.depth_func(GL::LESS);
+            draw_calls += 1;
         }
 
         self.gl.disable(GL::STENCIL_TEST);
@@ -521,6 +539,15 @@ impl WebGl2Renderer {
             }
             if let Some(target) = app.break_target {
                 append_block_break_cracks(&mut self.entity_batch, target, app.break_progress, daylight, brightness);
+            }
+            for &(dim, pos, stage) in app.remote_break_progress.values() {
+                if dim == app.world.active_dimension
+                    && stage > 0
+                    && (app.break_target != Some(pos) || app.break_progress <= 0.0)
+                {
+                    let progress = ((stage.saturating_sub(1)) as f32 + 0.5) / 10.0;
+                    append_block_break_cracks(&mut self.entity_batch, pos, progress, daylight, brightness);
+                }
             }
         }
         let b1_end = self.entity_batch.indices.len();

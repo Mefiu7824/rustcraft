@@ -240,6 +240,24 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         is_secret: false,
     },
     PropertySpec {
+        key: "spawn-protection",
+        default_value: "16",
+        comments: &[
+            "Square radius in blocks around world spawn (X/Z, all heights) protected from non-op block breaking/placing (0-256; 0 disables).",
+            "Operators are exempt. Non-op interactions with doors, chests, levers, and buttons remain allowed.",
+        ],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "pause-should-stop-player",
+        default_value: "false",
+        comments: &[
+            "Whether opening the pause menu in multiplayer freezes the paused player (true/false; default false).",
+            "When false, opening pause releases inputs/mouse while gravity, knockback, drowning, and damage continue.",
+        ],
+        is_secret: false,
+    },
+    PropertySpec {
         key: "op-permission-level",
         default_value: "4",
         comments: &["Default permission level (1-4) granted by /op."],
@@ -570,6 +588,20 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                     val, defaults.spawn_pos.2
                 )),
             },
+            "spawn-protection" => match val.parse::<u16>() {
+                Ok(r) if r <= 256 => cfg.spawn_protection = r,
+                _ => warnings.push(format!(
+                    "Invalid spawn-protection='{}' (expected 0-256); using default {}",
+                    val, defaults.spawn_protection
+                )),
+            },
+            "pause-should-stop-player" => match parse_bool_strict(val) {
+                Some(b) => cfg.pause_should_stop_player = b,
+                None => warnings.push(format!(
+                    "Invalid pause-should-stop-player='{}'; using default {}",
+                    val, defaults.pause_should_stop_player
+                )),
+            },
             "level-name" => {
                 if !val.is_empty() {
                     cfg.level_name = val.to_string();
@@ -834,6 +866,8 @@ mod tests {
         assert!(cfg.enable_death_messages);
         assert_eq!(cfg.platform_filter_mode, PlatformFilterMode::None);
         assert!(!cfg.hide_ping_logs);
+        assert_eq!(cfg.spawn_protection, 16);
+        assert!(!cfg.pause_should_stop_player);
     }
 
     #[test]
@@ -851,6 +885,8 @@ mod tests {
         assert!(updated.contains("platform-filter-mode=none"));
         assert!(updated.contains("welcome-message="));
         assert!(updated.contains("hide-ping-logs=false"));
+        assert!(updated.contains("spawn-protection=16"));
+        assert!(updated.contains("pause-should-stop-player=false"));
 
         // Second pass on migrated file should produce no further migration.
         let (cfg2, migrated2, warnings2) = parse_and_migrate_properties(&updated);
@@ -862,14 +898,16 @@ mod tests {
 
     #[test]
     fn test_invalid_values_warn_and_fallback_to_defaults() {
-        let bad = "server-port=notaport\nmax-players=0\npvp=maybe\nplatform-filter-mode=bogus\nauto-save-interval-secs=1\n";
+        let bad = "server-port=notaport\nmax-players=0\npvp=maybe\nplatform-filter-mode=bogus\nauto-save-interval-secs=1\nspawn-protection=-5\npause-should-stop-player=sometimes\n";
         let (cfg, _, warnings) = parse_and_migrate_properties(bad);
-        assert_eq!(warnings.len(), 5);
+        assert_eq!(warnings.len(), 7);
         assert_eq!(cfg.server_port, ServerConfig::default().server_port);
         assert_eq!(cfg.max_players, ServerConfig::default().max_players);
         assert_eq!(cfg.pvp, ServerConfig::default().pvp);
         assert_eq!(cfg.platform_filter_mode, PlatformFilterMode::None);
         assert_eq!(cfg.auto_save_interval_secs, ServerConfig::default().auto_save_interval_secs);
+        assert_eq!(cfg.spawn_protection, 16);
+        assert!(!cfg.pause_should_stop_player);
     }
 
     #[test]

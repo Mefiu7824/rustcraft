@@ -204,8 +204,7 @@ impl RustCraftApp {
             }
             self.state = GameState::Paused;
             out.request_release_mouse = true;
-            self.horiz_velocity = Vec3::zero();
-            self.fly_velocity = Vec3::zero();
+            self.clear_held_gameplay_inputs();
             crate::log_info!("STATE", "Game paused (opened pause menu)");
         }
 

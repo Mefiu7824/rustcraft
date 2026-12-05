@@ -57,6 +57,21 @@ impl RustCraftApp {
         self.chat.update(dt);
         self.poll_playing_network_incoming(dt, out);
 
+        let simulate_paused_player = !self.server_pause_should_stop_player
+            && !self.player.is_dead()
+            && matches!(
+                self.state,
+                crate::app::GameState::Paused
+                    | crate::app::GameState::Settings(crate::app::PreviousMenu::Paused)
+                    | crate::app::GameState::ControlsRebind(crate::app::PreviousMenu::Paused)
+                    | crate::app::GameState::AchievementTree
+                    | crate::app::GameState::Questbook
+                    | crate::app::GameState::WorldMap
+            );
+        if simulate_paused_player {
+            self.tick_paused_multiplayer_physics(dt, out);
+        }
+
         if let Some(client) = &mut self.net_client {
             if client.is_connected && !self.player.is_dead() {
                 let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
@@ -65,13 +80,18 @@ impl RustCraftApp {
                     client.send_view_distance(desired_vd);
                 }
                 let now = crate::platform::system::monotonic_seconds();
-                if (now - client.last_move_sent) >= 0.25 {
+                let sync_interval = if simulate_paused_player { 0.05 } else { 0.25 };
+                if (now - client.last_move_sent) >= sync_interval {
                     let active_dim = self.world.active_dimension.to_u8();
                     client.send_position(
                         self.camera.position,
                         self.camera.yaw,
                         self.camera.pitch,
-                        self.crouch_toggled,
+                        if simulate_paused_player {
+                            false
+                        } else {
+                            self.crouch_toggled
+                        },
                         false,
                         false,
                         active_dim,
@@ -188,6 +208,22 @@ impl RustCraftApp {
     pub(super) fn flush_playing_actions_and_tick_session(&mut self, dt: f32, out: &mut AppOutput) {
         let network_block_changes: Vec<_> = self.world.take_network_changes().collect();
         if let Some(client) = &mut self.net_client {
+            if client.is_connected
+                && network_block_changes.iter().any(|&(_, _, b)| {
+                    let blk = crate::features::blocks::BlockId::from_u8(b);
+                    blk.is_stairs() || blk == crate::features::blocks::BlockId::Bed
+                })
+            {
+                client.send_position(
+                    self.camera.position,
+                    self.camera.yaw,
+                    self.camera.pitch,
+                    self.crouch_toggled,
+                    self.sprint_toggled,
+                    self.player.is_blocking,
+                    self.world.active_dimension.to_u8(),
+                );
+            }
             for (dim, pos, block) in network_block_changes {
                 client.send_block_change(pos.x, pos.y, pos.z, block, dim.to_u8());
             }
@@ -315,6 +351,7 @@ impl RustCraftApp {
                     enable_worldmap,
                     worldmap_full_visibility,
                     worldmap_max_zoom_out,
+                    pause_should_stop_player,
                 } => Some(ServerPacket::ServerFeatures {
                     enable_rether,
                     enable_quests,
@@ -322,6 +359,7 @@ impl RustCraftApp {
                     enable_worldmap,
                     worldmap_full_visibility,
                     worldmap_max_zoom_out,
+                    pause_should_stop_player,
                 }),
                 NetworkEvent::WorldMapTileData {
                     dimension,
@@ -345,6 +383,33 @@ impl RustCraftApp {
                 NetworkEvent::WeatherSync { weather } => {
                     Some(ServerPacket::WeatherSync { weather })
                 }
+                NetworkEvent::PlayerLeft { id } => {
+                    self.remote_break_progress.remove(&id);
+                    self.remote_player_skins.remove(&id);
+                    None
+                }
+                NetworkEvent::BlockBreakProgress {
+                    breaker_id,
+                    dimension,
+                    x,
+                    y,
+                    z,
+                    stage,
+                } => Some(ServerPacket::BlockBreakProgress {
+                    breaker_id,
+                    dimension,
+                    x,
+                    y,
+                    z,
+                    stage,
+                }),
+                NetworkEvent::PlayerSkinSync {
+                    player_id,
+                    skin_data,
+                } => Some(ServerPacket::PlayerSkinSync {
+                    player_id,
+                    skin_data: crate::features::net::protocol::SkinPayload(skin_data),
+                }),
                 NetworkEvent::Connected { .. } | NetworkEvent::PlayerState { .. } => None,
             };
             if let Some(pkt) = pkt {

@@ -6,8 +6,8 @@ use crate::features::net::protocol::ServerPacket;
 use super::command_help::{format_command_help, format_help_summary};
 use super::command_parse::parse_time_value;
 use super::commands_admin::{
-    cmd_ban, cmd_banlist, cmd_fly, cmd_gamemode, cmd_give, cmd_kick, cmd_op_deop, cmd_perms,
-    cmd_unban,
+    cmd_ban, cmd_banlist, cmd_fly, cmd_gamemode, cmd_give, cmd_god, cmd_kick, cmd_op_deop,
+    cmd_perms, cmd_setspawn, cmd_unban,
 };
 use super::commands_effects::{cmd_player_effect, cmd_spawnmob, cmd_tp, teleport_player};
 use super::commands_locate::cmd_locate;
@@ -169,6 +169,8 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
         "perms" => cmd_perms(core, sender_id, args),
         "gamemode" | "gm" => cmd_gamemode(core, sender_id, args),
         "fly" => cmd_fly(core, sender_id, args),
+        "god" => cmd_god(core, sender_id, args),
+        "setspawn" => cmd_setspawn(core, sender_id, args),
         "give" => cmd_give(core, sender_id, args),
         "tp" | "teleport" => cmd_tp(core, sender_id, args),
         "heal" | "kill" | "clear" | "effect" => cmd_player_effect(core, sender_id, &command, args),

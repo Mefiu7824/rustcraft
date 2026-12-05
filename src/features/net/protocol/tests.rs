@@ -259,6 +259,16 @@ fn test_server_packets_roundtrip() {
         enable_worldmap: true,
         worldmap_full_visibility: true,
         worldmap_max_zoom_out: 3,
+        pause_should_stop_player: true,
+    });
+    assert_server_roundtrip(ServerPacket::ServerFeatures {
+        enable_rether: true,
+        enable_quests: true,
+        enable_minimap: true,
+        enable_worldmap: true,
+        worldmap_full_visibility: false,
+        worldmap_max_zoom_out: 3,
+        pause_should_stop_player: false,
     });
     assert_server_roundtrip(ServerPacket::WorldMapTileData {
         dimension: 0,
@@ -541,3 +551,54 @@ fn packet_extraction_handles_fragmented_and_oversized_frames() {
     );
     assert!(oversized.is_empty());
 }
+
+#[test]
+fn block_break_progress_and_stop_mining_roundtrip() {
+    assert_client_roundtrip(ClientPacket::StopMining);
+    assert_server_roundtrip(ServerPacket::BlockBreakProgress {
+        breaker_id: 7,
+        dimension: 0,
+        x: 12,
+        y: 34,
+        z: -56,
+        stage: 6,
+    });
+}
+
+#[test]
+fn player_skin_packets_roundtrip_and_reject_oversized_before_allocating() {
+    use crate::features::player::MAX_SKIN_WIRE_BYTES;
+    use super::types::SkinPayload;
+
+    assert_client_roundtrip(ClientPacket::PlayerSkin {
+        variant: 1,
+        png_data: SkinPayload(vec![0x89, b'P', b'N', b'G', 1, 2, 3, 4]),
+    });
+    assert_server_roundtrip(ServerPacket::PlayerSkinSync {
+        player_id: 99,
+        skin_data: SkinPayload(b"RCSK\x01\x00\x00\x00test".to_vec()),
+    });
+    assert_server_roundtrip(ServerPacket::PlayerSkinSync {
+        player_id: 99,
+        skin_data: SkinPayload(Vec::new()),
+    });
+
+    // Craft a raw ClientPacket::PlayerSkin (0x24) declaring > MAX_SKIN_WIRE_BYTES (65_536) bytes
+    // with only 4 bytes following: decoder must reject the declared length BEFORE allocating.
+    let mut bad_client = Vec::new();
+    bad_client.push(0x24);
+    bad_client.push(0); // variant
+    bad_client.extend_from_slice(&((MAX_SKIN_WIRE_BYTES as u32) + 1).to_le_bytes());
+    bad_client.extend_from_slice(&[0u8; 4]);
+    assert!(ClientPacket::deserialize(&bad_client).is_err());
+
+    // Same pre-allocation cap check for ServerPacket::PlayerSkinSync (0xAD).
+    let mut bad_server = Vec::new();
+    bad_server.push(0xAD);
+    bad_server.extend_from_slice(&42u32.to_le_bytes());
+    bad_server.extend_from_slice(&((MAX_SKIN_WIRE_BYTES as u32) + 1).to_le_bytes());
+    bad_server.extend_from_slice(&[0u8; 4]);
+    assert!(ServerPacket::deserialize(&bad_server).is_err());
+}
+
+

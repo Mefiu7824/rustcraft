@@ -189,6 +189,40 @@ impl RustCraftApp {
         worldmap.use_tile_mode = settings.worldmap_tile_mode;
         worldmap.show_chunk_grid = settings.worldmap_chunk_grid;
 
+        let local_skin_variant = if settings.skin_slim {
+            crate::features::player::SkinModelVariant::Slim
+        } else {
+            crate::features::player::SkinModelVariant::Classic
+        };
+        let (local_skin, local_skin_png) =
+            match crate::platform::storage::load_local_skin_png(&settings.skin_file) {
+                Some(png_bytes) => {
+                    match crate::features::player::import_minecraft_skin_png(
+                        &png_bytes,
+                        local_skin_variant,
+                    ) {
+                        Ok(skin) => {
+                            crate::log_info!(
+                                "SKIN",
+                                "Loaded local player skin ({}, {} bytes PNG)",
+                                skin.variant.name(),
+                                png_bytes.len()
+                            );
+                            (Some(skin), Some(png_bytes))
+                        }
+                        Err(err) => {
+                            crate::log_warn!(
+                                "SKIN",
+                                "Invalid local skin PNG (falling back to default skin): {}",
+                                err
+                            );
+                            (None, None)
+                        }
+                    }
+                }
+                None => (None, None),
+            };
+
         let mut app = Self {
             width,
             height,
@@ -239,6 +273,7 @@ impl RustCraftApp {
             current_player_height: STANDING_HEIGHT,
             break_progress: 0.0,
             break_target: None,
+            remote_break_progress: std::collections::HashMap::new(),
             dig_sound_timer: 0.0,
             creative_break_cooldown: 0.0,
             total_time: 0.0,
@@ -411,6 +446,10 @@ impl RustCraftApp {
             server_enable_worldmap: true,
             server_worldmap_full_visibility: false,
             server_worldmap_max_zoom_out: 3,
+            server_pause_should_stop_player: false,
+            local_skin,
+            local_skin_png,
+            remote_player_skins: std::collections::HashMap::new(),
         };
         if autotest_enabled {
             let autotest_world = World::new_with_seed(seed);

@@ -90,6 +90,7 @@ pub struct RustCraftApp {
     pub current_player_height: f32,
     pub break_progress: f32,
     pub break_target: Option<IVec3>,
+    pub remote_break_progress: std::collections::HashMap<u32, (crate::features::world::DimensionId, IVec3, u8)>,
     pub dig_sound_timer: f32,
     pub creative_break_cooldown: f32,
     pub total_time: f32,
@@ -266,4 +267,8 @@ pub struct RustCraftApp {
     pub server_enable_worldmap: bool,
     pub server_worldmap_full_visibility: bool,
     pub server_worldmap_max_zoom_out: u8,
+    pub server_pause_should_stop_player: bool,
+    pub local_skin: Option<crate::features::player::RustcraftSkin>,
+    pub local_skin_png: Option<Vec<u8>>,
+    pub remote_player_skins: std::collections::HashMap<u32, crate::features::player::RustcraftSkin>,
 }

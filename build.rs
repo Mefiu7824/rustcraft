@@ -118,6 +118,18 @@ fn emit_embedded_assets(out_dir: &std::path::Path, target_os: &str) {
         ));
     }
     generated.push_str("];\n");
+    let playlist_path = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
+        .join("soundtracks")
+        .join("playlist.json");
+    println!("cargo:rerun-if-changed={}", playlist_path.display());
+    if single_executable_target && target_arch != "wasm32" && playlist_path.is_file() {
+        generated.push_str(&format!(
+            "pub static DEFAULT_PLAYLIST_JSON: Option<&str> = Some(include_str!({:?}));\n",
+            playlist_path.to_string_lossy()
+        ));
+    } else {
+        generated.push_str("pub static DEFAULT_PLAYLIST_JSON: Option<&str> = None;\n");
+    }
     std::fs::write(out_dir.join("embedded_assets.rs"), generated).unwrap();
 }
 

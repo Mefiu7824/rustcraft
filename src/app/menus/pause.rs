@@ -7,6 +7,31 @@ use crate::core::profiler::FrameProfiler;
 use crate::features::world::get_save_metadata;
 
 impl RustCraftApp {
+    /// Releases held gameplay toggles/actions (sprint, crouch, shield block, mining) so they
+    /// never stick when pausing or resuming. Preserves momentum/knockback when multiplayer
+    /// simulation keeps running while paused (`pause-should-stop-player=false`).
+    pub(crate) fn clear_held_gameplay_inputs(&mut self) {
+        self.sprint_toggled = false;
+        self.sprint_double_tap_active = false;
+        self.sprint_double_tap_timer = 0.0;
+        self.crouch_toggled = false;
+        self.prev_sneak_btn = false;
+        self.prev_sprint_btn = false;
+        self.jump_double_tap_timer = 0.0;
+        self.player.is_blocking = false;
+        if self.break_target.is_some() {
+            self.send_session_stop_mining();
+        }
+        self.break_target = None;
+        self.break_progress = 0.0;
+        self.dig_sound_timer = 0.0;
+        self.creative_break_cooldown = 0.0;
+        if !self.is_multiplayer || self.server_pause_should_stop_player {
+            self.horiz_velocity = crate::core::math::Vec3::zero();
+            self.fly_velocity = crate::core::math::Vec3::zero();
+        }
+    }
+
     /// Transitions from active gameplay into the pause menu when the host platform loses focus or pointer lock.
     pub fn pause_from_platform(&mut self) {
         if !matches!(self.state, GameState::Playing) || self.chat.is_open {
@@ -20,8 +45,7 @@ impl RustCraftApp {
             ));
         }
         self.state = GameState::Paused;
-        self.horiz_velocity = crate::core::math::Vec3::zero();
-        self.fly_velocity = crate::core::math::Vec3::zero();
+        self.clear_held_gameplay_inputs();
         crate::log_info!("STATE", "Game paused by platform unlock/blur");
     }
 
@@ -194,6 +218,7 @@ impl RustCraftApp {
                         }
                         self.stop_host_multiplayer();
                         self.is_multiplayer = false;
+                        self.server_pause_should_stop_player = false;
                         self.multiplayer_is_connecting = false;
                         self.pending_network_events.clear();
                         let placeholder =
@@ -228,10 +253,13 @@ impl RustCraftApp {
                         }
                         self.net_client = None;
                         self.is_multiplayer = false;
+                        self.server_pause_should_stop_player = false;
                         self.permission_level = 4;
                         self.allow_fly = false;
                         self.stop_host_multiplayer();
                         self.pending_network_events.clear();
+                        self.remote_break_progress.clear();
+                        self.remote_player_skins.clear();
                     }
                     let _ = self.save_world_progress();
                     self.local_session = None;
@@ -302,10 +330,13 @@ impl RustCraftApp {
                 }
                 self.net_client = None;
                 self.is_multiplayer = false;
+                self.server_pause_should_stop_player = false;
                 self.permission_level = 4;
                 self.allow_fly = false;
                 self.stop_host_multiplayer();
                 self.pending_network_events.clear();
+                self.remote_break_progress.clear();
+                self.remote_player_skins.clear();
             }
             let _ = self.save_world_progress();
             self.local_session = None;

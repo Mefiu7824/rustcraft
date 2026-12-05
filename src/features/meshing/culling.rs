@@ -67,11 +67,11 @@ pub fn build_subchunk_mesh_from_cache(
                     emit_bed(&mut solid_tris, wx, wy, wz, cache);
                     continue;
                 }
-                if block == BlockId::WoodenSlab || block == BlockId::StoneSlab {
+                if block.is_half_block() {
                     emit_slab(&mut solid_tris, wx, wy, wz, block, cache);
                     continue;
                 }
-                if block == BlockId::WoodenStairs || block == BlockId::StoneStairs {
+                if block.is_stairs() {
                     emit_stairs(&mut solid_tris, wx, wy, wz, block, cache);
                     continue;
                 }

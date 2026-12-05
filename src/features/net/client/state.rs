@@ -182,6 +182,7 @@ pub enum NetworkEvent {
         enable_worldmap: bool,
         worldmap_full_visibility: bool,
         worldmap_max_zoom_out: u8,
+        pause_should_stop_player: bool,
     },
     WorldMapTileData {
         dimension: u8,
@@ -192,6 +193,21 @@ pub enum NetworkEvent {
     },
     AchievementProgressSync {
         data: Vec<u8>,
+    },
+    PlayerLeft {
+        id: u32,
+    },
+    BlockBreakProgress {
+        breaker_id: u32,
+        dimension: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+        stage: u8,
+    },
+    PlayerSkinSync {
+        player_id: u32,
+        skin_data: Vec<u8>,
     },
 }
 
@@ -518,6 +534,23 @@ impl NetworkClient {
             return;
         }
         let _ = self.send_packet(&ClientPacket::StartMining { dimension, x, y, z });
+    }
+
+    pub fn send_stop_mining(&mut self) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::StopMining);
+    }
+
+    pub fn send_player_skin(&mut self, variant: u8, png_bytes: Vec<u8>) {
+        if !self.is_connected || png_bytes.len() > crate::features::player::MAX_SKIN_PNG_BYTES {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::PlayerSkin {
+            variant,
+            png_data: crate::features::net::protocol::SkinPayload(png_bytes),
+        });
     }
 
     pub fn send_craft_recipe(&mut self, grid_size: u8, pattern: Vec<u8>, times: u8, to_cursor: bool) {

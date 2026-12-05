@@ -573,3 +573,133 @@ fn chest_is_transparent_and_meshes_inset_lower_base() {
     assert!((min_x - 6.0625).abs() < 1e-4);
     assert!((max_x - 6.9375).abs() < 1e-4);
 }
+
+#[test]
+fn stairs_orient_upper_step_by_metadata_for_all_variants() {
+    use crate::features::blocks::{
+        stair_facing_from_yaw, STAIR_FACING_EAST, STAIR_FACING_NORTH, STAIR_FACING_SOUTH,
+        STAIR_FACING_WEST,
+    };
+
+    assert_eq!(stair_facing_from_yaw(-std::f32::consts::FRAC_PI_2), STAIR_FACING_NORTH);
+    assert_eq!(stair_facing_from_yaw(std::f32::consts::FRAC_PI_2), STAIR_FACING_SOUTH);
+    assert_eq!(stair_facing_from_yaw(std::f32::consts::PI), STAIR_FACING_WEST);
+    assert_eq!(stair_facing_from_yaw(0.0), STAIR_FACING_EAST);
+
+    let cases = [
+        (BlockId::WoodenStairs, STAIR_FACING_NORTH, TextureId::Planks, (4.0, 5.0), (4.0, 4.5)),
+        (BlockId::StoneStairs, STAIR_FACING_SOUTH, TextureId::Stone, (4.0, 5.0), (4.5, 5.0)),
+        (BlockId::BrickStairs, STAIR_FACING_WEST, TextureId::Bricks, (4.0, 4.5), (4.0, 5.0)),
+        (BlockId::CobblestoneStairs, STAIR_FACING_EAST, TextureId::Cobblestone, (4.5, 5.0), (4.0, 5.0)),
+        (BlockId::SandstoneStairs, STAIR_FACING_EAST, TextureId::SandstoneTop, (4.5, 5.0), (4.0, 5.0)),
+    ];
+
+    for (block, facing, expected_tex, (ex0, ex1), (ez0, ez1)) in cases {
+        let mut world = empty_superflat_world();
+        let mut chunk = empty_chunk(0, 0);
+        chunk.set_local(4, 10, 4, block);
+        chunk.set_fluid_meta(4, 10, 4, facing);
+        world.chunks.insert((0, 0), chunk);
+
+        let mesh = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);
+        let upper_top: Vec<_> = mesh
+            .iter()
+            .filter(|t| {
+                t.texture == expected_tex
+                    && (t.v0.pos.y - 11.0).abs() < 1e-4
+                    && (t.v1.pos.y - 11.0).abs() < 1e-4
+                    && (t.v2.pos.y - 11.0).abs() < 1e-4
+            })
+            .collect();
+        assert_eq!(upper_top.len(), 2, "expected upper step top quad for {block:?}");
+        let min_x = upper_top.iter().flat_map(|t| [t.v0.pos.x, t.v1.pos.x, t.v2.pos.x]).fold(f32::MAX, f32::min);
+        let max_x = upper_top.iter().flat_map(|t| [t.v0.pos.x, t.v1.pos.x, t.v2.pos.x]).fold(f32::MIN, f32::max);
+        let min_z = upper_top.iter().flat_map(|t| [t.v0.pos.z, t.v1.pos.z, t.v2.pos.z]).fold(f32::MAX, f32::min);
+        let max_z = upper_top.iter().flat_map(|t| [t.v0.pos.z, t.v1.pos.z, t.v2.pos.z]).fold(f32::MIN, f32::max);
+        assert!((min_x - ex0).abs() < 1e-4 && (max_x - ex1).abs() < 1e-4);
+        assert!((min_z - ez0).abs() < 1e-4 && (max_z - ez1).abs() < 1e-4);
+    }
+}
+
+#[test]
+fn bed_uv_orientation_matches_all_facings_and_halves() {
+    use crate::features::blocks::{
+        bed_facing_offset, bed_meta, STAIR_FACING_EAST, STAIR_FACING_NORTH, STAIR_FACING_SOUTH,
+        STAIR_FACING_WEST,
+    };
+
+    let facings = [
+        STAIR_FACING_NORTH,
+        STAIR_FACING_SOUTH,
+        STAIR_FACING_WEST,
+        STAIR_FACING_EAST,
+    ];
+
+    for facing in facings {
+        let mut world = empty_superflat_world();
+        let mut chunk = empty_chunk(0, 0);
+        let (dx, dz) = bed_facing_offset(facing);
+        let (fx, fz) = (6i32, 6i32);
+        let (hx, hz) = (fx + dx, fz + dz);
+
+        chunk.set_local(fx as usize, 10, fz as usize, BlockId::Bed);
+        chunk.set_fluid_meta(fx as usize, 10, fz as usize, bed_meta(facing, false));
+        chunk.set_local(hx as usize, 10, hz as usize, BlockId::Bed);
+        chunk.set_fluid_meta(hx as usize, 10, hz as usize, bed_meta(facing, true));
+        world.chunks.insert((0, 0), chunk);
+
+        let mesh = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);
+        let top_tris: Vec<_> = mesh
+            .iter()
+            .filter(|t| t.texture == TextureId::BedTop)
+            .collect();
+        assert_eq!(top_tris.len(), 4, "expected 2 top quads (4 tris) for 2-block bed");
+
+        // Head outer edge vertices on the head half must sample v=0.0 (pillow),
+        // while foot half top vertices must stay in the blanket range v >= 0.4375.
+        let mut saw_pillow_at_outer_head = false;
+        for tri in &top_tris {
+            let cx = (tri.v0.pos.x + tri.v1.pos.x + tri.v2.pos.x) / 3.0;
+            let cz = (tri.v0.pos.z + tri.v1.pos.z + tri.v2.pos.z) / 3.0;
+            let in_head = cx >= hx as f32 && cx <= hx as f32 + 1.0 && cz >= hz as f32 && cz <= hz as f32 + 1.0;
+            for v in [&tri.v0, &tri.v1, &tri.v2] {
+                if in_head {
+                    let on_outer_head_edge = match facing {
+                        STAIR_FACING_NORTH => (v.pos.z - hz as f32).abs() < 1e-4,
+                        STAIR_FACING_SOUTH => (v.pos.z - (hz as f32 + 1.0)).abs() < 1e-4,
+                        STAIR_FACING_WEST => (v.pos.x - hx as f32).abs() < 1e-4,
+                        _ => (v.pos.x - (hx as f32 + 1.0)).abs() < 1e-4,
+                    };
+                    if on_outer_head_edge {
+                        assert!(v.uv.1.abs() < 1e-4, "pillow v=0 expected at head outer edge for facing {facing}");
+                        saw_pillow_at_outer_head = true;
+                    } else {
+                        assert!((v.uv.1 - 1.0).abs() < 1e-4, "blanket v=1 expected at head seam edge for facing {facing}");
+                    }
+                } else {
+                    assert!(v.uv.1 >= 0.4374, "foot half top must only sample blanket UVs, got v={}", v.uv.1);
+                }
+            }
+        }
+        assert!(saw_pillow_at_outer_head);
+
+        // Side faces must map bottom y=10 -> v=1.0 (legs) and top y=10.5625 -> v<=0.25 (mattress/pillow).
+        let side_tris: Vec<_> = mesh
+            .iter()
+            .filter(|t| t.texture == TextureId::BedSide)
+            .collect();
+        // 4 long sides + 1 footboard end = 5 quads = 10 tris (inner seam culled, headboard uses Planks).
+        assert_eq!(side_tris.len(), 10, "expected 5 BedSide quads with seam culled for facing {facing}");
+        for tri in &side_tris {
+            for v in [&tri.v0, &tri.v1, &tri.v2] {
+                if (v.pos.y - 10.0).abs() < 1e-4 {
+                    assert!((v.uv.1 - 1.0).abs() < 1e-4, "bed side bottom must sample v=1.0");
+                } else {
+                    assert!(v.uv.1 <= 0.2501, "bed side top must sample v<=0.25, got {}", v.uv.1);
+                }
+            }
+        }
+    }
+}
+
+

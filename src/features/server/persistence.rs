@@ -46,14 +46,11 @@ impl WorldPersistence {
             Self::SaveSlot(slot) => {
                 let path = save_path(*slot);
                 let world = World::load(&path).ok()?;
+                let sp = world.world_spawn.unwrap_or(world.player_position);
                 Some(LevelMeta {
                     seed: world.seed,
                     generator_type: world.generator_type,
-                    spawn_pos: (
-                        world.player_position.x,
-                        world.player_position.y,
-                        world.player_position.z,
-                    ),
+                    spawn_pos: (sp.x, sp.y, sp.z),
                     time_of_day: world.time_of_day,
                     weather_type: match world.weather.current_type {
                         WeatherType::Clear => 0,

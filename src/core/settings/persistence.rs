@@ -170,6 +170,18 @@ impl GameSettings {
                 let fullscreen = bytes.get(audio_offset + 13).copied().unwrap_or(0) != 0;
                 let worldmap_tile_mode = bytes.get(audio_offset + 14).copied().unwrap_or(1) != 0;
                 let worldmap_chunk_grid = bytes.get(audio_offset + 15).copied().unwrap_or(1) != 0;
+                let skin_slim = bytes.get(audio_offset + 16).copied().unwrap_or(0) != 0;
+                let skin_file = if let Some(&len) = bytes.get(audio_offset + 17) {
+                    let start = audio_offset + 18;
+                    let end = start + (len as usize);
+                    if len > 0 && bytes.len() >= end {
+                        String::from_utf8(bytes[start..end].to_vec()).unwrap_or_default()
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
 
         Some(Self {
             language,
@@ -209,6 +221,8 @@ impl GameSettings {
             show_music_toast,
             worldmap_tile_mode,
             worldmap_chunk_grid,
+            skin_file,
+            skin_slim,
         })
     }
 
@@ -283,6 +297,11 @@ impl GameSettings {
         bytes.push(u8::from(self.fullscreen));
         bytes.push(u8::from(self.worldmap_tile_mode));
         bytes.push(u8::from(self.worldmap_chunk_grid));
+        bytes.push(u8::from(self.skin_slim));
+        let skin_bytes = self.skin_file.as_bytes();
+        let skin_len = skin_bytes.len().min(64) as u8;
+        bytes.push(skin_len);
+        bytes.extend_from_slice(&skin_bytes[..skin_len as usize]);
         bytes
     }
 

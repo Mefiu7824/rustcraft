@@ -2,7 +2,9 @@
 //! Pure geometric queries against loaded `World` chunks without mutating game state.
 
 use crate::core::math::{IVec3, Vec3};
-use crate::features::blocks::BlockId;
+use crate::features::blocks::{
+    BlockId, STAIR_FACING_EAST, STAIR_FACING_SOUTH, STAIR_FACING_WEST,
+};
 use crate::features::world::{World, CHUNK_SIZE_Y};
 
 use super::constants::PLAYER_HALF_WIDTH;
@@ -50,7 +52,30 @@ pub fn player_touches_ladder(world: &World, feet: Vec3, half: f32, height: f32) 
     })
 }
 
-/// Checks whether the world-space AABB `[min, max]` collides with any solid or half-block voxel.
+/// Checks whether AABB `[min, max]` overlaps a stair block's lower slab or oriented upper step.
+#[inline]
+pub fn stair_collides(bx: i32, by: i32, bz: i32, meta: u8, min: Vec3, max: Vec3) -> bool {
+    let x = bx as f32;
+    let y = by as f32;
+    let z = bz as f32;
+    // Lower half-slab `[x..x+1, y..y+0.5, z..z+1]`
+    if min.y < y + 0.5 && max.y > y {
+        return true;
+    }
+    // Upper half-step `[ux0..ux1, y+0.5..y+1.0, uz0..uz1]`
+    if min.y < y + 1.0 && max.y > y + 0.5 {
+        let (ux0, ux1, uz0, uz1) = match meta & 0x03 {
+            STAIR_FACING_SOUTH => (x, x + 1.0, z + 0.5, z + 1.0),
+            STAIR_FACING_WEST => (x, x + 0.5, z, z + 1.0),
+            STAIR_FACING_EAST => (x + 0.5, x + 1.0, z, z + 1.0),
+            _ => (x, x + 1.0, z, z + 0.5),
+        };
+        return min.x < ux1 && max.x > ux0 && min.z < uz1 && max.z > uz0;
+    }
+    false
+}
+
+/// Checks whether the world-space AABB `[min, max]` collides with any solid, stair, or half-block voxel.
 pub fn box_collides(world: &World, min: Vec3, max: Vec3) -> bool {
     let eps = 1e-4;
     let (x0, x1) = (min.x.floor() as i32, (max.x - eps).floor() as i32);
@@ -71,7 +96,14 @@ pub fn box_collides(world: &World, min: Vec3, max: Vec3) -> bool {
             if let Some(chunk) = cached_chunk {
                 for y in y0..=y1 {
                     let b = chunk.get_local(lx, y, lz);
-                    if b.is_solid() && (!b.is_half_block() || min.y < y as f32 + 0.5) {
+                    if !b.is_solid() {
+                        continue;
+                    }
+                    if b.is_stairs() {
+                        if stair_collides(x, y, z, chunk.get_fluid_meta(lx, y, lz), min, max) {
+                            return true;
+                        }
+                    } else if !b.is_half_block() || min.y < y as f32 + 0.5 {
                         return true;
                     }
                 }

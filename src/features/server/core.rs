@@ -53,6 +53,8 @@ pub struct ServerCoreConfig {
     pub difficulty: String,
     pub view_distance: u8,
     pub spawn_pos: (f32, f32, f32),
+    pub spawn_protection: u16,
+    pub pause_should_stop_player: bool,
     pub level_name: String,
     pub auto_save_interval_secs: u64,
     pub skeleton_arrows_pickup: bool,
@@ -87,6 +89,8 @@ impl Default for ServerCoreConfig {
             difficulty: "normal".to_string(),
             view_distance: 8,
             spawn_pos: (8.5, 65.0, 8.5),
+            spawn_protection: 16,
+            pause_should_stop_player: false,
             level_name: "world".to_string(),
             auto_save_interval_secs: 60,
             skeleton_arrows_pickup: true,
@@ -150,6 +154,7 @@ pub struct ServerPlayer {
     pub gamemode: u8,
     pub permission_level: PermissionLevel,
     pub allow_fly: bool,
+    pub god_mode: bool,
     pub is_host: bool,
     pub is_local: bool,
     pub view_distance: u8,
@@ -162,6 +167,10 @@ pub struct ServerPlayer {
     pub selected_hotbar_slot: u8,
     pub cursor_item: Option<ItemStack>,
     pub mining_state: Option<(DimensionId, IVec3, f64)>,
+    pub last_break_stage: Option<(DimensionId, IVec3, u8)>,
+    pub last_attacker_name: Option<String>,
+    pub last_attacker_timer: f32,
+    pub last_spawn_protect_notice: f64,
     pub fishing_cast_time: Option<f64>,
     pub last_bow_shot_time: f64,
     pub loaded_chunks: HashSet<(DimensionId, i32, i32)>,
@@ -183,6 +192,8 @@ pub struct ServerPlayer {
     pub pending_teleport_since: f64,
     pub knockback_grace_until: f64,
     pub op_authenticated: bool,
+    pub skin_hash: Option<[u8; 32]>,
+    pub last_skin_upload_time: f64,
 }
 
 impl ServerPlayer {
@@ -244,6 +255,7 @@ pub struct ServerCore {
     pub(super) portals_dirty: bool,
     pub(super) active_locate_jobs: HashMap<Option<u32>, ActiveLocateJob>,
     pub(super) locate_cooldowns: HashMap<u32, f64>,
+    pub skin_cache: HashMap<[u8; 32], super::skins::CachedServerSkin>,
     auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
 }
@@ -307,6 +319,7 @@ impl ServerCore {
             portals_dirty: false,
             active_locate_jobs: HashMap::new(),
             locate_cooldowns: HashMap::new(),
+            skin_cache: HashMap::new(),
             auto_save_accum: 0.0,
             outgoing: Vec::new(),
         }
@@ -366,6 +379,7 @@ impl ServerCore {
         tick_chunk_streaming(self);
         tick_worldmap_streaming(self, dt);
         tick_player_vitals(self, dt);
+        super::inventory_use::tick_mining_progress(self);
         tick_simulation(self, dt);
         tick_entities(self, dt);
         tick_locate_jobs(self);
@@ -443,6 +457,7 @@ impl ServerCore {
             gamemode,
             permission_level,
             allow_fly: gamemode == 1,
+            god_mode: false,
             is_host,
             is_local: false,
             view_distance: self.config.view_distance,
@@ -455,6 +470,10 @@ impl ServerCore {
             selected_hotbar_slot: 0,
             cursor_item: None,
             mining_state: None,
+            last_break_stage: None,
+            last_attacker_name: None,
+            last_attacker_timer: 0.0,
+            last_spawn_protect_notice: -10.0,
             fishing_cast_time: None,
             last_bow_shot_time: -10.0,
             loaded_chunks: HashSet::new(),
@@ -476,6 +495,8 @@ impl ServerCore {
             pending_teleport_since: 0.0,
             knockback_grace_until: 0.0,
             op_authenticated: true,
+            skin_hash: None,
+            last_skin_upload_time: -100.0,
         };
         self.players.insert(id, player.clone());
         player
@@ -596,6 +617,8 @@ impl ServerCore {
     }
 
     pub fn remove_player(&mut self, id: u32) -> Option<ServerPlayer> {
+        super::inventory_use::clear_player_mining_progress(self, id);
+        super::skins::release_player_skin(self, id);
         self.active_locate_jobs.remove(&Some(id));
         self.locate_cooldowns.remove(&id);
         self.players.remove(&id)

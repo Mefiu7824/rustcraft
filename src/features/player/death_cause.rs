@@ -40,20 +40,31 @@ impl DeathCause {
     }
 
     pub fn death_message(self, nickname: &str) -> String {
-        match self {
-            Self::Unknown => format!("{nickname} died"),
-            Self::Fall => format!("{nickname} died from fall damage"),
-            Self::Lava => format!("{nickname} burned in lava"),
-            Self::Drowning => format!("{nickname} drowned"),
-            Self::Mob => format!("{nickname} was slain by a mob"),
-            Self::Player => format!("{nickname} was slain by another player"),
-            Self::Explosion => format!("{nickname} was blown up"),
-            Self::Fire => format!("{nickname} burned to death"),
-            Self::Starvation => format!("{nickname} starved to death"),
-            Self::Void => format!("{nickname} fell out of the world"),
-            Self::Poison => format!("{nickname} was poisoned"),
-            Self::Lightning => format!("{nickname} was struck by lightning"),
-            Self::Projectile => format!("{nickname} was killed by a projectile"),
+        self.death_message_with_killer(nickname, None)
+    }
+
+    pub fn death_message_with_killer(self, nickname: &str, killer: Option<&str>) -> String {
+        use crate::core::i18n::t_fmt;
+        let killer = killer.filter(|k| !k.is_empty());
+        match (self, killer) {
+            (Self::Player, Some(k)) => t_fmt("death.msg.player_named", &[nickname, k]),
+            (Self::Projectile, Some(k)) => t_fmt("death.msg.projectile_named", &[nickname, k]),
+            (Self::Mob, Some(k)) => t_fmt("death.msg.mob_named", &[nickname, k]),
+            (Self::Fall, Some(k)) => t_fmt("death.msg.fall_fighting", &[nickname, k]),
+            (Self::Void, Some(k)) => t_fmt("death.msg.knocked_into_void", &[nickname, k]),
+            (Self::Unknown, _) => t_fmt("death.msg.unknown", &[nickname]),
+            (Self::Fall, None) => t_fmt("death.msg.fall", &[nickname]),
+            (Self::Lava, _) => t_fmt("death.msg.lava", &[nickname]),
+            (Self::Drowning, _) => t_fmt("death.msg.drowning", &[nickname]),
+            (Self::Mob, None) => t_fmt("death.msg.mob", &[nickname]),
+            (Self::Player, None) => t_fmt("death.msg.player", &[nickname]),
+            (Self::Explosion, _) => t_fmt("death.msg.explosion", &[nickname]),
+            (Self::Fire, _) => t_fmt("death.msg.fire", &[nickname]),
+            (Self::Starvation, _) => t_fmt("death.msg.starvation", &[nickname]),
+            (Self::Void, None) => t_fmt("death.msg.void", &[nickname]),
+            (Self::Poison, _) => t_fmt("death.msg.poison", &[nickname]),
+            (Self::Lightning, _) => t_fmt("death.msg.lightning", &[nickname]),
+            (Self::Projectile, None) => t_fmt("death.msg.projectile", &[nickname]),
         }
     }
 }

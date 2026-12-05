@@ -44,6 +44,9 @@ export class WebMusicPlayer {
     this.currentTrackIdx = -1;
     this.lastPlayedIdx = -1;
     this.uncategorizedQueue = [];
+    this.playlist = null;
+    this.currentBiome = '';
+    this.nextGapOverride = null;
 
     this.fadeOutTimer = 0.0;
     this.lastTargetVolume = 0.5;
@@ -112,10 +115,69 @@ export class WebMusicPlayer {
             };
           });
       }
+      await this._loadPlaylist();
     } catch (err) {
       console.warn('Could not load soundtrack index:', err);
     } finally {
       this.initialized = true;
+    }
+  }
+
+  async _loadPlaylist() {
+    try {
+      const resp = await fetch('./soundtracks/playlist.json', { cache: 'no-cache' });
+      if (!resp.ok) return;
+      const cfg = await resp.json();
+      if (!cfg || cfg.version !== 1 || !Array.isArray(cfg.rules)) {
+        console.warn('Ignoring invalid soundtracks/playlist.json');
+        return;
+      }
+      const normName = (s) => String(s || '').replace(/[\s_-]+/g, '').toLowerCase();
+      const parseGap = (g) => {
+        if (!Array.isArray(g) || g.length < 2) return null;
+        const a = Number(g[0]);
+        const b = Number(g[1]);
+        if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < a) return null;
+        return [Math.max(0.5, a), Math.max(Math.max(0.5, a), b)];
+      };
+      const defaultGap = parseGap(cfg.default_gap_seconds);
+      const parsedRules = cfg.rules
+        .map((rule, idx) => {
+          if (!rule || typeof rule !== 'object' || !rule.trigger || !Array.isArray(rule.tracks)) {
+            return null;
+          }
+          const tType = String(rule.trigger.type || '').trim().toLowerCase();
+          if (tType !== 'any' && tType !== 'biome') return null;
+          const biomes = tType === 'biome' && Array.isArray(rule.trigger.biomes)
+            ? rule.trigger.biomes.map(normName).filter(Boolean)
+            : [];
+          if (tType === 'biome' && biomes.length === 0) return null;
+          const entries = [];
+          for (const item of rule.tracks) {
+            if (typeof item === 'string' && item.trim()) {
+              entries.push({ file: item.trim(), weight: 1.0 });
+            } else if (item && typeof item === 'object' && typeof item.file === 'string' && item.file.trim()) {
+              const w = item.weight === undefined ? 1.0 : Number(item.weight);
+              if (Number.isFinite(w) && w > 0) {
+                entries.push({ file: item.file.trim(), weight: w });
+              }
+            }
+          }
+          if (entries.length === 0) return null;
+          return {
+            idx,
+            priority: Number.isFinite(Number(rule.priority)) ? Math.round(Number(rule.priority)) : 0,
+            type: tType,
+            biomes,
+            tracks: entries,
+            gap: parseGap(rule.gap_seconds) || defaultGap,
+          };
+        })
+        .filter(Boolean)
+        .sort((a, b) => (b.priority - a.priority) || (a.idx - b.idx));
+      this.playlist = { rules: parsedRules };
+    } catch (err) {
+      console.warn('Could not load soundtrack playlist.json:', err);
     }
   }
 
@@ -150,10 +212,11 @@ export class WebMusicPlayer {
   }
 
   _randomDelay() {
-    if (this.maxDelaySeconds <= this.minDelaySeconds) {
-      return this.minDelaySeconds;
+    const [minD, maxD] = this.nextGapOverride || [this.minDelaySeconds, this.maxDelaySeconds];
+    if (maxD <= minD) {
+      return minD;
     }
-    return this.minDelaySeconds + Math.random() * (this.maxDelaySeconds - this.minDelaySeconds);
+    return minD + Math.random() * (maxD - minD);
   }
 
   _matchesContext(track, contextCode) {
@@ -161,7 +224,47 @@ export class WebMusicPlayer {
     return track.categories.includes(ctxName) || track.categories.includes('uncategorized');
   }
 
+  _chooseFromPlaylist() {
+    if (!this.playlist || this.playlist.rules.length === 0) return -1;
+    const normBiome = String(this.currentBiome || '').replace(/[\s_-]+/g, '').toLowerCase();
+    for (const rule of this.playlist.rules) {
+      const matched = rule.type === 'any' || (normBiome && rule.biomes.includes(normBiome));
+      if (!matched) continue;
+      const pool = [];
+      for (const entry of rule.tracks) {
+        const ref = entry.file.replace(/\\/g, '/').toLowerCase();
+        for (let i = 0; i < this.tracks.length; i++) {
+          const fileNorm = this.tracks[i].file.replace(/\\/g, '/').toLowerCase();
+          const baseName = fileNorm.split('/').pop();
+          if (ref === '*' || fileNorm === ref || baseName === ref) {
+            const existing = pool.find((p) => p.idx === i);
+            if (existing) existing.weight += entry.weight;
+            else pool.push({ idx: i, weight: entry.weight });
+          }
+        }
+      }
+      if (pool.length === 0) continue;
+      const filtered = pool.length > 1 ? pool.filter((p) => p.idx !== this.lastPlayedIdx) : pool;
+      const active = filtered.length > 0 ? filtered : pool;
+      const total = active.reduce((acc, p) => acc + p.weight, 0);
+      let r = Math.random() * total;
+      this.nextGapOverride = rule.gap;
+      for (const item of active) {
+        r -= item.weight;
+        if (r <= 0) return item.idx;
+      }
+      return active[active.length - 1].idx;
+    }
+    return -1;
+  }
+
   _chooseNextTrackIdx(contextCode) {
+    const playlistIdx = this._chooseFromPlaylist();
+    if (playlistIdx >= 0) {
+      return playlistIdx;
+    }
+    this.nextGapOverride = null;
+
     const eligible = [];
     for (let i = 0; i < this.tracks.length; i++) {
       if (this._matchesContext(this.tracks[i], contextCode)) {
@@ -227,6 +330,10 @@ export class WebMusicPlayer {
   update(dt, contextCode, effectiveVolume, game) {
     if (!this.initialized || this.tracks.length === 0) {
       return;
+    }
+
+    if (game && typeof game.music_biome_name === 'function') {
+      this.currentBiome = game.music_biome_name() || '';
     }
 
     const targetVolume = this.muted ? 0.0 : clamp01(effectiveVolume);

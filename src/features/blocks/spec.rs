@@ -303,7 +303,9 @@ impl BlockId {
 
     #[inline(always)]
     pub fn has_block_meta(self) -> bool {
-        matches!(self, BlockId::Water | BlockId::Lava) || self.is_crop()
+        matches!(self, BlockId::Water | BlockId::Lava | BlockId::Bed)
+            || self.is_crop()
+            || self.is_stairs()
     }
 
     #[inline(always)]
@@ -365,3 +367,72 @@ impl BlockId {
         }
     }
 }
+
+/// Stair orientation metadata values stored in the low 2 bits of `Chunk::fluid_meta`.
+/// `0` = ascends toward North (`-Z`, upper step on `z..z+0.5`, matches legacy default).
+pub const STAIR_FACING_NORTH: u8 = 0;
+/// `1` = ascends toward South (`+Z`, upper step on `z+0.5..z+1.0`).
+pub const STAIR_FACING_SOUTH: u8 = 1;
+/// `2` = ascends toward West (`-X`, upper step on `x..x+0.5`).
+pub const STAIR_FACING_WEST: u8 = 2;
+/// `3` = ascends toward East (`+X`, upper step on `x+0.5..x+1.0`).
+pub const STAIR_FACING_EAST: u8 = 3;
+
+/// Computes the stair ascending direction (`0..=3`) from a player/camera yaw angle in radians.
+/// Uses the same horizontal forward convention as `Camera::forward_flat`: `(yaw.cos(), yaw.sin())`.
+#[inline]
+pub fn stair_facing_from_yaw(yaw: f32) -> u8 {
+    let fx = yaw.cos();
+    let fz = yaw.sin();
+    if fx.abs() > fz.abs() {
+        if fx >= 0.0 {
+            STAIR_FACING_EAST
+        } else {
+            STAIR_FACING_WEST
+        }
+    } else if fz > 0.0 {
+        STAIR_FACING_SOUTH
+    } else {
+        STAIR_FACING_NORTH
+    }
+}
+
+/// Bed orientation metadata stored in `Chunk::fluid_meta`:
+/// - bits `0..2`: facing from foot toward head (`STAIR_FACING_NORTH..=STAIR_FACING_EAST`)
+/// - bit `2` (`BED_META_HEAD`): `1` = head half, `0` = foot half
+/// - bit `3` (`BED_META_VALID`): `1` = explicit metadata present (`0` triggers neighbor auto-detect for legacy/village beds)
+pub const BED_META_HEAD: u8 = 0x04;
+pub const BED_META_VALID: u8 = 0x08;
+
+/// Encodes bed facing (`0..=3`, foot -> head) and half (`is_head`) into block metadata.
+#[inline]
+pub fn bed_meta(facing: u8, is_head: bool) -> u8 {
+    (facing & 0x03) | if is_head { BED_META_HEAD } else { 0 } | BED_META_VALID
+}
+
+/// Returns the `(dx, dz)` unit step from the foot half to the head half for a bed facing.
+#[inline]
+pub fn bed_facing_offset(facing: u8) -> (i32, i32) {
+    match facing & 0x03 {
+        STAIR_FACING_SOUTH => (0, 1),
+        STAIR_FACING_WEST => (-1, 0),
+        STAIR_FACING_EAST => (1, 0),
+        _ => (0, -1),
+    }
+}
+
+/// Converts a cardinal `(dx, dz)` offset (foot -> head) into a bed facing (`0..=3`).
+#[inline]
+pub fn bed_facing_from_offset(dx: i32, dz: i32) -> u8 {
+    if dx > 0 {
+        STAIR_FACING_EAST
+    } else if dx < 0 {
+        STAIR_FACING_WEST
+    } else if dz > 0 {
+        STAIR_FACING_SOUTH
+    } else {
+        STAIR_FACING_NORTH
+    }
+}
+
+

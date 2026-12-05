@@ -69,6 +69,7 @@ impl LocalServerSession {
         let saved_player = loaded_world.saved_player.clone();
         let view_dist = view_distance.clamp(2, 128);
 
+        let world_spawn = loaded_world.world_spawn.unwrap_or(start_pos);
         let cfg = ServerCoreConfig {
             level_seed: seed,
             motd: String::new(),
@@ -80,7 +81,8 @@ impl LocalServerSession {
             allow_spawn_command: true,
             difficulty: "normal".to_string(),
             view_distance: view_dist,
-            spawn_pos: (start_pos.x, start_pos.y, start_pos.z),
+            spawn_pos: (world_spawn.x, world_spawn.y, world_spawn.z),
+            spawn_protection: 0,
             level_name: world_name.clone(),
             auto_save_interval_secs: 300,
             skeleton_arrows_pickup: true,
@@ -377,6 +379,10 @@ impl LocalServerSession {
             y,
             z,
         });
+    }
+
+    pub fn send_stop_mining(&mut self) {
+        self.dispatch_local_packet(ClientPacket::StopMining);
     }
 
     pub fn send_craft_recipe(&mut self, grid_size: u8, pattern: &[u8], times: u8, to_cursor: bool) {

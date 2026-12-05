@@ -13,6 +13,8 @@ impl SoundtrackManager {
     pub fn reload(&mut self) {
         self.tracks.clear();
         self.uncategorized_queue.clear();
+        self.playlist = None;
+        self.next_gap_override = None;
 
         if !self.base_dir.exists() {
             let _ = fs::create_dir_all(&self.base_dir);
@@ -31,10 +33,12 @@ impl SoundtrackManager {
         }
 
         self.scan_directory(&self.base_dir.clone());
-        if let Some(secondary_dir) = secondary_soundtracks_dir(&self.base_dir) {
-            self.scan_directory(&secondary_dir);
+        let secondary_dir = secondary_soundtracks_dir(&self.base_dir);
+        if let Some(ref sec_dir) = secondary_dir {
+            self.scan_directory(sec_dir);
         }
         self.scan_embedded_soundtracks();
+        self.load_playlist_file(secondary_dir.as_deref());
 
         vita_debug_log(&format!(
             "[SOUNDTRACK] Registered {} tracks (base_dir: '{}')",
@@ -44,10 +48,69 @@ impl SoundtrackManager {
 
         crate::log_info!(
             "SOUNDTRACK",
-            "Soundtrack system initialized: {} registered tracks from '{}'",
+            "Soundtrack system initialized: {} registered tracks from '{}' (playlist rules: {})",
             self.tracks.len(),
-            self.base_dir.display()
+            self.base_dir.display(),
+            self.playlist.as_ref().map_or(0, |p| p.rules.len())
         );
+    }
+
+    pub fn load_playlist_str(&mut self, json_str: &str, source_label: &str) -> bool {
+        match super::playlist::PlaylistConfig::parse(json_str) {
+            Ok(cfg) => {
+                cfg.warn_missing_tracks(&self.tracks, &self.base_dir);
+                crate::log_info!(
+                    "SOUNDTRACK",
+                    "Loaded soundtrack playlist '{}' ({} rules)",
+                    source_label,
+                    cfg.rules.len()
+                );
+                self.playlist = Some(cfg);
+                true
+            }
+            Err(err) => {
+                crate::log_warn!(
+                    "SOUNDTRACK",
+                    "Invalid soundtrack playlist '{}': {} — falling back to default selection",
+                    source_label,
+                    err
+                );
+                self.playlist = None;
+                false
+            }
+        }
+    }
+
+    fn load_playlist_file(&mut self, secondary_dir: Option<&Path>) {
+        let primary_path = self.base_dir.join("playlist.json");
+        if primary_path.exists() {
+            match fs::read_to_string(&primary_path) {
+                Ok(content) => {
+                    self.load_playlist_str(&content, &primary_path.display().to_string());
+                    return;
+                }
+                Err(err) => {
+                    crate::log_warn!(
+                        "SOUNDTRACK",
+                        "Could not read '{}': {} — falling back",
+                        primary_path.display(),
+                        err
+                    );
+                }
+            }
+        }
+        if let Some(sec) = secondary_dir {
+            let sec_path = sec.join("playlist.json");
+            if sec_path.exists() {
+                if let Ok(content) = fs::read_to_string(&sec_path) {
+                    self.load_playlist_str(&content, &sec_path.display().to_string());
+                    return;
+                }
+            }
+        }
+        if let Some(embedded_json) = crate::embedded_assets::DEFAULT_PLAYLIST_JSON {
+            self.load_playlist_str(embedded_json, "embedded:soundtracks/playlist.json");
+        }
     }
 
     pub(super) fn parse_manifest(&mut self, json_str: &str) {
@@ -241,6 +304,23 @@ impl SoundtrackManager {
     }
 
     pub(super) fn choose_next_index(&mut self, context: SoundtrackCategory) -> Option<usize> {
+        if let Some(playlist) = self.playlist.as_ref() {
+            if let Some((pool, gap_override)) =
+                playlist.resolve_pool(self.current_biome, &self.tracks, &self.base_dir)
+            {
+                let rand_01 = self.rand_f32(0.0, 1.0);
+                if let Some(chosen) = super::playlist::PlaylistConfig::pick_weighted_track(
+                    &pool,
+                    self.last_played_idx,
+                    rand_01,
+                ) {
+                    self.next_gap_override = gap_override;
+                    return Some(chosen);
+                }
+            }
+        }
+        self.next_gap_override = None;
+
         let mut eligible_indices: Vec<usize> = self
             .tracks
             .iter()

@@ -9,6 +9,7 @@ mod overlays;
 mod player_model;
 mod portal;
 mod raster;
+mod skin_raster;
 mod sky;
 mod state;
 mod types;

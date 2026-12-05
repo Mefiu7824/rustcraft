@@ -137,6 +137,170 @@ fn parse_bool_toggle(s: &str) -> Option<bool> {
     }
 }
 
+pub(super) fn cmd_god(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
+    let resolve_target = |tok: &str| -> Option<u32> {
+        if tok.eq_ignore_ascii_case("@s") {
+            sender_id
+        } else {
+            core.find_player_id_by_name(tok)
+        }
+    };
+    let (target_id, explicit_state) = match args {
+        [] => match sender_id {
+            Some(id) => (id, None),
+            None => {
+                core.send_system(sender_id, crate::core::i18n::t("cmd.god.usage"));
+                return;
+            }
+        },
+        [first] => {
+            if let Some(b) = parse_bool_toggle(first) {
+                match sender_id {
+                    Some(id) => (id, Some(b)),
+                    None => {
+                        core.send_system(sender_id, crate::core::i18n::t("cmd.god.usage"));
+                        return;
+                    }
+                }
+            } else if let Some(id) = resolve_target(first) {
+                (id, None)
+            } else {
+                core.send_system(
+                    sender_id,
+                    crate::core::i18n::t_fmt("cmd.god.not_found", &[first]),
+                );
+                return;
+            }
+        }
+        [target, state, ..] => {
+            let Some(id) = resolve_target(target) else {
+                core.send_system(
+                    sender_id,
+                    crate::core::i18n::t_fmt("cmd.god.not_found", &[target]),
+                );
+                return;
+            };
+            let Some(b) = parse_bool_toggle(state) else {
+                core.send_system(sender_id, crate::core::i18n::t("cmd.god.usage"));
+                return;
+            };
+            (id, Some(b))
+        }
+    };
+
+    let (enabled, target_nick) = {
+        let Some(p) = core.players.get_mut(&target_id) else {
+            return;
+        };
+        p.god_mode = explicit_state.unwrap_or(!p.god_mode);
+        if p.god_mode {
+            p.fire_timer = 0.0;
+            p.fire_damage_timer = 0.0;
+            p.air = p.max_air;
+            p.drowning_timer = 0.0;
+            p.lava_timer = 0.0;
+        }
+        (p.god_mode, p.nickname.clone())
+    };
+    core.send_vitals(target_id);
+    let self_key = if enabled {
+        "cmd.god.enabled_self"
+    } else {
+        "cmd.god.disabled_self"
+    };
+    core.send_system(Some(target_id), crate::core::i18n::t(self_key));
+    if sender_id != Some(target_id) {
+        let other_key = if enabled {
+            "cmd.god.enabled_other"
+        } else {
+            "cmd.god.disabled_other"
+        };
+        core.send_system(
+            sender_id,
+            crate::core::i18n::t_fmt(other_key, &[&target_nick]),
+        );
+    }
+}
+
+pub(super) fn cmd_setspawn(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
+    if let Some(sid) = sender_id {
+        if core.players.get(&sid).is_some_and(|p| p.dimension != 0) {
+            core.send_system(sender_id, crate::core::i18n::t("cmd.setspawn.rether_error"));
+            return;
+        }
+    }
+
+    let (bx, by, bz) = match args {
+        [] => {
+            let Some(sid) = sender_id else {
+                core.send_system(sender_id, crate::core::i18n::t("cmd.setspawn.usage"));
+                return;
+            };
+            let Some(p) = core.players.get(&sid) else {
+                return;
+            };
+            let eye = if p.is_sneaking {
+                crate::features::physics::CROUCH_EYE_OFFSET
+            } else {
+                crate::features::physics::STANDING_EYE_OFFSET
+            };
+            (
+                p.x.floor() as i32,
+                (p.y - eye).floor() as i32,
+                p.z.floor() as i32,
+            )
+        }
+        [xs, ys, zs] => {
+            let (base_x, base_y, base_z) = sender_id
+                .and_then(|sid| core.players.get(&sid))
+                .map(|p| {
+                    let eye = if p.is_sneaking {
+                        crate::features::physics::CROUCH_EYE_OFFSET
+                    } else {
+                        crate::features::physics::STANDING_EYE_OFFSET
+                    };
+                    (p.x, p.y - eye, p.z)
+                })
+                .unwrap_or((0.0, 0.0, 0.0));
+            let (Some(x), Some(y), Some(z)) = (
+                super::command_parse::parse_coord(xs, base_x),
+                super::command_parse::parse_coord(ys, base_y),
+                super::command_parse::parse_coord(zs, base_z),
+            ) else {
+                core.send_system(sender_id, crate::core::i18n::t("cmd.setspawn.invalid_coords"));
+                return;
+            };
+            if !x.is_finite()
+                || !y.is_finite()
+                || !z.is_finite()
+                || y < 0.0
+                || y > (crate::features::world::CHUNK_SIZE_Y as f32 + 16.0)
+            {
+                core.send_system(sender_id, crate::core::i18n::t("cmd.setspawn.invalid_coords"));
+                return;
+            }
+            (x.floor() as i32, y.floor() as i32, z.floor() as i32)
+        }
+        _ => {
+            core.send_system(sender_id, crate::core::i18n::t("cmd.setspawn.usage"));
+            return;
+        }
+    };
+
+    let spawn_y = by.clamp(0, crate::features::world::CHUNK_SIZE_Y + 16) as f32
+        + crate::features::physics::STANDING_EYE_OFFSET;
+    core.config.spawn_pos = (bx as f32 + 0.5, spawn_y, bz as f32 + 0.5);
+    let _ = core.world.persistence.save_level_meta(&core.level_meta());
+
+    let sx = bx.to_string();
+    let sy = by.to_string();
+    let sz = bz.to_string();
+    core.send_system(
+        sender_id,
+        crate::core::i18n::t_fmt("cmd.setspawn.success", &[&sx, &sy, &sz]),
+    );
+}
+
 pub(super) fn cmd_give(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
     if args.is_empty() {
         core.send_system(sender_id, "Usage: /give [player] <item> [count]");

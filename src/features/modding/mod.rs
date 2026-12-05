@@ -2,7 +2,7 @@
 //! Całkowicie wolny od atrybutów `#[cfg]` — ścieżki katalogu `mods/` delegowane do `crate::platform::storage::mods_dir()`.
 
 mod commands;
-mod json;
+pub(crate) mod json;
 mod loader;
 mod registry;
 #[cfg(test)]

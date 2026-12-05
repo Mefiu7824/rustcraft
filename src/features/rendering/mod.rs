@@ -8,6 +8,7 @@ pub mod font;
 pub mod gpu_batch;
 pub mod lighting;
 pub mod player_parts;
+pub mod skin_parts;
 pub mod software;
 pub mod traits;
 
@@ -16,5 +17,6 @@ pub use chest_model::{emit_chest_lid_boxes, ChestBox};
 pub use font::{draw_text, measure_text, GLYPH_H, GLYPH_W};
 pub use lighting::{chunk_spawn_y_offset, compute_entity_light_rgb};
 pub use player_parts::{emit_player_model_parts, PlayerBoxPart, PlayerHeldItemPose};
+pub use skin_parts::{emit_skinned_player_model_parts, SkinBoxPart, SkinBoxUvs, SkinFaceUv};
 pub use software::{Particle, Renderer};
 pub use traits::RenderBackend;

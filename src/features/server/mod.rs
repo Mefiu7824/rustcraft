@@ -57,6 +57,7 @@ mod sim_leaves;
 mod sim_interact;
 mod sim_pressure_plates;
 mod simulation;
+mod skins;
 mod world_store;
 mod world_workers;
 mod worldmap_stream;

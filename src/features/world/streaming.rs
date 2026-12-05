@@ -201,6 +201,7 @@ impl World {
             pending_network_changes: Vec::new(),
             seed,
             player_position: spawn_pos,
+            world_spawn: None,
             active_sand: HashSet::new(),
             chests: HashMap::new(),
             chest_positions: HashSet::new(),

@@ -111,6 +111,8 @@ impl RustCraftApp {
             crate::log_info!("MENU", "Closed chest container, returning to Playing");
             self.audio
                 .play_sound(crate::audio::SoundId::ChestClose, 0.8, 1.0);
+            self.render_menu_world_backdrop();
+            return;
         }
 
         let layout = ChestLayout::new(self.renderer.width, self.renderer.height);
@@ -258,6 +260,8 @@ impl RustCraftApp {
         if close_clicked || self.is_close_container_pressed(input) {
             self.finalize_container_close(2, pos, out);
             crate::log_info!("MENU", "Closed furnace container, returning to Playing");
+            self.render_menu_world_backdrop();
+            return;
         }
 
         let layout = FurnaceLayout::new(self.renderer.width, self.renderer.height);

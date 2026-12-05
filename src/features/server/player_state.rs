@@ -86,7 +86,8 @@ pub(super) fn handle_player_death(
     player_id: u32,
     cause: crate::features::player::DeathCause,
 ) -> bool {
-    let (dim, nickname, position, gamemode, drops) = {
+    super::inventory_use::clear_player_mining_progress(core, player_id);
+    let (dim, nickname, killer, position, gamemode, drops) = {
         let Some(p) = core.players.get_mut(&player_id) else {
             return false;
         };
@@ -96,6 +97,13 @@ pub(super) fn handle_player_death(
         p.is_dead = true;
         p.health = 0.0;
         p.death_cause = cause;
+        let killer = if p.last_attacker_timer > 0.0 {
+            p.last_attacker_name.take()
+        } else {
+            p.last_attacker_name = None;
+            None
+        };
+        p.last_attacker_timer = 0.0;
         if super::simulation::is_night_time(core.time_of_day) || p.witnessed_night {
             p.died_during_night = true;
             p.witnessed_night = false;
@@ -121,6 +129,7 @@ pub(super) fn handle_player_death(
         (
             p.dimension,
             p.nickname.clone(),
+            killer,
             Vec3::new(p.x, p.y, p.z),
             p.gamemode,
             drops,
@@ -149,7 +158,7 @@ pub(super) fn handle_player_death(
     if core.config.enable_death_messages {
         core.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
             sender: "Server".to_string(),
-            text: cause.death_message(&nickname),
+            text: cause.death_message_with_killer(&nickname, killer.as_deref()),
             is_system: true,
         }));
     }
@@ -170,10 +179,19 @@ pub(super) fn apply_player_damage(
     if !amount.is_finite() || amount <= 0.0 {
         return false;
     }
+    let attacker_name = if attacker_id != 0 {
+        core.players.get(&attacker_id).map(|a| a.nickname.clone())
+    } else {
+        None
+    };
     let Some(victim) = core.players.get_mut(&victim_id) else {
         return false;
     };
-    if victim.is_dead || victim.gamemode != 0 || victim.invulnerability_timer > 0.0 {
+    if victim.is_dead
+        || victim.gamemode != 0
+        || victim.invulnerability_timer > 0.0
+        || (victim.god_mode && cause != crate::features::player::DeathCause::Void)
+    {
         return false;
     }
 
@@ -216,6 +234,16 @@ pub(super) fn apply_player_damage(
 
     victim.health = (victim.health - applied).max(0.0);
     victim.invulnerability_timer = 0.45;
+    if let Some(name) = attacker_name {
+        victim.last_attacker_name = Some(name);
+        victim.last_attacker_timer = 8.0;
+    } else if matches!(
+        cause,
+        crate::features::player::DeathCause::Mob | crate::features::player::DeathCause::Projectile
+    ) {
+        victim.last_attacker_name = None;
+        victim.last_attacker_timer = 0.0;
+    }
     let died = victim.health <= 0.0;
 
     core.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerHurt {
@@ -253,6 +281,7 @@ pub(super) fn handle_attack_player(
         || target.is_dead
         || attacker.gamemode != 0
         || target.gamemode != 0
+        || target.god_mode
         || attacker.dimension != target.dimension
         || attacker.attack_cooldown > 0.0
     {
@@ -330,6 +359,12 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
         );
         player.invulnerability_timer = (player.invulnerability_timer - dt).max(0.0);
         player.attack_cooldown = (player.attack_cooldown - dt).max(0.0);
+        if player.last_attacker_timer > 0.0 {
+            player.last_attacker_timer = (player.last_attacker_timer - dt).max(0.0);
+            if player.last_attacker_timer == 0.0 {
+                player.last_attacker_name = None;
+            }
+        }
         if player.jump_boost_timer > 0.0 {
             player.jump_boost_timer = (player.jump_boost_timer - dt).max(0.0);
             if player.jump_boost_timer == 0.0 {
@@ -415,70 +450,79 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             }
         }
 
-        if matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass) {
-            player.air = (player.air - (player.max_air / 15.0) * dt).max(0.0);
-            if player.air <= 0.0 {
-                player.drowning_timer += dt;
-                if player.drowning_timer >= 1.0 {
-                    player.drowning_timer -= 1.0;
+        if player.god_mode {
+            player.air = player.max_air;
+            player.drowning_timer = 0.0;
+            player.fire_timer = 0.0;
+            player.fire_damage_timer = 0.0;
+            player.lava_timer = 0.0;
+            player.starvation_timer = 0.0;
+        } else {
+            if matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass) {
+                player.air = (player.air - (player.max_air / 15.0) * dt).max(0.0);
+                if player.air <= 0.0 {
+                    player.drowning_timer += dt;
+                    if player.drowning_timer >= 1.0 {
+                        player.drowning_timer -= 1.0;
+                        damage_events.push((
+                            player.id,
+                            2.0,
+                            crate::features::player::DeathCause::Drowning,
+                            None,
+                        ));
+                    }
+                } else {
+                    player.drowning_timer = 0.0;
+                }
+            } else {
+                player.drowning_timer = 0.0;
+                player.air = (player.air + 20.0 * dt).min(player.max_air);
+            }
+
+            let body_block = core.world.get_block(
+                dimension,
+                Vec3::new(player.x, (feet_now + player.y) * 0.5, player.z).floor_to_ivec(),
+            );
+            let in_water_body = matches!(feet_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass)
+                || matches!(body_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass)
+                || matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass);
+            let in_lava = feet_block == BlockId::Lava
+                || body_block == BlockId::Lava
+                || eye_block == BlockId::Lava;
+
+            if in_lava {
+                player.fire_timer = 5.0;
+                player.lava_timer += dt;
+                if player.lava_timer >= 0.5 {
+                    player.lava_timer -= 0.5;
                     damage_events.push((
                         player.id,
-                        2.0,
-                        crate::features::player::DeathCause::Drowning,
+                        4.0,
+                        crate::features::player::DeathCause::Lava,
                         None,
                     ));
                 }
             } else {
-                player.drowning_timer = 0.0;
+                player.lava_timer = 0.0;
             }
-        } else {
-            player.drowning_timer = 0.0;
-            player.air = (player.air + 20.0 * dt).min(player.max_air);
-        }
-
-        let body_block = core.world.get_block(
-            dimension,
-            Vec3::new(player.x, (feet_now + player.y) * 0.5, player.z).floor_to_ivec(),
-        );
-        let in_water_body = matches!(feet_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass)
-            || matches!(body_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass)
-            || matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass);
-        let in_lava = feet_block == BlockId::Lava
-            || body_block == BlockId::Lava
-            || eye_block == BlockId::Lava;
-
-        if in_lava {
-            player.fire_timer = 5.0;
-            player.lava_timer += dt;
-            if player.lava_timer >= 0.5 {
-                player.lava_timer -= 0.5;
-                damage_events.push((
-                    player.id,
-                    4.0,
-                    crate::features::player::DeathCause::Lava,
-                    None,
-                ));
+            if in_water_body && !in_lava {
+                player.fire_timer = 0.0;
+                player.fire_damage_timer = 0.0;
+            } else if player.fire_timer > 0.0 {
+                player.fire_timer = (player.fire_timer - dt).max(0.0);
+                player.fire_damage_timer += dt;
+                if player.fire_damage_timer >= 1.0 {
+                    player.fire_damage_timer -= 1.0;
+                    damage_events.push((
+                        player.id,
+                        1.0,
+                        crate::features::player::DeathCause::Fire,
+                        None,
+                    ));
+                }
+            } else {
+                player.fire_damage_timer = 0.0;
             }
-        } else {
-            player.lava_timer = 0.0;
-        }
-        if in_water_body && !in_lava {
-            player.fire_timer = 0.0;
-            player.fire_damage_timer = 0.0;
-        } else if player.fire_timer > 0.0 {
-            player.fire_timer = (player.fire_timer - dt).max(0.0);
-            player.fire_damage_timer += dt;
-            if player.fire_damage_timer >= 1.0 {
-                player.fire_damage_timer -= 1.0;
-                damage_events.push((
-                    player.id,
-                    1.0,
-                    crate::features::player::DeathCause::Fire,
-                    None,
-                ));
-            }
-        } else {
-            player.fire_damage_timer = 0.0;
         }
 
         if player.y < -16.0 {
@@ -503,7 +547,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             &mut player.fall_distance,
             player.last_tick_y,
             feet_now,
-            player.gamemode != 0 || player.allow_fly || in_safe_medium,
+            player.gamemode != 0 || player.allow_fly || player.god_mode || in_safe_medium,
             chunk_loaded,
             supported,
             false,
@@ -527,7 +571,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
         } else {
             player.heal_timer = 0.0;
         }
-        if player.hunger <= 0.0 {
+        if player.hunger <= 0.0 && !player.god_mode {
             player.starvation_timer += dt;
             if player.starvation_timer >= 4.0 {
                 player.starvation_timer -= 4.0;

@@ -10,7 +10,10 @@ mod raycast;
 #[cfg(test)]
 mod tests;
 
-pub use aabb::{block_intersects_player, box_collides, player_touches_ladder, ray_aabb_intersect};
+pub use aabb::{
+    block_intersects_player, box_collides, player_touches_ladder, ray_aabb_intersect,
+    stair_collides,
+};
 pub use acoustics::{calculate_acoustic_occlusion, calculate_acoustic_reverb};
 pub use constants::*;
 pub use movement::{

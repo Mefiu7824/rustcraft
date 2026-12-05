@@ -29,12 +29,13 @@ impl RustCraftApp {
             self.render_chest_lids(&overlay_cam, &overlay_vp);
             if let Some(client) = &self.net_client {
                 let active_dim = self.world.active_dimension.to_u8();
-                for rp in client.remote_players.values() {
+                for (&id, rp) in &client.remote_players {
                     if rp.is_dead || rp.dimension != active_dim {
                         continue;
                     }
+                    let skin = self.remote_player_skins.get(&id);
                     self.renderer
-                        .draw_remote_player(rp, &overlay_cam, &overlay_vp);
+                        .draw_remote_player_with_skin(rp, skin, &overlay_cam, &overlay_vp);
                 }
             }
             if self.world.active_dimension == crate::world::DimensionId::Overworld {

@@ -107,6 +107,7 @@ impl RustCraftApp {
         self.portal_mob_manager = MobManager::new();
         self.items.clear();
         self.arrows.clear();
+        self.remote_break_progress.clear();
         self.local_session = Some(Box::new(session));
         let mut init_out = AppOutput::default();
         self.apply_local_session_events(initial_events, &mut init_out);
@@ -337,6 +338,14 @@ impl RustCraftApp {
             c.send_start_mining(dim, x, y, z);
         } else if let Some(s) = &mut self.local_session {
             s.send_start_mining(dim, x, y, z);
+        }
+    }
+
+    pub fn send_session_stop_mining(&mut self) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_stop_mining();
+        } else if let Some(s) = &mut self.local_session {
+            s.send_stop_mining();
         }
     }
 

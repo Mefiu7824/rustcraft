@@ -15,6 +15,8 @@ impl LocalServerSession {
         world.weather = self.core.sim.weather.clone();
         world.portals = self.core.portals.clone();
         world.next_portal_id = self.core.next_portal_id;
+        let (sx, sy, sz) = self.core.config.spawn_pos;
+        world.world_spawn = Some(crate::core::math::Vec3::new(sx, sy, sz));
         world.gamemode = if self.core.authoritative_gamemode(self.local_player_id) == 1 {
             GameMode::Creative
         } else {

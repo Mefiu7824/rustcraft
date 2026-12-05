@@ -150,7 +150,7 @@ impl RustCraftApp {
                 } else {
                     0.0
                 };
-                self.renderer.draw_player_model(
+                self.renderer.draw_player_model_with_skin(
                     feet_pos,
                     self.camera.yaw,
                     self.camera.pitch,
@@ -161,6 +161,7 @@ impl RustCraftApp {
                     None,
                     held,
                     &self.player.inventory.armor,
+                    self.local_skin.as_ref(),
                     &overlay_cam,
                     &overlay_vp,
                 );
@@ -221,6 +222,16 @@ impl RustCraftApp {
                 if self.break_progress > 0.0 {
                     self.renderer
                         .draw_block_break_cracks(target, self.break_progress, &overlay_vp);
+                }
+            }
+            for &(dim, pos, stage) in self.remote_break_progress.values() {
+                if dim == self.world.active_dimension
+                    && stage > 0
+                    && (self.break_target != Some(pos) || self.break_progress <= 0.0)
+                {
+                    let progress = ((stage.saturating_sub(1)) as f32 + 0.5) / 10.0;
+                    self.renderer
+                        .draw_block_break_cracks(pos, progress, &overlay_vp);
                 }
             }
 
@@ -301,12 +312,13 @@ impl RustCraftApp {
 
         if let Some(client) = &self.net_client {
             let active_dim = self.world.active_dimension.to_u8();
-            for rp in client.remote_players.values() {
+            for (&id, rp) in &client.remote_players {
                 if rp.is_dead || rp.dimension != active_dim {
                     continue;
                 }
+                let skin = self.remote_player_skins.get(&id);
                 self.renderer
-                    .draw_remote_player(rp, &overlay_cam, &overlay_vp);
+                    .draw_remote_player_with_skin(rp, skin, &overlay_cam, &overlay_vp);
             }
         }
 

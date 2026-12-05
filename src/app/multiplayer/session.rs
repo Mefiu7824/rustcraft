@@ -108,9 +108,12 @@ impl RustCraftApp {
         self.server_enable_worldmap = true;
         self.server_worldmap_full_visibility = false;
         self.server_worldmap_max_zoom_out = 3;
+        self.server_pause_should_stop_player = false;
         self.worldmap.max_zoom_out = 3;
         self.worldmap.full_visibility = false;
         self.worldmap.tile_cache.clear();
+        self.remote_break_progress.clear();
+        self.remote_player_skins.clear();
         self.net_client = None;
         self.stop_host_multiplayer();
         self.state = GameState::MainMenu;

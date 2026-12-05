@@ -512,6 +512,7 @@ impl RustCraftApp {
                 enable_worldmap,
                 worldmap_full_visibility,
                 worldmap_max_zoom_out,
+                pause_should_stop_player,
             } => {
                 let zoom_cap = worldmap_max_zoom_out.min(crate::features::ui::minimap::MAX_TILE_ZOOM_OUT);
                 if self.server_worldmap_full_visibility != worldmap_full_visibility
@@ -525,6 +526,7 @@ impl RustCraftApp {
                 self.server_enable_worldmap = enable_worldmap;
                 self.server_worldmap_full_visibility = worldmap_full_visibility;
                 self.server_worldmap_max_zoom_out = zoom_cap;
+                self.server_pause_should_stop_player = pause_should_stop_player;
                 self.worldmap.max_zoom_out = zoom_cap;
                 self.worldmap.full_visibility = worldmap_full_visibility;
                 if (!enable_quests && matches!(self.state, GameState::Questbook))
@@ -570,6 +572,51 @@ impl RustCraftApp {
                     }
                     Err(error) => {
                         crate::log_warn!("ACHIEVEMENT", "Rejected achievement sync: {}", error);
+                    }
+                }
+            }
+            ServerPacket::BlockBreakProgress {
+                breaker_id,
+                dimension,
+                x,
+                y,
+                z,
+                stage,
+            } => {
+                if Some(breaker_id) != local_player_id {
+                    if stage == 0 {
+                        self.remote_break_progress.remove(&breaker_id);
+                    } else {
+                        self.remote_break_progress.insert(
+                            breaker_id,
+                            (
+                                crate::features::world::DimensionId::from_u8(dimension),
+                                IVec3::new(x, y, z),
+                                stage.min(10),
+                            ),
+                        );
+                    }
+                }
+            }
+            ServerPacket::PlayerSkinSync {
+                player_id,
+                skin_data,
+            } => {
+                if skin_data.0.is_empty() {
+                    self.remote_player_skins.remove(&player_id);
+                } else {
+                    match crate::features::player::RustcraftSkin::decode_wire(&skin_data.0) {
+                        Ok(skin) => {
+                            self.remote_player_skins.insert(player_id, skin);
+                        }
+                        Err(err) => {
+                            crate::log_warn!(
+                                "SKIN",
+                                "Rejected invalid PlayerSkinSync for player {}: {}",
+                                player_id,
+                                err
+                            );
+                        }
                     }
                 }
             }

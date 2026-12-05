@@ -73,6 +73,26 @@ impl WireCodec for Vec<u8> {
     }
 }
 
+impl WireCodec for SkinPayload {
+    fn encode(&self, pw: &mut PacketWriter) {
+        let len = self.0.len().min(crate::features::player::MAX_SKIN_WIRE_BYTES);
+        pw.write_u32(len as u32);
+        pw.buf.extend_from_slice(&self.0[..len]);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        let len = pr.read_u32()? as usize;
+        if len > crate::features::player::MAX_SKIN_WIRE_BYTES {
+            return Err("Skin payload exceeds maximum 64 KiB size");
+        }
+        if pr.remaining() < len {
+            return Err("Unexpected EOF reading skin payload");
+        }
+        let slice = &pr.data[pr.cursor..pr.cursor + len];
+        pr.cursor += len;
+        Ok(Self(slice.to_vec()))
+    }
+}
+
 impl WireCodec for crate::features::player::DeathCause {
     fn encode(&self, pw: &mut PacketWriter) {
         pw.write_u8(*self as u8);
@@ -260,6 +280,8 @@ impl_packet_codec! {
     0x20 => ClaimQuestReward { quest_idx },
     0x21 => StatusRequest,
     0x22 => WorldMapTileRequest { dimension, zoom, tiles },
+    0x23 => StopMining,
+    0x24 => PlayerSkin { variant, png_data },
 }
 
 impl_packet_codec! {
@@ -299,9 +321,11 @@ impl_packet_codec! {
     0xA6 => PlayerVitalsSync { health, max_health, hunger, max_hunger, saturation, exhaustion, air, max_air, death_cause, fire_timer },
     0xA7 => QuestProgressSync { data },
     0xA8 => StatusResponse { motd, player_count, max_players, protocol_version },
-    0xA9 => ServerFeatures { enable_rether, enable_quests, enable_minimap, enable_worldmap, worldmap_full_visibility, worldmap_max_zoom_out },
+    0xA9 => ServerFeatures { enable_rether, enable_quests, enable_minimap, enable_worldmap, worldmap_full_visibility, worldmap_max_zoom_out, pause_should_stop_player },
     0xAA => WorldMapTileData { dimension, zoom, tx, tz, compressed_rgb },
     0xAB => AchievementProgressSync { data },
+    0xAC => BlockBreakProgress { breaker_id, dimension, x, y, z, stage },
+    0xAD => PlayerSkinSync { player_id, skin_data },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

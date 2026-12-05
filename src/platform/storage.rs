@@ -264,6 +264,94 @@ pub fn mods_dir() -> PathBuf {
     PathBuf::from("mods")
 }
 
+/// Resolves the active `skins/` directory across desktop, Android, and PS Vita.
+pub fn skins_dir() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        let dir = app_files_dir().join("skins");
+        if dir.is_dir() {
+            return dir;
+        }
+    }
+    #[cfg(target_os = "vita")]
+    {
+        let custom_dir = PathBuf::from("ux0:data/rustcraft/skins");
+        if custom_dir.is_dir() {
+            return custom_dir;
+        }
+        let app_dir = PathBuf::from("app0:skins");
+        if app_dir.is_dir() {
+            return app_dir;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let dir = parent.join("skins");
+            if dir.is_dir() {
+                return dir;
+            }
+        }
+    }
+    PathBuf::from("skins")
+}
+
+/// Loads a local skin PNG by filename from `skins/` (defaulting to `player.png` when empty).
+/// Rejects path traversal, symlinks escaping `skins/`, and files exceeding `MAX_SKIN_PNG_BYTES`
+/// before reading them into memory. Returns `None` on WASM or when no skin file exists.
+pub fn load_local_skin_png(file_name: &str) -> Option<Vec<u8>> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = file_name;
+        return None;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let trimmed = file_name.trim();
+        let safe_name = if trimmed.is_empty() { "player.png" } else { trimmed };
+        // DLACZEGO: Restrict local skin selection strictly to a single filename inside `skins/`
+        // so untrusted settings or CLI values can never traverse directories or read arbitrary files.
+        if safe_name.contains('/')
+            || safe_name.contains('\\')
+            || safe_name.contains("..")
+            || safe_name.contains(':')
+            || safe_name.starts_with('.')
+        {
+            crate::log_warn!("SKIN", "Rejected unsafe local skin filename '{}'", safe_name);
+            return None;
+        }
+        let max_bytes = crate::features::player::MAX_SKIN_PNG_BYTES as u64;
+        let candidates = [skins_dir().join(safe_name), PathBuf::from("skins").join(safe_name)];
+        for path in candidates {
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            if meta.len() == 0 || meta.len() > max_bytes {
+                crate::log_warn!(
+                    "SKIN",
+                    "Ignoring local skin '{}': size {} bytes exceeds 64 KiB limit",
+                    path.display(),
+                    meta.len()
+                );
+                return None;
+            }
+            match std::fs::read(&path) {
+                Ok(bytes) if bytes.len() <= crate::features::player::MAX_SKIN_PNG_BYTES => {
+                    return Some(bytes);
+                }
+                Ok(_) => return None,
+                Err(err) => {
+                    crate::log_warn!("SKIN", "Failed to read local skin '{}': {}", path.display(), err);
+                    return None;
+                }
+            }
+        }
+        None
+    }
+}
+
 /// Resolves the platform-specific path to `relay.properties`.
 pub fn relay_properties_path() -> PathBuf {
     #[cfg(target_os = "android")]

@@ -20,6 +20,9 @@ impl RustCraftApp {
             !self.chat.is_open && self.controls.is_just_pressed(Action::AttackBreak);
 
         if !interact_left {
+            if self.break_target.is_some() {
+                self.send_session_stop_mining();
+            }
             self.break_target = None;
             self.break_progress = 0.0;
             self.dig_sound_timer = 0.0;
@@ -87,16 +90,27 @@ impl RustCraftApp {
         }
 
         if entity_hit {
+            if self.break_target.is_some() {
+                self.break_target = None;
+                self.break_progress = 0.0;
+                self.send_session_stop_mining();
+            }
             return;
         }
 
         if self.player.gamemode == GameMode::Creative && self.creative_break_cooldown > 0.0 {
+            if self.break_target.is_some() {
+                self.send_session_stop_mining();
+            }
             self.break_target = None;
             self.break_progress = 0.0;
             return;
         }
 
         let Some(hit) = block_hit else {
+            if self.break_target.is_some() {
+                self.send_session_stop_mining();
+            }
             self.break_target = None;
             self.break_progress = 0.0;
             self.dig_sound_timer = 0.0;

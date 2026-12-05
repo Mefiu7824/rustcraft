@@ -35,18 +35,31 @@ pub(super) fn bed_side() -> Texture {
     let mut texels = vec![[0.0; 3]; TEX_SIZE * TEX_SIZE];
     let wood = [0.55, 0.38, 0.20];
     let wood_dark = [0.38, 0.24, 0.12];
+    let under_shadow = [0.20, 0.13, 0.07];
     let blanket = [0.82, 0.16, 0.16];
-    let pillow = [0.88, 0.88, 0.90];
+    let blanket_dark = [0.68, 0.12, 0.12];
+    let pillow = [0.90, 0.90, 0.92];
+    let pillow_shade = [0.78, 0.78, 0.82];
+    // DLACZEGO: push_quad maps top vertices to v=0 (y=0) and bottom vertices to v=1 (y=15),
+    // so pillow/blanket occupy low y rows and the wooden frame & legs occupy high y rows.
     for y in 0..TEX_SIZE {
         for x in 0..TEX_SIZE {
-            let is_leg = (x <= 1 || x >= 14) && y < 6;
             let n = rand_at(x, y, 513);
-            let col = if y < 4 || is_leg {
+            let is_leg_x = x <= 2 || x >= 13;
+            let col = if y >= 12 {
+                if is_leg_x {
+                    if n > 0.6 { wood_dark } else { wood }
+                } else {
+                    under_shadow
+                }
+            } else if y >= 10 {
                 if n > 0.6 { wood_dark } else { wood }
-            } else if y >= 11 && x < 5 {
-                pillow
+            } else if y < 4 && x < 5 {
+                if y == 3 || x == 4 || n > 0.75 { pillow_shade } else { pillow }
+            } else if y == 9 || n > 0.65 {
+                blanket_dark
             } else {
-                if n > 0.6 { [0.70, 0.12, 0.12] } else { blanket }
+                blanket
             };
             texels[y * TEX_SIZE + x] = col;
         }

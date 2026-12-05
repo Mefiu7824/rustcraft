@@ -8,7 +8,7 @@ use crate::features::entities::{MobKind, MobPlayerContext, MobWorldView};
 use crate::features::net::protocol::{
     ServerPacket, WORLD_EVENT_BOW_SHOOT, WORLD_EVENT_DEATH_POOF, WORLD_EVENT_LAVA_BURN,
 };
-use crate::features::physics::GRAVITY;
+use crate::features::physics::{stair_collides, GRAVITY};
 use crate::features::world::{DimensionId, CHUNK_SIZE_Y};
 
 use super::core::{ServerCore, ServerOutgoing};
@@ -47,7 +47,14 @@ pub(super) fn box_collides_server_world(
             if let Some(sc) = cached {
                 for y in y0..=y1 {
                     let b = sc.chunk.get_local(lx, y, lz);
-                    if b.is_solid() && (!b.is_half_block() || min.y < y as f32 + 0.5) {
+                    if !b.is_solid() {
+                        continue;
+                    }
+                    if b.is_stairs() {
+                        if stair_collides(x, y, z, sc.chunk.get_fluid_meta(lx, y, lz), min, max) {
+                            return true;
+                        }
+                    } else if !b.is_half_block() || min.y < y as f32 + 0.5 {
                         return true;
                     }
                 }

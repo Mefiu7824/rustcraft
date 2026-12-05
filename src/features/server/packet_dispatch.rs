@@ -130,6 +130,7 @@ impl ServerCore {
                 enable_worldmap: self.config.enable_worldmap,
                 worldmap_full_visibility: self.config.worldmap_full_visibility,
                 worldmap_max_zoom_out: self.config.worldmap_max_zoom_out.min(4),
+                pause_should_stop_player: self.config.pause_should_stop_player,
             },
         ] {
             self.emit(ServerOutgoing::ToPlayer(id, pkt));
@@ -152,6 +153,7 @@ impl ServerCore {
             self.send_system(Some(id), motd);
         }
         if !is_local {
+            super::skins::send_existing_skins_to_joiner(self, id);
             self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerJoined {
                 id,
                 nickname: nickname.clone(),
@@ -275,6 +277,9 @@ impl ServerCore {
             ClientPacket::StartMining { dimension, x, y, z } => {
                 self.handle_start_mining(player_id, dimension, x, y, z);
             }
+            ClientPacket::StopMining => {
+                self.handle_stop_mining(player_id);
+            }
             ClientPacket::CraftRecipe { grid_size, pattern, times, to_cursor } => {
                 let res =
                     self.handle_craft_recipe(player_id, grid_size, &pattern, times, to_cursor);
@@ -318,6 +323,15 @@ impl ServerCore {
                 super::worldmap_stream::handle_worldmap_tile_request(
                     self, player_id, dimension, zoom, tiles,
                 );
+            }
+            ClientPacket::PlayerSkin { variant, png_data } => {
+                let res = super::skins::handle_player_skin_upload(
+                    self,
+                    player_id,
+                    variant,
+                    &png_data.0,
+                );
+                self.log_action_result(player_id, "PlayerSkin", res);
             }
             ClientPacket::Handshake { .. }
             | ClientPacket::StatusRequest

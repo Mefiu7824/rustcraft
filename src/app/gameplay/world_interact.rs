@@ -262,12 +262,9 @@ impl RustCraftApp {
 
         self.hand_animation = 1.0;
         if place_id == BlockId::Bed {
-            let forward = self.camera.forward_flat();
-            let offset = if forward.x.abs() > forward.z.abs() {
-                IVec3::new(if forward.x > 0.0 { 1 } else { -1 }, 0, 0)
-            } else {
-                IVec3::new(0, 0, if forward.z > 0.0 { 1 } else { -1 })
-            };
+            let facing = crate::features::blocks::stair_facing_from_yaw(self.camera.yaw);
+            let (dx, dz) = crate::features::blocks::bed_facing_offset(facing);
+            let offset = IVec3::new(dx, 0, dz);
             let head_pos = place_pos + offset;
             let foot_support = self.world.get_block(place_pos - IVec3::new(0, 1, 0));
             let head_support = self.world.get_block(head_pos - IVec3::new(0, 1, 0));
@@ -290,7 +287,15 @@ impl RustCraftApp {
                 && !block_intersects_live_mob(head_pos, &self.mob_manager.mobs)
             {
                 self.world.set_block(place_pos, BlockId::Bed);
+                self.world.set_block_meta(
+                    place_pos,
+                    crate::features::blocks::bed_meta(facing, false),
+                );
                 self.world.set_block(head_pos, BlockId::Bed);
+                self.world.set_block_meta(
+                    head_pos,
+                    crate::features::blocks::bed_meta(facing, true),
+                );
                 let unlocked = self.achievements.record_placed();
                 self.process_achievement_unlocks(unlocked);
                 let q_place = self.quests.record_placed(BlockId::Bed);
@@ -343,6 +348,10 @@ impl RustCraftApp {
         ) && !block_intersects_live_mob(place_pos, &self.mob_manager.mobs)
         {
             self.world.set_block(place_pos, place_id);
+            if place_id.is_stairs() {
+                let facing = crate::features::blocks::stair_facing_from_yaw(self.camera.yaw);
+                self.world.set_block_meta(place_pos, facing);
+            }
             let unlocked = self.achievements.record_placed();
             self.process_achievement_unlocks(unlocked);
             let q_place = self.quests.record_placed(place_id);

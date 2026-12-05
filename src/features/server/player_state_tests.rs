@@ -311,3 +311,249 @@ fn burning_state_replicates_extinguishes_in_water_and_times_out() {
     )));
 }
 
+#[test]
+fn pvp_melee_and_projectile_kills_include_killer_name_in_death_message() {
+    let mut core = test_core();
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
+    core.add_player(2, "Bob".to_string(), Some(0), false, (10.5, 60.0, 8.5), 0);
+    let _ = core.drain_outgoing();
+
+    // Melee kill: Bob slain by Alice
+    assert!(core.apply_player_damage(
+        2,
+        1,
+        50.0,
+        0.0,
+        0.0,
+        crate::features::player::DeathCause::Player,
+        Some(Vec3::new(8.5, 60.0, 8.5)),
+    ));
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::Broadcast(ServerPacket::ChatMessage { text, is_system: true, .. })
+            if text.contains("Bob") && text.contains("Alice")
+    )));
+
+    // Respawn Bob and test projectile kill: Bob shot by Alice
+    let _ = core.handle_player_respawn(2);
+    let _ = core.drain_outgoing();
+    assert!(core.apply_player_damage(
+        2,
+        1,
+        50.0,
+        0.0,
+        0.0,
+        crate::features::player::DeathCause::Projectile,
+        Some(Vec3::new(8.5, 60.0, 8.5)),
+    ));
+    let out2 = core.drain_outgoing();
+    assert!(out2.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::Broadcast(ServerPacket::ChatMessage { text, is_system: true, .. })
+            if text.contains("Bob") && text.contains("Alice")
+    )));
+}
+
+#[test]
+fn remote_block_break_progress_broadcasts_stages_and_clears_on_stop_or_disconnect() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let target = IVec3::new(8, 59, 8);
+    core.world.set_block(DimensionId::Overworld, target, BlockId::Stone);
+    core.add_player(1, "Miner".to_string(), Some(0), false, (8.5, 60.0, 10.5), 0);
+    core.add_player(2, "Watcher".to_string(), Some(0), false, (12.5, 60.0, 10.5), 0);
+    let _ = core.drain_outgoing();
+
+    core.handle_start_mining(1, 0, target.x, target.y, target.z);
+    core.tick(0.5);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            2,
+            ServerPacket::BlockBreakProgress {
+                breaker_id: 1,
+                x: 8,
+                y: 59,
+                z: 8,
+                stage,
+                ..
+            }
+        ) if *stage >= 1
+    )));
+
+    // Stopping mining clears cracks for watchers
+    core.handle_stop_mining(1);
+    let out_stop = core.drain_outgoing();
+    assert!(out_stop.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            2,
+            ServerPacket::BlockBreakProgress {
+                breaker_id: 1,
+                stage: 0,
+                ..
+            }
+        )
+    )));
+
+    // Disconnecting while mining also clears cracks
+    core.handle_start_mining(1, 0, target.x, target.y, target.z);
+    core.tick(0.5);
+    let _ = core.drain_outgoing();
+    core.remove_player(1);
+    let out_dc = core.drain_outgoing();
+    assert!(out_dc.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            2,
+            ServerPacket::BlockBreakProgress {
+                breaker_id: 1,
+                stage: 0,
+                ..
+            }
+        )
+    )));
+}
+
+#[test]
+fn god_command_blocks_damage_except_void_and_kill_and_requires_op() {
+    let mut core = test_core();
+    core.add_player(1, "Op".to_string(), Some(0), true, (8.5, 42.0, 8.5), 0);
+    core.add_player(2, "Guest".to_string(), Some(0), false, (10.5, 42.0, 8.5), 0);
+
+    // Non-op cannot toggle /god
+    core.execute_command(Some(2), "/god");
+    assert!(!core.players[&2].god_mode);
+
+    // Op toggles /god on self and on Guest
+    core.execute_command(Some(1), "/god @s on");
+    assert!(core.players[&1].god_mode);
+    core.execute_command(Some(1), "/god Guest on");
+    assert!(core.players[&2].god_mode);
+
+    // Mob/fall/fire/explosion damage is blocked in god mode
+    assert!(!core.apply_player_damage(
+        2,
+        0,
+        15.0,
+        0.0,
+        0.0,
+        crate::features::player::DeathCause::Mob,
+        None,
+    ));
+    assert!(!core.apply_player_damage(
+        2,
+        0,
+        15.0,
+        0.0,
+        0.0,
+        crate::features::player::DeathCause::Fall,
+        None,
+    ));
+    assert_eq!(core.players[&2].health, 20.0);
+
+    // Void damage still applies in god mode
+    assert!(core.apply_player_damage(
+        2,
+        0,
+        4.0,
+        0.0,
+        0.0,
+        crate::features::player::DeathCause::Void,
+        None,
+    ));
+    assert_eq!(core.players[&2].health, 16.0);
+
+    // /kill still kills a god-mode player
+    core.execute_command(Some(1), "/kill Guest");
+    assert!(core.is_player_dead(2));
+}
+
+#[test]
+fn setspawn_updates_world_spawn_rejects_rether_and_preserves_bed_priority() {
+    let mut core = test_core();
+    core.add_player(1, "Op".to_string(), Some(0), true, (24.3, 41.62, -12.7), 0);
+    core.add_player(2, "Guest".to_string(), Some(0), false, (8.5, 41.62, 8.5), 0);
+
+    // Non-op denied
+    let orig = core.config.spawn_pos;
+    core.execute_command(Some(2), "/setspawn");
+    assert_eq!(core.config.spawn_pos, orig);
+
+    // Op in Rether refused
+    core.players.get_mut(&1).unwrap().dimension = 1;
+    core.execute_command(Some(1), "/setspawn");
+    assert_eq!(core.config.spawn_pos, orig);
+
+    // Op in Overworld updates world spawn
+    core.players.get_mut(&1).unwrap().dimension = 0;
+    core.execute_command(Some(1), "/setspawn");
+    assert!((core.config.spawn_pos.0 - 24.5).abs() < 1e-4);
+    assert!((core.config.spawn_pos.1 - (40.0 + crate::features::physics::STANDING_EYE_OFFSET)).abs() < 1e-4);
+    assert!((core.config.spawn_pos.2 - (-12.5)).abs() < 1e-4);
+
+    // Guest without bed respawns at updated world spawn
+    core.handle_player_death(2, crate::features::player::DeathCause::Mob);
+    let respawn = core.handle_player_respawn(2).unwrap();
+    assert!((respawn.0 - 24.5).abs() < 1e-4);
+    assert!((respawn.2 - (-12.5)).abs() < 1e-4);
+
+    // Bed spawn still overrides world spawn
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(4, 40, 4), BlockId::Bed);
+    core.set_player_spawn_point(2, Some((4, 40, 4)));
+    core.handle_player_death(2, crate::features::player::DeathCause::Mob);
+    let bed_respawn = core.handle_player_respawn(2).unwrap();
+    assert!((bed_respawn.0 - 4.5).abs() < 1e-4);
+    assert!((bed_respawn.2 - 4.5).abs() < 1e-4);
+}
+
+#[test]
+fn spawn_protection_blocks_non_ops_inside_radius_allows_outside_and_exempts_ops() {
+    let mut core = test_core();
+    core.config.spawn_pos = (8.5, 41.62, 8.5);
+    core.config.spawn_protection = 8;
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 1, 0);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(10, 40, 8), BlockId::Dirt);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(20, 40, 8), BlockId::Dirt);
+
+    core.add_player(1, "Op".to_string(), Some(0), true, (10.5, 41.62, 9.5), 0);
+    core.add_player(2, "Guest".to_string(), Some(0), false, (10.5, 41.62, 9.5), 0);
+    core.players.get_mut(&2).unwrap().inventory.hotbar[0] = Some(ItemStack::new(BlockId::Dirt, 8));
+
+    // Guest cannot break inside protected area (radius 8 around x=8,z=8)
+    let res_in = core.handle_block_change(2, 0, 10, 40, 8, BlockId::Air.to_u8());
+    assert!(res_in.is_err());
+    assert_eq!(core.world.get_block(DimensionId::Overworld, IVec3::new(10, 40, 8)), BlockId::Dirt);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(2, ServerPacket::BlockChange { x: 10, y: 40, z: 8, block, .. })
+        if *block == BlockId::Dirt.to_u8()
+    )));
+
+    // Guest can place outside protected area (x=20 is 12 blocks away > radius 8)
+    core.players.get_mut(&2).unwrap().x = 19.5;
+    core.players.get_mut(&2).unwrap().z = 9.5;
+    let res_out = core.handle_block_change(2, 0, 20, 41, 8, BlockId::Dirt.to_u8());
+    assert!(res_out.is_ok());
+
+    // Op can break inside protected area
+    core.handle_start_mining(1, 0, 10, 40, 8);
+    core.tick(2.0);
+    let res_op = core.handle_block_change(1, 0, 10, 40, 8, BlockId::Air.to_u8());
+    assert!(res_op.is_ok());
+
+    // Setting spawn_protection = 0 disables protection
+    core.config.spawn_protection = 0;
+    core.players.get_mut(&2).unwrap().x = 10.5;
+    core.players.get_mut(&2).unwrap().z = 9.5;
+    let res_disabled = core.handle_block_change(2, 0, 10, 40, 8, BlockId::Dirt.to_u8());
+    assert!(res_disabled.is_ok());
+}
+
+
+

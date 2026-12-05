@@ -516,3 +516,52 @@ fn remote_world_holds_gravity_and_void_damage_until_chunk_loaded() {
     let _ = app.update_and_render(0.1, &input);
     assert_eq!(app.player.health, app.player.max_health, "Void damage must wait until standing chunk loads");
 }
+
+#[test]
+fn paused_multiplayer_clears_held_inputs_and_simulates_gravity_and_knockback() {
+    let mut app = RustCraftApp::new(160, 120, "software", 12345);
+    app.enter_superflat_local_session(12345, GameMode::Survival);
+    app.is_multiplayer = true;
+    app.server_pause_should_stop_player = false;
+    app.fly_mode = false;
+    app.sprint_toggled = true;
+    app.crouch_toggled = true;
+    app.player.is_blocking = true;
+    app.break_target = Some(IVec3::new(1, 5, 1));
+    app.break_progress = 0.6;
+    app.horiz_velocity = Vec3::new(4.0, 0.0, 0.0);
+    app.camera.position = Vec3::new(8.5, 40.0, 8.5);
+    app.vertical_velocity = 0.0;
+    app.on_ground = false;
+
+    app.pause_from_platform();
+    assert!(matches!(app.state, GameState::Paused));
+    assert!(!app.sprint_toggled, "Sprint must be cleared on pause");
+    assert!(!app.crouch_toggled, "Crouch must be cleared on pause");
+    assert!(!app.player.is_blocking, "Shield blocking must be cleared on pause");
+    assert!(app.break_target.is_none(), "Active mining must stop on pause");
+    assert!(
+        app.horiz_velocity.x > 3.0,
+        "Knockback/horizontal momentum must be preserved when pause-should-stop-player=false"
+    );
+
+    let start_pos = app.camera.position;
+    let mut out = crate::app::AppOutput::default();
+    app.tick_paused_multiplayer_physics(0.1, &mut out);
+    assert!(
+        app.camera.position.y < start_pos.y,
+        "Gravity must continue pulling paused multiplayer player down"
+    );
+    assert!(
+        app.camera.position.x > start_pos.x,
+        "Knockback momentum must continue moving paused multiplayer player"
+    );
+
+    // With pause-should-stop-player=true, entering pause stops velocity immediately.
+    app.state = GameState::Playing;
+    app.server_pause_should_stop_player = true;
+    app.horiz_velocity = Vec3::new(4.0, 0.0, 0.0);
+    app.pause_from_platform();
+    assert_eq!(app.horiz_velocity.x, 0.0);
+}
+

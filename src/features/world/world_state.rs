@@ -43,6 +43,7 @@ pub struct World {
     pub(super) pending_network_changes: Vec<(DimensionId, IVec3, u8)>,
     pub seed: u32,
     pub player_position: Vec3,
+    pub world_spawn: Option<Vec3>,
     pub active_sand: HashSet<IVec3>,
     pub chests: HashMap<IVec3, ChestData>,
     pub chest_positions: HashSet<IVec3>,

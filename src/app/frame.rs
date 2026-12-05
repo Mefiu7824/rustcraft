@@ -303,6 +303,27 @@ impl RustCraftApp {
             _ => SoundtrackCategory::Menu,
         };
 
+        let soundtrack_biome = if matches!(
+            self.state,
+            GameState::Playing
+                | GameState::Paused
+                | GameState::AchievementTree
+                | GameState::Questbook
+                | GameState::Inventory
+                | GameState::Chest { .. }
+                | GameState::Furnace { .. }
+                | GameState::VillagerTrade { .. }
+                | GameState::DeathScreen
+                | GameState::WorldMap
+        ) && self.world.active_dimension == crate::world::DimensionId::Overworld
+        {
+            let p = self.camera.position.floor_to_ivec();
+            Some(self.world.get_biome_at(p.x, p.z))
+        } else {
+            None
+        };
+        self.soundtrack.set_current_biome(soundtrack_biome);
+
         self.soundtrack.update(
             dt,
             soundtrack_category,

@@ -117,3 +117,36 @@ fn move_flying_player_slides_along_walls_and_ceilings() {
     assert!(head_y <= 14.0 + 1e-3, "head must stop below ceiling, got {head_y}");
     assert_eq!(up_vel.y, 0.0);
 }
+
+#[test]
+fn stair_collision_matches_oriented_upper_step() {
+    use crate::features::blocks::{STAIR_FACING_EAST, STAIR_FACING_NORTH};
+
+    let mut world = World::new();
+    let mut chunk = Chunk::new(
+        0,
+        0,
+        vec![0; CHUNK_SIZE_X as usize * CHUNK_SIZE_Y as usize * CHUNK_SIZE_Z as usize],
+        false,
+    );
+    // Stair ascending East: lower step covers x=4.0..5.0, upper step covers x=4.5..5.0
+    chunk.set_local(4, 10, 4, BlockId::WoodenStairs);
+    chunk.set_fluid_meta(4, 10, 4, STAIR_FACING_EAST);
+    world.chunks.insert((0, 0), chunk);
+
+    // Standing on the lower west half (y = 10.5) should NOT collide
+    assert!(!box_collides(
+        &world,
+        Vec3::new(4.1, 10.5, 4.2),
+        Vec3::new(4.4, 12.3, 4.8),
+    ));
+    // Overlapping the upper east half (x = 4.6, y = 10.6) MUST collide
+    assert!(box_collides(
+        &world,
+        Vec3::new(4.6, 10.6, 4.2),
+        Vec3::new(4.9, 12.4, 4.8),
+    ));
+    // Lower half always collides
+    assert!(stair_collides(4, 10, 4, STAIR_FACING_NORTH, Vec3::new(4.2, 10.1, 4.6), Vec3::new(4.8, 10.4, 4.9)));
+}
+

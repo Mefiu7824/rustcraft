@@ -15,7 +15,7 @@ Desktop (Linux x86_64 / x86 32-bit / ARM64 / RISC-V 64, Windows x86_64 / 32-bit 
 
 Runtime support and testing vary by platform; a build script or CI compile does not imply validation on every device. RustCraft includes a multithreaded CPU software rasterizer, a WGPU hardware renderer (Vulkan / OpenGL / DX12 / Metal with render distances up to 128 chunks), a native WebGL2 (OpenGL ES 3.0) browser renderer, and a bare-metal PlayStation Vita GXM renderer.
 
-See the [modding guide](MODDING_GUIDE.md), [porting guide](PORTING_GUIDE.md), [architecture overview](ARCHITECTURE.md), and [agent architecture rules](AGENTS.md) for details.
+See the [modding guide](MODDING_GUIDE.md), [music playlist guide](MUSIC_GUIDE.md), [player skins guide](SKINS_GUIDE.md), [porting guide](PORTING_GUIDE.md), [architecture overview](ARCHITECTURE.md), and [agent architecture rules](AGENTS.md) for details.
 
 ---
 
@@ -80,11 +80,13 @@ RustCraft strictly isolates all platform/OS/GPU `#[cfg]` code inside `src/platfo
 * **UI, Chat & Diagnostics (`src/features/ui/`)**:
   HUD (toggleable with `F1`), `F2` BMP screenshot capture to `screenshots/` with clickable folder links in chat, `F3` debug overlay (FPS, memory breakdown, mesh & chunk cache statistics), creative tabbed + Search/All inventory picker, world map, minimap, and standardized `Ctrl+A/C/X/V` input editing across all fields.
 * **Audio & Music Subsystem (`src/features/audio/`)**:
-  64-voice lock-free SPSC mixer with procedural SFX synthesis, 3D spatial attenuation/occlusion, and bundled Ogg/Opus music playback.
+  64-voice lock-free SPSC mixer with procedural SFX synthesis, 3D spatial attenuation/occlusion, and JSON biome-driven Ogg/Opus music playlists (`soundtracks/playlist.json`; see [MUSIC_GUIDE.md](MUSIC_GUIDE.md)).
+* **Player Skins (`src/features/player/skin.rs`, `src/features/server/skins.rs`)**:
+  Hardened Minecraft 64×64 / legacy 64×32 PNG importer normalized server-side into compact `RCSK` v1 payloads with Classic/Slim arms and outer overlays (see [SKINS_GUIDE.md](SKINS_GUIDE.md)).
 * **Crash Reporter & Sentry Telemetry (`src/core/crash_reporter/`)**:
   Panic handler capturing thread state, stack backtraces, telemetry, logger breadcrumbs, and optional Sentry upload (`--sentry-dsn <DSN>` or `SENTRY_DSN`).
 * **Multiplayer Networking (`src/features/net/`, `src/bin/rustcraft-server.rs`)**:
-  TCP client-server synchronization, entity interpolation, UDP LAN discovery, and encrypted CG-NAT relay hosting.
+  TCP client-server synchronization, entity interpolation, UDP LAN discovery, encrypted CG-NAT relay hosting, operator commands (`/god`, `/setspawn`, `/effect`, `/weather`, …), and `server.properties` controls (`spawn-protection`, `pause-should-stop-player`, etc.).
 * **Wi-Fi / HTTP OTA Auto-Updater (`src/platform/ota/`, `src/platform/vita/updater.rs`, `RustCraftUpdater.java`)**:
   Zero-config startup self-patcher for **PlayStation Vita** and **Android** with UDP LAN auto-discovery (`port 26657`), HTTP streaming (`port 26658`), `SHA-256` + binary header verification (`SCE\0` / `\x7FELF`), `.bak` rollback protection, and voxel-styled 3D progress UI.
 * **CLI Argument Parser (`src/cli.rs`)**:

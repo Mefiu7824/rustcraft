@@ -15,4 +15,8 @@ mod tests;
 pub use constants::{CUSTOM_BLOCK_ID_START, VANILLA_BLOCK_COUNT};
 pub use id::{ArmorSlot, BlockId, Face};
 pub use registry::{BlockProperties, BlockRegistry};
-pub use spec::{BlockSpec, MiningCategory};
+pub use spec::{
+    bed_facing_from_offset, bed_facing_offset, bed_meta, stair_facing_from_yaw, BlockSpec,
+    MiningCategory, BED_META_HEAD, BED_META_VALID, STAIR_FACING_EAST, STAIR_FACING_NORTH,
+    STAIR_FACING_SOUTH, STAIR_FACING_WEST,
+};

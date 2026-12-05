@@ -313,9 +313,15 @@ impl RustCraftApp {
                         self.fly_velocity = Vec3::zero();
                     }
                 }
+                self.remote_player_skins.clear();
                 if let Some(client) = &mut self.net_client {
                     let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
                     client.send_view_distance(self.settings.render_distance.clamp(2, max_vd) as u8);
+                    if let (Some(skin), Some(png_bytes)) =
+                        (&self.local_skin, &self.local_skin_png)
+                    {
+                        client.send_player_skin(skin.variant.to_u8(), png_bytes.clone());
+                    }
                 }
                 match player_data_result {
                     Some(Some(data)) => self.apply_multiplayer_player_data(data),

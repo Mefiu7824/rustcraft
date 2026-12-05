@@ -2,7 +2,10 @@
 //! Emits non-full-cube block geometry into CPU triangle slices.
 
 use crate::core::math::Vec3;
-use crate::features::blocks::BlockId;
+use crate::features::blocks::{
+    BlockId, Face, BED_META_HEAD, BED_META_VALID, STAIR_FACING_EAST, STAIR_FACING_NORTH,
+    STAIR_FACING_SOUTH, STAIR_FACING_WEST,
+};
 use crate::features::rendering::atlas::TextureId;
 
 use crate::features::meshing::cache::ChunkNeighborCache;
@@ -238,13 +241,39 @@ pub(in crate::features::meshing) fn emit_slab(
     cache: &ChunkNeighborCache,
 ) {
     let (sky, block_l) = cache.sample_voxel_lights(wx, wy, wz, 0.25);
-    let tex = if block == BlockId::StoneSlab { TextureId::Stone } else { TextureId::Planks };
+    let top = block.texture_id(Face::Top);
+    let side = block.texture_id(Face::North);
+    let bottom = block.texture_id(Face::Bottom);
     emit_box(
         tris,
         wx as f32, wy as f32, wz as f32,
         wx as f32 + 1.0, wy as f32 + 0.5, wz as f32 + 1.0,
-        tex, tex, tex, sky, block_l,
+        top, side, bottom, sky, block_l,
     );
+}
+
+fn resolve_bed_orientation(
+    lx: i32,
+    wy: i32,
+    lz: i32,
+    cache: &ChunkNeighborCache,
+) -> (u8, bool) {
+    let meta = cache.fluid_meta_at(lx, wy, lz);
+    if (meta & BED_META_VALID) != 0 {
+        return (meta & 0x03, (meta & BED_META_HEAD) != 0);
+    }
+    // DLACZEGO: Legacy saves and village beds with meta==0 infer facing & half from their paired Bed neighbor.
+    if cache.sample_block(lx, wy, lz - 1) == BlockId::Bed {
+        (STAIR_FACING_NORTH, false)
+    } else if cache.sample_block(lx, wy, lz + 1) == BlockId::Bed {
+        (STAIR_FACING_NORTH, true)
+    } else if cache.sample_block(lx + 1, wy, lz) == BlockId::Bed {
+        (STAIR_FACING_EAST, false)
+    } else if cache.sample_block(lx - 1, wy, lz) == BlockId::Bed {
+        (STAIR_FACING_EAST, true)
+    } else {
+        (STAIR_FACING_NORTH, true)
+    }
 }
 
 pub(in crate::features::meshing) fn emit_bed(
@@ -252,13 +281,133 @@ pub(in crate::features::meshing) fn emit_bed(
     wx: i32, wy: i32, wz: i32,
     cache: &ChunkNeighborCache,
 ) {
+    let lx = wx - cache.base_x;
+    let lz = wz - cache.base_z;
+    let (facing, is_head) = resolve_bed_orientation(lx, wy, lz, cache);
     let (sky, block_l) = cache.sample_voxel_lights(wx, wy, wz, 0.25);
-    emit_box(
+
+    let x0 = wx as f32;
+    let x1 = x0 + 1.0;
+    let y0 = wy as f32;
+    let y1 = y0 + 0.5625;
+    let z0 = wz as f32;
+    let z1 = z0 + 1.0;
+
+    let c000 = Vec3::new(x0, y0, z0);
+    let c100 = Vec3::new(x1, y0, z0);
+    let c010 = Vec3::new(x0, y1, z0);
+    let c110 = Vec3::new(x1, y1, z0);
+    let c001 = Vec3::new(x0, y0, z1);
+    let c101 = Vec3::new(x1, y0, z1);
+    let c011 = Vec3::new(x0, y1, z1);
+    let c111 = Vec3::new(x1, y1, z1);
+
+    // Top face: v=0.0 is the pillow edge (head outer end); foot half samples blanket-only region v=0.4375..1.0.
+    let (v_head, v_foot) = if is_head { (0.0, 1.0) } else { (0.4375, 1.0) };
+    let (uv_010, uv_011, uv_111, uv_110) = match facing {
+        STAIR_FACING_SOUTH => ((1.0, v_foot), (1.0, v_head), (0.0, v_head), (0.0, v_foot)),
+        STAIR_FACING_WEST => ((1.0, v_head), (0.0, v_head), (0.0, v_foot), (1.0, v_foot)),
+        STAIR_FACING_EAST => ((0.0, v_foot), (1.0, v_foot), (1.0, v_head), (0.0, v_head)),
+        _ => ((0.0, v_head), (0.0, v_foot), (1.0, v_foot), (1.0, v_head)),
+    };
+    push_quad_uv(
         tris,
-        wx as f32, wy as f32, wz as f32,
-        wx as f32 + 1.0, wy as f32 + 0.5625, wz as f32 + 1.0,
-        TextureId::BedTop, TextureId::BedSide, TextureId::Planks, sky, block_l,
+        (c010, uv_010),
+        (c011, uv_011),
+        (c111, uv_111),
+        (c110, uv_110),
+        TextureId::BedTop,
+        1.0,
+        sky,
+        block_l,
     );
+
+    // Bottom face (wooden frame underside)
+    push_quad(tris, c001, c000, c100, c101, TextureId::Planks, 0.50, sky, block_l);
+
+    let head_dir = facing & 0x03;
+    let foot_dir = match head_dir {
+        STAIR_FACING_NORTH => STAIR_FACING_SOUTH,
+        STAIR_FACING_SOUTH => STAIR_FACING_NORTH,
+        STAIR_FACING_WEST => STAIR_FACING_EAST,
+        _ => STAIR_FACING_WEST,
+    };
+    let seam_dir = if is_head { foot_dir } else { head_dir };
+    let outer_end_dir = if is_head { head_dir } else { foot_dir };
+
+    let faces = [
+        (STAIR_FACING_NORTH, (0, -1), c100, c000, c010, c110, 0.85, STAIR_FACING_EAST),
+        (STAIR_FACING_SOUTH, (0, 1), c001, c101, c111, c011, 0.85, STAIR_FACING_WEST),
+        (STAIR_FACING_EAST, (1, 0), c101, c100, c110, c111, 0.70, STAIR_FACING_SOUTH),
+        (STAIR_FACING_WEST, (-1, 0), c000, c001, c011, c010, 0.70, STAIR_FACING_NORTH),
+    ];
+
+    // On BedSide: u=0..0.75 shows outer head leg + pillow + blanket (no middle leg);
+    // u=0.375..1.0 shows blanket + outer foot leg (no pillow, no middle leg).
+    let (u_head_side, u_foot_side) = if is_head { (0.0, 0.75) } else { (0.375, 1.0) };
+
+    for (face_dir, (dx, dz), a, b, c, d, shade, left_dir) in faces {
+        if face_dir == seam_dir {
+            if cache.sample_block(lx + dx, wy, lz + dz) == BlockId::Bed {
+                continue;
+            }
+            push_quad_uv(
+                tris,
+                (a, (0.375, 1.0)),
+                (b, (0.75, 1.0)),
+                (c, (0.75, 0.0)),
+                (d, (0.375, 0.0)),
+                TextureId::BedSide,
+                shade,
+                sky,
+                block_l,
+            );
+        } else if face_dir == outer_end_dir {
+            if is_head {
+                push_quad_uv(
+                    tris,
+                    (a, (0.0, 0.5625)),
+                    (b, (1.0, 0.5625)),
+                    (c, (1.0, 0.0)),
+                    (d, (0.0, 0.0)),
+                    TextureId::Planks,
+                    shade,
+                    sky,
+                    block_l,
+                );
+            } else {
+                // Footboard end: v=0.25..1.0 skips the asymmetric pillow corner, showing blanket + frame + both legs.
+                push_quad_uv(
+                    tris,
+                    (a, (0.0, 1.0)),
+                    (b, (1.0, 1.0)),
+                    (c, (1.0, 0.25)),
+                    (d, (0.0, 0.25)),
+                    TextureId::BedSide,
+                    shade,
+                    sky,
+                    block_l,
+                );
+            }
+        } else {
+            let (u_left, u_right) = if left_dir == head_dir {
+                (u_head_side, u_foot_side)
+            } else {
+                (u_foot_side, u_head_side)
+            };
+            push_quad_uv(
+                tris,
+                (a, (u_left, 1.0)),
+                (b, (u_right, 1.0)),
+                (c, (u_right, 0.0)),
+                (d, (u_left, 0.0)),
+                TextureId::BedSide,
+                shade,
+                sky,
+                block_l,
+            );
+        }
+    }
 }
 
 pub(in crate::features::meshing) fn emit_stairs(
@@ -267,19 +416,34 @@ pub(in crate::features::meshing) fn emit_stairs(
     block: BlockId,
     cache: &ChunkNeighborCache,
 ) {
+    let lx = wx - cache.base_x;
+    let lz = wz - cache.base_z;
+    let facing = cache.fluid_meta_at(lx, wy, lz) & 0x03;
     let (sky, block_l) = cache.sample_voxel_lights(wx, wy, wz, 0.5);
-    let tex = if block == BlockId::StoneStairs { TextureId::Stone } else { TextureId::Planks };
+    let top = block.texture_id(Face::Top);
+    let side = block.texture_id(Face::North);
+    let bottom = block.texture_id(Face::Bottom);
+    let x = wx as f32;
+    let y = wy as f32;
+    let z = wz as f32;
+
     emit_box(
         tris,
-        wx as f32, wy as f32, wz as f32,
-        wx as f32 + 1.0, wy as f32 + 0.5, wz as f32 + 1.0,
-        tex, tex, tex, sky, block_l,
+        x, y, z,
+        x + 1.0, y + 0.5, z + 1.0,
+        top, side, bottom, sky, block_l,
     );
+    let (ux0, uz0, ux1, uz1) = match facing {
+        STAIR_FACING_SOUTH => (x, z + 0.5, x + 1.0, z + 1.0),
+        STAIR_FACING_WEST => (x, z, x + 0.5, z + 1.0),
+        STAIR_FACING_EAST => (x + 0.5, z, x + 1.0, z + 1.0),
+        _ => (x, z, x + 1.0, z + 0.5),
+    };
     emit_box(
         tris,
-        wx as f32, wy as f32 + 0.5, wz as f32,
-        wx as f32 + 1.0, wy as f32 + 1.0, wz as f32 + 0.5,
-        tex, tex, tex, sky, block_l,
+        ux0, y + 0.5, uz0,
+        ux1, y + 1.0, uz1,
+        top, side, bottom, sky, block_l,
     );
 }
 

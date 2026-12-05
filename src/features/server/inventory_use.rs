@@ -17,6 +17,7 @@ fn revert_client_block(
     pos: IVec3,
     prev_block: BlockId,
 ) {
+    let prev_meta = core.world.get_fluid_meta(dim, pos);
     core.emit(ServerOutgoing::ToPlayer(
         player_id,
         ServerPacket::BlockChange {
@@ -24,11 +25,51 @@ fn revert_client_block(
             y: pos.y,
             z: pos.z,
             block: prev_block.to_u8(),
-            meta: 0,
+            meta: prev_meta,
             dimension: dim.to_u8(),
         },
     ));
     emit_inventory_sync(core, player_id);
+}
+
+pub(super) fn is_spawn_protected_for_player(
+    core: &ServerCore,
+    player_id: u32,
+    dim: DimensionId,
+    pos: IVec3,
+) -> bool {
+    let radius = core.config.spawn_protection as i32;
+    if radius <= 0 || dim != DimensionId::Overworld {
+        return false;
+    }
+    let is_op = core
+        .players
+        .get(&player_id)
+        .is_some_and(|p| p.permission_level >= super::permissions::PermissionLevel::Moderator);
+    if is_op {
+        return false;
+    }
+    let sx = core.config.spawn_pos.0.floor() as i32;
+    let sz = core.config.spawn_pos.2.floor() as i32;
+    (pos.x - sx).abs().max((pos.z - sz).abs()) <= radius
+}
+
+fn notify_spawn_protected(core: &mut ServerCore, player_id: u32) {
+    let now = core.sim_time;
+    let should_send = core.players.get_mut(&player_id).is_some_and(|p| {
+        if now - p.last_spawn_protect_notice >= 2.5 {
+            p.last_spawn_protect_notice = now;
+            true
+        } else {
+            false
+        }
+    });
+    if should_send {
+        core.send_system(
+            Some(player_id),
+            crate::core::i18n::t("server.spawn_protected"),
+        );
+    }
 }
 
 fn required_item_for_placement(
@@ -83,6 +124,12 @@ pub(super) fn validate_block_change(
     if prev_block == new_block {
         return Ok(false);
     }
+    if is_spawn_protected_for_player(core, player_id, dim, pos) {
+        revert_client_block(core, player_id, dim, pos, prev_block);
+        clear_player_mining_progress(core, player_id);
+        notify_spawn_protected(core, player_id);
+        return Err("Area is spawn-protected");
+    }
     let (gamemode, held, offhand, mining_state) = {
         let p = core.players.get(&player_id).ok_or("Unknown player")?;
         (
@@ -125,9 +172,7 @@ pub(super) fn validate_block_change(
                 return Err("Mining completed too fast");
             }
         }
-        if let Some(p) = core.players.get_mut(&player_id) {
-            p.mining_state = None;
-        }
+        clear_player_mining_progress(core, player_id);
         if prev_block != BlockId::Tnt || held != Some(BlockId::FlintAndSteel) {
             let _ = damage_held_tool(core, player_id, 1);
         }
@@ -234,17 +279,154 @@ pub(super) fn cascade_broken_blocks(
     }
 }
 
+const BREAK_PROGRESS_SYNC_RANGE_SQ: f32 = 48.0 * 48.0;
+
+fn broadcast_break_progress(
+    core: &mut ServerCore,
+    breaker_id: u32,
+    dim: DimensionId,
+    pos: IVec3,
+    stage: u8,
+) {
+    let dim_u8 = dim.to_u8();
+    let bx = pos.x as f32 + 0.5;
+    let by = pos.y as f32 + 0.5;
+    let bz = pos.z as f32 + 0.5;
+    let recipients: Vec<u32> = core
+        .players
+        .values()
+        .filter(|other| {
+            if other.id == breaker_id || other.dimension != dim_u8 {
+                return false;
+            }
+            if stage == 0 {
+                return true;
+            }
+            let dx = other.x - bx;
+            let dy = other.y - by;
+            let dz = other.z - bz;
+            dx * dx + dy * dy + dz * dz <= BREAK_PROGRESS_SYNC_RANGE_SQ
+        })
+        .map(|other| other.id)
+        .collect();
+    for recipient in recipients {
+        core.emit(ServerOutgoing::ToPlayer(
+            recipient,
+            ServerPacket::BlockBreakProgress {
+                breaker_id,
+                dimension: dim_u8,
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+                stage,
+            },
+        ));
+    }
+}
+
+pub(super) fn clear_player_mining_progress(core: &mut ServerCore, player_id: u32) {
+    let prev = if let Some(p) = core.players.get_mut(&player_id) {
+        p.mining_state = None;
+        p.last_break_stage.take()
+    } else {
+        None
+    };
+    if let Some((dim, pos, _)) = prev {
+        broadcast_break_progress(core, player_id, dim, pos, 0);
+    }
+}
+
+pub(super) fn tick_mining_progress(core: &mut ServerCore) {
+    let now = core.sim_time;
+    let snapshots: Vec<(u32, bool, u8, Vec3, Option<BlockId>, u8, Option<(DimensionId, IVec3, f64)>, Option<(DimensionId, IVec3, u8)>)> = core
+        .players
+        .values()
+        .filter(|p| p.mining_state.is_some() || p.last_break_stage.is_some())
+        .map(|p| {
+            (
+                p.id,
+                p.is_dead,
+                p.dimension,
+                Vec3::new(p.x, p.y, p.z),
+                p.held_block(),
+                p.gamemode,
+                p.mining_state,
+                p.last_break_stage,
+            )
+        })
+        .collect();
+
+    for (pid, is_dead, dim_u8, ppos, held, gamemode, mining_state, last_stage) in snapshots {
+        let Some((m_dim, m_pos, started)) = mining_state else {
+            if last_stage.is_some() {
+                clear_player_mining_progress(core, pid);
+            }
+            continue;
+        };
+        if is_dead || gamemode != 0 || m_dim.to_u8() != dim_u8 {
+            clear_player_mining_progress(core, pid);
+            continue;
+        }
+        let dx = (m_pos.x as f32 + 0.5) - ppos.x;
+        let dy = (m_pos.y as f32 + 0.5) - ppos.y;
+        let dz = (m_pos.z as f32 + 0.5) - ppos.z;
+        if dx * dx + dy * dy + dz * dz > 100.0 {
+            clear_player_mining_progress(core, pid);
+            continue;
+        }
+        let target_block = core.world.get_block(m_dim, m_pos);
+        if matches!(target_block, BlockId::Air | BlockId::Water | BlockId::Lava) {
+            clear_player_mining_progress(core, pid);
+            continue;
+        }
+        let expected = target_block.break_time_with_tool(held);
+        if !expected.is_finite() || expected <= 0.08 {
+            if last_stage.is_some() {
+                clear_player_mining_progress(core, pid);
+            }
+            continue;
+        }
+        let elapsed = (now - started).max(0.0) as f32;
+        if elapsed > expected * 1.5 + 1.5 {
+            clear_player_mining_progress(core, pid);
+            continue;
+        }
+        let stage = (((elapsed / expected).clamp(0.0, 0.999) * 10.0).floor() as u8 + 1).clamp(1, 10);
+        if last_stage != Some((m_dim, m_pos, stage)) {
+            if let Some(p) = core.players.get_mut(&pid) {
+                p.last_break_stage = Some((m_dim, m_pos, stage));
+            }
+            broadcast_break_progress(core, pid, m_dim, m_pos, stage);
+        }
+    }
+}
+
 impl ServerCore {
     pub fn handle_start_mining(&mut self, id: u32, dimension: u8, x: i32, y: i32, z: i32) {
+        let target_dim = DimensionId::from_u8(dimension);
+        let target_pos = IVec3::new(x, y, z);
+        if is_spawn_protected_for_player(self, id, target_dim, target_pos) {
+            clear_player_mining_progress(self, id);
+            notify_spawn_protected(self, id);
+            return;
+        }
+        let switched = self
+            .players
+            .get(&id)
+            .and_then(|p| p.last_break_stage)
+            .is_some_and(|(d, pos, _)| d != target_dim || pos != target_pos);
+        if switched {
+            clear_player_mining_progress(self, id);
+        }
         let now = self.sim_time;
         if let Some(p) = self.players.get_mut(&id) {
             if !p.is_dead && p.dimension == dimension {
-                p.mining_state = Some((
-                    DimensionId::from_u8(dimension),
-                    IVec3::new(x, y, z),
-                    now,
-                ));
+                p.mining_state = Some((target_dim, target_pos, now));
             }
         }
+    }
+
+    pub fn handle_stop_mining(&mut self, id: u32) {
+        clear_player_mining_progress(self, id);
     }
 }

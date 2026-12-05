@@ -4,8 +4,10 @@
 use crate::core::math::{Mat4, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::physics::STANDING_EYE_OFFSET;
-use crate::features::player::{Camera, ItemStack};
-use crate::features::rendering::{emit_player_model_parts, font};
+use crate::features::player::{Camera, ItemStack, RustcraftSkin};
+use crate::features::rendering::{
+    emit_player_model_parts, emit_skinned_player_model_parts, font,
+};
 
 use super::types::Renderer;
 
@@ -26,36 +28,106 @@ impl Renderer {
         camera: &Camera,
         view_proj: &Mat4,
     ) {
-        let camera_pos = camera.position;
-        let held_pose = emit_player_model_parts(
+        self.draw_player_model_with_skin(
             pos,
             yaw,
             pitch,
             walk_phase,
             swing_progress,
             is_sneaking,
+            hurt_tint,
+            nickname,
             held_block,
             armor,
-            |part| {
-                self.draw_oriented_box(
-                    part.origin,
-                    part.center,
-                    part.size,
-                    part.forward,
-                    part.right,
-                    part.up,
-                    part.tex_top,
-                    part.tex_bottom,
-                    part.tex_front,
-                    part.tex_back,
-                    part.tex_left,
-                    part.tex_right,
-                    hurt_tint,
-                    camera_pos,
-                    view_proj,
-                );
-            },
+            None,
+            camera,
+            view_proj,
         );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_player_model_with_skin(
+        &mut self,
+        pos: Vec3,
+        yaw: f32,
+        pitch: f32,
+        walk_phase: f32,
+        swing_progress: f32,
+        is_sneaking: bool,
+        hurt_tint: f32,
+        nickname: Option<&str>,
+        held_block: Option<BlockId>,
+        armor: &[Option<ItemStack>; 4],
+        skin: Option<&RustcraftSkin>,
+        camera: &Camera,
+        view_proj: &Mat4,
+    ) {
+        let camera_pos = camera.position;
+        let held_pose = if let Some(skin) = skin {
+            emit_skinned_player_model_parts(
+                pos,
+                yaw,
+                pitch,
+                walk_phase,
+                swing_progress,
+                is_sneaking,
+                skin.variant,
+                held_block,
+                armor,
+                |part| {
+                    self.draw_skinned_oriented_box(&part, skin, hurt_tint, camera_pos, view_proj);
+                },
+                |part| {
+                    self.draw_oriented_box(
+                        part.origin,
+                        part.center,
+                        part.size,
+                        part.forward,
+                        part.right,
+                        part.up,
+                        part.tex_top,
+                        part.tex_bottom,
+                        part.tex_front,
+                        part.tex_back,
+                        part.tex_left,
+                        part.tex_right,
+                        hurt_tint,
+                        camera_pos,
+                        view_proj,
+                    );
+                },
+            )
+        } else {
+            emit_player_model_parts(
+                pos,
+                yaw,
+                pitch,
+                walk_phase,
+                swing_progress,
+                is_sneaking,
+                held_block,
+                armor,
+                |part| {
+                    self.draw_oriented_box(
+                        part.origin,
+                        part.center,
+                        part.size,
+                        part.forward,
+                        part.right,
+                        part.up,
+                        part.tex_top,
+                        part.tex_bottom,
+                        part.tex_front,
+                        part.tex_back,
+                        part.tex_left,
+                        part.tex_right,
+                        hurt_tint,
+                        camera_pos,
+                        view_proj,
+                    );
+                },
+            )
+        };
 
         if let Some(held) = held_pose {
             self.draw_item_3d_oriented(
@@ -117,13 +189,23 @@ impl Renderer {
         camera: &Camera,
         view_proj: &Mat4,
     ) {
+        self.draw_remote_player_with_skin(player, None, camera, view_proj);
+    }
+
+    pub fn draw_remote_player_with_skin(
+        &mut self,
+        player: &crate::net::RemotePlayer,
+        skin: Option<&RustcraftSkin>,
+        camera: &Camera,
+        view_proj: &Mat4,
+    ) {
         let feet_pos = Vec3::new(
             player.pos.x,
             player.pos.y - STANDING_EYE_OFFSET,
             player.pos.z,
         );
         let hurt_tint = if player.hurt_timer > 0.0 { 0.65 } else { 0.0 };
-        self.draw_player_model(
+        self.draw_player_model_with_skin(
             feet_pos,
             player.yaw,
             player.pitch,
@@ -134,6 +216,7 @@ impl Renderer {
             Some(&player.nickname),
             None,
             &[None, None, None, None],
+            skin,
             camera,
             view_proj,
         );

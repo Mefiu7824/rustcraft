@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "default_gap_seconds": [12.0, 35.0],
+  "rules": [
+    {
+      "id": "frozen_peaks_and_tundra",
+      "priority": 20,
+      "trigger": {
+        "type": "biome",
+        "biomes": ["SnowyTaiga", "SnowyTundra", "IceSpikes", "FrozenPeaks", "SnowySlopes", "FrozenRiver", "ColdBeach"]
+      },
+      "tracks": [
+        { "file": "uncategorized/Arctic Silence.opus", "weight": 3.0 },
+        { "file": "uncategorized/Survival Ambience.opus", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "swamps",
+      "priority": 20,
+      "trigger": {
+        "type": "biome",
+        "biomes": ["Swamp"]
+      },
+      "tracks": [
+        { "file": "uncategorized/Misty Swamp Discovery.opus", "weight": 3.0 },
+        { "file": "uncategorized/Subterranean Drone.opus", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "deserts_and_badlands",
+      "priority": 20,
+      "trigger": {
+        "type": "biome",
+        "biomes": ["Desert", "Badlands", "Savanna", "SavannaPlateau", "Mesa", "MesaPlateau", "MesaPlateauForest", "MesaBryce"]
+      },
+      "tracks": [
+        { "file": "uncategorized/Ruins of the Sun.opus", "weight": 3.0 },
+        { "file": "uncategorized/Warm Analog Drift.opus", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "oceans_and_shores",
+      "priority": 15,
+      "trigger": {
+        "type": "biome",
+        "biomes": ["Ocean", "DeepOcean", "River", "Beach", "StoneBeach", "MushroomIsland"]
+      },
+      "tracks": [
+        { "file": "uncategorized/Sunken Ruins.opus", "weight": 3.0 },
+        { "file": "uncategorized/Modular Warmth.opus", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "plains_and_meadows",
+      "priority": 15,
+      "trigger": {
+        "type": "biome",
+        "biomes": ["Plains", "SunflowerPlains", "Meadow"]
+      },
+      "tracks": [
+        { "file": "uncategorized/Dusk Over the Plains.opus", "weight": 3.0 },
+        { "file": "uncategorized/Buant Groove.opus", "weight": 1.5 },
+        { "file": "uncategorized/Warm Analog Drift.opus", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "forests_and_jungles",
+      "priority": 15,
+      "trigger": {
+        "type": "biome",
+        "biomes": ["Forest", "BirchForest", "DarkForest", "AutumnForest", "CherryGrove", "FlowerForest", "Taiga", "MegaTaiga", "Jungle", "JungleEdge"]
+      },
+      "tracks": [
+        { "file": "uncategorized/Warm Analog Drift.opus", "weight": 2.0 },
+        { "file": "uncategorized/Modular Warmth.opus", "weight": 2.0 },
+        { "file": "uncategorized/Buant Groove.opus", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "mountains",
+      "priority": 15,
+      "trigger": {
+        "type": "biome",
+        "biomes": ["Mountain", "JaggedPeaks"]
+      },
+      "tracks": [
+        { "file": "uncategorized/Clockwork Pulse.opus", "weight": 2.0 },
+        { "file": "uncategorized/Subterranean Drone.opus", "weight": 2.0 },
+        { "file": "uncategorized/Survival Ambience.opus", "weight": 1.0 }
+      ]
+    },
+    {
+      "id": "fallback",
+      "priority": 0,
+      "trigger": { "type": "any" },
+      "tracks": ["*"]
+    }
+  ]
+}

@@ -43,6 +43,7 @@ pub(super) struct WorldEntitiesInput<'a> {
     pub(super) camera_perspective: CameraPerspective,
     pub(super) break_target: Option<IVec3>,
     pub(super) break_progress: f32,
+    pub(super) remote_break_progress: &'a HashMap<u32, (crate::features::world::DimensionId, IVec3, u8)>,
     pub(super) items: &'a [ItemEntity],
     pub(super) mobs: &'a [Mob],
     pub(super) particles: &'a [Particle],
@@ -172,6 +173,15 @@ impl GxmRenderer {
             }
             if let Some(target) = input.break_target {
                 append_block_break_cracks(&mut batch, target, input.break_progress, input.daylight, input.brightness);
+            }
+            for &(dim, pos, stage) in input.remote_break_progress.values() {
+                if dim == input.world.active_dimension
+                    && stage > 0
+                    && (input.break_target != Some(pos) || input.break_progress <= 0.0)
+                {
+                    let progress = ((stage.saturating_sub(1)) as f32 + 0.5) / 10.0;
+                    append_block_break_cracks(&mut batch, pos, progress, input.daylight, input.brightness);
+                }
             }
         }
         let b1_end = batch.i_count;

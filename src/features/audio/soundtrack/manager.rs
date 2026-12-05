@@ -11,8 +11,10 @@ use crate::platform::{
     threading::configure_background_decoder_affinity,
 };
 
+use super::playlist::PlaylistConfig;
 use super::toast::MusicToast;
 use super::types::{AsyncTrackLoader, SoundtrackCategory, SoundtrackTrack};
+use crate::features::world::Biome;
 
 pub(super) struct ExternalMusicState {
     pub(super) title: String,
@@ -39,6 +41,9 @@ pub struct SoundtrackManager {
     pub current_duration_sec: f32,
     pub pending_intro: Option<usize>,
     pub(super) external_playback: Option<ExternalMusicState>,
+    pub playlist: Option<PlaylistConfig>,
+    pub current_biome: Option<Biome>,
+    pub(super) next_gap_override: Option<(f32, f32)>,
 }
 
 static PRELOADED_MANAGER: std::sync::Mutex<Option<SoundtrackManager>> = std::sync::Mutex::new(None);
@@ -82,10 +87,19 @@ impl SoundtrackManager {
             current_duration_sec: 0.0,
             pending_intro: None,
             external_playback: None,
+            playlist: None,
+            current_biome: None,
+            next_gap_override: None,
         };
 
         manager.reload();
         manager
+    }
+
+    /// Updates the active player biome used by JSON playlist rules at the next track boundary.
+    /// Intentionally never interrupts or cuts the currently playing track.
+    pub fn set_current_biome(&mut self, biome: Option<Biome>) {
+        self.current_biome = biome;
     }
 
     pub fn set_seed(&mut self, seed: u32) {
@@ -232,7 +246,10 @@ impl SoundtrackManager {
         self.delay_timer -= dt;
         if self.delay_timer <= 0.0 {
             self.play_next_matching(current_context, audio);
-            self.delay_timer = self.rand_f32(self.min_delay_seconds, self.max_delay_seconds);
+            let (min_d, max_d) = self
+                .next_gap_override
+                .unwrap_or((self.min_delay_seconds, self.max_delay_seconds));
+            self.delay_timer = self.rand_f32(min_d, max_d);
         }
     }
 
@@ -357,7 +374,10 @@ impl SoundtrackManager {
     pub fn skip_next(&mut self, context: SoundtrackCategory, audio: &mut AudioEngine) {
         audio.stop_music(0.5);
         self.play_next_matching(context, audio);
-        self.delay_timer = self.rand_f32(self.min_delay_seconds, self.max_delay_seconds);
+        let (min_d, max_d) = self
+            .next_gap_override
+            .unwrap_or((self.min_delay_seconds, self.max_delay_seconds));
+        self.delay_timer = self.rand_f32(min_d, max_d);
     }
 
     pub fn draw_toast(

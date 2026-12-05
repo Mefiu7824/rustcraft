@@ -150,7 +150,7 @@ pub fn run_desktop_app() {
             window.set_cursor_visibility(true);
             last_mouse = None;
             if matches!(app.state, GameState::Playing) {
-                app.state = GameState::Paused;
+                app.pause_from_platform();
                 crate::log_info!("STATE", "Game paused after window lost focus");
             }
         }

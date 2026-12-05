@@ -144,6 +144,7 @@ impl NetworkClient {
                 }
                 Ok(ServerPacket::PlayerLeft { id, .. }) => {
                     self.remote_players.remove(&id);
+                    events.push(NetworkEvent::PlayerLeft { id });
                 }
                 Ok(ServerPacket::PlayerPositions { updates }) => {
                     for u in updates {
@@ -438,6 +439,7 @@ impl NetworkClient {
                     enable_worldmap,
                     worldmap_full_visibility,
                     worldmap_max_zoom_out,
+                    pause_should_stop_player,
                 }) => {
                     events.push(NetworkEvent::ServerFeatures {
                         enable_rether,
@@ -446,6 +448,7 @@ impl NetworkClient {
                         enable_worldmap,
                         worldmap_full_visibility,
                         worldmap_max_zoom_out,
+                        pause_should_stop_player,
                     });
                 }
                 Ok(ServerPacket::WorldMapTileData {
@@ -465,6 +468,32 @@ impl NetworkClient {
                 }
                 Ok(ServerPacket::AchievementProgressSync { data }) => {
                     events.push(NetworkEvent::AchievementProgressSync { data });
+                }
+                Ok(ServerPacket::BlockBreakProgress {
+                    breaker_id,
+                    dimension,
+                    x,
+                    y,
+                    z,
+                    stage,
+                }) => {
+                    events.push(NetworkEvent::BlockBreakProgress {
+                        breaker_id,
+                        dimension,
+                        x,
+                        y,
+                        z,
+                        stage,
+                    });
+                }
+                Ok(ServerPacket::PlayerSkinSync {
+                    player_id,
+                    skin_data,
+                }) => {
+                    events.push(NetworkEvent::PlayerSkinSync {
+                        player_id,
+                        skin_data: skin_data.0,
+                    });
                 }
                 Ok(ServerPacket::StatusResponse { .. }) => {}
                 Err(err) => {

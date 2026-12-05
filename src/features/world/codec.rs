@@ -195,6 +195,12 @@ impl World {
 
         encode_player_ext(&mut bytes, &self.saved_player);
         encode_world_entities(&mut bytes, &self.saved_entities);
+        if let Some(spawn) = self.world_spawn {
+            bytes.extend_from_slice(b"RCSPN1");
+            bytes.extend_from_slice(&spawn.x.to_le_bytes());
+            bytes.extend_from_slice(&spawn.y.to_le_bytes());
+            bytes.extend_from_slice(&spawn.z.to_le_bytes());
+        }
 
         crate::platform::storage::write_file(std::path::Path::new(path), &bytes)
             .map_err(|e| format!("failed to save world: {e}"))
@@ -657,6 +663,15 @@ impl World {
             decode_player_ext(&bytes, &mut cursor, &mut world.saved_player)?;
             if cursor < bytes.len() {
                 world.saved_entities = decode_world_entities(&bytes, &mut cursor)?;
+            }
+            if bytes.len().saturating_sub(cursor) >= 18 && &bytes[cursor..cursor + 6] == b"RCSPN1" {
+                cursor += 6;
+                let sx = read_f32(&mut cursor)?;
+                let sy = read_f32(&mut cursor)?;
+                let sz = read_f32(&mut cursor)?;
+                if sx.is_finite() && sy.is_finite() && sz.is_finite() {
+                    world.world_spawn = Some(Vec3::new(sx, sy, sz));
+                }
             }
         }
         if version >= 10 && cursor != bytes.len() {

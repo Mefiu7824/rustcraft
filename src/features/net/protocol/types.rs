@@ -185,7 +185,20 @@ pub enum ClientPacket {
         zoom: u8,
         tiles: Vec<(i32, i32)>,
     },
+    /// Signals that the player stopped or cancelled mining their current target block.
+    StopMining,
+    /// Uploads the local player's Minecraft-format PNG skin (validated & re-encoded server-side).
+    /// Intentionally contains no player ID, name, or path to prevent spoofing or path traversal.
+    PlayerSkin {
+        variant: u8,
+        png_data: SkinPayload,
+    },
 }
+
+/// Bounded byte payload (`<= MAX_SKIN_WIRE_BYTES`) for skin packets.
+/// Declared length is checked against 64 KiB before allocating any heap buffer.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct SkinPayload(pub Vec<u8>);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerPacket {
@@ -369,6 +382,7 @@ pub enum ServerPacket {
         enable_worldmap: bool,
         worldmap_full_visibility: bool,
         worldmap_max_zoom_out: u8,
+        pause_should_stop_player: bool,
     },
     /// Compressed top-down 64x64 RGB24 tile for the world map pyramid.
     WorldMapTileData {
@@ -381,5 +395,19 @@ pub enum ServerPacket {
     /// Authoritative player achievement progress snapshot (`RCA1` binary encoding).
     AchievementProgressSync {
         data: Vec<u8>,
+    },
+    /// Broadcasts remote player block-breaking crack stage (`1..=10` active, `0` cleared).
+    BlockBreakProgress {
+        breaker_id: u32,
+        dimension: u8,
+        x: i32,
+        y: i32,
+        z: i32,
+        stage: u8,
+    },
+    /// Authoritative normalized Rustcraft `RCSK` skin for `player_id` (empty payload clears back to default).
+    PlayerSkinSync {
+        player_id: u32,
+        skin_data: SkinPayload,
     },
 }

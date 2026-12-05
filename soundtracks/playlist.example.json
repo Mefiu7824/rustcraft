@@ -1,0 +1,60 @@
+// RustCraft Soundtrack Playlist Example
+// Copy this file to `soundtracks/playlist.json` and customize freely.
+// Full-line `//` comments are supported by RustCraft's built-in JSON parser.
+// Note: standard browser JSON.parse does not allow comments, so remove `//` lines
+// if you deploy your custom playlist to the Web/WASM build.
+{
+  "version": 1,
+  // Optional default silence window [min_seconds, max_seconds] between tracks.
+  "default_gap_seconds": [12.0, 35.0],
+  "rules": [
+    {
+      "id": "my_custom_forests",
+      // Higher priority rules are checked first; ties keep declaration order.
+      "priority": 25,
+      "trigger": {
+        "type": "biome",
+        // Case-insensitive Biome enum names (see MUSIC_GUIDE.md for the full list).
+        "biomes": ["Forest", "BirchForest", "DarkForest", "CherryGrove"]
+      },
+      // Entries may be plain strings (weight = 1.0) or { "file": "...", "weight": N }.
+      // Paths are relative to `soundtracks/` (or just the filename).
+      "tracks": [
+        "uncategorized/Warm Analog Drift.opus",
+        { "file": "uncategorized/Modular Warmth.opus", "weight": 2.5 }
+      ],
+      // Optional per-rule silence window override [min_seconds, max_seconds].
+      "gap_seconds": [10.0, 22.0]
+    },
+    {
+      "id": "snowy_exploration",
+      "priority": 20,
+      "trigger": {
+        "type": "biome",
+        "biomes": ["SnowyTaiga", "SnowyTundra", "IceSpikes", "FrozenPeaks"]
+      },
+      "tracks": [
+        { "file": "Arctic Silence.opus", "weight": 3.0 },
+        "Survival Ambience.opus"
+      ]
+    },
+    {
+      // Forward-compatible event rule placeholder (ignored until event triggers are added).
+      "id": "future_rain_event",
+      "priority": 30,
+      "trigger": {
+        "type": "event",
+        "event": "rain"
+      },
+      "tracks": ["Misty Swamp Discovery.opus"]
+    },
+    {
+      // Fallback rule when no higher-priority rule matches (or in main menu / Rether).
+      // `"*"` includes every discovered playable track in `soundtracks/`.
+      "id": "fallback",
+      "priority": 0,
+      "trigger": { "type": "any" },
+      "tracks": ["*"]
+    }
+  ]
+}

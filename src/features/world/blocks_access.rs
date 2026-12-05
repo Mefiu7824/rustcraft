@@ -193,6 +193,26 @@ impl World {
         }
     }
 
+    #[inline]
+    pub fn get_block_meta(&self, pos: IVec3) -> u8 {
+        if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
+            let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
+            if let Some(chunk) = self.chunks.get(&(cx, cz)) {
+                return chunk.get_fluid_meta(lx, pos.y, lz);
+            }
+        }
+        0
+    }
+
+    pub fn set_block_meta(&mut self, pos: IVec3, meta: u8) {
+        if (pos.y as u32) < CHUNK_SIZE_Y as u32 {
+            let (cx, cz, lx, lz) = Self::world_to_chunk(pos.x, pos.z);
+            if let Some(chunk) = self.chunks.get_mut(&(cx, cz)) {
+                chunk.set_fluid_meta(lx, pos.y, lz, meta);
+            }
+        }
+    }
+
     pub fn set_block(&mut self, pos: IVec3, block: BlockId) {
         self.set_block_inner(pos, block, true);
     }

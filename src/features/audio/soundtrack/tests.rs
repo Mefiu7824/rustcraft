@@ -238,3 +238,154 @@ fn external_playback_shows_toast_once_per_track_and_updates_progress() {
     );
     assert!(!mgr.toast.visible);
 }
+
+fn make_dummy_track(rel: &str) -> SoundtrackTrack {
+    static DUMMY_BYTES: [u8; 4] = [0, 0, 0, 0];
+    SoundtrackTrack {
+        id: rel.to_string(),
+        title: rel.to_string(),
+        artist: "Test".to_string(),
+        file_path: std::path::PathBuf::from("soundtracks").join(rel),
+        categories: vec![SoundtrackCategory::Uncategorized],
+        sample: None,
+        embedded_data: Some(&DUMMY_BYTES),
+    }
+}
+
+#[test]
+fn playlist_parses_valid_config_handles_unknown_biomes_and_orders_priority() {
+    use crate::features::world::Biome;
+
+    let json = r#"
+    {
+      "version": 1,
+      "default_gap_seconds": [10.0, 20.0],
+      "rules": [
+        {
+          "id": "low_fallback",
+          "priority": 0,
+          "trigger": { "type": "any" },
+          "tracks": ["*"]
+        },
+        {
+          "id": "forests",
+          "priority": 15,
+          "trigger": { "type": "biome", "biomes": ["forest", "birch_forest", "FakeBiomeXYZ"] },
+          "tracks": [
+            "uncategorized/a.opus",
+            { "file": "uncategorized/b.opus", "weight": 3.0 }
+          ],
+          "gap_seconds": [5.0, 8.0]
+        },
+        {
+          "id": "future_event",
+          "priority": 50,
+          "trigger": { "type": "event", "event": "boss" },
+          "tracks": ["uncategorized/c.opus"]
+        }
+      ]
+    }
+    "#;
+
+    let cfg = PlaylistConfig::parse(json).expect("valid playlist should parse");
+    assert_eq!(cfg.version, 1);
+    assert_eq!(cfg.default_gap_seconds, Some((10.0, 20.0)));
+    // Sorted by priority descending: future_event (50), forests (15), low_fallback (0).
+    assert_eq!(cfg.rules.len(), 3);
+    assert_eq!(cfg.rules[0].id, "future_event");
+    assert_eq!(cfg.rules[1].id, "forests");
+    assert_eq!(cfg.rules[2].id, "low_fallback");
+    assert_eq!(
+        cfg.rules[1].trigger,
+        PlaylistTrigger::Biome(vec![Biome::Forest, Biome::BirchForest])
+    );
+
+    let tracks = vec![
+        make_dummy_track("uncategorized/a.opus"),
+        make_dummy_track("uncategorized/b.opus"),
+        make_dummy_track("uncategorized/c.opus"),
+    ];
+    let base = std::path::Path::new("soundtracks");
+
+    let (pool, gap) = cfg
+        .resolve_pool(Some(Biome::BirchForest), &tracks, base)
+        .expect("BirchForest should match forests rule");
+    assert_eq!(pool, vec![(0, 1.0), (1, 3.0)]);
+    assert_eq!(gap, Some((5.0, 8.0)));
+
+    // Desert falls back to `any` wildcard with default_gap_seconds.
+    let (desert_pool, desert_gap) = cfg
+        .resolve_pool(Some(Biome::Desert), &tracks, base)
+        .expect("Desert should match fallback rule");
+    assert_eq!(desert_pool.len(), 3);
+    assert_eq!(desert_gap, Some((10.0, 20.0)));
+}
+
+#[test]
+fn playlist_rejects_invalid_json_and_skips_missing_tracks() {
+    use crate::features::world::Biome;
+
+    assert!(PlaylistConfig::parse("{ not valid json").is_err());
+    assert!(PlaylistConfig::parse(r#"{ "version": 99, "rules": [] }"#).is_err());
+
+    let json = r#"
+    {
+      "version": 1,
+      "rules": [
+        {
+          "id": "missing_only",
+          "priority": 20,
+          "trigger": { "type": "biome", "biomes": ["Desert"] },
+          "tracks": ["does_not_exist.opus"]
+        },
+        {
+          "id": "fallback",
+          "priority": 0,
+          "trigger": { "type": "any" },
+          "tracks": ["present.opus"]
+        }
+      ]
+    }
+    "#;
+    let cfg = PlaylistConfig::parse(json).expect("playlist with missing track still parses");
+    let tracks = vec![make_dummy_track("uncategorized/present.opus")];
+    let (pool, _) = cfg
+        .resolve_pool(Some(Biome::Desert), &tracks, std::path::Path::new("soundtracks"))
+        .expect("missing-only higher priority rule must fall through to fallback rule");
+    assert_eq!(pool, vec![(0, 1.0)]);
+}
+
+#[test]
+fn playlist_weighted_selection_avoids_immediate_repeat_and_respects_weights() {
+    let pool = vec![(0, 1.0), (1, 9.0)];
+    // Avoiding immediate repeat of 1 must force 0 regardless of weight.
+    assert_eq!(PlaylistConfig::pick_weighted_track(&pool, Some(1), 0.99), Some(0));
+    assert_eq!(PlaylistConfig::pick_weighted_track(&pool, Some(0), 0.01), Some(1));
+
+    // Without repeat restriction, weight 9:1 puts 0 in [0.0, 0.1) and 1 in [0.1, 1.0).
+    assert_eq!(PlaylistConfig::pick_weighted_track(&pool, None, 0.05), Some(0));
+    assert_eq!(PlaylistConfig::pick_weighted_track(&pool, None, 0.50), Some(1));
+}
+
+#[test]
+fn shipped_default_playlist_parses_and_does_not_cut_playing_track_on_biome_change() {
+    use crate::features::world::Biome;
+
+    let mut mgr = SoundtrackManager::new("soundtracks");
+    assert!(
+        mgr.playlist.is_some(),
+        "Shipped soundtracks/playlist.json must load cleanly"
+    );
+    mgr.current_track_idx = Some(0);
+    mgr.set_current_biome(Some(Biome::Desert));
+    assert_eq!(
+        mgr.current_track_idx,
+        Some(0),
+        "Changing biome must not cut or clear the currently playing track"
+    );
+
+    // Invalid playlist string falls back cleanly without crashing.
+    assert!(!mgr.load_playlist_str("{{{bad", "bad_test"));
+    assert!(mgr.playlist.is_none());
+}
+

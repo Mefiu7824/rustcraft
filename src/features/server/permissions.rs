@@ -207,8 +207,10 @@ pub fn command_required_level(
             }
         }
         "kick" => PermissionLevel::Moderator,
-        "gamemode" | "gm" | "fly" | "give" | "tp" | "teleport" | "heal" | "kill" | "clear"
-        | "effect" | "spawnmob" | "seed" | "locate" => PermissionLevel::GameMaster,
+        "gamemode" | "gm" | "fly" | "god" | "setspawn" | "give" | "tp" | "teleport" | "heal"
+        | "kill" | "clear" | "effect" | "spawnmob" | "seed" | "locate" => {
+            PermissionLevel::GameMaster
+        }
         "op" | "deop" | "ban" | "unban" | "pardon" | "banlist" | "save-all" | "say"
         | "status" => PermissionLevel::Admin,
         "stop" | "exit" | "quit" => PermissionLevel::Owner,
@@ -310,6 +312,14 @@ mod tests {
         );
         assert_eq!(
             command_required_level("locate", &["structure", "village"], false),
+            PermissionLevel::GameMaster
+        );
+        assert_eq!(
+            command_required_level("god", &[], false),
+            PermissionLevel::GameMaster
+        );
+        assert_eq!(
+            command_required_level("setspawn", &[], false),
             PermissionLevel::GameMaster
         );
         assert_eq!(

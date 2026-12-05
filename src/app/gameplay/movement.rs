@@ -254,6 +254,20 @@ impl RustCraftApp {
         (wish_dir, is_crouching, is_sprinting)
     }
 
+    pub(crate) fn tick_paused_multiplayer_physics(&mut self, dt: f32, out: &mut AppOutput) {
+        if self.damage_tilt_timer > 0.0 {
+            self.damage_tilt_timer = (self.damage_tilt_timer - dt).max(0.0);
+        }
+        let t_eye = 1.0 - (-14.0 * dt).exp();
+        let old_eye = self.current_eye_offset;
+        self.current_eye_offset += (STANDING_EYE_OFFSET - self.current_eye_offset) * t_eye;
+        self.current_player_height += (STANDING_HEIGHT - self.current_player_height) * t_eye;
+        if !self.fly_mode {
+            self.camera.position.y += self.current_eye_offset - old_eye;
+        }
+        self.update_player_locomotion_inner(dt, Vec3::zero(), false, false, true, out);
+    }
+
     pub(super) fn update_player_locomotion(
         &mut self,
         dt: f32,
@@ -263,6 +277,19 @@ impl RustCraftApp {
         is_sprinting: bool,
         out: &mut AppOutput,
     ) {
+        self.update_player_locomotion_inner(dt, wish_dir, is_crouching, is_sprinting, false, out);
+    }
+
+    fn update_player_locomotion_inner(
+        &mut self,
+        dt: f32,
+        wish_dir: Vec3,
+        is_crouching: bool,
+        is_sprinting: bool,
+        neutralize_input: bool,
+        out: &mut AppOutput,
+    ) {
+        let allow_input = !neutralize_input && !self.chat.is_open;
         self.prev_camera_pos = self.camera.position;
 
         let move_speed = if is_crouching {
@@ -275,17 +302,17 @@ impl RustCraftApp {
 
         if self.fly_mode {
             let mut move_dir = wish_dir;
-            if !self.chat.is_open && self.controls.is_active(Action::Jump) {
+            if allow_input && self.controls.is_active(Action::Jump) {
                 move_dir.y += 1.0;
             }
-            if !self.chat.is_open && self.controls.is_active(Action::Sneak) {
+            if allow_input && self.controls.is_active(Action::Sneak) {
                 move_dir.y -= 1.0;
             }
             if move_dir.length_sq() > 1.0 {
                 move_dir = move_dir.normalized();
             }
 
-            let fly_fast = !self.chat.is_open
+            let fly_fast = allow_input
                 && (self.controls.is_active(Action::Sprint) || self.sprint_double_tap_active);
             let fly_mult = if fly_fast { 2.0 } else { 1.0 };
             let target_fly = move_dir * (FLY_SPEED * fly_mult);
@@ -395,7 +422,7 @@ impl RustCraftApp {
 
         if in_ladder {
             self.player.fall_distance = 0.0;
-            if !self.chat.is_open && self.controls.is_active(Action::Jump) {
+            if allow_input && self.controls.is_active(Action::Jump) {
                 self.vertical_velocity = 3.5;
             } else if is_crouching {
                 self.vertical_velocity = 0.0;
@@ -406,12 +433,12 @@ impl RustCraftApp {
             }
         } else if in_lava {
             self.vertical_velocity = (self.vertical_velocity - 2.5 * dt).max(-1.8);
-            if !self.chat.is_open && self.controls.is_active(Action::Jump) {
+            if allow_input && self.controls.is_active(Action::Jump) {
                 self.vertical_velocity = 2.2;
             }
         } else if in_water {
             self.vertical_velocity = (self.vertical_velocity - 4.0 * dt).max(-2.5);
-            if !self.chat.is_open && self.controls.is_active(Action::Jump) {
+            if allow_input && self.controls.is_active(Action::Jump) {
                 self.vertical_velocity = 3.2;
             }
         } else {
@@ -419,7 +446,7 @@ impl RustCraftApp {
                 (self.vertical_velocity - GRAVITY * dt).max(-TERMINAL_VELOCITY);
 
             let mut should_jump =
-                !self.chat.is_open && self.controls.is_active(Action::Jump) && self.on_ground;
+                allow_input && self.controls.is_active(Action::Jump) && self.on_ground;
 
             // Auto-jump logic
             if !should_jump

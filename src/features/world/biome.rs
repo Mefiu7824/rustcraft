@@ -142,6 +142,99 @@ impl Biome {
             _ => Self::Plains,
         }
     }
+
+    /// Canonical PascalCase identifier matching the `Biome` enum variant name.
+    pub const fn enum_name(self) -> &'static str {
+        match self {
+            Self::DeepOcean => "DeepOcean",
+            Self::Ocean => "Ocean",
+            Self::SnowyTaiga => "SnowyTaiga",
+            Self::SnowyTundra => "SnowyTundra",
+            Self::AutumnForest => "AutumnForest",
+            Self::Forest => "Forest",
+            Self::CherryGrove => "CherryGrove",
+            Self::Plains => "Plains",
+            Self::Swamp => "Swamp",
+            Self::Savanna => "Savanna",
+            Self::Desert => "Desert",
+            Self::Mountain => "Mountain",
+            Self::Jungle => "Jungle",
+            Self::Badlands => "Badlands",
+            Self::DarkForest => "DarkForest",
+            Self::Taiga => "Taiga",
+            Self::BirchForest => "BirchForest",
+            Self::IceSpikes => "IceSpikes",
+            Self::MushroomIsland => "MushroomIsland",
+            Self::Meadow => "Meadow",
+            Self::JaggedPeaks => "JaggedPeaks",
+            Self::FrozenPeaks => "FrozenPeaks",
+            Self::SnowySlopes => "SnowySlopes",
+            Self::River => "River",
+            Self::FrozenRiver => "FrozenRiver",
+            Self::Beach => "Beach",
+            Self::ColdBeach => "ColdBeach",
+            Self::StoneBeach => "StoneBeach",
+            Self::SunflowerPlains => "SunflowerPlains",
+            Self::FlowerForest => "FlowerForest",
+            Self::MegaTaiga => "MegaTaiga",
+            Self::JungleEdge => "JungleEdge",
+            Self::SavannaPlateau => "SavannaPlateau",
+            Self::Mesa => "Mesa",
+            Self::MesaPlateau => "MesaPlateau",
+            Self::MesaPlateauForest => "MesaPlateauForest",
+            Self::MesaBryce => "MesaBryce",
+        }
+    }
+
+    /// Parses a biome name case-insensitively, accepting PascalCase (`BirchForest`),
+    /// snake_case (`birch_forest`), kebab-case (`birch-forest`), or spaced names (`Birch Forest`).
+    pub fn from_name(raw: &str) -> Option<Self> {
+        let normalized: String = raw
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '_' | '-'))
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        match normalized.as_str() {
+            "deepocean" => Some(Self::DeepOcean),
+            "ocean" => Some(Self::Ocean),
+            "snowytaiga" => Some(Self::SnowyTaiga),
+            "snowytundra" => Some(Self::SnowyTundra),
+            "autumnforest" => Some(Self::AutumnForest),
+            "forest" => Some(Self::Forest),
+            "cherrygrove" => Some(Self::CherryGrove),
+            "plains" => Some(Self::Plains),
+            "swamp" => Some(Self::Swamp),
+            "savanna" => Some(Self::Savanna),
+            "desert" => Some(Self::Desert),
+            "mountain" | "mountains" => Some(Self::Mountain),
+            "jungle" => Some(Self::Jungle),
+            "badlands" => Some(Self::Badlands),
+            "darkforest" => Some(Self::DarkForest),
+            "taiga" => Some(Self::Taiga),
+            "birchforest" => Some(Self::BirchForest),
+            "icespikes" => Some(Self::IceSpikes),
+            "mushroomisland" => Some(Self::MushroomIsland),
+            "meadow" => Some(Self::Meadow),
+            "jaggedpeaks" => Some(Self::JaggedPeaks),
+            "frozenpeaks" => Some(Self::FrozenPeaks),
+            "snowyslopes" => Some(Self::SnowySlopes),
+            "river" => Some(Self::River),
+            "frozenriver" => Some(Self::FrozenRiver),
+            "beach" => Some(Self::Beach),
+            "coldbeach" => Some(Self::ColdBeach),
+            "stonebeach" => Some(Self::StoneBeach),
+            "sunflowerplains" => Some(Self::SunflowerPlains),
+            "flowerforest" => Some(Self::FlowerForest),
+            "megataiga" => Some(Self::MegaTaiga),
+            "jungleedge" => Some(Self::JungleEdge),
+            "savannaplateau" => Some(Self::SavannaPlateau),
+            "mesa" => Some(Self::Mesa),
+            "mesaplateau" => Some(Self::MesaPlateau),
+            "mesaplateauforest" => Some(Self::MesaPlateauForest),
+            "mesabryce" => Some(Self::MesaBryce),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -153,8 +246,13 @@ mod tests {
         for id in 0..=36u8 {
             let biome = Biome::from_u8(id);
             assert_eq!(biome.to_u8(), id);
+            assert_eq!(Biome::from_name(biome.enum_name()), Some(biome));
+            assert_eq!(Biome::from_name(biome.name()), Some(biome));
         }
         assert_eq!(Biome::from_u8(255), Biome::Plains);
+        assert_eq!(Biome::from_name("birch_forest"), Some(Biome::BirchForest));
+        assert_eq!(Biome::from_name("dark-forest"), Some(Biome::DarkForest));
+        assert_eq!(Biome::from_name("NotARealBiome"), None);
     }
 }
 

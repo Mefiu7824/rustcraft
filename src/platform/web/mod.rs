@@ -360,6 +360,14 @@ impl WebGame {
         }
     }
 
+    pub fn music_biome_name(&self) -> String {
+        self.app
+            .soundtrack
+            .current_biome
+            .map(|b| b.enum_name().to_string())
+            .unwrap_or_default()
+    }
+
     pub fn sync_external_music(
         &mut self,
         playing: bool,

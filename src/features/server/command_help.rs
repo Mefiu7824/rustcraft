@@ -45,6 +45,8 @@ pub const BUILTIN_COMMANDS: &[CommandHelpEntry] = &[
     cmd_entry!("spawn", &[], PermissionLevel::GameMaster),
     cmd_entry!("gamemode", &["gm"], PermissionLevel::GameMaster),
     cmd_entry!("fly", &[], PermissionLevel::GameMaster),
+    cmd_entry!("god", &[], PermissionLevel::GameMaster),
+    cmd_entry!("setspawn", &[], PermissionLevel::GameMaster),
     cmd_entry!("give", &[], PermissionLevel::GameMaster),
     cmd_entry!("tp", &["teleport"], PermissionLevel::GameMaster),
     cmd_entry!("heal", &[], PermissionLevel::GameMaster),
@@ -109,7 +111,7 @@ pub fn format_help_summary(level: PermissionLevel, allow_spawn: bool) -> Vec<Str
     }
     if level >= PermissionLevel::GameMaster {
         lines.push(
-            "GameMaster (2+): /gamemode, /fly, /give, /tp, /time set, /weather, /heal, /kill, /clear, /effect, /spawnmob, /seed, /locate"
+            "GameMaster (2+): /gamemode, /fly, /god, /setspawn, /give, /tp, /time set, /weather, /heal, /kill, /clear, /effect, /spawnmob, /seed, /locate"
                 .to_string(),
         );
     }

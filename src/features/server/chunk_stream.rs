@@ -228,6 +228,7 @@ pub(super) fn handle_block_change(
     if p.dimension != dimension {
         return Err("Block change dimension mismatch");
     }
+    let player_yaw = p.yaw;
     let dx = (x as f32 + 0.5) - p.x;
     let dy = (y as f32 + 0.5) - p.y;
     let dz = (z as f32 + 0.5) - p.z;
@@ -246,11 +247,46 @@ pub(super) fn handle_block_change(
     if !core.world.set_block(dim, pos, new_block) {
         return Err("Target chunk not loaded on server");
     }
+    let mut new_meta = 0u8;
+    if new_block.is_stairs() {
+        new_meta = crate::features::blocks::stair_facing_from_yaw(player_yaw);
+        let _ = core.world.set_fluid_meta(dim, pos, new_meta);
+    } else if new_block == BlockId::Bed {
+        let yaw_facing = crate::features::blocks::stair_facing_from_yaw(player_yaw);
+        let (dx, dz) = crate::features::blocks::bed_facing_offset(yaw_facing);
+        let candidate_offsets = [(-dx, -dz), (0, 1), (0, -1), (1, 0), (-1, 0)];
+        let mut paired = false;
+        for (ox, oz) in candidate_offsets {
+            let nb = pos + IVec3::new(ox, 0, oz);
+            if core.world.get_block(dim, nb) == BlockId::Bed {
+                let nb_already_paired = [(0, 1), (0, -1), (1, 0), (-1, 0)].iter().any(|&(px, pz)| {
+                    let other = nb + IVec3::new(px, 0, pz);
+                    other != pos && core.world.get_block(dim, other) == BlockId::Bed
+                });
+                if nb_already_paired {
+                    continue;
+                }
+                let pair_facing = crate::features::blocks::bed_facing_from_offset(-ox, -oz);
+                let foot_meta = crate::features::blocks::bed_meta(pair_facing, false);
+                if core.world.get_fluid_meta(dim, nb) != foot_meta {
+                    let _ = core.world.set_fluid_meta(dim, nb, foot_meta);
+                    core.mark_block_dirty(dim, nb, BlockId::Bed, foot_meta);
+                }
+                new_meta = crate::features::blocks::bed_meta(pair_facing, true);
+                paired = true;
+                break;
+            }
+        }
+        if !paired {
+            new_meta = crate::features::blocks::bed_meta(yaw_facing, false);
+        }
+        let _ = core.world.set_fluid_meta(dim, pos, new_meta);
+    }
     if new_block == BlockId::Farmland && matches!(prev_block, BlockId::Dirt | BlockId::Grass) {
         let _ = super::inventory_auth::damage_held_tool(core, player_id, 1);
     }
     core.modified_block_count += 1;
-    core.mark_block_dirty(dim, pos, new_block, 0);
+    core.mark_block_dirty(dim, pos, new_block, new_meta);
     if prev_block == BlockId::Obsidian && new_block != BlockId::Obsidian {
         super::portals::invalidate_portals_touching(core, dim, pos);
     }
