@@ -642,10 +642,10 @@ fn bed_uv_orientation_matches_all_facings_and_halves() {
         let (fx, fz) = (6i32, 6i32);
         let (hx, hz) = (fx + dx, fz + dz);
 
-        chunk.set_local(fx as usize, 10, fz as usize, BlockId::Bed);
-        chunk.set_fluid_meta(fx as usize, 10, fz as usize, bed_meta(facing, false));
-        chunk.set_local(hx as usize, 10, hz as usize, BlockId::Bed);
-        chunk.set_fluid_meta(hx as usize, 10, hz as usize, bed_meta(facing, true));
+        chunk.set_local(fx, 10, fz, BlockId::Bed);
+        chunk.set_fluid_meta(fx, 10, fz, bed_meta(facing, false));
+        chunk.set_local(hx, 10, hz, BlockId::Bed);
+        chunk.set_fluid_meta(hx, 10, hz, bed_meta(facing, true));
         world.chunks.insert((0, 0), chunk);
 
         let mesh = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);

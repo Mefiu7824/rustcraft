@@ -172,7 +172,7 @@ mod tests {
     use crate::features::net::protocol::{ClientPacket, ServerPacket, SkinPayload};
     use crate::features::player::{RustcraftSkin, SkinModelVariant, MAX_SKIN_PNG_BYTES};
     use crate::features::server::{
-        OpsStore, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence,
+        OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence,
     };
 
     fn make_test_png(fill: [u8; 4]) -> Vec<u8> {
@@ -212,13 +212,17 @@ mod tests {
             view_distance: 2,
             ..ServerCoreConfig::default()
         };
-        ServerCore::new(cfg, OpsStore::default(), WorldPersistence::ephemeral())
+        ServerCore::new(
+            cfg,
+            OpsStore::memory(PermissionLevel::Owner),
+            WorldPersistence::Memory,
+        )
     }
 
     #[test]
     fn server_reencodes_dedupes_rate_limits_syncs_late_joiners_and_cleans_up_skins() {
         let mut core = new_test_core();
-        core.on_player_join(1, "Alice".into(), 0, false, false);
+        core.on_player_join(1, "Alice".into(), None, false, false, false, &[]);
         core.drain_outgoing();
 
         // 1. Corrupt & oversized uploads are rejected without mutating cache or broadcasting.
@@ -265,7 +269,7 @@ mod tests {
         assert!(super::handle_player_skin_upload(&mut core, 1, 0, &png).is_err());
 
         // 4. Late joiner (Bob) automatically receives Alice's skin on join.
-        core.on_player_join(2, "Bob".into(), 0, false, false);
+        core.on_player_join(2, "Bob".into(), None, false, false, false, &[]);
         let join_out = core.drain_outgoing();
         assert!(
             join_out.iter().any(|msg| matches!(

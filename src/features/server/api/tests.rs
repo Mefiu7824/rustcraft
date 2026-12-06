@@ -522,7 +522,7 @@ fn entity_spawn_interact_damage_and_death_events_fire_properly() {
 
     core.api_on(OwnerId(5), EventKind::EntitySpawn, EventPriority::Normal, false, |_, ev| {
         if let ServerEvent::EntitySpawn(s) = ev {
-            if s.kind == MobKind::Creeper {
+            if s.kind == MobKind::Zombie {
                 s.cancelled = true;
             }
         }
@@ -543,9 +543,9 @@ fn entity_spawn_interact_damage_and_death_events_fire_properly() {
         sd.fetch_add(1, Ordering::SeqCst);
     });
 
-    // Cancelled Creeper spawn.
+    // Cancelled Zombie spawn.
     assert!(core
-        .handle_spawn_mob(1, MobKind::Creeper as u8, 10.5, 40.0, 8.5, None)
+        .handle_spawn_mob(1, MobKind::Zombie as u8, 10.5, 40.0, 8.5, None)
         .is_err());
 
     // Allowed Villager spawn, empty-hand NPC interact, then amplified lethal hit.

@@ -1,6 +1,6 @@
 //! Testy jednostkowe śmierci, respawnu, PvP i witalności graczy w `ServerCore`.
 
-use crate::core::math::IVec3;
+use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::net::protocol::ServerPacket;
 use crate::features::physics::STANDING_EYE_OFFSET;
@@ -491,7 +491,7 @@ fn setspawn_updates_world_spawn_rejects_rether_and_preserves_bed_priority() {
     core.players.get_mut(&1).unwrap().dimension = 0;
     core.execute_command(Some(1), "/setspawn");
     assert!((core.config.spawn_pos.0 - 24.5).abs() < 1e-4);
-    assert!((core.config.spawn_pos.1 - (40.0 + crate::features::physics::STANDING_EYE_OFFSET)).abs() < 1e-4);
+    assert!((core.config.spawn_pos.1 - (40.0 + STANDING_EYE_OFFSET)).abs() < 1e-4);
     assert!((core.config.spawn_pos.2 - (-12.5)).abs() < 1e-4);
 
     // Guest without bed respawns at updated world spawn
