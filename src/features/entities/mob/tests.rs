@@ -752,13 +752,16 @@ fn test_burning_zombie_ignores_deep_underground_cave_shade() {
 
 #[test]
 fn test_natural_watering_holes_and_water_adjacent_animal_spawning() {
-    // 1. Verify natural worldgen spawns occasional watering holes (rare, not every chunk)
+    // 1. Verify natural worldgen spawns rare region-spaced watering holes (~1 per 14x14 chunk region)
     let seed = 42u32;
     let mut pond_chunks = 0usize;
-    let mut total_chunks = 0usize;
-    for cx in (-48..=48).step_by(2) {
-        for cz in (-48..=48).step_by(2) {
-            total_chunks += 1;
+    let mut regions_checked = 0usize;
+    for rx in -5..=5 {
+        for rz in -5..=5 {
+            regions_checked += 1;
+            let h = crate::features::world::gen::hash_coords(rx, rz, seed.wrapping_add(541291));
+            let cx = rx * 14 + ((h % 12) as i32 + 1);
+            let cz = rz * 14 + (((h >> 16) % 12) as i32 + 1);
             let chunk = Chunk::generate(cx, cz, seed);
             let has_inland_pond = (22..=36).any(|y| {
                 chunk.get_local(8, y, 8) == BlockId::Water
@@ -771,10 +774,10 @@ fn test_natural_watering_holes_and_water_adjacent_animal_spawning() {
         }
     }
     assert!(
-        pond_chunks >= 1 && pond_chunks < total_chunks / 5,
-        "expected rare natural watering holes (got {} / {})",
+        pond_chunks >= 2 && pond_chunks < regions_checked,
+        "expected rare natural watering holes across regions (got {} / {} regions)",
         pond_chunks,
-        total_chunks
+        regions_checked
     );
 
     // 2. Verify is_near_water detects a small pond shoreline and rejects dry plains

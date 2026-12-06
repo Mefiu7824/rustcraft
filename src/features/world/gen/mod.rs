@@ -125,7 +125,14 @@ impl Chunk {
         if structure.is_none() && center_height >= 30 && chunk_hash % 237 == 0 {
             structure = Some(Structure::CaveDungeonRuin(8, 10 + (chunk_hash % 8) as i32, 8));
         }
+        let pond_rx = cx.div_euclid(14);
+        let pond_rz = cz.div_euclid(14);
+        let pond_reg_hash = hash_coords(pond_rx, pond_rz, seed.wrapping_add(541291));
+        let pond_cx = pond_rx * 14 + ((pond_reg_hash % 12) as i32 + 1);
+        let pond_cz = pond_rz * 14 + (((pond_reg_hash >> 16) % 12) as i32 + 1);
         if structure.is_none()
+            && cx == pond_cx
+            && cz == pond_cz
             && (24..=36).contains(&center_height)
             && matches!(
                 c_biome,
@@ -142,7 +149,6 @@ impl Chunk {
                     | Biome::Jungle
                     | Biome::JungleEdge
             )
-            && hash_coords(cx, cz, seed.wrapping_add(541291)) % 29 == 0
         {
             let corners = [(-3, -3), (3, -3), (-3, 3), (3, 3)];
             let mut min_h = center_height;
