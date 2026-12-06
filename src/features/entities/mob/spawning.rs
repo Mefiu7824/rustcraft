@@ -171,7 +171,9 @@ impl MobManager {
         }
 
         let remaining = MAX_PASSIVE_NEARBY - passive_count;
-        for _ in 0..6 {
+        let mut fallback: Option<(i32, i32, i32)> = None;
+        let mut chosen: Option<(i32, i32, i32, bool)> = None;
+        for _ in 0..8 {
             let angle = next_rng_f32(rng) * PI * 2.0;
             let dist = 16.0 + next_rng_f32(rng) * 26.0;
             let base_x = (player_pos.x + angle.cos() * dist).floor() as i32;
@@ -180,37 +182,70 @@ impl MobManager {
                 continue;
             };
 
-            let kind = pick_passive_kind(next_rng_f32(rng));
-            let desired_herd = (2 + (next_rng_f32(rng) * 2.0) as usize).min(remaining);
-            let mut spawned = 0usize;
-            for i in 0..desired_herd {
-                let (sx, sz) = if i == 0 {
-                    (base_x, base_z)
-                } else {
-                    let ox = (next_rng_f32(rng) * 7.0) as i32 - 3;
-                    let oz = (next_rng_f32(rng) * 7.0) as i32 - 3;
-                    (base_x + ox, base_z + oz)
-                };
-                if let Some(hy) = find_passive_surface_y(world, sx, sz) {
-                    let spawn_pos = Vec3::new(sx as f32 + 0.5, hy as f32, sz as f32 + 0.5);
-                    self.spawn_mob(kind, spawn_pos);
-                    spawned += 1;
-                }
+            if is_near_water(world, base_x, sy, base_z) {
+                chosen = Some((base_x, sy, base_z, true));
+                break;
             }
-            if spawned > 0 {
-                crate::log_info!(
-                    "MOB",
-                    "Natural passive herd spawn: {}x {:?} near ({}, {}, {})",
-                    spawned,
-                    kind,
-                    base_x,
-                    sy,
-                    base_z
-                );
-                return;
+            if fallback.is_none() {
+                fallback = Some((base_x, sy, base_z));
+            }
+        }
+
+        let Some((base_x, sy, base_z, near_water)) =
+            chosen.or_else(|| fallback.map(|(x, y, z)| (x, y, z, false)))
+        else {
+            return;
+        };
+
+        let kind = pick_passive_kind(next_rng_f32(rng));
+        let bonus = usize::from(near_water);
+        let desired_herd = (2 + bonus + (next_rng_f32(rng) * 2.0) as usize).min(remaining);
+        let mut spawned = 0usize;
+        for i in 0..desired_herd {
+            let (sx, sz) = if i == 0 {
+                (base_x, base_z)
+            } else {
+                let ox = (next_rng_f32(rng) * 7.0) as i32 - 3;
+                let oz = (next_rng_f32(rng) * 7.0) as i32 - 3;
+                (base_x + ox, base_z + oz)
+            };
+            if let Some(hy) = find_passive_surface_y(world, sx, sz) {
+                let spawn_pos = Vec3::new(sx as f32 + 0.5, hy as f32, sz as f32 + 0.5);
+                self.spawn_mob(kind, spawn_pos);
+                spawned += 1;
+            }
+        }
+        if spawned > 0 {
+            crate::log_info!(
+                "MOB",
+                "Natural passive herd spawn: {}x {:?} near ({}, {}, {}){}",
+                spawned,
+                kind,
+                base_x,
+                sy,
+                base_z,
+                if near_water { " [watering hole]" } else { "" }
+            );
+        }
+    }
+}
+
+/// Checks whether a passive spawn candidate is within 6 blocks of natural surface water
+/// (such as a watering hole, pond, or riverbank).
+pub(super) fn is_near_water<W: MobWorldView + ?Sized>(world: &W, x: i32, y: i32, z: i32) -> bool {
+    for dx in (-6..=6).step_by(2) {
+        for dz in (-6..=6).step_by(2) {
+            if dx == 0 && dz == 0 {
+                continue;
+            }
+            for dy in -2..=0 {
+                if world.get_block(IVec3::new(x + dx, y + dy, z + dz)) == BlockId::Water {
+                    return true;
+                }
             }
         }
     }
+    false
 }
 
 fn find_passive_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> Option<i32> {

@@ -26,7 +26,7 @@ use super::dimension::DimensionId;
 use structures::{
     place_cave_dungeon_ruin, place_coral_ruin, place_desert_buried_ruin, place_desert_well,
     place_forest_cabin, place_frozen_ruin, place_mountain_shrine, place_overgrown_temple_ruin,
-    place_stone_ruin,
+    place_stone_ruin, place_watering_hole,
 };
 use terrain::hash_coords_3d;
 use trees::{
@@ -55,6 +55,7 @@ impl Chunk {
             CoralRuin(i32, i32, i32), MountainShrine(i32, i32, i32), FrozenRuin(i32, i32, i32),
             DesertBuriedRuin(i32, i32, i32), OvergrownTempleRuin(i32, i32, i32),
             CaveDungeonRuin(i32, i32, i32), Village(i32, i32, i32, Biome, VillageComponent),
+            WateringHole(i32, i32, i32),
         }
 
         let (center_wx, center_wz) = (cx * CHUNK_SIZE_X + 8, cz * CHUNK_SIZE_Z + 8);
@@ -123,6 +124,39 @@ impl Chunk {
         }
         if structure.is_none() && center_height >= 30 && chunk_hash % 237 == 0 {
             structure = Some(Structure::CaveDungeonRuin(8, 10 + (chunk_hash % 8) as i32, 8));
+        }
+        if structure.is_none()
+            && (24..=36).contains(&center_height)
+            && matches!(
+                c_biome,
+                Biome::Plains
+                    | Biome::SunflowerPlains
+                    | Biome::Meadow
+                    | Biome::Forest
+                    | Biome::FlowerForest
+                    | Biome::BirchForest
+                    | Biome::AutumnForest
+                    | Biome::CherryGrove
+                    | Biome::Savanna
+                    | Biome::Taiga
+                    | Biome::Jungle
+                    | Biome::JungleEdge
+            )
+            && hash_coords(cx, cz, seed.wrapping_add(541291)) % 29 == 0
+        {
+            let corners = [(-3, -3), (3, -3), (-3, 3), (3, 3)];
+            let mut min_h = center_height;
+            let mut max_h = center_height;
+            for (ox, oz) in corners {
+                let (b, cont) = get_biome_at(center_wx + ox, center_wz + oz, seed);
+                let h = get_height_at(center_wx + ox, center_wz + oz, seed, b, cont);
+                min_h = min_h.min(h);
+                max_h = max_h.max(h);
+            }
+            if max_h - min_h <= 3 && min_h >= 22 {
+                structure = Some(Structure::WateringHole(8, min_h, 8));
+                struct_exclusion = (3, 13, 3, 13);
+            }
         }
 
         for lx in 0..CHUNK_SIZE_X {
@@ -326,6 +360,7 @@ impl Chunk {
                 Structure::OvergrownTempleRuin(cx, y, cz) => place_overgrown_temple_ruin(&mut blocks, cx, y, cz, seed),
                 Structure::CaveDungeonRuin(cx, y, cz) => place_cave_dungeon_ruin(&mut blocks, cx, y, cz, seed),
                 Structure::Village(cx, y, cz, b, comp) => place_village_component(&mut blocks, cx, y, cz, b, seed, comp),
+                Structure::WateringHole(cx, y, cz) => place_watering_hole(&mut blocks, cx, y, cz, seed),
             }
         }
 

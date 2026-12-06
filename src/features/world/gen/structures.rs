@@ -3,7 +3,7 @@
 
 use crate::features::blocks::BlockId;
 
-use super::terrain::{fill_box, hash_coords_3d, set_blk};
+use super::terrain::{fill_box, hash_coords, hash_coords_3d, set_blk};
 use super::trees::place_trunk;
 
 pub(super) fn place_coral_ruin(blocks: &mut [u8], cx: i32, by: i32, cz: i32, seed: u32) {
@@ -198,4 +198,53 @@ pub(super) fn place_cave_dungeon_ruin(blocks: &mut [u8], cx: i32, by: i32, cz: i
     set_blk(blocks, cx - 1, by + 1, cz, BlockId::Torch);
     set_blk(blocks, cx + 1, by + 1, cz, BlockId::Torch);
 }
+
+/// Carves a small, natural oval watering hole (pond) into gentle inland terrain.
+/// Fits comfortably inside a single 16x16 chunk so shorelines never clip across chunk borders.
+pub(super) fn place_watering_hole(blocks: &mut [u8], cx: i32, by: i32, cz: i32, seed: u32) {
+    let h = hash_coords(cx, cz, seed.wrapping_add(541291));
+    let rx = 2.6 + ((h & 7) as f32) * 0.14;
+    let rz = 2.4 + (((h >> 3) & 7) as f32) * 0.14;
+    let water_y = by.clamp(22, 56);
+
+    for dx in -4..=4 {
+        for dz in -4..=4 {
+            let x = cx + dx;
+            let z = cz + dz;
+            let jitter = ((hash_coords(x, z, seed.wrapping_add(99173)) & 15) as f32 / 15.0 - 0.5) * 0.24;
+            let nx = dx as f32 / rx;
+            let nz = dz as f32 / rz;
+            let dist_sq = nx * nx + nz * nz + jitter;
+
+            if dist_sq <= 1.0 {
+                let depth = if dist_sq < 0.42 { 2 } else { 1 };
+                for ay in (water_y + 1)..=(water_y + 4) {
+                    set_blk(blocks, x, ay, z, BlockId::Air);
+                }
+                for wy in (water_y - depth + 1)..=water_y {
+                    set_blk(blocks, x, wy, z, BlockId::Water);
+                }
+                let bed_h = hash_coords(x, z, seed.wrapping_add(44201)) % 10;
+                let bed_block = match bed_h {
+                    0..=3 => BlockId::Sand,
+                    4..=5 => BlockId::Clay,
+                    _ => BlockId::Dirt,
+                };
+                set_blk(blocks, x, water_y - depth, z, bed_block);
+                set_blk(blocks, x, water_y - depth - 1, z, BlockId::Dirt);
+            } else if dist_sq <= 1.55 {
+                // Solid natural shoreline rim so water stays contained in the basin.
+                let rim_block = if hash_coords(x, z, seed.wrapping_add(7711)) % 4 == 0 {
+                    BlockId::Sand
+                } else {
+                    BlockId::Grass
+                };
+                set_blk(blocks, x, water_y, z, rim_block);
+                set_blk(blocks, x, water_y - 1, z, BlockId::Dirt);
+                set_blk(blocks, x, water_y + 1, z, BlockId::Air);
+            }
+        }
+    }
+}
+
 

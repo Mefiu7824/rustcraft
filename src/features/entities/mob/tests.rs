@@ -750,4 +750,47 @@ fn test_burning_zombie_ignores_deep_underground_cave_shade() {
     );
 }
 
+#[test]
+fn test_natural_watering_holes_and_water_adjacent_animal_spawning() {
+    // 1. Verify natural worldgen spawns occasional watering holes (rare, not every chunk)
+    let seed = 42u32;
+    let mut pond_chunks = 0usize;
+    let mut total_chunks = 0usize;
+    for cx in (-48..=48).step_by(2) {
+        for cz in (-48..=48).step_by(2) {
+            total_chunks += 1;
+            let chunk = Chunk::generate(cx, cz, seed);
+            let has_inland_pond = (22..=36).any(|y| {
+                chunk.get_local(8, y, 8) == BlockId::Water
+                    && chunk.get_local(7, y, 8) == BlockId::Water
+                    && chunk.get_local(9, y, 8) == BlockId::Water
+            });
+            if has_inland_pond {
+                pond_chunks += 1;
+            }
+        }
+    }
+    assert!(
+        pond_chunks >= 1 && pond_chunks < total_chunks / 5,
+        "expected rare natural watering holes (got {} / {})",
+        pond_chunks,
+        total_chunks
+    );
+
+    // 2. Verify is_near_water detects a small pond shoreline and rejects dry plains
+    let mut world = World::new_with_seed(81);
+    world.chunks.clear();
+    let chunk = Chunk::new(0, 0, vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false);
+    world.chunks.insert((0, 0), chunk);
+    for x in 0..16 {
+        for z in 0..16 {
+            world.set_block(IVec3::new(x, 25, z), BlockId::Grass);
+        }
+    }
+    assert!(!super::spawning::is_near_water(&world, 8, 26, 8));
+    world.set_block(IVec3::new(10, 25, 8), BlockId::Water);
+    assert!(super::spawning::is_near_water(&world, 8, 26, 8));
+}
+
+
 
