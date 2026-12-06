@@ -14,7 +14,7 @@ use crate::features::server::api::{ActivePlayerModal, OpenModalKind, OwnerId};
 use crate::features::server::{ServerCore, ServerOutgoing};
 
 use super::super::host::ScriptPlugin;
-use super::super::lua::{LuaError, LuaValue, LuaVm, TableId};
+use super::super::lua::{LuaError, LuaValue, LuaVm};
 use super::super::scheduler::WaitCondition;
 use super::world_player::{
     build_player_handle, extract_item_spec, extract_player_id, parse_dimension, parse_rgb_color,
@@ -479,7 +479,7 @@ pub(super) fn handle_ui_teams_items(
                 .iter()
                 .filter(|(_, p)| {
                     p.dimension == dim_u8
-                        && (Vec3::new(p.x, p.y, p.z) - origin).length_squared() <= 64.0 * 64.0
+                        && (Vec3::new(p.x, p.y, p.z) - origin).length_sq() <= 64.0 * 64.0
                 })
                 .map(|(&pid, _)| pid)
                 .collect();

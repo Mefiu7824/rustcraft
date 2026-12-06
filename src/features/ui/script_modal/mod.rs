@@ -82,9 +82,7 @@ pub fn handle_script_modal_input(
                 .and_then(|(mx, my)| layout.slot_at(mx as i32, my as i32))
                 .map(|i| i as u16);
 
-            if left_click
-                && mouse_pos.is_some_and(|(mx, my)| layout.close_rect.contains(mx as i32, my as i32))
-            {
+            if left_click && layout.close_rect.contains_mouse(mouse_pos) {
                 return Some(ModalUiAction {
                     modal_id: modal.modal_id.clone(),
                     action_kind: 1,
@@ -126,9 +124,7 @@ pub fn handle_script_modal_input(
                 }
             }
 
-            if left_click
-                && mouse_pos.is_some_and(|(mx, my)| layout.close_rect.contains(mx as i32, my as i32))
-            {
+            if left_click && layout.close_rect.contains_mouse(mouse_pos) {
                 return Some(ModalUiAction {
                     modal_id: modal.modal_id.clone(),
                     action_kind: 1,

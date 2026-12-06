@@ -39,7 +39,7 @@ impl ScriptDialogLayout {
     }
 
     pub fn choice_at(&self, mx: i32, my: i32) -> Option<usize> {
-        self.choice_rects.iter().position(|r| r.contains(mx, my))
+        self.choice_rects.iter().position(|r| r.contains_point(mx, my))
     }
 
     pub fn snap_targets(&self) -> Vec<(f32, f32)> {
@@ -104,8 +104,7 @@ pub(super) fn draw_script_dialog_modal(
         );
     }
 
-    let close_hover =
-        mouse_pos.is_some_and(|(mx, my)| layout.close_rect.contains(mx as i32, my as i32));
+    let close_hover = layout.close_rect.contains_mouse(mouse_pos);
     ui.light_button(
         layout.close_rect,
         "X",

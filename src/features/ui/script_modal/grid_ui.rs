@@ -43,7 +43,7 @@ impl ScriptGridLayout {
 
     pub fn slot_at(&self, mx: i32, my: i32) -> Option<usize> {
         let total = self.rows * COLS;
-        (0..total).find(|&i| self.grid.slot(i).contains(mx, my))
+        (0..total).find(|&i| self.grid.slot(i).contains_point(mx, my))
     }
 
     pub fn snap_targets(&self) -> Vec<(f32, f32)> {
@@ -96,7 +96,7 @@ pub(super) fn draw_script_grid_modal(
         pack_color(1.0, 0.88, 0.30),
     );
 
-    let close_hover = mouse_pos.is_some_and(|(mx, my)| layout.close_rect.contains(mx as i32, my as i32));
+    let close_hover = layout.close_rect.contains_mouse(mouse_pos);
     ui.light_button(
         layout.close_rect,
         "X",
