@@ -324,9 +324,9 @@ fn villager_trading_toggle_and_setspawn_features_sync() {
         .mob_manager_mut(DimensionId::Overworld)
         .spawn_mob(MobKind::Villager, Vec3::new(9.0, 64.0, 8.5));
     let (cost_a, cost_b) = {
-        let tr = enabled
+        let tr = &enabled
             .entities
-            .mob_manager_mut(DimensionId::Overworld)
+            .mob_manager(DimensionId::Overworld)
             .mobs
             .iter()
             .find(|m| m.id == vid2)
