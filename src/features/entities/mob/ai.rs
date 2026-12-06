@@ -77,15 +77,42 @@ impl Mob {
             self.panic_timer = (self.panic_timer - dt).max(0.0);
         }
 
-        let pursuing_player = self.update_hostile_ai(dt, player_pos, villager_pos);
+        let close_target = player_pos.is_some_and(|p| {
+            let dx = p.x - self.pos.x;
+            let dz = p.z - self.pos.z;
+            dx * dx + dz * dz < 3.5 * 3.5 && (p.y - self.pos.y).abs() < 3.0
+        });
+        let seeking_shade = if !close_target {
+            self.update_sun_shelter_ai(dt, world, in_water)
+        } else {
+            false
+        };
+
+        let pursuing_player = if seeking_shade && !self.is_in_shade(world) {
+            false
+        } else {
+            self.update_hostile_ai(dt, player_pos, villager_pos)
+        };
         let (following_player, returning_home, skittish_avoiding) =
             self.update_passive_social_ai(player_pos, player_held);
 
-        if !pursuing_player && !following_player && !skittish_avoiding && !returning_home {
+        if !pursuing_player
+            && !seeking_shade
+            && !following_player
+            && !skittish_avoiding
+            && !returning_home
+        {
             self.update_idle_or_panic_wander(dt, rng, player_pos);
         }
 
-        self.advance_ground_locomotion(dt, world, in_water, pursuing_player, skittish_avoiding);
+        self.advance_ground_locomotion(
+            dt,
+            world,
+            in_water,
+            pursuing_player || (seeking_shade && self.ai_state_is_moving),
+            skittish_avoiding,
+            seeking_shade && self.ai_state_is_moving,
+        );
     }
 
     fn tick_timers(&mut self, dt: f32, rng: &mut u32) {
@@ -324,6 +351,7 @@ impl Mob {
         in_water: bool,
         pursuing_player: bool,
         skittish_avoiding: bool,
+        fleeing_sun: bool,
     ) {
         let mut navigation_blocked = false;
         if self.on_ground && self.ai_state_is_moving && self.eat_grass_timer <= 0.0 {
@@ -351,7 +379,9 @@ impl Mob {
             0.0
         };
 
-        if self.hurt_timer > 0.15 {
+        // DLACZEGO: Oparzenia słoneczne ustawiają `hurt_timer` bez knockbacku; gdyby hamowały ruch
+        // przy `fleeing_sun`, płonące moby nie byłyby w stanie dobiec do pobliskiego cienia.
+        if self.hurt_timer > 0.15 && !fleeing_sun {
             self.velocity.x *= (1.0 - 3.0 * dt).max(0.0);
             self.velocity.z *= (1.0 - 3.0 * dt).max(0.0);
         } else if self.on_ground {

@@ -683,3 +683,71 @@ fn test_daytime_passive_herd_spawns_on_grass_and_village_npcs_never_despawn() {
     assert!(manager.mobs.iter().any(|m| m.id == g_id && !m.is_dead));
 }
 
+#[test]
+fn test_burning_zombie_seeks_nearest_tree_shade_and_stays_covered() {
+    let mut world = World::new_with_seed(78);
+    world.chunks.clear();
+    let chunk = Chunk::new(0, 0, vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false);
+    world.chunks.insert((0, 0), chunk);
+    world.time_of_day = 240.0; // bright noon sunlight
+    for x in 0..16 {
+        for z in 0..16 {
+            world.set_block(IVec3::new(x, 25, z), BlockId::Grass);
+        }
+    }
+    // Place a 3x3 tree canopy at x=10..=12, z=7..=9, y=29
+    for x in 10..=12 {
+        for z in 7..=9 {
+            world.set_block(IVec3::new(x, 29, z), BlockId::Leaves);
+        }
+    }
+
+    let mut zombie = Mob::new(1, MobKind::Zombie, Vec3::new(5.5, 26.0, 8.5));
+    zombie.on_ground = true;
+    let mut rng = 12345u32;
+
+    for _ in 0..100 {
+        zombie.update(0.05, &world, &mut rng, None, None, None);
+    }
+
+    assert!(
+        zombie.is_in_shade(&world),
+        "burning zombie should walk into nearby tree shade (pos={:?})",
+        zombie.pos
+    );
+    assert!(
+        !zombie.ai_state_is_moving,
+        "zombie should remain sheltered once inside shade"
+    );
+}
+
+#[test]
+fn test_burning_zombie_ignores_deep_underground_cave_shade() {
+    let mut world = World::new_with_seed(79);
+    world.chunks.clear();
+    let chunk = Chunk::new(0, 0, vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false);
+    world.chunks.insert((0, 0), chunk);
+    world.time_of_day = 240.0;
+    // Surface floor at y=25 with NO surface shade
+    for x in 0..16 {
+        for z in 0..16 {
+            world.set_block(IVec3::new(x, 25, z), BlockId::Grass);
+        }
+    }
+    // Deep underground cave chamber at y=15 (10 blocks below surface)
+    for x in 6..=10 {
+        for z in 6..=10 {
+            world.set_block(IVec3::new(x, 14, z), BlockId::Stone);
+            world.set_block(IVec3::new(x, 15, z), BlockId::Air);
+            world.set_block(IVec3::new(x, 16, z), BlockId::Air);
+        }
+    }
+
+    let zombie = Mob::new(2, MobKind::Zombie, Vec3::new(8.5, 26.0, 8.5));
+    assert!(
+        zombie.find_nearest_shade(&world).is_none(),
+        "zombie must not target a deep underground cave >2 blocks below"
+    );
+}
+
+

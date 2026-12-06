@@ -13,7 +13,140 @@ use super::kind::MobKind;
 use super::state::{Mob, MobDamageSource};
 use super::MobWorldView;
 
+#[inline]
+pub(super) fn is_sun_blocker(blk: BlockId) -> bool {
+    blk.is_solid()
+        || matches!(
+            blk,
+            BlockId::Leaves
+                | BlockId::SnowLeaves
+                | BlockId::CherryLeaves
+                | BlockId::AutumnLeaves
+        )
+}
+
+#[inline]
+pub(super) fn is_column_shaded<W: MobWorldView + ?Sized>(
+    world: &W,
+    ix: i32,
+    from_y: i32,
+    iz: i32,
+) -> bool {
+    (from_y..=64).any(|y| is_sun_blocker(world.get_block(IVec3::new(ix, y, iz))))
+}
+
 impl Mob {
+    #[inline]
+    pub(super) fn is_in_shade<W: MobWorldView + ?Sized>(&self, world: &W) -> bool {
+        let ix = self.pos.x.floor() as i32;
+        let iy = (self.pos.y + self.kind.height()).ceil() as i32;
+        let iz = self.pos.z.floor() as i32;
+        is_column_shaded(world, ix, iy, iz)
+    }
+
+    /// Searches within 10 blocks horizontally and ±2 blocks vertically for the nearest
+    /// standable shaded tile (e.g. under a tree canopy or inside a nearby ground-level cave).
+    /// Restricting `dy` to `-2..=2` prevents mobs from trying to reach deep underground caves.
+    pub(super) fn find_nearest_shade<W: MobWorldView + ?Sized>(&self, world: &W) -> Option<Vec3> {
+        let ox = self.pos.x.floor() as i32;
+        let oy = self.pos.y.floor() as i32;
+        let oz = self.pos.z.floor() as i32;
+
+        let mut best: Option<(f32, Vec3)> = None;
+        const RADIUS: i32 = 10;
+
+        for dx in -RADIUS..=RADIUS {
+            for dz in -RADIUS..=RADIUS {
+                if dx == 0 && dz == 0 {
+                    continue;
+                }
+                let horiz_sq = (dx * dx + dz * dz) as f32;
+                if horiz_sq > (RADIUS * RADIUS) as f32 {
+                    continue;
+                }
+                if let Some((best_score, _)) = best {
+                    if horiz_sq >= best_score {
+                        continue;
+                    }
+                }
+
+                let cx = ox + dx;
+                let cz = oz + dz;
+                for dy in -2..=2 {
+                    let cy = oy + dy;
+                    if cy < 1 || cy > 61 {
+                        continue;
+                    }
+                    let floor = world.get_block(IVec3::new(cx, cy - 1, cz));
+                    if !floor.is_solid() || matches!(floor, BlockId::Lava | BlockId::Cactus) {
+                        continue;
+                    }
+                    let feet = world.get_block(IVec3::new(cx, cy, cz));
+                    let head = world.get_block(IVec3::new(cx, cy + 1, cz));
+                    if feet.is_solid()
+                        || head.is_solid()
+                        || feet == BlockId::Lava
+                        || head == BlockId::Lava
+                    {
+                        continue;
+                    }
+                    if !is_column_shaded(world, cx, cy + 2, cz) {
+                        continue;
+                    }
+
+                    let score = horiz_sq + (dy.abs() as f32) * 2.5;
+                    if best.is_none_or(|(s, _)| score < s) {
+                        best = Some((score, Vec3::new(cx as f32 + 0.5, cy as f32, cz as f32 + 0.5)));
+                    }
+                    break;
+                }
+            }
+        }
+        best.map(|(_, pos)| pos)
+    }
+
+    /// Steers sun-burning undead (`Zombie`, `Skeleton`) into the nearest reachable shade during
+    /// bright daylight and keeps them sheltered there once covered.
+    pub(super) fn update_sun_shelter_ai<W: MobWorldView + ?Sized>(
+        &mut self,
+        dt: f32,
+        world: &W,
+        in_water: bool,
+    ) -> bool {
+        if !matches!(self.kind, MobKind::Zombie | MobKind::Skeleton)
+            || world.sunlight_factor() <= 0.65
+            || in_water
+        {
+            if matches!(self.kind, MobKind::Zombie | MobKind::Skeleton) {
+                self.shelter_target = None;
+            }
+            return false;
+        }
+
+        if self.is_in_shade(world) {
+            self.shelter_target = None;
+            self.ai_state_is_moving = false;
+            return true;
+        }
+
+        self.shelter_search_timer = (self.shelter_search_timer - dt).max(0.0);
+        if self.shelter_target.is_none() || self.shelter_search_timer <= 0.0 {
+            self.shelter_target = self.find_nearest_shade(world);
+            self.shelter_search_timer = 0.5;
+        }
+
+        if let Some(target) = self.shelter_target {
+            let dx = target.x - self.pos.x;
+            let dz = target.z - self.pos.z;
+            self.target_yaw = dx.atan2(dz);
+            self.head_yaw_offset = 0.0;
+            self.ai_state_is_moving = dx * dx + dz * dz > 0.25 * 0.25;
+            return true;
+        }
+
+        false
+    }
+
     pub(super) fn apply_environment_hazards<W: MobWorldView + ?Sized>(
         &mut self,
         world: &W,
@@ -53,17 +186,11 @@ impl Mob {
 
         if (self.kind == MobKind::Zombie || self.kind == MobKind::Skeleton)
             && world.sunlight_factor() > 0.65
+            && !in_water
+            && !self.is_in_shade(world)
+            && self.hurt_timer <= 0.0
         {
-            let ix = self.pos.x.floor() as i32;
-            let iy = (self.pos.y + self.kind.height()).ceil() as i32;
-            let iz = self.pos.z.floor() as i32;
-            let covered = (iy..=64).any(|y| {
-                let blk = world.get_block(IVec3::new(ix, y, iz));
-                blk.is_solid() || blk == BlockId::Leaves || blk == BlockId::SnowLeaves
-            });
-            if !covered && self.hurt_timer <= 0.0 {
-                self.hurt(2.0, MobDamageSource::Environment);
-            }
+            self.hurt(2.0, MobDamageSource::Environment);
         }
 
         in_water
