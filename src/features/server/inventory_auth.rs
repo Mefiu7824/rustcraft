@@ -107,7 +107,7 @@ pub(super) fn damage_held_tool(core: &mut ServerCore, id: u32, amount: u16) -> b
     let Some(p) = core.players.get_mut(&id) else {
         return false;
     };
-    if p.gamemode != 0 {
+    if !matches!(p.gamemode, 0 | 2) {
         return false;
     }
     let slot = (p.selected_hotbar_slot as usize).min(9);

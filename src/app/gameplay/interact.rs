@@ -10,7 +10,7 @@ use super::super::{AppOutput, GameState, RustCraftApp};
 
 impl RustCraftApp {
     pub(super) fn consume_selected_hotbar_one(&mut self) {
-        if self.player.gamemode == GameMode::Survival {
+        if self.player.gamemode.is_survival_like() {
             let slot = self.player.selected_hotbar_slot as usize;
             if let Some(stack) = &mut self.player.inventory.hotbar[slot] {
                 stack.count -= 1;
@@ -28,6 +28,11 @@ impl RustCraftApp {
         selected_block_id: u8,
         out: &mut AppOutput,
     ) {
+        if self.player.gamemode.is_spectator() {
+            self.player.is_blocking = false;
+            self.player.bow_draw_time = 0.0;
+            return;
+        }
         let held_item = self.player.inventory.hotbar[self.player.selected_hotbar_slot as usize]
             .map(|s| s.block);
         let offhand_item = self.player.inventory.offhand.map(|s| s.block);
@@ -67,7 +72,7 @@ impl RustCraftApp {
                             speed,
                             damage
                         );
-                        if self.player.gamemode == GameMode::Survival {
+                        if self.player.gamemode.is_survival_like() {
                             let selected = self.player.selected_hotbar_slot as usize;
                             if let Some(stack) = &mut self.player.inventory.hotbar[selected] {
                                 if stack.block == BlockId::Bow && stack.damage(1) {
@@ -139,7 +144,7 @@ impl RustCraftApp {
             self.audio
                 .play_sound(crate::audio::SoundId::FishingReel, 0.9, 1.0);
             self.hand_animation = 1.0;
-            if self.player.gamemode == GameMode::Survival {
+            if self.player.gamemode.is_survival_like() {
                 let selected = self.player.selected_hotbar_slot as usize;
                 if let Some(stack) = &mut self.player.inventory.hotbar[selected] {
                     if stack.block == BlockId::FishingRod && stack.damage(1) {

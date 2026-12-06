@@ -223,6 +223,8 @@ pub fn parse_gamemode(s: &str) -> Option<u8> {
     match s.trim().to_ascii_lowercase().as_str() {
         "survival" | "s" | "0" => Some(0),
         "creative" | "c" | "1" => Some(1),
+        "adventure" | "a" | "2" => Some(2),
+        "spectator" | "sp" | "3" => Some(3),
         _ => None,
     }
 }
@@ -231,6 +233,8 @@ pub fn parse_gamemode(s: &str) -> Option<u8> {
 pub const fn gamemode_name(gm: u8) -> &'static str {
     match gm {
         1 => "Creative",
+        2 => "Adventure",
+        3 => "Spectator",
         _ => "Survival",
     }
 }

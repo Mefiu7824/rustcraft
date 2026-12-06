@@ -304,7 +304,7 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
         .map(|p| MobPlayerContext {
             position: Vec3::new(p.x, p.y, p.z),
             held_item: p.held_block(),
-            is_creative: p.gamemode == 1,
+            is_creative: matches!(p.gamemode, 1 | 3),
         })
         .collect();
 
@@ -390,7 +390,7 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
             let range_sq = if is_angry_golem { 2.2 * 2.2 } else { 1.4 * 1.4 };
             let target = core.players.values().find(|p| {
                 !p.is_dead
-                    && p.gamemode == 0
+                    && matches!(p.gamemode, 0 | 2)
                     && p.dimension == dim_u8
                     && (p.y - mob.pos.y).abs() < 1.8
                     && {

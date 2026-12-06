@@ -41,7 +41,10 @@ pub(super) fn cmd_perms(core: &mut ServerCore, sender_id: Option<u32>, args: &[&
 
 pub(super) fn cmd_gamemode(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
     let Some(gm) = args.first().and_then(|s| parse_gamemode(s)) else {
-        core.send_system(sender_id, "Usage: /gamemode <survival|creative> [player]");
+        core.send_system(
+            sender_id,
+            "Usage: /gamemode <survival|creative|adventure|spectator> [player]",
+        );
         return;
     };
     let target_id = match args.get(1) {
@@ -55,7 +58,10 @@ pub(super) fn cmd_gamemode(core: &mut ServerCore, sender_id: Option<u32>, args: 
         None => match sender_id {
             Some(id) => id,
             None => {
-                core.send_system(sender_id, "Usage: gamemode <survival|creative> <player>");
+                core.send_system(
+                    sender_id,
+                    "Usage: gamemode <survival|creative|adventure|spectator> <player>",
+                );
                 return;
             }
         },
@@ -65,7 +71,7 @@ pub(super) fn cmd_gamemode(core: &mut ServerCore, sender_id: Option<u32>, args: 
             return;
         };
         p.gamemode = gm;
-        p.allow_fly = gm == 1;
+        p.allow_fly = matches!(gm, 1 | 3);
         p.nickname.clone()
     };
     core.send_permissions(target_id);
@@ -435,7 +441,7 @@ pub(super) fn cmd_op_deop(
         let new_level = core.ops.level_for(&display_name);
         if let Some(p) = core.players.get_mut(&pid) {
             p.permission_level = new_level;
-            if !grant && p.gamemode != 1 {
+            if !grant && !matches!(p.gamemode, 1 | 3) {
                 p.allow_fly = false;
             }
         }

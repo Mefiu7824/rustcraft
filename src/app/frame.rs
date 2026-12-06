@@ -297,8 +297,8 @@ impl RustCraftApp {
             | GameState::VillagerTrade { .. }
             | GameState::DeathScreen
             | GameState::WorldMap => match self.player.gamemode {
-                GameMode::Creative => SoundtrackCategory::Creative,
-                GameMode::Survival => SoundtrackCategory::Survival,
+                GameMode::Creative | GameMode::Spectator => SoundtrackCategory::Creative,
+                GameMode::Survival | GameMode::Adventure => SoundtrackCategory::Survival,
             },
             _ => SoundtrackCategory::Menu,
         };
@@ -473,10 +473,7 @@ impl RustCraftApp {
             ],
             biome,
             game_state: game_state_str.to_string(),
-            gamemode: match self.player.gamemode {
-                GameMode::Survival => "Survival".to_string(),
-                GameMode::Creative => "Creative".to_string(),
-            },
+            gamemode: self.player.gamemode.name().to_string(),
         });
     }
 

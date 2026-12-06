@@ -152,16 +152,45 @@ pub(super) fn handle_interact_block(
     y: i32,
     z: i32,
 ) -> Result<(), &'static str> {
-    let p = core.players.get(&player_id).ok_or("Unknown player")?;
-    if p.is_dead || p.dimension != dimension {
-        return Err("Invalid player interact state");
-    }
+    let (p_pos, initial_gm, initial_held) = {
+        let p = core.players.get(&player_id).ok_or("Unknown player")?;
+        if p.is_dead || p.dimension != dimension || p.gamemode == 3 {
+            return Err("Invalid player interact state");
+        }
+        (Vec3::new(p.x, p.y, p.z), p.gamemode, p.held_block())
+    };
     let pos = IVec3::new(x, y, z);
     let center = Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5);
-    if (center - Vec3::new(p.x, p.y, p.z)).length_sq() > 8.0 * 8.0 {
+    if (center - p_pos).length_sq() > 8.0 * 8.0 {
         return Err("Interact out of range");
     }
     let dim = DimensionId::from_u8(dimension);
+    if core.api.regions.effective_flags_at_block(dim, pos).interact == Some(false) {
+        return Err("Interaction is disabled in this region");
+    }
+    let block = core.world.get_block(dim, pos);
+    let mut interact_event = super::api::ServerEvent::BlockInteract(
+        super::api::BlockInteractEvent {
+            player_id,
+            dimension: dim,
+            pos,
+            block,
+            held_item: initial_held,
+            cancelled: false,
+            cancel_vanilla: false,
+        },
+    );
+    core.dispatch_event(&mut interact_event);
+    if let super::api::ServerEvent::BlockInteract(ev) = interact_event {
+        if ev.cancelled || ev.cancel_vanilla {
+            return Ok(());
+        }
+    }
+    let (gm, held) = core
+        .players
+        .get(&player_id)
+        .map(|p| (p.gamemode, p.held_block()))
+        .unwrap_or((initial_gm, initial_held));
     match core.world.get_block(dim, pos) {
         b @ (BlockId::Door | BlockId::DoorOpen) => {
             let new_blk = if b == BlockId::Door {
@@ -306,17 +335,16 @@ pub(super) fn handle_interact_block(
             }
         }
         BlockId::Tnt => {
-            let (gm, held) = (p.gamemode, p.held_block());
             if gm == 1 || held == Some(BlockId::FlintAndSteel) {
                 prime_tnt(core, dim, pos);
-                if gm == 0 {
+                if matches!(gm, 0 | 2) {
                     let _ = damage_held_tool(core, player_id, 1);
                 }
             }
         }
         BlockId::Sapling => {
-            if p.gamemode == 1 || p.held_block() == Some(BlockId::BoneMeal) {
-                let is_survival = p.gamemode == 0;
+            if gm == 1 || held == Some(BlockId::BoneMeal) {
+                let is_survival = matches!(gm, 0 | 2);
                 if grow_sapling_tree(core, dim, pos) {
                     if is_survival && consume_prefer_selected(core, player_id, BlockId::BoneMeal) {
                         emit_inventory_sync(core, player_id);
@@ -328,8 +356,8 @@ pub(super) fn handle_interact_block(
             }
         }
         crop @ (BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop) => {
-            if p.gamemode == 1 || p.held_block() == Some(BlockId::BoneMeal) {
-                let is_survival = p.gamemode == 0;
+            if gm == 1 || held == Some(BlockId::BoneMeal) {
+                let is_survival = matches!(gm, 0 | 2);
                 let stage = core.world.get_crop_stage(dim, pos);
                 if stage < CROP_MAX_STAGE {
                     let hash = (pos.x as u32).wrapping_mul(73856093)

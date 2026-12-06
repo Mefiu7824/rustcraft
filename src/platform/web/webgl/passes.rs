@@ -14,8 +14,6 @@ use crate::features::entities::mob::Mob;
 #[cfg(target_arch = "wasm32")]
 use crate::features::meshing::NUM_SUBCHUNKS;
 #[cfg(target_arch = "wasm32")]
-use crate::features::player::GameMode;
-#[cfg(target_arch = "wasm32")]
 use crate::features::rendering::gpu_batch::{
     append_arrows, append_block_break_cracks, append_chest_lid, append_clouds,
     append_dropped_item_3d, append_fishing_bobber, append_hand_3d, append_item_shadow,
@@ -665,7 +663,7 @@ impl WebGl2Renderer {
         } else {
             0.0
         };
-        let low_hp = app.player.gamemode == GameMode::Survival && app.player.health <= 2.0 && app.player.health > 0.0;
+        let low_hp = app.player.gamemode.takes_damage() && app.player.health <= 2.0 && app.player.health > 0.0;
         if damage_alpha > 0.001 || low_hp {
             self.draw_postfx_quad(
                 [0.0, 0.0, 0.0, app.total_time],

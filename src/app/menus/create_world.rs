@@ -117,7 +117,9 @@ impl RustCraftApp {
         if input.gp_west_just_pressed {
             self.create_world_gamemode = match self.create_world_gamemode {
                 GameMode::Survival => GameMode::Creative,
-                GameMode::Creative => GameMode::Survival,
+                GameMode::Creative => GameMode::Adventure,
+                GameMode::Adventure => GameMode::Spectator,
+                GameMode::Spectator => GameMode::Survival,
             };
         }
 
@@ -168,7 +170,9 @@ impl RustCraftApp {
         } else if do_toggle_mode {
             self.create_world_gamemode = match self.create_world_gamemode {
                 GameMode::Survival => GameMode::Creative,
-                GameMode::Creative => GameMode::Survival,
+                GameMode::Creative => GameMode::Adventure,
+                GameMode::Adventure => GameMode::Spectator,
+                GameMode::Spectator => GameMode::Survival,
             };
             crate::log_debug!(
                 "MENU",
@@ -178,7 +182,8 @@ impl RustCraftApp {
         } else if do_toggle_world_type {
             self.create_world_generator_type = match self.create_world_generator_type {
                 WorldGeneratorType::Default => WorldGeneratorType::Superflat,
-                WorldGeneratorType::Superflat => WorldGeneratorType::Default,
+                WorldGeneratorType::Superflat => WorldGeneratorType::Void,
+                WorldGeneratorType::Void => WorldGeneratorType::Default,
             };
             crate::log_debug!(
                 "MENU",

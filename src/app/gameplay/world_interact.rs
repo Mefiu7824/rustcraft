@@ -237,7 +237,7 @@ impl RustCraftApp {
                 self.send_session_portal_ignite(dim, ignite_pos.x, ignite_pos.y, ignite_pos.z);
                 self.play_world_sound_varied(crate::audio::SoundId::UiClick, sound_pos, 1.0);
                 self.hand_animation = 1.0;
-                if self.player.gamemode == GameMode::Survival {
+                if self.player.gamemode.is_survival_like() {
                     let selected = self.player.selected_hotbar_slot as usize;
                     if let Some(stack) = &mut self.player.inventory.hotbar[selected] {
                         if stack.block == BlockId::FlintAndSteel && stack.damage(1) {
@@ -254,6 +254,9 @@ impl RustCraftApp {
     }
 
     fn try_place_selected_block(&mut self, place_pos: IVec3, selected_block_id: u8) {
+        if !self.player.gamemode.can_modify_blocks() {
+            return;
+        }
         let place_id = BlockId::from_u8(selected_block_id);
         let existing = self.world.get_block(place_pos);
         if place_id == BlockId::Air || !place_id.is_placeable() || !can_place_block_in(existing) {

@@ -125,7 +125,9 @@ impl RustCraftApp {
             }
         }
 
-        if self.fly_mode && !self.can_fly() {
+        if self.player.gamemode.is_spectator() {
+            self.fly_mode = true;
+        } else if self.fly_mode && !self.can_fly() {
             self.fly_mode = false;
             self.fly_velocity = Vec3::zero();
         }
@@ -320,14 +322,18 @@ impl RustCraftApp {
             self.fly_velocity = self.fly_velocity.lerp(target_fly, t_fly);
 
             let motion = self.fly_velocity * dt;
-            move_flying_player_with_collision(
-                &self.world,
-                &mut self.camera.position,
-                motion,
-                &mut self.fly_velocity,
-                self.current_eye_offset,
-                self.current_player_height,
-            );
+            if self.player.gamemode.is_spectator() {
+                self.camera.position += motion;
+            } else {
+                move_flying_player_with_collision(
+                    &self.world,
+                    &mut self.camera.position,
+                    motion,
+                    &mut self.fly_velocity,
+                    self.current_eye_offset,
+                    self.current_player_height,
+                );
+            }
             self.vertical_velocity = 0.0;
             self.horiz_velocity = Vec3::zero();
             self.player.head_underwater = matches!(

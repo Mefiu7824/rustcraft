@@ -560,6 +560,9 @@ impl World {
                 if self.generator_type == WorldGeneratorType::Superflat {
                     return 4;
                 }
+                if self.generator_type == WorldGeneratorType::Void {
+                    return 32.min(max_y);
+                }
                 let (biome, cont) = get_biome_at(wx, wz, self.seed);
                 let h = get_height_at(wx, wz, self.seed, biome, cont);
                 let mut best_y = (h + 1).clamp(21, max_y);

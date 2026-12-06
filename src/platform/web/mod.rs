@@ -353,8 +353,8 @@ impl WebGame {
             | GameState::VillagerTrade { .. }
             | GameState::DeathScreen
             | GameState::WorldMap => match self.app.player.gamemode {
-                GameMode::Creative => 2,
-                GameMode::Survival => 1,
+                GameMode::Creative | GameMode::Spectator => 2,
+                GameMode::Survival | GameMode::Adventure => 1,
             },
             _ => 0,
         }

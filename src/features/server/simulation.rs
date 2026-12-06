@@ -242,7 +242,7 @@ fn tick_weather(core: &mut ServerCore, dt: f32) {
         let victims: Vec<(u32, f32)> = core
             .players
             .values()
-            .filter(|p| !p.is_dead && p.gamemode == 0 && p.dimension == 0)
+            .filter(|p| !p.is_dead && matches!(p.gamemode, 0 | 2) && p.dimension == 0)
             .filter_map(|p| {
                 let d = (Vec3::new(p.x, p.y, p.z) - strike_pos).length();
                 (d < 4.0).then(|| (p.id, (1.0 - d / 4.0) * 15.0))
@@ -337,7 +337,7 @@ pub(super) fn explode(core: &mut ServerCore, dim: DimensionId, center: IVec3, ra
     let victims: Vec<(u32, f32, f32, f32)> = core
         .players
         .values()
-        .filter(|p| !p.is_dead && p.gamemode == 0 && p.dimension == dim.to_u8())
+        .filter(|p| !p.is_dead && matches!(p.gamemode, 0 | 2) && p.dimension == dim.to_u8())
         .filter_map(|p| {
             let delta = Vec3::new(p.x, p.y, p.z) - exp_pos;
             let dist = delta.length();

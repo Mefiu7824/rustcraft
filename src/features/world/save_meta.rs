@@ -108,23 +108,13 @@ pub(crate) fn parse_save_header(
     let seed = u32::from_le_bytes(read_bytes(bytes, &mut cursor, 4).ok()?.try_into().unwrap_or_default());
 
     let (gamemode, generator_type, name) = if version >= 8 {
-        let gm = if read_bytes(bytes, &mut cursor, 1).map(|b| b[0]).unwrap_or(0) == 1 {
-            GameMode::Creative
-        } else {
-            GameMode::Survival
-        };
-        let gen = if read_bytes(bytes, &mut cursor, 1).map(|b| b[0]).unwrap_or(0) == 1 {
-            WorldGeneratorType::Superflat
-        } else {
-            WorldGeneratorType::Default
-        };
+        let gm = GameMode::from_u8(read_bytes(bytes, &mut cursor, 1).map(|b| b[0]).unwrap_or(0));
+        let gen = WorldGeneratorType::from_u8(
+            read_bytes(bytes, &mut cursor, 1).map(|b| b[0]).unwrap_or(0),
+        );
         (gm, gen, read_header_name(bytes, &mut cursor, seed))
     } else if version >= 4 {
-        let gm = if read_bytes(bytes, &mut cursor, 1).map(|b| b[0]).unwrap_or(0) == 1 {
-            GameMode::Creative
-        } else {
-            GameMode::Survival
-        };
+        let gm = GameMode::from_u8(read_bytes(bytes, &mut cursor, 1).map(|b| b[0]).unwrap_or(0));
         (gm, WorldGeneratorType::Default, read_header_name(bytes, &mut cursor, seed))
     } else {
         (GameMode::Survival, WorldGeneratorType::Default, format!("World {}", seed))

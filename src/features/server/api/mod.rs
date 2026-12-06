@@ -1,0 +1,194 @@
+//! Natywne API serwerowe (`ServerApiState`): szyna zdarzeń `EventBus`, regiony `RegionManager` i komendy `ScriptCommandRegistry`.
+//! Niezależne od konkretnego VM (Lua/WASM) oraz całkowicie wolne od platformowego `#[cfg]`.
+
+mod commands_script;
+mod event_bus;
+mod events;
+mod regions;
+#[cfg(test)]
+mod tests;
+mod types;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::core::math::{IVec3, Vec3};
+use crate::features::world::DimensionId;
+
+use super::core::ServerCore;
+
+pub use commands_script::{ScriptCommandContext, ScriptCommandDef, ScriptCommandHandler, ScriptCommandRegistry};
+pub use event_bus::{EventBus, EventCallback};
+pub use events::{
+    BlockBreakEvent, BlockInteractEvent, BlockPlaceEvent, CustomScriptEvent, EntityDamageEvent,
+    EntityDeathEvent, EntityInteractEvent, EntitySpawnEvent, EventKind, PlayerChatEvent,
+    PlayerCommandEvent, PlayerDamageEvent, PlayerDeathEvent, PlayerJoinEvent,
+    PlayerMoveBlockEvent, PlayerQuitEvent, PlayerRegionEvent, PlayerRespawnEvent, ServerEvent,
+    ServerTickEvent,
+};
+pub use regions::{Region, RegionManager};
+pub use types::{
+    EventPriority, ListenerHandle, OwnerId, RegionFlags, RegionShape, MAX_SCRIPT_DEPTH,
+};
+
+/// Zbiorczy stan natywnego API serwera osadzony bezpośrednio w `ServerCore`.
+#[derive(Default)]
+pub struct ServerApiState {
+    pub events: EventBus,
+    pub regions: RegionManager,
+    pub commands: ScriptCommandRegistry,
+    pub tick_counter: u64,
+    pub(super) player_last_block: HashMap<u32, (DimensionId, IVec3)>,
+}
+
+impl ServerApiState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Usuwa wszystkie zasoby (listenery, regiony, komendy) przypisane do danego `OwnerId`.
+    /// Zwraca krotkę `(listeners_removed, regions_removed, commands_removed)`.
+    pub fn remove_owner(&mut self, owner: OwnerId) -> (usize, usize, usize) {
+        let listeners = self.events.remove_by_owner(owner);
+        let regions = self.regions.remove_by_owner(owner);
+        let commands = self.commands.remove_by_owner(owner);
+        (listeners, regions, commands)
+    }
+
+    /// Czyści stan śledzenia gracza (ostatni blok oraz aktywne regiony) po rozłączeniu.
+    pub fn on_player_disconnect(&mut self, player_id: u32) {
+        self.player_last_block.remove(&player_id);
+        self.regions.clear_player(player_id);
+    }
+}
+
+impl ServerCore {
+    /// Emituje zdarzenie przez `EventBus` z ochroną przed nieskończoną rekurencją (`MAX_SCRIPT_DEPTH`).
+    /// Zwraca `true`, jeśli zdarzenie NIE zostało anulowane; `false` gdy `event.is_cancelled() == true`.
+    pub fn dispatch_event(&mut self, event: &mut ServerEvent) -> bool {
+        let kind = event.kind();
+        if !self.api.events.has_listeners(kind) {
+            return !event.is_cancelled();
+        }
+        if self.api_call_depth >= MAX_SCRIPT_DEPTH {
+            crate::server_warn!(
+                "[API] Max script re-entrancy depth ({}) reached while dispatching {:?}",
+                MAX_SCRIPT_DEPTH,
+                kind
+            );
+            return !event.is_cancelled();
+        }
+
+        let snapshot = self.api.events.snapshot_for_dispatch(kind);
+        self.api_call_depth += 1;
+        for entry in snapshot {
+            if entry.ignore_cancelled && event.is_cancelled() {
+                continue;
+            }
+            if entry.once {
+                self.api.events.off(entry.handle);
+            }
+            if entry.priority == EventPriority::Monitor {
+                // DLACZEGO: Priority `Monitor` jest z definicji tylko do odczytu — przekazujemy
+                // klon zdarzenia, aby żaden monitorujący plugin nie mógł zmienić wyniku ani anulowania.
+                let mut readonly_copy = event.clone();
+                (entry.callback)(self, &mut readonly_copy);
+            } else {
+                (entry.callback)(self, event);
+            }
+        }
+        self.api_call_depth = self.api_call_depth.saturating_sub(1);
+        !event.is_cancelled()
+    }
+
+    /// Rejestruje stały listener zdarzenia na `ServerCore`.
+    pub fn api_on<F>(
+        &mut self,
+        owner: OwnerId,
+        kind: EventKind,
+        priority: EventPriority,
+        ignore_cancelled: bool,
+        callback: F,
+    ) -> ListenerHandle
+    where
+        F: Fn(&mut ServerCore, &mut ServerEvent) + Send + Sync + 'static,
+    {
+        self.api
+            .events
+            .on(owner, kind, priority, ignore_cancelled, Arc::new(callback))
+    }
+
+    /// Rejestruje jednorazowy listener zdarzenia na `ServerCore`.
+    pub fn api_once<F>(
+        &mut self,
+        owner: OwnerId,
+        kind: EventKind,
+        priority: EventPriority,
+        ignore_cancelled: bool,
+        callback: F,
+    ) -> ListenerHandle
+    where
+        F: Fn(&mut ServerCore, &mut ServerEvent) + Send + Sync + 'static,
+    {
+        self.api
+            .events
+            .once(owner, kind, priority, ignore_cancelled, Arc::new(callback))
+    }
+
+    /// Wyrejestrowuje listener po uchwycie.
+    pub fn api_off(&mut self, handle: ListenerHandle) -> bool {
+        self.api.events.off(handle)
+    }
+
+    /// Rejestruje dynamiczną komendę serwera.
+    pub fn api_register_command(&mut self, def: ScriptCommandDef) -> Result<(), &'static str> {
+        self.api.commands.register(def)
+    }
+
+    /// Definiuje prostopadłościenny region z flagami.
+    pub fn api_define_region_box(
+        &mut self,
+        owner: OwnerId,
+        id: impl Into<String>,
+        dimension: DimensionId,
+        a: IVec3,
+        b: IVec3,
+        flags: RegionFlags,
+    ) {
+        self.api.regions.define_box(owner, id, dimension, a, b, flags);
+    }
+
+    /// Definiuje sferyczny region z flagami.
+    pub fn api_define_region_sphere(
+        &mut self,
+        owner: OwnerId,
+        id: impl Into<String>,
+        dimension: DimensionId,
+        center: Vec3,
+        radius: f32,
+        flags: RegionFlags,
+    ) {
+        self.api
+            .regions
+            .define_sphere(owner, id, dimension, center, radius, flags);
+    }
+
+    /// Usuwa wszystkie listenery, regiony i komendy przypisane do danego `OwnerId`.
+    pub fn api_remove_owner(&mut self, owner: OwnerId) -> (usize, usize, usize) {
+        self.api.remove_owner(owner)
+    }
+
+    /// Emituje własne zdarzenie skryptowe `ServerEvent::Custom`. Zwraca `true` jeśli nie anulowane.
+    pub fn api_emit_custom(
+        &mut self,
+        name: impl Into<String>,
+        payload: impl Into<String>,
+    ) -> bool {
+        let mut event = ServerEvent::Custom(CustomScriptEvent {
+            name: name.into(),
+            payload: payload.into(),
+            cancelled: false,
+        });
+        self.dispatch_event(&mut event)
+    }
+}

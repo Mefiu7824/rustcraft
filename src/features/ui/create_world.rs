@@ -150,6 +150,22 @@ pub fn draw_create_world_menu(
             pack_color(0.4, 0.85, 1.0),
             "Flight, invulnerability, instant block breaking, full item inventory.",
         ),
+        GameMode::Adventure => (
+            format!(
+                "{}: ADVENTURE",
+                crate::core::i18n::t("create_world.gamemode_label"),
+            ),
+            pack_color(1.0, 0.72, 0.32),
+            "Survival vitals and combat, but blocks cannot be broken or placed.",
+        ),
+        GameMode::Spectator => (
+            format!(
+                "{}: SPECTATOR",
+                crate::core::i18n::t("create_world.gamemode_label"),
+            ),
+            pack_color(0.75, 0.65, 1.0),
+            "Free noclip flight without world interaction or combat.",
+        ),
     };
 
     ui.button(
@@ -189,6 +205,14 @@ pub fn draw_create_world_menu(
             ),
             pack_color(0.95, 0.85, 0.35),
             crate::core::i18n::t("create_world.generator_superflat_desc"),
+        ),
+        WorldGeneratorType::Void => (
+            format!(
+                "{}: VOID",
+                crate::core::i18n::t("create_world.generator_label"),
+            ),
+            pack_color(0.78, 0.58, 1.0),
+            "Completely empty air world for SkyBlock, arenas, and custom gamemodes.",
         ),
     };
 

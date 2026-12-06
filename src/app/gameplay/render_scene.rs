@@ -4,7 +4,6 @@
 
 use crate::core::math::{IVec3, Vec3};
 use crate::core::profiler::FrameProfiler;
-use crate::gameplay::player::GameMode;
 use crate::graphics::camera::Camera;
 use crate::world::block::BlockId;
 
@@ -344,7 +343,7 @@ impl RustCraftApp {
             self.renderer
                 .draw_damage_flash(self.damage_tilt_timer / 0.4);
         }
-        if self.player.gamemode == GameMode::Survival
+        if self.player.gamemode.is_survival_like()
             && self.player.health <= 2.0
             && self.player.health > 0.0
         {

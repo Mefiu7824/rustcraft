@@ -2,10 +2,12 @@
 //! Provides color tint filters and snow/precipitation flags without platform branching.
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default)]
+#[repr(u8)]
 pub enum WorldGeneratorType {
     #[default]
-    Default,
-    Superflat,
+    Default = 0,
+    Superflat = 1,
+    Void = 2,
 }
 
 pub type WorldType = WorldGeneratorType;
@@ -15,6 +17,21 @@ impl WorldGeneratorType {
         match self {
             Self::Default => "DEFAULT",
             Self::Superflat => "SUPERFLAT",
+            Self::Void => "VOID",
+        }
+    }
+
+    #[inline]
+    pub const fn to_u8(self) -> u8 {
+        self as u8
+    }
+
+    #[inline]
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Superflat,
+            2 => Self::Void,
+            _ => Self::Default,
         }
     }
 }

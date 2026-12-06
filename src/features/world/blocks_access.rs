@@ -42,8 +42,14 @@ impl World {
     }
 
     pub fn find_spawn_position_for_type(seed: u32, generator_type: WorldGeneratorType) -> Vec3 {
-        if generator_type == WorldGeneratorType::Superflat {
-            return Vec3::new(8.5, 4.0 + STANDING_EYE_OFFSET + 0.1, 8.5);
+        match generator_type {
+            WorldGeneratorType::Superflat => {
+                return Vec3::new(8.5, 4.0 + STANDING_EYE_OFFSET + 0.1, 8.5);
+            }
+            WorldGeneratorType::Void => {
+                return Vec3::new(8.5, 32.0 + STANDING_EYE_OFFSET + 0.1, 8.5);
+            }
+            WorldGeneratorType::Default => {}
         }
         let (mut x, mut z, mut dx, mut dz) = (0i32, 0i32, 0i32, -1i32);
         for _ in 0..1500 {
@@ -119,7 +125,10 @@ impl World {
 
 
     pub fn get_biome_at(&self, wx: i32, wz: i32) -> Biome {
-        if self.generator_type == WorldGeneratorType::Superflat {
+        if matches!(
+            self.generator_type,
+            WorldGeneratorType::Superflat | WorldGeneratorType::Void
+        ) {
             Biome::Plains
         } else {
             let (cx, cz, lx, lz) = Self::world_to_chunk(wx, wz);

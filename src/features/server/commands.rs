@@ -11,6 +11,7 @@ use super::commands_admin::{
 };
 use super::commands_effects::{cmd_player_effect, cmd_spawnmob, cmd_tp, teleport_player};
 use super::commands_locate::cmd_locate;
+use super::commands_mod::execute_mod_command_server;
 use super::core::{ServerCore, ServerOutgoing};
 use super::permissions::{command_required_level, PermissionLevel};
 
@@ -32,6 +33,47 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
         None => (PermissionLevel::Owner, "Console".to_string()),
     };
 
+    let mut cmd_event = super::api::ServerEvent::PlayerCommand(super::api::PlayerCommandEvent {
+        sender_id,
+        command: command.clone(),
+        args: args.iter().map(|s| (*s).to_string()).collect(),
+        raw: trimmed.to_string(),
+        cancelled: false,
+    });
+    if !core.dispatch_event(&mut cmd_event) {
+        return;
+    }
+
+    if let Some(script_cmd) = core.api.commands.resolve_cloned(&command) {
+        if script_cmd.player_only && sender_id.is_none() {
+            core.send_system(sender_id, "This command can only be executed by a player.");
+            return;
+        }
+        if caller_level < script_cmd.permission {
+            core.send_system(sender_id, "You do not have permission to use this command.");
+            return;
+        }
+        if core.api_call_depth >= super::api::MAX_SCRIPT_DEPTH {
+            crate::server_warn!(
+                "[API] Max script re-entrancy depth ({}) reached while running command /{}",
+                super::api::MAX_SCRIPT_DEPTH,
+                script_cmd.name
+            );
+            return;
+        }
+        let ctx = super::api::ScriptCommandContext {
+            sender_id,
+            sender_name: caller_name,
+            permission_level: caller_level,
+            command: script_cmd.name.clone(),
+            args: args.iter().map(|s| (*s).to_string()).collect(),
+        };
+        core.api_call_depth += 1;
+        (script_cmd.handler)(core, &ctx);
+        core.api_call_depth = core.api_call_depth.saturating_sub(1);
+        return;
+    }
+
     let required = command_required_level(&command, args, core.config.allow_spawn_command);
     if caller_level < required {
         core.send_system(sender_id, "You do not have permission to use this command.");
@@ -41,17 +83,27 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
     match command.as_str() {
         "help" | "?" => {
             if let Some(&query) = args.first() {
-                match format_command_help(query, core.config.allow_spawn_command) {
-                    Ok(lines) => {
-                        for line in lines {
-                            core.send_system(sender_id, line);
-                        }
+                if let Some(lines) = core.api.commands.format_command_help(query) {
+                    for line in lines {
+                        core.send_system(sender_id, line);
                     }
-                    Err(err) => core.send_system(sender_id, err),
+                } else {
+                    match format_command_help(query, core.config.allow_spawn_command) {
+                        Ok(lines) => {
+                            for line in lines {
+                                core.send_system(sender_id, line);
+                            }
+                        }
+                        Err(err) => core.send_system(sender_id, err),
+                    }
                 }
             } else {
                 for line in format_help_summary(caller_level, core.config.allow_spawn_command) {
                     core.send_system(sender_id, line);
+                }
+                if let Some(custom_line) = core.api.commands.format_help_summary_line(caller_level)
+                {
+                    core.send_system(sender_id, custom_line);
                 }
             }
         }
@@ -206,10 +258,16 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
             core.send_system(sender_id, "Initiating server shutdown...");
             core.emit(ServerOutgoing::RequestShutdown);
         }
-        unknown => core.send_system(
-            sender_id,
-            format!("Unknown command: /{unknown}. Type /help for a list of commands."),
-        ),
+        unknown => {
+            if let Some(cmd_def) = crate::features::modding::find_mod_command(unknown) {
+                execute_mod_command_server(core, sender_id, caller_level, &cmd_def);
+            } else {
+                core.send_system(
+                    sender_id,
+                    format!("Unknown command: /{unknown}. Type /help for a list of commands."),
+                );
+            }
+        }
     }
 }
 

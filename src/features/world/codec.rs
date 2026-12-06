@@ -28,8 +28,8 @@ impl World {
         let mut bytes = Vec::with_capacity(64 + self.chunks.len() * 512);
         bytes.extend_from_slice(b"RUSTCRAFT11");
         bytes.extend_from_slice(&self.seed.to_le_bytes());
-        bytes.push(match self.gamemode { GameMode::Survival => 0, GameMode::Creative => 1 });
-        bytes.push(match self.generator_type { WorldGeneratorType::Default => 0, WorldGeneratorType::Superflat => 1 });
+        bytes.push(self.gamemode.to_u8());
+        bytes.push(self.generator_type.to_u8());
 
         let name_bytes = self.name.as_bytes();
         let name_len = name_bytes.len().min(255) as u8;
@@ -250,13 +250,13 @@ impl World {
 
         let seed = read_u32(&mut cursor)?;
         let (gamemode, generator_type, name) = if version >= 8 {
-            let gm = if read_bytes(&bytes, &mut cursor, 1)?[0] == 1 { GameMode::Creative } else { GameMode::Survival };
-            let gen = if read_bytes(&bytes, &mut cursor, 1)?[0] == 1 { WorldGeneratorType::Superflat } else { WorldGeneratorType::Default };
+            let gm = GameMode::from_u8(read_bytes(&bytes, &mut cursor, 1)?[0]);
+            let gen = WorldGeneratorType::from_u8(read_bytes(&bytes, &mut cursor, 1)?[0]);
             let name_len = read_bytes(&bytes, &mut cursor, 1)?[0] as usize;
             let name_str = if name_len > 0 { String::from_utf8_lossy(read_bytes(&bytes, &mut cursor, name_len)?).to_string() } else { format!("World {}", seed) };
             (gm, gen, name_str)
         } else if version >= 4 {
-            let gm = if read_bytes(&bytes, &mut cursor, 1)?[0] == 1 { GameMode::Creative } else { GameMode::Survival };
+            let gm = GameMode::from_u8(read_bytes(&bytes, &mut cursor, 1)?[0]);
             let name_len = read_bytes(&bytes, &mut cursor, 1)?[0] as usize;
             let name_str = if name_len > 0 { String::from_utf8_lossy(read_bytes(&bytes, &mut cursor, name_len)?).to_string() } else { format!("World {}", seed) };
             (gm, WorldGeneratorType::Default, name_str)

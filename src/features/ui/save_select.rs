@@ -161,11 +161,13 @@ pub fn draw_save_select_menu(
                     crate::core::i18n::t("create_world.mode_creative"),
                     pack_color(0.35, 0.85, 1.0),
                 ),
+                GameMode::Adventure => ("ADVENTURE", pack_color(1.0, 0.72, 0.32)),
+                GameMode::Spectator => ("SPECTATOR", pack_color(0.75, 0.65, 1.0)),
             };
-            let badge_text = if meta.generator_type == WorldGeneratorType::Superflat {
-                format!("[ {} | FLAT ]", mode_text)
-            } else {
-                format!("[ {} ]", mode_text)
+            let badge_text = match meta.generator_type {
+                WorldGeneratorType::Default => format!("[ {} ]", mode_text),
+                WorldGeneratorType::Superflat => format!("[ {} | FLAT ]", mode_text),
+                WorldGeneratorType::Void => format!("[ {} | VOID ]", mode_text),
             };
             ui.text(&badge_text, badge_x, card.y + 10, 1, 1, mode_color);
 

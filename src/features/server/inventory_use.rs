@@ -12,7 +12,7 @@ use super::inventory_auth::{consume_prefer_selected, damage_held_tool, emit_inve
 use super::portals::broadcast_dim_block_change;
 use super::sim_interact::on_block_changed;
 
-fn revert_client_block(
+pub(super) fn revert_client_block(
     core: &mut ServerCore,
     player_id: u32,
     dim: DimensionId,
@@ -220,6 +220,11 @@ pub(super) fn validate_block_change(
     };
     if gamemode == 1 {
         return Ok(true);
+    }
+    if matches!(gamemode, 2 | 3) {
+        revert_client_block(core, player_id, dim, pos, prev_block);
+        clear_player_mining_progress(core, player_id);
+        return Err("Cannot modify blocks in this game mode");
     }
 
     // Oranie motyką (Grass/Dirt -> Farmland)
@@ -494,7 +499,7 @@ impl ServerCore {
         }
         let now = self.sim_time;
         if let Some(p) = self.players.get_mut(&id) {
-            if !p.is_dead && p.dimension == dimension {
+            if !p.is_dead && p.dimension == dimension && p.gamemode == 0 {
                 p.mining_state = Some((target_dim, target_pos, now));
             }
         }

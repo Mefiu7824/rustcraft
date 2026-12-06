@@ -76,8 +76,8 @@ impl RustCraftApp {
                     self.load_quests_for_slot(self.save_slot);
                     self.player.gamemode = loaded_world.gamemode;
                     self.permission_level = 4;
-                    self.allow_fly = loaded_world.gamemode == crate::features::player::GameMode::Creative;
-                    self.fly_mode = false;
+                    self.allow_fly = loaded_world.gamemode.can_fly_by_default();
+                    self.fly_mode = loaded_world.gamemode.is_spectator();
                     if let Some(ref saved) = loaded_world.saved_player {
                         self.player.apply_saved_state(saved);
                     } else {

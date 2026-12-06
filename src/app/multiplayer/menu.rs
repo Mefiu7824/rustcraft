@@ -290,11 +290,7 @@ impl RustCraftApp {
                 self.permission_level = permission_level;
                 self.allow_fly = allow_fly;
                 self.server_spawn_pos = Vec3::new(spawn_x, spawn_y, spawn_z);
-                let server_mode = if gamemode == 1 {
-                    GameMode::Creative
-                } else {
-                    GameMode::Survival
-                };
+                let server_mode = GameMode::from_u8(gamemode);
                 if self.is_hosting_multiplayer {
                     self.world.time_of_day = time_of_day;
                 } else {
@@ -308,7 +304,10 @@ impl RustCraftApp {
                     self.horiz_velocity = Vec3::zero();
                     self.player.has_landed = false;
                     self.player.reset(server_mode);
-                    if !self.can_fly() {
+                    if server_mode.is_spectator() {
+                        self.fly_mode = true;
+                        self.fly_velocity = Vec3::zero();
+                    } else if !self.can_fly() {
                         self.fly_mode = false;
                         self.fly_velocity = Vec3::zero();
                     }

@@ -6,10 +6,65 @@ use crate::features::blocks::BlockId;
 
 use super::inventory::{Inventory, ItemStack};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
 pub enum GameMode {
-    Survival,
-    Creative,
+    Survival = 0,
+    Creative = 1,
+    Adventure = 2,
+    Spectator = 3,
+}
+
+impl GameMode {
+    #[inline]
+    pub const fn to_u8(self) -> u8 {
+        self as u8
+    }
+
+    #[inline]
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Creative,
+            2 => Self::Adventure,
+            3 => Self::Spectator,
+            _ => Self::Survival,
+        }
+    }
+
+    #[inline]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Survival => "Survival",
+            Self::Creative => "Creative",
+            Self::Adventure => "Adventure",
+            Self::Spectator => "Spectator",
+        }
+    }
+
+    #[inline]
+    pub const fn can_fly_by_default(self) -> bool {
+        matches!(self, Self::Creative | Self::Spectator)
+    }
+
+    #[inline]
+    pub const fn can_modify_blocks(self) -> bool {
+        matches!(self, Self::Survival | Self::Creative)
+    }
+
+    #[inline]
+    pub const fn takes_damage(self) -> bool {
+        matches!(self, Self::Survival | Self::Adventure)
+    }
+
+    #[inline]
+    pub const fn is_survival_like(self) -> bool {
+        matches!(self, Self::Survival | Self::Adventure)
+    }
+
+    #[inline]
+    pub const fn is_spectator(self) -> bool {
+        matches!(self, Self::Spectator)
+    }
 }
 
 pub struct Player {
@@ -129,7 +184,7 @@ impl Player {
 
     /// Takes physical damage, returning `(damaged, blocked_by_shield, item_broke)`.
     pub fn take_physical_damage(&mut self, amount: f32, is_front_attack: bool) -> (bool, bool, bool) {
-        if self.gamemode == GameMode::Creative || self.invulnerability_timer > 0.0 || self.is_dead() {
+        if !self.gamemode.takes_damage() || self.invulnerability_timer > 0.0 || self.is_dead() {
             return (false, false, false);
         }
         let mut item_broke = false;
@@ -277,7 +332,7 @@ impl Player {
     }
 
     pub fn take_damage(&mut self, amount: f32) -> bool {
-        if self.gamemode == GameMode::Creative || self.invulnerability_timer > 0.0 || self.is_dead() {
+        if !self.gamemode.takes_damage() || self.invulnerability_timer > 0.0 || self.is_dead() {
             return false;
         }
         self.health -= amount;
@@ -293,7 +348,7 @@ impl Player {
     }
 
     pub fn can_eat(&self, food: BlockId) -> bool {
-        food.is_food() && self.gamemode != GameMode::Creative && self.hunger < self.max_hunger
+        food.is_food() && self.gamemode.is_survival_like() && self.hunger < self.max_hunger
     }
 
     pub fn eat(&mut self, food: BlockId) -> bool {

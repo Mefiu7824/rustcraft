@@ -375,8 +375,8 @@ pub(super) fn handle_attack_mob(
 ) -> Result<(), &'static str> {
     let (dim, ppos, held, cooldown) = {
         let p = core.players.get(&player_id).ok_or("Unknown player")?;
-        if p.is_dead {
-            return Err("Dead player cannot attack mobs");
+        if p.is_dead || p.gamemode == 3 {
+            return Err("Player cannot attack mobs in this state");
         }
         (
             DimensionId::from_u8(p.dimension),
@@ -389,12 +389,16 @@ pub(super) fn handle_attack_mob(
         return Err("Attack is cooling down");
     }
 
-    let (mob_center, damage) = {
+    let (mob_center, mob_kind, base_damage) = {
         let mgr = core.entities.mob_manager(dim);
         let Some(mob) = mgr.mobs.iter().find(|m| m.id == mob_id && !m.is_dead) else {
             return Err("Target mob not found");
         };
-        (mob.center_pos(), held.map_or(1.0, BlockId::attack_damage))
+        (
+            mob.center_pos(),
+            mob.kind,
+            held.map_or(1.0, BlockId::attack_damage),
+        )
     };
     let delta = mob_center - ppos;
     let distance = delta.length();
@@ -406,6 +410,25 @@ pub(super) fn handle_attack_mob(
         < distance
     {
         return Err("Target mob is blocked");
+    }
+
+    let mut damage_event = super::api::ServerEvent::EntityDamage(super::api::EntityDamageEvent {
+        entity_id: mob_id,
+        attacker_player_id: Some(player_id),
+        dimension: dim,
+        kind: mob_kind,
+        damage: base_damage,
+        cancelled: false,
+    });
+    if !core.dispatch_event(&mut damage_event) {
+        return Ok(());
+    }
+    let damage = match damage_event {
+        super::api::ServerEvent::EntityDamage(ev) => ev.damage,
+        _ => base_damage,
+    };
+    if !damage.is_finite() || damage <= 0.0 {
+        return Ok(());
     }
 
     let horiz = Vec3::new(delta.x, 0.0, delta.z);
@@ -431,6 +454,14 @@ pub(super) fn handle_attack_mob(
     }
     if died {
         core.record_mob_killed(player_id, dim, kind, mpos);
+        let mut death_event = super::api::ServerEvent::EntityDeath(super::api::EntityDeathEvent {
+            entity_id: mob_id,
+            killer_player_id: Some(player_id),
+            dimension: dim,
+            kind,
+            pos: mpos,
+        });
+        core.dispatch_event(&mut death_event);
     }
     if let Some(player) = core.players.get_mut(&player_id) {
         player.attack_cooldown = 0.5;
@@ -466,8 +497,8 @@ pub(super) fn handle_spawn_mob(
         .ok_or("Unknown mob kind")?;
     let (dim, ppos, gm, server_held) = {
         let p = core.players.get(&player_id).ok_or("Unknown player")?;
-        if p.is_dead {
-            return Err("Dead player cannot spawn mobs");
+        if p.is_dead || p.gamemode == 3 {
+            return Err("Player cannot spawn mobs in this state");
         }
         (
             DimensionId::from_u8(p.dimension),
@@ -484,15 +515,33 @@ pub(super) fn handle_spawn_mob(
     if (pos - ppos).length_sq() > 12.0 * 12.0 {
         return Err("Mob spawn position out of range");
     }
-    if gm == 0 {
+    let mut spawn_event = super::api::ServerEvent::EntitySpawn(super::api::EntitySpawnEvent {
+        spawner_player_id: Some(player_id),
+        dimension: dim,
+        kind,
+        pos,
+        cancelled: false,
+    });
+    if !core.dispatch_event(&mut spawn_event) {
+        return Err("Entity spawn cancelled");
+    }
+    let (spawn_kind, spawn_pos) = match spawn_event {
+        super::api::ServerEvent::EntitySpawn(ev)
+            if ev.pos.x.is_finite() && ev.pos.y.is_finite() && ev.pos.z.is_finite() =>
+        {
+            (ev.kind, ev.pos)
+        }
+        _ => (kind, pos),
+    };
+    if matches!(gm, 0 | 2) {
         if let Some(egg) = server_held.filter(|b| b.spawn_mob_kind() == Some(kind)) {
             if super::inventory_auth::consume_prefer_selected(core, player_id, egg) {
                 super::inventory_auth::emit_inventory_sync(core, player_id);
             }
         }
     }
-    let id = core.entities.spawn_mob(dim, kind, pos);
-    emit_world_event(core, WORLD_EVENT_MOB_HIT, dim, pos, id);
+    let id = core.entities.spawn_mob(dim, spawn_kind, spawn_pos);
+    emit_world_event(core, WORLD_EVENT_MOB_HIT, dim, spawn_pos, id);
     Ok(id)
 }
 
@@ -515,7 +564,7 @@ pub(super) fn handle_drop_item(
     }
     let (gm, server_held, pdim, ppos) = {
         let p = core.players.get(&player_id).ok_or("Unknown player")?;
-        if p.is_dead || p.dimension != dimension {
+        if p.is_dead || p.dimension != dimension || p.gamemode == 3 {
             return Err("Invalid dropper state");
         }
         (p.gamemode, p.held_block(), p.dimension, Vec3::new(p.x, p.y, p.z))
@@ -572,7 +621,8 @@ pub(super) fn handle_drop_item(
 
 pub(super) fn handle_pickup_item(core: &mut ServerCore, player_id: u32, item_id: u32) -> bool {
     let Some((pdim, ppos)) = core.players.get(&player_id).and_then(|p| {
-        (!p.is_dead).then_some((DimensionId::from_u8(p.dimension), Vec3::new(p.x, p.y, p.z)))
+        (!p.is_dead && p.gamemode != 3)
+            .then_some((DimensionId::from_u8(p.dimension), Vec3::new(p.x, p.y, p.z)))
     }) else {
         return false;
     };

@@ -11,7 +11,7 @@ use crate::features::net::{
     EmbeddedServerState, NetworkClient, ReverseTunnelHost, DEFAULT_SERVER_PORT,
 };
 use crate::features::physics::{ray_aabb_intersect, STANDING_EYE_OFFSET, STANDING_HEIGHT};
-use crate::features::player::{GameMode, ItemStack};
+use crate::features::player::ItemStack;
 use crate::features::world::World;
 
 use crate::app::{GameState, RustCraftApp};
@@ -231,7 +231,7 @@ impl RustCraftApp {
     }
 
     pub(crate) fn can_fly(&self) -> bool {
-        self.player.gamemode == GameMode::Creative || self.allow_fly
+        self.player.gamemode.can_fly_by_default() || self.allow_fly
     }
 
     pub(crate) fn stop_host_multiplayer(&mut self) {

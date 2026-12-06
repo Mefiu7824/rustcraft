@@ -118,7 +118,8 @@ pub(super) fn validate_player_move(
         (displacement.x * displacement.x + displacement.z * displacement.z).sqrt();
     let raw_dt = (core.sim_time - player.last_move_sim_time).max(0.0) as f32;
     let elapsed = if raw_dt > 0.0 { raw_dt.clamp(0.05, 0.5) } else { 0.0 };
-    let can_fly = player.allow_fly || player.gamemode == 1;
+    let is_spectator = player.gamemode == 3;
+    let can_fly = player.allow_fly || matches!(player.gamemode, 1 | 3);
     let horizontal_speed: f32 = if can_fly {
         26.0
     } else if is_sprinting {
@@ -178,7 +179,7 @@ pub(super) fn validate_player_move(
     let (target_cx, target_cz, _, _) =
         World::world_to_chunk(target_pos.x.floor() as i32, target_pos.z.floor() as i32);
     let chunk_loaded = core.world.has_chunk(target_dim, target_cx, target_cz);
-    if chunk_loaded && core.player_position_collides(dimension, target_pos, is_sneaking) {
+    if !is_spectator && chunk_loaded && core.player_position_collides(dimension, target_pos, is_sneaking) {
         if can_fly
             && !portal_transition
             && !core.player_position_collides(dimension, old_pos, is_sneaking)
@@ -243,7 +244,7 @@ pub(super) fn validate_player_move(
         &mut next_fall_distance,
         feet_before,
         source_feet,
-        player.gamemode != 0 || can_fly || in_safe_medium || portal_transition,
+        matches!(player.gamemode, 1 | 3) || can_fly || in_safe_medium || portal_transition,
         chunk_loaded,
         supported,
         near_ground,
@@ -282,6 +283,74 @@ pub(super) fn validate_player_move(
     } else {
         next_airborne_since = None;
     }
+
+    let new_block = target_pos.floor_to_ivec();
+    let (prev_dim, prev_block) = core
+        .api
+        .player_last_block
+        .get(&player_id)
+        .copied()
+        .unwrap_or((current_dim, old_pos.floor_to_ivec()));
+    if prev_dim != target_dim || prev_block != new_block {
+        let mut move_event = super::api::ServerEvent::PlayerMoveBlock(
+            super::api::PlayerMoveBlockEvent {
+                player_id,
+                dimension: target_dim,
+                from: prev_block,
+                to: new_block,
+                cancelled: false,
+            },
+        );
+        if !core.dispatch_event(&mut move_event) {
+            correct_movement(core, &player, target_pos, "movement cancelled by script", None);
+            return;
+        }
+    }
+
+    let prev_regions = core.api.regions.player_regions_snapshot(player_id);
+    if !core.api.regions.is_empty() || !prev_regions.is_empty() {
+        let (entered, left) =
+            core.api
+                .regions
+                .update_player_regions(player_id, target_dim, target_pos);
+        for region_id in entered {
+            let mut enter_event =
+                super::api::ServerEvent::PlayerRegionEnter(super::api::PlayerRegionEvent {
+                    player_id,
+                    region_id,
+                    dimension: target_dim,
+                    pos: target_pos,
+                    cancelled: false,
+                });
+            if !core.dispatch_event(&mut enter_event) {
+                core.api
+                    .regions
+                    .restore_player_regions(player_id, prev_regions);
+                correct_movement(core, &player, target_pos, "region entry denied", None);
+                return;
+            }
+        }
+        for region_id in left {
+            let mut leave_event =
+                super::api::ServerEvent::PlayerRegionLeave(super::api::PlayerRegionEvent {
+                    player_id,
+                    region_id,
+                    dimension: target_dim,
+                    pos: target_pos,
+                    cancelled: false,
+                });
+            if !core.dispatch_event(&mut leave_event) {
+                core.api
+                    .regions
+                    .restore_player_regions(player_id, prev_regions);
+                correct_movement(core, &player, target_pos, "region exit denied", None);
+                return;
+            }
+        }
+    }
+    core.api
+        .player_last_block
+        .insert(player_id, (target_dim, new_block));
 
     let sim_time = core.sim_time;
     core.update_player_pos(

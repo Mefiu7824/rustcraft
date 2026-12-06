@@ -241,9 +241,81 @@ pub(super) fn handle_block_change(
     let prev_block = core.world.get_block(dim, pos);
     let prev_meta = core.world.get_fluid_meta(dim, pos);
     let new_block = BlockId::from_u8(block);
+    if prev_block == new_block {
+        return Ok(());
+    }
+
+    let is_break = matches!(new_block, BlockId::Air | BlockId::Water)
+        && !matches!(prev_block, BlockId::Air | BlockId::Water | BlockId::Lava);
+    let region_flags = core.api.regions.effective_flags_at_block(dim, pos);
+    if is_break && region_flags.break_blocks == Some(false) {
+        super::inventory_use::revert_client_block(core, player_id, dim, pos, prev_block);
+        super::inventory_use::clear_player_mining_progress(core, player_id);
+        return Err("Breaking blocks is disabled in this region");
+    }
+    if !is_break && region_flags.build == Some(false) {
+        super::inventory_use::revert_client_block(core, player_id, dim, pos, prev_block);
+        return Err("Building is disabled in this region");
+    }
+
+    let event_kind = if is_break {
+        super::api::EventKind::BlockBreak
+    } else {
+        super::api::EventKind::BlockPlace
+    };
+    let has_block_listeners = core.api.events.has_listeners(event_kind);
+    let inv_backup = if has_block_listeners {
+        core.players.get(&player_id).map(|p| p.inventory.clone())
+    } else {
+        None
+    };
+
     if !super::inventory_use::validate_block_change(core, player_id, dim, pos, prev_block, new_block)? {
         return Ok(());
     }
+
+    let mut drop_items = true;
+    if has_block_listeners {
+        if is_break {
+            let mut break_event =
+                super::api::ServerEvent::BlockBreak(super::api::BlockBreakEvent {
+                    player_id,
+                    dimension: dim,
+                    pos,
+                    block: prev_block,
+                    drop_items: true,
+                    cancelled: false,
+                });
+            if !core.dispatch_event(&mut break_event) {
+                if let (Some(backup), Some(p)) = (inv_backup, core.players.get_mut(&player_id)) {
+                    p.inventory = backup;
+                }
+                super::inventory_use::revert_client_block(core, player_id, dim, pos, prev_block);
+                return Ok(());
+            }
+            if let super::api::ServerEvent::BlockBreak(ev) = break_event {
+                drop_items = ev.drop_items;
+            }
+        } else {
+            let mut place_event =
+                super::api::ServerEvent::BlockPlace(super::api::BlockPlaceEvent {
+                    player_id,
+                    dimension: dim,
+                    pos,
+                    prev_block,
+                    new_block,
+                    cancelled: false,
+                });
+            if !core.dispatch_event(&mut place_event) {
+                if let (Some(backup), Some(p)) = (inv_backup, core.players.get_mut(&player_id)) {
+                    p.inventory = backup;
+                }
+                super::inventory_use::revert_client_block(core, player_id, dim, pos, prev_block);
+                return Ok(());
+            }
+        }
+    }
+
     if !core.world.set_block(dim, pos, new_block) {
         return Err("Target chunk not loaded on server");
     }
@@ -281,7 +353,11 @@ pub(super) fn handle_block_change(
         super::portals::invalidate_portals_touching(core, dim, pos);
     }
     super::sim_interact::on_block_changed(core, dim, pos, prev_block, new_block);
-    super::block_drops::spawn_break_drops(core, player_id, dim, pos, prev_block, prev_meta, new_block);
+    if drop_items {
+        super::block_drops::spawn_break_drops(
+            core, player_id, dim, pos, prev_block, prev_meta, new_block,
+        );
+    }
     if new_block == BlockId::Air {
         core.record_mined_block(player_id, dim, pos, prev_block);
     }

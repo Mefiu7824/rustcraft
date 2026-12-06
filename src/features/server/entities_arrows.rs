@@ -67,8 +67,8 @@ pub(super) fn handle_shoot_arrow(
         let Some(p) = core.players.get(&player_id) else {
             return Err("Unknown player");
         };
-        if p.is_dead {
-            return Err("Dead player cannot shoot arrows");
+        if p.is_dead || p.gamemode == 3 {
+            return Err("Player cannot shoot arrows in this state");
         }
         if p.dimension != dimension {
             return Err("Arrow dimension mismatch");
@@ -85,7 +85,7 @@ pub(super) fn handle_shoot_arrow(
     if dist_sq > 4.5 * 4.5 {
         return Err("Arrow origin out of range");
     }
-    if gm == 0 {
+    if matches!(gm, 0 | 2) {
         if held != Some(BlockId::Bow) && offhand != Some(BlockId::Bow) {
             super::inventory_auth::emit_inventory_sync(core, player_id);
             return Err("Must hold Bow to shoot arrows");
@@ -250,7 +250,7 @@ pub(super) fn tick_arrows(core: &mut ServerCore, dt: f32) {
             .values()
             .find(|p| {
                 !p.is_dead
-                    && p.gamemode == 0
+                    && matches!(p.gamemode, 0 | 2)
                     && p.dimension == dim.to_u8()
                     && (!shooter_is_player || pvp)
                     && !(Some(p.id) == shooter_id && life < 0.15)

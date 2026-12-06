@@ -11,6 +11,15 @@ use super::super::{InputState, RustCraftApp};
 
 impl RustCraftApp {
     pub(super) fn handle_mining_and_combat(&mut self, dt: f32, _input: &InputState) {
+        if self.player.gamemode.is_spectator() {
+            if self.break_target.is_some() {
+                self.send_session_stop_mining();
+            }
+            self.break_target = None;
+            self.break_progress = 0.0;
+            self.dig_sound_timer = 0.0;
+            return;
+        }
         if self.creative_break_cooldown > 0.0 {
             self.creative_break_cooldown = (self.creative_break_cooldown - dt).max(0.0);
         }
@@ -98,7 +107,9 @@ impl RustCraftApp {
             return;
         }
 
-        if self.player.gamemode == GameMode::Creative && self.creative_break_cooldown > 0.0 {
+        if !self.player.gamemode.can_modify_blocks()
+            || (self.player.gamemode == GameMode::Creative && self.creative_break_cooldown > 0.0)
+        {
             if self.break_target.is_some() {
                 self.send_session_stop_mining();
             }

@@ -1,6 +1,7 @@
 //! Autorytatywny silnik gry `ServerCore` współdzielony między trybem lokalnym a serwerem dedykowanym.
 //! Nie zawiera zależności TCP ani platformowego kodu `#[cfg]`.
 
+pub mod api;
 mod bans;
 mod block_drops;
 mod chunk_stream;
@@ -10,6 +11,7 @@ mod commands;
 mod commands_admin;
 mod commands_effects;
 mod commands_locate;
+mod commands_mod;
 mod core;
 mod entities;
 mod entities_audio;
@@ -62,6 +64,15 @@ mod world_store;
 mod world_workers;
 mod worldmap_stream;
 
+pub use api::{
+    BlockBreakEvent, BlockInteractEvent, BlockPlaceEvent, CustomScriptEvent, EntityDamageEvent,
+    EntityDeathEvent, EntityInteractEvent, EntitySpawnEvent, EventBus, EventCallback, EventKind,
+    EventPriority, ListenerHandle, OwnerId, PlayerChatEvent, PlayerCommandEvent,
+    PlayerDamageEvent, PlayerDeathEvent, PlayerJoinEvent, PlayerMoveBlockEvent, PlayerQuitEvent,
+    PlayerRegionEvent, PlayerRespawnEvent, Region, RegionFlags, RegionManager, RegionShape,
+    ScriptCommandContext, ScriptCommandDef, ScriptCommandHandler, ScriptCommandRegistry,
+    ServerApiState, ServerEvent, ServerTickEvent, MAX_SCRIPT_DEPTH,
+};
 pub use bans::{ensure_default_player_list_files, BanStore};
 pub use command_help::{
     all_command_names_for_completion, format_command_help, format_help_summary,

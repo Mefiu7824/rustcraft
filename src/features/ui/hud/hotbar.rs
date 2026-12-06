@@ -1,7 +1,7 @@
 //! HUD hotbar, off-hand slot, survival status bars (health, armor, hunger, air bubbles), and held item popup.
 //! Zero platform `#[cfg]`.
 
-use crate::features::player::{GameMode, Player};
+use crate::features::player::Player;
 use crate::features::rendering::font;
 
 use super::super::draw::{pack_color, set_px};
@@ -64,7 +64,7 @@ pub fn draw_hotbar(buffer: &mut [u32], width: usize, height: usize, player: &Pla
         set_px(ui.buffer, ui.width, ui.height, sx + 6, sy + 13, sil);
     }
 
-    if player.gamemode == GameMode::Survival {
+    if player.gamemode.is_survival_like() {
         let health_start_x = start_x;
         let health_y = y - 16;
         let hp = player.health.ceil() as i32;
@@ -177,7 +177,7 @@ pub fn draw_hotbar(buffer: &mut [u32], width: usize, height: usize, player: &Pla
             let scale = 1;
             let tw = font::measure_text(item_name, scale, 1);
             let tx = (width as i32 - tw) / 2;
-            let ty = if player.gamemode == GameMode::Survival {
+            let ty = if player.gamemode.is_survival_like() {
                 if player.head_underwater || player.air < player.max_air {
                     y - 40
                 } else {

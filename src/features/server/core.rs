@@ -258,6 +258,8 @@ pub struct ServerCore {
     pub(super) active_locate_jobs: HashMap<Option<u32>, ActiveLocateJob>,
     pub(super) locate_cooldowns: HashMap<u32, f64>,
     pub skin_cache: HashMap<[u8; 32], super::skins::CachedServerSkin>,
+    pub api: super::api::ServerApiState,
+    pub(super) api_call_depth: u8,
     auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
 }
@@ -322,6 +324,8 @@ impl ServerCore {
             active_locate_jobs: HashMap::new(),
             locate_cooldowns: HashMap::new(),
             skin_cache: HashMap::new(),
+            api: super::api::ServerApiState::new(),
+            api_call_depth: 0,
             auto_save_accum: 0.0,
             outgoing: Vec::new(),
         }
@@ -410,6 +414,12 @@ impl ServerCore {
             }
             self.emit(ServerOutgoing::RequestSaveAll);
         }
+        self.api.tick_counter = self.api.tick_counter.wrapping_add(1);
+        let mut tick_event = super::api::ServerEvent::ServerTick(super::api::ServerTickEvent {
+            tick: self.api.tick_counter,
+            dt,
+        });
+        let _ = self.dispatch_event(&mut tick_event);
         flush_replication(self);
     }
 
@@ -428,11 +438,11 @@ impl ServerCore {
             self.ops.level_for(&nickname)
         };
         let gamemode = if self.config.force_gamemode {
-            self.config.default_gamemode.min(1)
+            self.config.default_gamemode.min(3)
         } else {
             saved_gamemode
                 .unwrap_or(self.config.default_gamemode)
-                .min(1)
+                .min(3)
         };
         let player = ServerPlayer {
             id,
@@ -474,7 +484,7 @@ impl ServerCore {
             ping_ms: 0,
             gamemode,
             permission_level,
-            allow_fly: gamemode == 1,
+            allow_fly: matches!(gamemode, 1 | 3),
             god_mode: false,
             is_host,
             is_local: false,
@@ -635,6 +645,32 @@ impl ServerCore {
     }
 
     pub fn remove_player(&mut self, id: u32) -> Option<ServerPlayer> {
+        if let Some((nickname, is_local)) = self
+            .players
+            .get(&id)
+            .map(|p| (p.nickname.clone(), p.is_local))
+        {
+            let mut quit_event = super::api::ServerEvent::PlayerQuit(super::api::PlayerQuitEvent {
+                player_id: id,
+                nickname,
+                quit_message: None,
+            });
+            let _ = self.dispatch_event(&mut quit_event);
+            if !is_local {
+                if let super::api::ServerEvent::PlayerQuit(ev) = quit_event {
+                    if let Some(msg) = ev.quit_message {
+                        if !msg.trim().is_empty() {
+                            self.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
+                                sender: "Server".to_string(),
+                                text: msg,
+                                is_system: true,
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+        self.api.on_player_disconnect(id);
         super::inventory_use::clear_player_mining_progress(self, id);
         super::skins::release_player_skin(self, id);
         self.active_locate_jobs.remove(&Some(id));
@@ -789,7 +825,7 @@ impl ServerCore {
     pub fn authoritative_gamemode(&self, id: u32) -> u8 {
         self.players
             .get(&id)
-            .map_or(self.config.default_gamemode.min(1), |p| p.gamemode)
+            .map_or(self.config.default_gamemode.min(3), |p| p.gamemode)
     }
 
     pub fn player_position_collides(

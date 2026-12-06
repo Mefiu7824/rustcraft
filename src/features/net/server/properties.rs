@@ -518,7 +518,10 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
             },
             "gamemode" => {
                 let low = val.to_ascii_lowercase();
-                if matches!(low.as_str(), "survival" | "creative" | "0" | "1" | "s" | "c") {
+                if matches!(
+                    low.as_str(),
+                    "survival" | "creative" | "adventure" | "spectator" | "0" | "1" | "2" | "3" | "s" | "c" | "a" | "sp"
+                ) {
                     cfg.gamemode = low;
                 } else {
                     warnings.push(format!(

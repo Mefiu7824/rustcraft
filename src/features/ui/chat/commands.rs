@@ -67,7 +67,19 @@ impl ChatState {
                         self.add_success("Set own game mode to Survival Mode");
                         crate::log_debug!("Command", "Gamemode changed to Survival");
                     }
-                    _ => self.add_error("Usage: /gamemode <survival|creative>"),
+                    "adventure" | "a" | "2" => {
+                        ctx.player.gamemode = GameMode::Adventure;
+                        *ctx.is_flying = false;
+                        self.add_success("Set own game mode to Adventure Mode");
+                        crate::log_debug!("Command", "Gamemode changed to Adventure");
+                    }
+                    "spectator" | "sp" | "3" => {
+                        ctx.player.gamemode = GameMode::Spectator;
+                        *ctx.is_flying = true;
+                        self.add_success("Set own game mode to Spectator Mode");
+                        crate::log_debug!("Command", "Gamemode changed to Spectator");
+                    }
+                    _ => self.add_error("Usage: /gamemode <survival|creative|adventure|spectator>"),
                 }
             }
             "give" => {

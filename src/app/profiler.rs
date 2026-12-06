@@ -1,5 +1,4 @@
 use crate::core::profiler::{ExternalRenderTimings, FrameProfiler, MemoryBreakdown, RenderStats};
-use crate::gameplay::player::GameMode;
 use crate::platform::capabilities;
 use super::{GameState, RustCraftApp};
 
@@ -128,10 +127,7 @@ impl RustCraftApp {
             _ => "Loading",
         }.to_string();
 
-        let gamemode_str = match self.player.gamemode {
-            GameMode::Survival => "Survival",
-            GameMode::Creative => "Creative",
-        }.to_string();
+        let gamemode_str = self.player.gamemode.name().to_string();
 
         let leaf_quality_str = match self.settings.leaf_quality {
             crate::core::settings::LeafQuality::Fast => "Fast (Opaque)",

@@ -364,6 +364,11 @@ impl Chunk {
         Chunk::new(cx, cz, blocks, true)
     }
 
+    pub fn generate_void(cx: i32, cz: i32) -> Chunk {
+        let blocks = vec![0u8; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize];
+        Chunk::new(cx, cz, blocks, true)
+    }
+
     pub fn compute_biomes(
         cx: i32,
         cz: i32,
@@ -371,7 +376,10 @@ impl Chunk {
         generator_type: WorldGeneratorType,
     ) -> [u8; 256] {
         let mut biomes = [Biome::Plains.to_u8(); 256];
-        if generator_type == WorldGeneratorType::Superflat {
+        if matches!(
+            generator_type,
+            WorldGeneratorType::Superflat | WorldGeneratorType::Void
+        ) {
             return biomes;
         }
         for lx in 0..CHUNK_SIZE_X {
@@ -387,6 +395,7 @@ impl Chunk {
         match generator_type {
             WorldGeneratorType::Default => Self::generate(cx, cz, seed),
             WorldGeneratorType::Superflat => Self::generate_superflat(cx, cz),
+            WorldGeneratorType::Void => Self::generate_void(cx, cz),
         }
     }
 

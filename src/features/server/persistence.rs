@@ -319,11 +319,7 @@ fn load_dir_level_meta(path: &Path) -> Option<LevelMeta> {
         return None;
     }
     let seed = u32::from_le_bytes(bytes[8..12].try_into().ok()?);
-    let generator_type = if bytes[12] == 1 {
-        WorldGeneratorType::Superflat
-    } else {
-        WorldGeneratorType::Default
-    };
+    let generator_type = WorldGeneratorType::from_u8(bytes[12]);
     let spawn_x = f32::from_le_bytes(bytes[13..17].try_into().ok()?);
     let spawn_y = f32::from_le_bytes(bytes[17..21].try_into().ok()?);
     let spawn_z = f32::from_le_bytes(bytes[21..25].try_into().ok()?);
@@ -354,10 +350,7 @@ fn save_dir_level_meta(path: &Path, meta: &LevelMeta) -> Result<(), String> {
     let mut bytes = Vec::with_capacity(34);
     bytes.extend_from_slice(LEVEL_MAGIC);
     bytes.extend_from_slice(&meta.seed.to_le_bytes());
-    bytes.push(match meta.generator_type {
-        WorldGeneratorType::Default => 0,
-        WorldGeneratorType::Superflat => 1,
-    });
+    bytes.push(meta.generator_type.to_u8());
     bytes.extend_from_slice(&meta.spawn_pos.0.to_le_bytes());
     bytes.extend_from_slice(&meta.spawn_pos.1.to_le_bytes());
     bytes.extend_from_slice(&meta.spawn_pos.2.to_le_bytes());

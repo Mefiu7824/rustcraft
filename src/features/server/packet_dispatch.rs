@@ -73,7 +73,7 @@ impl ServerCore {
         if needs_op_auth {
             if let Some(p) = self.players.get_mut(&id) {
                 p.permission_level = PermissionLevel::Player;
-                p.allow_fly = p.gamemode == 1;
+                p.allow_fly = matches!(p.gamemode, 1 | 3);
                 p.op_authenticated = false;
             }
             sp = self.players[&id].clone();
@@ -144,13 +144,31 @@ impl ServerCore {
             let motd = self.config.motd.clone();
             self.send_system(Some(id), motd);
         }
+        let join_dim = DimensionId::from_u8(sp.dimension);
+        let join_pos = crate::core::math::Vec3::new(sp.x, sp.y, sp.z);
+        self.api
+            .player_last_block
+            .insert(id, (join_dim, join_pos.floor_to_ivec()));
+        let _ = self.api.regions.update_player_regions(id, join_dim, join_pos);
+        let mut join_event = super::api::ServerEvent::PlayerJoin(super::api::PlayerJoinEvent {
+            player_id: id,
+            nickname: nickname.clone(),
+            join_message: (!is_local).then(|| format!("{nickname} joined the game")),
+        });
+        let _ = self.dispatch_event(&mut join_event);
         if !is_local {
             super::skins::send_existing_skins_to_joiner(self, id);
             self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerJoined {
                 id,
                 nickname: nickname.clone(),
             }));
-            self.send_system(None, format!("{nickname} joined the game"));
+            if let super::api::ServerEvent::PlayerJoin(ev) = join_event {
+                if let Some(msg) = ev.join_message {
+                    if !msg.trim().is_empty() {
+                        self.send_system(None, msg);
+                    }
+                }
+            }
         }
         sp
     }
@@ -411,12 +429,23 @@ impl ServerCore {
         if text.starts_with('/') {
             self.execute_command(Some(player_id), &text);
         } else if let Some(nick) = self.players.get(&player_id).map(|p| p.nickname.clone()) {
-            crate::server_info!("[CHAT] <{}> {}", nick, text);
-            self.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
+            let mut chat_event = super::api::ServerEvent::PlayerChat(super::api::PlayerChatEvent {
+                player_id,
                 sender: nick,
-                text,
-                is_system: false,
-            }));
+                message: text,
+                cancelled: false,
+            });
+            if !self.dispatch_event(&mut chat_event) {
+                return;
+            }
+            if let super::api::ServerEvent::PlayerChat(ev) = chat_event {
+                crate::server_info!("[CHAT] <{}> {}", ev.sender, ev.message);
+                self.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
+                    sender: ev.sender,
+                    text: ev.message,
+                    is_system: false,
+                }));
+            }
         }
     }
 }

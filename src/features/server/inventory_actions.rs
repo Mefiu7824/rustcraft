@@ -16,8 +16,8 @@ impl ServerCore {
     pub fn handle_interact_mob(&mut self, id: u32, mob_id: u32) -> Result<(), &'static str> {
         let (dim, ppos, gm, held) = {
             let p = self.players.get(&id).ok_or("Unknown player")?;
-            if p.is_dead {
-                return Err("Dead player");
+            if p.is_dead || p.gamemode == 3 {
+                return Err("Invalid player state");
             }
             (
                 DimensionId::from_u8(p.dimension),
@@ -26,7 +26,32 @@ impl ServerCore {
                 p.held_block(),
             )
         };
-        let item = held.ok_or("No item in hand")?;
+        let mob_kind = {
+            let mgr = self.entities.mob_manager(dim);
+            let Some(mob) = mgr.mobs.iter().find(|m| m.id == mob_id && !m.is_dead) else {
+                return Err("Mob not found");
+            };
+            if (mob.center_pos() - ppos).length_sq() > 6.0 * 6.0 {
+                return Err("Mob out of reach");
+            }
+            mob.kind
+        };
+        let mut interact_event = super::api::ServerEvent::EntityInteract(
+            super::api::EntityInteractEvent {
+                player_id: id,
+                entity_id: mob_id,
+                dimension: dim,
+                kind: mob_kind,
+                held_item: held,
+                cancelled: false,
+            },
+        );
+        if !self.dispatch_event(&mut interact_event) {
+            return Ok(());
+        }
+        let Some(item) = held else {
+            return Ok(());
+        };
         enum MobOutcome {
             None,
             Shear(Vec3, BlockId, u8),
@@ -37,9 +62,6 @@ impl ServerCore {
             let Some(mob) = mgr.mobs.iter_mut().find(|m| m.id == mob_id && !m.is_dead) else {
                 return Err("Mob not found");
             };
-            if (mob.center_pos() - ppos).length_sq() > 6.0 * 6.0 {
-                return Err("Mob out of reach");
-            }
             if item == BlockId::Shears
                 && mob.kind == MobKind::Sheep
                 && !mob.is_sheared
@@ -78,14 +100,14 @@ impl ServerCore {
                 self.entities.mobs_dirty = true;
                 self.entities
                     .spawn_item(dim, pos, Vec3::new(0.0, 3.2, 0.0), wool, count);
-                if gm == 0 {
+                if matches!(gm, 0 | 2) {
                     let _ = damage_held_tool(self, id, 1);
                 }
             }
             MobOutcome::ConsumeItem(pos) => {
                 self.entities.mobs_dirty = true;
                 super::entities::emit_world_event(self, WORLD_EVENT_MOB_HIT, dim, pos, mob_id);
-                if gm == 0 && consume_prefer_selected(self, id, item) {
+                if matches!(gm, 0 | 2) && consume_prefer_selected(self, id, item) {
                     emit_inventory_sync(self, id);
                 }
             }
@@ -105,8 +127,8 @@ impl ServerCore {
         }
         let (dim, ppos) = {
             let p = self.players.get(&id).ok_or("Unknown player")?;
-            if p.is_dead {
-                return Err("Dead player");
+            if p.is_dead || p.gamemode == 3 {
+                return Err("Invalid player state");
             }
             (DimensionId::from_u8(p.dimension), Vec3::new(p.x, p.y, p.z))
         };
@@ -182,7 +204,7 @@ impl ServerCore {
         let now = self.sim_time;
         let (pdim, ppos, gm, cast_ts) = {
             let p = self.players.get(&id).ok_or("Unknown player")?;
-            if p.is_dead || p.dimension != dimension {
+            if p.is_dead || p.dimension != dimension || p.gamemode == 3 {
                 return Err("Invalid fisher state");
             }
             if p.held_block() != Some(BlockId::FishingRod) {
@@ -225,7 +247,7 @@ impl ServerCore {
         if !in_water {
             return Err("Bobber not in water");
         }
-        if gm == 0 {
+        if matches!(gm, 0 | 2) {
             let _ = damage_held_tool(self, id, 1);
         }
         let roll = ((now * 1000.0) as u32 ^ id.wrapping_mul(2654435761)) % 20;
@@ -250,7 +272,7 @@ impl ServerCore {
         let Some(p) = self.players.get(&id) else {
             return Err("Unknown player");
         };
-        if p.is_dead || p.gamemode != 0 {
+        if p.is_dead || matches!(p.gamemode, 1 | 3) {
             return Ok(());
         }
         let Some(food) = p.held_block().filter(|b| b.is_food()) else {

@@ -87,7 +87,7 @@ pub(super) fn handle_player_death(
     cause: crate::features::player::DeathCause,
 ) -> bool {
     super::inventory_use::clear_player_mining_progress(core, player_id);
-    let (dim, nickname, killer, position, gamemode, drops) = {
+    let (dim, nickname, killer, position, gamemode) = {
         let Some(p) = core.players.get_mut(&player_id) else {
             return false;
         };
@@ -110,7 +110,34 @@ pub(super) fn handle_player_death(
         }
         p.jump_boost_amplifier = None;
         p.jump_boost_timer = 0.0;
-        let drops = if p.gamemode == 0 {
+        (
+            p.dimension,
+            p.nickname.clone(),
+            killer,
+            Vec3::new(p.x, p.y, p.z),
+            p.gamemode,
+        )
+    };
+
+    let default_death_message = core
+        .config
+        .enable_death_messages
+        .then(|| cause.death_message_with_killer(&nickname, killer.as_deref()));
+    let mut death_event = super::api::ServerEvent::PlayerDeath(super::api::PlayerDeathEvent {
+        player_id,
+        cause,
+        killer,
+        keep_inventory: false,
+        death_message: default_death_message,
+    });
+    core.dispatch_event(&mut death_event);
+    let (keep_inventory, death_message) = match death_event {
+        super::api::ServerEvent::PlayerDeath(ev) => (ev.keep_inventory, ev.death_message),
+        _ => (false, None),
+    };
+
+    if matches!(gamemode, 0 | 2) && !keep_inventory {
+        let drops = if let Some(p) = core.players.get_mut(&player_id) {
             let mut drops = Vec::new();
             drops.extend(p.inventory.hotbar.iter().flatten().copied());
             drops.extend(p.inventory.main.iter().flatten().copied());
@@ -126,17 +153,6 @@ pub(super) fn handle_player_death(
         } else {
             Vec::new()
         };
-        (
-            p.dimension,
-            p.nickname.clone(),
-            killer,
-            Vec3::new(p.x, p.y, p.z),
-            p.gamemode,
-            drops,
-        )
-    };
-
-    if gamemode == 0 {
         for (index, stack) in drops.into_iter().enumerate() {
             let angle = index as f32 * 2.399_963_1;
             let velocity = Vec3::new(angle.cos(), 2.5, angle.sin());
@@ -155,10 +171,10 @@ pub(super) fn handle_player_death(
         is_dead: true,
         dimension: dim,
     }));
-    if core.config.enable_death_messages {
+    if let Some(text) = death_message.filter(|msg| !msg.is_empty()) {
         core.emit(ServerOutgoing::Broadcast(ServerPacket::ChatMessage {
             sender: "Server".to_string(),
-            text: cause.death_message_with_killer(&nickname, killer.as_deref()),
+            text,
             is_system: true,
         }));
     }
@@ -179,6 +195,50 @@ pub(super) fn apply_player_damage(
     if !amount.is_finite() || amount <= 0.0 {
         return false;
     }
+    let (victim_dim, victim_pos) = {
+        let Some(victim) = core.players.get(&victim_id) else {
+            return false;
+        };
+        if victim.is_dead
+            || matches!(victim.gamemode, 1 | 3)
+            || victim.invulnerability_timer > 0.0
+            || (victim.god_mode && cause != crate::features::player::DeathCause::Void)
+        {
+            return false;
+        }
+        (
+            DimensionId::from_u8(victim.dimension),
+            Vec3::new(victim.x, victim.y, victim.z),
+        )
+    };
+    let region_flags = core.api.regions.effective_flags_at_point(victim_dim, victim_pos);
+    if cause == crate::features::player::DeathCause::Player && region_flags.pvp == Some(false) {
+        return false;
+    }
+    if cause == crate::features::player::DeathCause::Fall
+        && region_flags.fall_damage == Some(false)
+    {
+        return false;
+    }
+    let mut damage_event = super::api::ServerEvent::PlayerDamage(super::api::PlayerDamageEvent {
+        victim_id,
+        attacker_id: (attacker_id != 0).then_some(attacker_id),
+        cause,
+        damage: amount,
+        knockback_x,
+        knockback_z,
+        cancelled: false,
+    });
+    if !core.dispatch_event(&mut damage_event) {
+        return false;
+    }
+    let (amount, knockback_x, knockback_z) = match damage_event {
+        super::api::ServerEvent::PlayerDamage(ev) => (ev.damage, ev.knockback_x, ev.knockback_z),
+        _ => (amount, knockback_x, knockback_z),
+    };
+    if !amount.is_finite() || amount <= 0.0 {
+        return false;
+    }
     let attacker_name = if attacker_id != 0 {
         core.players.get(&attacker_id).map(|a| a.nickname.clone())
     } else {
@@ -187,11 +247,7 @@ pub(super) fn apply_player_damage(
     let Some(victim) = core.players.get_mut(&victim_id) else {
         return false;
     };
-    if victim.is_dead
-        || victim.gamemode != 0
-        || victim.invulnerability_timer > 0.0
-        || (victim.god_mode && cause != crate::features::player::DeathCause::Void)
-    {
+    if victim.is_dead || matches!(victim.gamemode, 1 | 3) {
         return false;
     }
 
@@ -279,8 +335,8 @@ pub(super) fn handle_attack_player(
     };
     if attacker.is_dead
         || target.is_dead
-        || attacker.gamemode != 0
-        || target.gamemode != 0
+        || matches!(attacker.gamemode, 1 | 3)
+        || matches!(target.gamemode, 1 | 3)
         || target.god_mode
         || attacker.dimension != target.dimension
         || attacker.attack_cooldown > 0.0
@@ -371,7 +427,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
                 player.jump_boost_amplifier = None;
             }
         }
-        if player.gamemode != 0 {
+        if matches!(player.gamemode, 1 | 3) {
             let eye_offset = if player.is_sneaking {
                 crate::features::physics::CROUCH_EYE_OFFSET
             } else {
@@ -432,21 +488,25 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             height + 0.35,
         );
 
-        let moved = (player.x - player.last_tick_x).abs() > 0.001
-            || (player.z - player.last_tick_z).abs() > 0.001;
-        player.exhaustion += if player.is_sprinting {
-            0.18 * dt
-        } else if moved {
-            0.04 * dt
-        } else {
-            0.01 * dt
-        };
-        while player.exhaustion >= 4.0 {
-            player.exhaustion -= 4.0;
-            if player.saturation > 0.0 {
-                player.saturation = (player.saturation - 1.0).max(0.0);
+        let hunger_disabled =
+            core.api.regions.effective_flags_at_point(dimension, eye_pos).hunger == Some(false);
+        if !hunger_disabled {
+            let moved = (player.x - player.last_tick_x).abs() > 0.001
+                || (player.z - player.last_tick_z).abs() > 0.001;
+            player.exhaustion += if player.is_sprinting {
+                0.18 * dt
+            } else if moved {
+                0.04 * dt
             } else {
-                player.hunger = (player.hunger - 1.0).max(0.0);
+                0.01 * dt
+            };
+            while player.exhaustion >= 4.0 {
+                player.exhaustion -= 4.0;
+                if player.saturation > 0.0 {
+                    player.saturation = (player.saturation - 1.0).max(0.0);
+                } else {
+                    player.hunger = (player.hunger - 1.0).max(0.0);
+                }
             }
         }
 
@@ -547,7 +607,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             &mut player.fall_distance,
             player.last_tick_y,
             feet_now,
-            player.gamemode != 0 || player.allow_fly || player.god_mode || in_safe_medium,
+            matches!(player.gamemode, 1 | 3) || player.allow_fly || player.god_mode || in_safe_medium,
             chunk_loaded,
             supported,
             false,
@@ -571,7 +631,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
         } else {
             player.heal_timer = 0.0;
         }
-        if player.hunger <= 0.0 && !player.god_mode {
+        if !hunger_disabled && player.hunger <= 0.0 && !player.god_mode {
             player.starvation_timer += dt;
             if player.starvation_timer >= 4.0 {
                 player.starvation_timer -= 4.0;
@@ -645,6 +705,24 @@ pub(super) fn handle_player_respawn(
         core.config.spawn_pos
     };
 
+    let mut respawn_event = super::api::ServerEvent::PlayerRespawn(
+        super::api::PlayerRespawnEvent {
+            player_id,
+            dimension: DimensionId::Overworld,
+            pos: Vec3::new(rx, ry, rz),
+        },
+    );
+    core.dispatch_event(&mut respawn_event);
+    let (respawn_dim, rx, ry, rz) = match respawn_event {
+        super::api::ServerEvent::PlayerRespawn(ev)
+            if ev.pos.x.is_finite() && ev.pos.y.is_finite() && ev.pos.z.is_finite() =>
+        {
+            (ev.dimension, ev.pos.x, ev.pos.y, ev.pos.z)
+        }
+        _ => (DimensionId::Overworld, rx, ry, rz),
+    };
+    let respawn_dim_u8 = respawn_dim.to_u8();
+
     if let Some(p) = core.players.get_mut(&player_id) {
         p.is_dead = false;
         p.health = p.max_health;
@@ -666,7 +744,7 @@ pub(super) fn handle_player_respawn(
         p.void_timer = 0.0;
         p.fall_distance = 0.0;
         p.last_tick_y = ry - STANDING_EYE_OFFSET;
-        p.dimension = 0;
+        p.dimension = respawn_dim_u8;
         p.x = rx;
         p.y = ry;
         p.z = rz;
@@ -678,12 +756,20 @@ pub(super) fn handle_player_respawn(
             p.spawn_point = None;
         }
     }
+    let respawn_pos = Vec3::new(rx, ry, rz);
+    core.api
+        .player_last_block
+        .insert(player_id, (respawn_dim, respawn_pos.floor_to_ivec()));
+    let _ = core
+        .api
+        .regions
+        .update_player_regions(player_id, respawn_dim, respawn_pos);
     core.reset_player_movement_state(player_id, (rx, ry, rz));
-    core.emit_teleport(player_id, rx, ry, rz, 0);
+    core.emit_teleport(player_id, rx, ry, rz, respawn_dim_u8);
     core.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerState {
         player_id,
         is_dead: false,
-        dimension: 0,
+        dimension: respawn_dim_u8,
     }));
     core.send_vitals(player_id);
     core.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerPositions {
@@ -696,12 +782,12 @@ pub(super) fn handle_player_respawn(
             pitch: 0.0,
             is_sneaking: false,
             is_sprinting: false,
-            dimension: 0,
+            dimension: respawn_dim_u8,
             is_dead: false,
         }],
     }));
 
-    Some((rx, ry, rz, 0))
+    Some((rx, ry, rz, respawn_dim_u8))
 }
 
 #[cfg(test)]

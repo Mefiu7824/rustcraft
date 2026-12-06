@@ -96,8 +96,8 @@ impl RustCraftApp {
         self.is_multiplayer = false;
         self.is_hosting_multiplayer = false;
         self.permission_level = 4;
-        self.allow_fly = self.player.gamemode == GameMode::Creative;
-        self.fly_mode = false;
+        self.allow_fly = self.player.gamemode.can_fly_by_default();
+        self.fly_mode = self.player.gamemode.is_spectator();
         self.fly_velocity = Vec3::zero();
         self.server_spawn_pos = start_pos;
         self.death_message_sent = false;
@@ -126,8 +126,8 @@ impl RustCraftApp {
     /// Synchronizes local player position, gamemode, and flight flags into both client and `LocalServerSession`.
     pub fn sync_local_player_test_state(&mut self, pos: Vec3, gamemode: GameMode, fly_mode: bool) {
         self.player.gamemode = gamemode;
-        self.allow_fly = gamemode == GameMode::Creative || fly_mode;
-        self.fly_mode = fly_mode;
+        self.allow_fly = gamemode.can_fly_by_default() || fly_mode;
+        self.fly_mode = fly_mode || gamemode.is_spectator();
         self.camera.position = pos;
         self.prev_camera_pos = pos;
         self.world.player_position = pos;

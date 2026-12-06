@@ -468,10 +468,12 @@ impl RustCraftApp {
             }
             ServerPacket::PortalRemoved { portal_id } => self.world.portals.retain(|p| p.id != portal_id),
             ServerPacket::PlayerPermissions { gamemode, permission_level, allow_fly } => {
-                self.player.gamemode = if gamemode == 1 { GameMode::Creative } else { GameMode::Survival };
+                self.player.gamemode = GameMode::from_u8(gamemode);
                 self.permission_level = permission_level;
                 self.allow_fly = allow_fly;
-                if self.player.gamemode != GameMode::Creative && !allow_fly {
+                if self.player.gamemode.is_spectator() {
+                    self.fly_mode = true;
+                } else if !self.player.gamemode.can_fly_by_default() && !allow_fly {
                     self.fly_mode = false;
                     self.fly_velocity = Vec3::zero();
                 }
