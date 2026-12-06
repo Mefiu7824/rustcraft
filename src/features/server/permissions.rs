@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use super::op_auth::{decode_hex_fixed, encode_hex, random_bytes_16};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
 pub enum PermissionLevel {
@@ -44,16 +46,28 @@ impl PermissionLevel {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct OpEntry {
+    level: PermissionLevel,
+    op_key: Option<[u8; 32]>,
+}
+
 pub struct OpsStore {
-    entries: HashMap<String, PermissionLevel>,
+    entries: HashMap<String, OpEntry>,
+    server_id: [u8; 16],
     pub default_op_level: PermissionLevel,
     persist_path: Option<PathBuf>,
 }
+
+const OPS_FILE_HEADER: &str = "# RustCraft operators\n\
+# Format: nickname or nickname:permission_level[:op_key_hex] (1-4)\n\
+# Levels: 1=Moderator, 2=GameMaster, 3=Admin, 4=Owner\n";
 
 impl OpsStore {
     pub fn memory(default_op_level: PermissionLevel) -> Self {
         Self {
             entries: HashMap::new(),
+            server_id: random_bytes_16(),
             default_op_level: default_op_level.max(PermissionLevel::Moderator),
             persist_path: None,
         }
@@ -62,91 +76,162 @@ impl OpsStore {
     pub fn load_file(path: impl Into<PathBuf>, default_op_level: PermissionLevel) -> Self {
         let path = path.into();
         let default_op_level = default_op_level.max(PermissionLevel::Moderator);
-        let entries = match std::fs::read_to_string(&path) {
+        let (entries, loaded_server_id, created) = match std::fs::read_to_string(&path) {
             Ok(text) => {
-                let parsed = Self::parse_str(&text, default_op_level);
+                let (parsed, sid) = Self::parse_str_with_meta(&text, default_op_level);
                 crate::server_info!(
                     "[SERVER] Loaded {} operator(s) from {}",
                     parsed.len(),
                     path.display()
                 );
-                parsed
+                (parsed, sid, false)
             }
-            Err(_) => {
-                const DEFAULT_OPS: &str =
-                    "# RustCraft operators\n# Format: nickname or nickname:permission_level (1-4)\n";
-                if let Err(error) = std::fs::write(&path, DEFAULT_OPS) {
-                    crate::server_warn!(
-                        "[SERVER] Could not create operator file {}: {}",
-                        path.display(),
-                        error
-                    );
-                } else {
-                    crate::server_info!(
-                        "[SERVER] Created default operator file: {}",
-                        path.display()
-                    );
-                }
-                HashMap::new()
-            }
+            Err(_) => (HashMap::new(), None, true),
         };
-        Self {
+        let needs_save = created || loaded_server_id.is_none();
+        let store = Self {
             entries,
+            server_id: loaded_server_id.unwrap_or_else(random_bytes_16),
             default_op_level,
             persist_path: Some(path),
+        };
+        if needs_save {
+            store.save();
+            if created {
+                if let Some(p) = &store.persist_path {
+                    crate::server_info!("[SERVER] Created default operator file: {}", p.display());
+                }
+            }
         }
+        store
     }
 
     pub fn parse_str(
         text: &str,
         default_op_level: PermissionLevel,
     ) -> HashMap<String, PermissionLevel> {
+        Self::parse_str_with_meta(text, default_op_level)
+            .0
+            .into_iter()
+            .map(|(k, v)| (k, v.level))
+            .collect()
+    }
+
+    fn parse_str_with_meta(
+        text: &str,
+        default_op_level: PermissionLevel,
+    ) -> (HashMap<String, OpEntry>, Option<[u8; 16]>) {
         let mut entries = HashMap::new();
+        let mut server_id = None;
         for line in text.lines() {
             let trimmed = line.trim().trim_start_matches('\u{feff}').trim();
-            if trimmed.is_empty() || trimmed.starts_with('#') {
+            if trimmed.is_empty() {
                 continue;
             }
-            if let Some((name, raw_level)) = trimmed.split_once(':') {
-                let key = name.trim().to_ascii_lowercase();
-                if key.is_empty() {
-                    continue;
-                }
-                if let Ok(lvl) = raw_level.trim().parse::<u8>() {
-                    if lvl > 0 {
-                        entries.insert(key, PermissionLevel::from_u8(lvl));
+            if let Some(comment) = trimmed.strip_prefix('#') {
+                if let Some(raw_sid) = comment.trim().strip_prefix("server-id:") {
+                    if let Some(sid) = decode_hex_fixed::<16>(raw_sid) {
+                        server_id = Some(sid);
                     }
                 }
-            } else {
-                entries.insert(trimmed.to_ascii_lowercase(), default_op_level);
+                continue;
+            }
+            let mut parts = trimmed.split(':');
+            let Some(raw_name) = parts.next() else {
+                continue;
+            };
+            let key = raw_name.trim().to_ascii_lowercase();
+            if key.is_empty() {
+                continue;
+            }
+            match parts.next() {
+                Some(raw_level) => {
+                    if let Ok(lvl) = raw_level.trim().parse::<u8>() {
+                        if lvl > 0 {
+                            let op_key = parts.next().and_then(decode_hex_fixed::<32>);
+                            entries.insert(
+                                key,
+                                OpEntry {
+                                    level: PermissionLevel::from_u8(lvl),
+                                    op_key,
+                                },
+                            );
+                        }
+                    }
+                }
+                None => {
+                    entries.insert(
+                        key,
+                        OpEntry {
+                            level: default_op_level,
+                            op_key: None,
+                        },
+                    );
+                }
             }
         }
-        entries
+        (entries, server_id)
     }
 
     pub fn save(&self) {
         let Some(path) = &self.persist_path else {
             return;
         };
-        let mut rows: Vec<(&String, PermissionLevel)> =
+        let mut rows: Vec<(&String, OpEntry)> =
             self.entries.iter().map(|(k, &v)| (k, v)).collect();
         rows.sort_by(|a, b| a.0.cmp(b.0));
-        let text = rows
-            .into_iter()
-            .map(|(name, level)| format!("{name}:{}", level.to_u8()))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let mut text = format!(
+            "{}# server-id: {}\n",
+            OPS_FILE_HEADER,
+            encode_hex(&self.server_id)
+        );
+        for (name, entry) in rows {
+            if let Some(op_key) = entry.op_key {
+                text.push_str(&format!(
+                    "{name}:{}:{}\n",
+                    entry.level.to_u8(),
+                    encode_hex(&op_key)
+                ));
+            } else {
+                text.push_str(&format!("{name}:{}\n", entry.level.to_u8()));
+            }
+        }
         if let Err(error) = std::fs::write(path, text) {
             crate::server_error!("[SERVER] Could not save {}: {}", path.display(), error);
         }
     }
 
     #[inline]
+    pub fn server_id(&self) -> [u8; 16] {
+        self.server_id
+    }
+
+    #[inline]
     pub fn level_for(&self, nickname: &str) -> PermissionLevel {
         self.entries
             .get(&nickname.trim().to_ascii_lowercase())
-            .copied()
-            .unwrap_or(PermissionLevel::Player)
+            .map_or(PermissionLevel::Player, |e| e.level)
+    }
+
+    #[inline]
+    pub fn op_key_for(&self, nickname: &str) -> Option<[u8; 32]> {
+        self.entries
+            .get(&nickname.trim().to_ascii_lowercase())
+            .and_then(|e| e.op_key)
+    }
+
+    pub fn set_op_key(&mut self, nickname: &str, op_key: [u8; 32]) -> bool {
+        let key = nickname.trim().to_ascii_lowercase();
+        if let Some(entry) = self.entries.get_mut(&key) {
+            if entry.op_key == Some(op_key) {
+                return false;
+            }
+            entry.op_key = Some(op_key);
+            self.save();
+            true
+        } else {
+            false
+        }
     }
 
     pub fn set_level(&mut self, nickname: &str, level: PermissionLevel) -> bool {
@@ -154,19 +239,20 @@ impl OpsStore {
         if key.is_empty() {
             return false;
         }
-        let prev = self
-            .entries
-            .get(&key)
-            .copied()
-            .unwrap_or(PermissionLevel::Player);
-        if prev == level {
+        let prev = self.entries.get(&key).copied();
+        if level == PermissionLevel::Player {
+            if prev.is_none() {
+                return false;
+            }
+            self.entries.remove(&key);
+            self.save();
+            return true;
+        }
+        if prev.is_some_and(|e| e.level == level) {
             return false;
         }
-        if level == PermissionLevel::Player {
-            self.entries.remove(&key);
-        } else {
-            self.entries.insert(key, level);
-        }
+        let op_key = prev.and_then(|e| e.op_key);
+        self.entries.insert(key, OpEntry { level, op_key });
         self.save();
         true
     }

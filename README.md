@@ -114,6 +114,20 @@ Once hosted, the invite is copied to clipboard where supported and posted in cha
 
 **Browser (WebAssembly) Guests via WebSocket:** `rustcraft-server --relay-server` automatically accepts RFC 6455 WebSocket connections on the same port (`26657`) alongside raw TCP, enabling browser players to join native PC/Android/PS Vita hosts using `relay://...` or `wss://...` invites with identical ChaCha20-Poly1305 E2E encryption. On HTTPS pages (such as GitHub Pages), place a TLS reverse proxy (e.g. Caddy or Nginx) in front of the relay port so `wss://relay.rustcraft.dsh.yt` forwards WebSocket upgrades to `127.0.0.1:26657`.
 
+### Operator Authentication (`op-password-required`)
+
+Dedicated servers can protect operator accounts without requiring external accounts or OAuth by setting `op-password-required=true` in `server.properties` (default: `false`):
+
+1. **Client setup:** In the **Multiplayer** menu, enter an **OP Password** directly below your nickname. The field is masked (`*`) in the UI and persisted in client settings.
+2. **Per-server key derivation:** Each server generates a random 16-byte `server-id` stored in the header of `ops.txt` (`# server-id: <32-hex>`). During login, the server sends `OpAuthChallenge { server_id, nonce, register }` and the client derives a server-specific key:
+   - `op_key = SHA-256("rustcraft-op-v1:" || server_id || ":" || lower_nick || ":" || password)`
+   - Because `server_id` and `lower_nick` are mixed into the hash, reusing the same password across different servers produces completely unrelated keys — one server admin cannot reuse a player's hash on another server.
+3. **One-time challenge-response verification:** For returning operators (`register = false`), the client never resends `op_key`; it sends a one-time proof `SHA-256("rustcraft-op-proof-v1:" || nonce || op_key)` verified in constant time against `ops.txt`. Even on unencrypted direct TCP connections, sniffing a login proof cannot be replayed on a future connection (and `relay://` connections are additionally end-to-end encrypted with ChaCha20-Poly1305).
+4. **Enforcement & Password Reset:**
+   - If an operator connects with a missing or wrong OP Password, the server rejects the login before entering the world with a clear, actionable message.
+   - Running `/op <player>` on an online player binds their current `op_key` in `ops.txt` (`nick:level:op_key_hex`). If they have no OP Password set while `op-password-required=true`, `/op` refuses and instructs them to set one and reconnect.
+   - If an operator forgets their password, the server owner runs `/deop <player>` (which removes their stored hash from `ops.txt`) and then `/op <player>` again so a new password can be bound.
+
 ---
 
 ## 3. Requirements

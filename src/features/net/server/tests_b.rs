@@ -210,6 +210,7 @@ fn io_test_client_pair(id: u32) -> (super::config::ConnectedClient, std::net::Tc
     let client = super::config::ConnectedClient {
         id, stream, tx_buffer: Vec::new(), tx_offset: 0, output_failed: false,
         addr, accepted_at: now, nickname: "Test".to_string(), authenticated: true,
+        pending_op_auth: None,
         ping_ms: 0, packet_window_started: now, packets_in_window: 0,
         last_chat_at: None, rx_buffer: Vec::new(), last_ping_sent: now,
         pending_ping_seq: None, next_ping_seq: 0,
@@ -292,56 +293,158 @@ fn client_combat_and_death_packets_cannot_override_server_authority() {
 }
 
 #[test]
-fn remote_ops_require_the_configured_password() {
-    use crate::features::net::protocol::ClientPacket;
+fn op_password_challenge_response_authenticates_rejects_wrong_and_resets_on_deop() {
+    use crate::features::net::protocol::{extract_packets, ClientPacket, ServerPacket, PROTOCOL_VERSION};
+    use crate::features::server::op_auth::{compute_op_proof, derive_op_key};
     use crate::features::server::PermissionLevel;
     use std::collections::HashMap;
     use std::io::Write;
+
     let mut core = io_test_core();
-    core.ops.set_level("Admin", PermissionLevel::Admin);
-    core.add_player(1, "Admin".to_string(), Some(0), false, (8.5, 60.0, 8.5), 0);
-    {
-        let p = core.players.get_mut(&1).unwrap();
-        p.permission_level = PermissionLevel::Player;
-        p.op_authenticated = false;
-    }
-    let (mut client, mut sender) = io_test_client_pair(1);
-    client.addr = "192.0.2.1:12345".parse().unwrap();
-    client.nickname = "Admin".to_string();
-    let mut clients = HashMap::from([(1, client)]);
+    core.config.op_password_required = true;
     let mut config = super::config::ServerConfig::default();
-    config.op_password = Some("correcthorse".to_string());
+    config.op_password_required = true;
+    core.ops.set_level("Admin", PermissionLevel::Owner);
+    let server_id = core.ops.server_id();
+    let stored_key = derive_op_key(&server_id, "Admin", "correcthorse");
+    core.ops.set_op_key("Admin", stored_key);
+
+    // 1) Wrong password is rejected with a clear message
+    let (mut client_bad, mut sender_bad) = io_test_client_pair(1);
+    client_bad.authenticated = false;
+    let mut clients = HashMap::from([(1, client_bad)]);
     let mut host = None;
-    sender.write_all(&ClientPacket::ChatMessage { text: "/auth wrong".to_string() }.serialize()).unwrap();
+    sender_bad
+        .write_all(
+            &ClientPacket::Handshake {
+                protocol_version: PROTOCOL_VERSION,
+                nickname: "Admin".to_string(),
+                platform: "linux".to_string(),
+            }
+            .serialize(),
+        )
+        .unwrap();
     let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
-    assert_eq!(core.players[&1].permission_level, PermissionLevel::Player);
-    clients.get_mut(&1).unwrap().last_chat_at = None;
-    sender.write_all(&ClientPacket::ChatMessage { text: "/auth correcthorse".to_string() }.serialize()).unwrap();
+    let mut challenge_buf = clients.get(&1).unwrap().tx_buffer.clone();
+    let pkts = extract_packets(&mut challenge_buf).unwrap();
+    let (chal_sid, chal_nonce, chal_reg) = match ServerPacket::deserialize(&pkts[0]).unwrap() {
+        ServerPacket::OpAuthChallenge { server_id, nonce, register } => (server_id, nonce, register),
+        other => panic!("expected OpAuthChallenge, got {other:?}"),
+    };
+    assert_eq!(chal_sid, server_id);
+    assert!(!chal_reg);
+
+    let wrong_key = derive_op_key(&chal_sid, "Admin", "wrongpass");
+    let wrong_proof = compute_op_proof(&chal_nonce, &wrong_key);
+    sender_bad
+        .write_all(&ClientPacket::OpAuthResponse { has_password: true, payload: wrong_proof }.serialize())
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert_eq!(inputs.disconnected_clients, vec![(1, "Invalid OP password".to_string())]);
+    assert!(!clients[&1].authenticated);
+
+    // 2) Correct password authenticates via one-time proof
+    let (mut client_ok, mut sender_ok) = io_test_client_pair(2);
+    client_ok.authenticated = false;
+    let mut clients = HashMap::from([(2, client_ok)]);
+    sender_ok
+        .write_all(
+            &ClientPacket::Handshake {
+                protocol_version: PROTOCOL_VERSION,
+                nickname: "Admin".to_string(),
+                platform: "linux".to_string(),
+            }
+            .serialize(),
+        )
+        .unwrap();
     let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
-    assert_eq!(core.players[&1].permission_level, PermissionLevel::Admin);
+    let mut challenge_buf = clients.get(&2).unwrap().tx_buffer.clone();
+    let pkts = extract_packets(&mut challenge_buf).unwrap();
+    let nonce = match ServerPacket::deserialize(&pkts[0]).unwrap() {
+        ServerPacket::OpAuthChallenge { nonce, register: false, .. } => nonce,
+        other => panic!("expected OpAuthChallenge, got {other:?}"),
+    };
+    let good_proof = compute_op_proof(&nonce, &stored_key);
+    sender_ok
+        .write_all(&ClientPacket::OpAuthResponse { has_password: true, payload: good_proof }.serialize())
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert!(inputs.disconnected_clients.is_empty());
+    assert!(clients[&2].authenticated);
+    assert_eq!(core.players[&2].permission_level, PermissionLevel::Owner);
+
+    // 3) /deop clears stored op_key so re-opping resets password
+    core.execute_command(None, "/deop Admin");
+    assert_eq!(core.ops.level_for("Admin"), PermissionLevel::Player);
+    assert!(core.ops.op_key_for("Admin").is_none());
 }
 
 #[test]
-fn remote_ops_keep_permissions_when_op_password_is_disabled() {
+fn op_password_required_kicks_unbound_op_without_password_and_binds_on_first_login() {
+    use crate::features::net::protocol::{extract_packets, ClientPacket, ServerPacket, PROTOCOL_VERSION};
+    use crate::features::server::op_auth::derive_op_key;
     use crate::features::server::PermissionLevel;
-    let mut core = io_test_core();
-    core.config.op_password = None;
-    core.ops.set_level("Admin", PermissionLevel::Owner);
-    let sp = core.on_player_join(1, "Admin".to_string(), None, false, false, false, &[]);
-    assert_eq!(sp.permission_level, PermissionLevel::Owner);
-    assert_eq!(core.players[&1].permission_level, PermissionLevel::Owner);
-    assert!(core.players[&1].op_authenticated);
-}
+    use std::collections::HashMap;
+    use std::io::Write;
 
-#[test]
-fn remote_ops_are_stripped_on_join_only_when_op_password_is_set() {
-    use crate::features::server::PermissionLevel;
     let mut core = io_test_core();
-    core.config.op_password = Some("secret".to_string());
-    core.ops.set_level("Admin", PermissionLevel::Owner);
-    let sp = core.on_player_join(1, "Admin".to_string(), None, false, false, false, &[]);
-    assert_eq!(sp.permission_level, PermissionLevel::Player);
-    assert!(!core.players[&1].op_authenticated);
+    core.config.op_password_required = true;
+    let mut config = super::config::ServerConfig::default();
+    config.op_password_required = true;
+    core.ops.set_level("NewOp", PermissionLevel::Admin);
+    assert!(core.ops.op_key_for("NewOp").is_none());
+
+    // Without password -> kicked with clear instruction
+    let (mut client_empty, mut sender_empty) = io_test_client_pair(1);
+    client_empty.authenticated = false;
+    let mut clients = HashMap::from([(1, client_empty)]);
+    let mut host = None;
+    sender_empty
+        .write_all(
+            &ClientPacket::Handshake {
+                protocol_version: PROTOCOL_VERSION,
+                nickname: "NewOp".to_string(),
+                platform: "linux".to_string(),
+            }
+            .serialize(),
+        )
+        .unwrap();
+    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    sender_empty
+        .write_all(&ClientPacket::OpAuthResponse { has_password: false, payload: [0u8; 32] }.serialize())
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert_eq!(inputs.disconnected_clients, vec![(1, "Operator password required".to_string())]);
+
+    // With password -> registers op_key and completes login
+    let (mut client_reg, mut sender_reg) = io_test_client_pair(2);
+    client_reg.authenticated = false;
+    let mut clients = HashMap::from([(2, client_reg)]);
+    sender_reg
+        .write_all(
+            &ClientPacket::Handshake {
+                protocol_version: PROTOCOL_VERSION,
+                nickname: "NewOp".to_string(),
+                platform: "linux".to_string(),
+            }
+            .serialize(),
+        )
+        .unwrap();
+    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    let mut challenge_buf = clients.get(&2).unwrap().tx_buffer.clone();
+    let pkts = extract_packets(&mut challenge_buf).unwrap();
+    let server_id = match ServerPacket::deserialize(&pkts[0]).unwrap() {
+        ServerPacket::OpAuthChallenge { server_id, register: true, .. } => server_id,
+        other => panic!("expected register OpAuthChallenge, got {other:?}"),
+    };
+    let key = derive_op_key(&server_id, "NewOp", "firstpass");
+    sender_reg
+        .write_all(&ClientPacket::OpAuthResponse { has_password: true, payload: key }.serialize())
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert!(inputs.disconnected_clients.is_empty());
+    assert!(clients[&2].authenticated);
+    assert_eq!(core.ops.op_key_for("NewOp"), Some(key));
 }
 
 #[test]

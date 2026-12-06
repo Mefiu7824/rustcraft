@@ -49,7 +49,7 @@ pub struct ServerCoreConfig {
     pub default_gamemode: u8,
     pub force_gamemode: bool,
     pub op_permission_level: PermissionLevel,
-    pub op_password: Option<String>,
+    pub op_password_required: bool,
     pub allow_spawn_command: bool,
     pub difficulty: String,
     pub view_distance: u8,
@@ -88,7 +88,7 @@ impl Default for ServerCoreConfig {
             default_gamemode: 0,
             force_gamemode: false,
             op_permission_level: PermissionLevel::Owner,
-            op_password: None,
+            op_password_required: false,
             allow_spawn_command: false,
             difficulty: "normal".to_string(),
             view_distance: 8,
@@ -198,7 +198,8 @@ pub struct ServerPlayer {
     pub pending_teleport_id: Option<u32>,
     pub pending_teleport_since: f64,
     pub knockback_grace_until: f64,
-    pub op_authenticated: bool,
+    /// Per-server OP key provided by the client during challenge-response login (if any).
+    pub op_key: Option<[u8; 32]>,
     pub skin_hash: Option<[u8; 32]>,
     pub last_skin_upload_time: f64,
 }
@@ -565,7 +566,7 @@ impl ServerCore {
             pending_teleport_id: None,
             pending_teleport_since: 0.0,
             knockback_grace_until: 0.0,
-            op_authenticated: true,
+            op_key: None,
             skin_hash: None,
             last_skin_upload_time: -100.0,
         };

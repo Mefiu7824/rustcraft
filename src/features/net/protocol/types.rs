@@ -206,6 +206,11 @@ pub enum ClientPacket {
         dimension: u8,
         target_block: Option<(i32, i32, i32)>,
     },
+    /// Response to `ServerPacket::OpAuthChallenge` carrying either a one-time proof or a new per-server OP key.
+    OpAuthResponse {
+        has_password: bool,
+        payload: [u8; 32],
+    },
 }
 
 /// Bounded byte payload (`<= MAX_SKIN_WIRE_BYTES`) for skin packets.
@@ -496,5 +501,11 @@ pub enum ServerPacket {
     NpcSkinSync {
         skin_hash: [u8; 32],
         skin_data: SkinPayload,
+    },
+    /// Challenge issued before login when `op-password-required=true` so the client proves or registers its per-server OP key.
+    OpAuthChallenge {
+        server_id: [u8; 16],
+        nonce: [u8; 16],
+        register: bool,
     },
 }

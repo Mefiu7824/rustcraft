@@ -539,6 +539,7 @@ impl_packet_codec! {
     0x24 => PlayerSkin { variant, png_data },
     0x25 => ScriptModalAction { modal_id, action_kind, index, button },
     0x26 => UseHeldItem { dimension, target_block },
+    0x27 => OpAuthResponse { has_password, payload },
 }
 
 impl_packet_codec! {
@@ -594,6 +595,7 @@ impl_packet_codec! {
     0xB6 => WorldReset { world_id, env_dimension, spawn_x, spawn_y, spawn_z, time_of_day },
     0xB7 => HologramSync { ops },
     0xB8 => NpcSkinSync { skin_hash, skin_data },
+    0xB9 => OpAuthChallenge { server_id, nonce, register },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

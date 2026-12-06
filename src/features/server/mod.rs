@@ -36,6 +36,7 @@ mod movement_auth_tests;
 mod p3_tests;
 #[cfg(test)]
 mod p4_tests;
+pub mod op_auth;
 mod packet_dispatch;
 mod permissions;
 mod persistence;

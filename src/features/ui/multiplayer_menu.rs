@@ -7,7 +7,7 @@ use super::draw::pack_color;
 use super::widgets::{Button, Rect, TextInput, UiCanvas};
 
 pub const MAX_LAN_SERVERS_DISPLAY: usize = 4;
-pub const MULTIPLAYER_RECT_COUNT: usize = 6 + MAX_LAN_SERVERS_DISPLAY;
+pub const MULTIPLAYER_RECT_COUNT: usize = 7 + MAX_LAN_SERVERS_DISPLAY;
 
 /// Calculates layout bounding boxes for interactive multiplayer menu elements.
 pub fn multiplayer_menu_rects(
@@ -18,30 +18,32 @@ pub fn multiplayer_menu_rects(
     let card_w = 600;
     let x_left = cx - card_w / 2;
 
-    let y_nick = 78;
+    let y_nick = 66;
     let nick_input_w = 420;
     let rand_btn_w = 160;
     let rand_btn_x = x_left + nick_input_w + 20;
 
-    let y_addr = 132;
+    let y_op_pw = 112;
+    let y_addr = 158;
     let addr_input_w = card_w;
 
-    let y_bottom = 458;
+    let y_bottom = 468;
     let btn_w = 190;
-    let btn_h = 42;
+    let btn_h = 40;
     let btn_gap = 15;
     let btn0_x = cx - 300;
     let btn1_x = btn0_x + btn_w + btn_gap;
     let btn2_x = btn1_x + btn_w + btn_gap;
 
-    let lan_start_y = 206;
-    let lan_h = 54;
-    let lan_gap = 6;
+    let lan_start_y = 216;
+    let lan_h = 48;
+    let lan_gap = 5;
 
     [
-        (x_left, y_nick, nick_input_w, 32),
-        (rand_btn_x, y_nick, rand_btn_w, 32),
-        (x_left, y_addr, addr_input_w, 32),
+        (x_left, y_nick, nick_input_w, 28),
+        (rand_btn_x, y_nick, rand_btn_w, 28),
+        (x_left, y_op_pw, addr_input_w, 28),
+        (x_left, y_addr, addr_input_w, 28),
         (btn0_x, y_bottom, btn_w, btn_h),
         (btn2_x, y_bottom, btn_w, btn_h),
         (btn1_x, y_bottom, btn_w, btn_h),
@@ -59,6 +61,7 @@ pub fn draw_multiplayer_menu(
     width: usize,
     height: usize,
     nickname: &str,
+    op_password: &str,
     server_addr: &str,
     focused_field: usize,
     hovered_idx: Option<usize>,
@@ -73,7 +76,7 @@ pub fn draw_multiplayer_menu(
 
     ui.fill(ui.screen_rect(), pack_color(0.05, 0.06, 0.08));
     ui.modal_panel(
-        Rect::centered_x(width, 18, 650, 498),
+        Rect::centered_x(width, 12, 650, 514),
         pack_color(0.02, 0.03, 0.05),
         0.88,
         pack_color(0.25, 0.30, 0.45),
@@ -83,7 +86,7 @@ pub fn draw_multiplayer_menu(
     ui.text_centered_x(
         crate::core::i18n::t("multiplayer.title"),
         cx,
-        30,
+        22,
         3,
         2,
         pack_color(0.98, 0.86, 0.42),
@@ -107,7 +110,18 @@ pub fn draw_multiplayer_menu(
             .text_color(pack_color(1.0, 0.95, 0.70)),
     );
 
-    let addr_rect = Rect::from_tuple(rects[2]);
+    let op_pw_rect = Rect::from_tuple(rects[2]);
+    let max_pw_chars = ((op_pw_rect.w - 20) / 12).max(1) as usize;
+    let masked_pw: String = "*".repeat(op_password.chars().count().min(max_pw_chars));
+    ui.text_input(
+        op_pw_rect,
+        TextInput::new(&masked_pw)
+            .label(crate::core::i18n::t("multiplayer.op_password_label"))
+            .focused(focused_field == 1)
+            .cursor(true),
+    );
+
+    let addr_rect = Rect::from_tuple(rects[3]);
     let max_visible_chars = ((addr_rect.w - 20) / 12).max(1) as usize;
     let mut visible_addr: String = server_addr.chars().take(max_visible_chars).collect();
     if server_addr.chars().count() > max_visible_chars {
@@ -119,7 +133,7 @@ pub fn draw_multiplayer_menu(
         addr_rect,
         TextInput::new(&visible_addr)
             .label(crate::core::i18n::t("multiplayer.server_invite_label"))
-            .focused(focused_field == 1)
+            .focused(focused_field == 2)
             .cursor(true),
     );
     ui.text(
@@ -151,7 +165,7 @@ pub fn draw_multiplayer_menu(
     ui.text(
         lan_title,
         addr_rect.x,
-        180,
+        202,
         1,
         1,
         pack_color(0.95, 0.85, 0.40),
@@ -163,10 +177,10 @@ pub fn draw_multiplayer_menu(
     } else {
         pack_color(0.40, 0.95, 0.50)
     };
-    ui.text_right(scan_hint, addr_rect.right(), 180, 1, 1, sh_col);
+    ui.text_right(scan_hint, addr_rect.right(), 202, 1, 1, sh_col);
 
     if total_visible == 0 {
-        let empty_rect = Rect::new(addr_rect.x, 206, addr_rect.w, 236);
+        let empty_rect = Rect::new(addr_rect.x, 216, addr_rect.w, 206);
         ui.bordered_box(
             empty_rect,
             2,
@@ -206,9 +220,9 @@ pub fn draw_multiplayer_menu(
     } else {
         let mut slot = 0usize;
         for server in DEFAULT_SERVERS.iter().take(MAX_LAN_SERVERS_DISPLAY) {
-            let card = Rect::from_tuple(rects[6 + slot]);
+            let card = Rect::from_tuple(rects[7 + slot]);
             let is_selected = selected_lan == Some(slot);
-            let is_card_hover = hovered_idx == Some(6 + slot);
+            let is_card_hover = hovered_idx == Some(7 + slot);
 
             let (card_bg, border_col) = if is_selected {
                 (pack_color(0.10, 0.18, 0.30), pack_color(0.35, 0.75, 1.0))
@@ -300,9 +314,9 @@ pub fn draw_multiplayer_menu(
             .iter()
             .take(MAX_LAN_SERVERS_DISPLAY.saturating_sub(slot))
         {
-            let card = Rect::from_tuple(rects[6 + slot]);
+            let card = Rect::from_tuple(rects[7 + slot]);
             let is_selected = selected_lan == Some(slot);
-            let is_card_hover = hovered_idx == Some(6 + slot);
+            let is_card_hover = hovered_idx == Some(7 + slot);
 
             let (card_bg, border_col) = if is_selected {
                 (pack_color(0.10, 0.18, 0.30), pack_color(0.35, 0.75, 1.0))
@@ -386,7 +400,11 @@ pub fn draw_multiplayer_menu(
         } else {
             pack_color(0.98, 0.40, 0.40)
         };
-        ui.text_centered_x(status, cx, 442, 1, 1, col);
+        let lines = wrap_status_lines(status, 86, 2);
+        let start_y = if lines.len() > 1 { 430 } else { 442 };
+        for (i, line) in lines.iter().enumerate() {
+            ui.text_centered_x(line, cx, start_y + (i as i32) * 14, 1, 1, col);
+        }
     }
 
     let connect_label = if is_connecting {
@@ -395,10 +413,10 @@ pub fn draw_multiplayer_menu(
         crate::core::i18n::t("multiplayer.connect_btn")
     };
     ui.button(
-        rects[3],
+        rects[4],
         Button::new(connect_label)
             .primary()
-            .hovered(hovered_idx == Some(3)),
+            .hovered(hovered_idx == Some(4)),
     );
 
     let refresh_text = if is_refreshing {
@@ -412,18 +430,18 @@ pub fn draw_multiplayer_menu(
         pack_color(1.0, 1.0, 1.0)
     };
     ui.button(
-        rects[5],
+        rects[6],
         Button::new(&refresh_text)
             .accent()
-            .hovered(hovered_idx == Some(5))
+            .hovered(hovered_idx == Some(6))
             .text_color(refresh_col),
     );
 
     ui.button(
-        rects[4],
+        rects[5],
         Button::new(crate::core::i18n::t("multiplayer.cancel_btn"))
             .danger()
-            .hovered(hovered_idx == Some(4)),
+            .hovered(hovered_idx == Some(5)),
     );
 
     let build_info = crate::core::build_info::get_build_info();
@@ -435,4 +453,34 @@ pub fn draw_multiplayer_menu(
         1,
         pack_color(0.48, 0.54, 0.65),
     );
+}
+
+fn wrap_status_lines(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let next_len = if current.is_empty() {
+            word.chars().count()
+        } else {
+            current.chars().count() + 1 + word.chars().count()
+        };
+        if next_len <= max_chars || current.is_empty() {
+            if !current.is_empty() {
+                current.push(' ');
+            }
+            current.push_str(word);
+        } else if lines.len() + 1 < max_lines {
+            lines.push(std::mem::take(&mut current));
+            current.push_str(word);
+        } else {
+            let mut clipped: String = current.chars().take(max_chars.saturating_sub(3)).collect();
+            clipped.push_str("...");
+            current = clipped;
+            break;
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
 }

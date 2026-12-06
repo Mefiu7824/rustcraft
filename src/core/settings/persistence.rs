@@ -187,6 +187,19 @@ impl GameSettings {
                 };
                 let minimap_spawn_protection =
                     bytes.get(next_offset).copied().unwrap_or(0) != 0;
+                let op_pw_offset = next_offset + 1;
+                let op_password = if op_pw_offset < bytes.len() {
+                    let len = (bytes[op_pw_offset] as usize).min(64);
+                    let start = op_pw_offset + 1;
+                    let end = start + len;
+                    if end <= bytes.len() {
+                        String::from_utf8_lossy(&bytes[start..end]).into_owned()
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
 
         Some(Self {
             language,
@@ -217,6 +230,7 @@ impl GameSettings {
             profiler_server,
             profiler_server_port,
             nickname,
+            op_password,
             master_volume,
             sfx_volume,
             music_volume,
@@ -309,6 +323,10 @@ impl GameSettings {
         bytes.push(skin_len);
         bytes.extend_from_slice(&skin_bytes[..skin_len as usize]);
         bytes.push(u8::from(self.minimap_spawn_protection));
+        let op_pw_bytes = self.op_password.as_bytes();
+        let op_pw_len = op_pw_bytes.len().min(64) as u8;
+        bytes.push(op_pw_len);
+        bytes.extend_from_slice(&op_pw_bytes[..op_pw_len as usize]);
         bytes
     }
 

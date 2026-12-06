@@ -8,6 +8,14 @@ use std::time::Instant;
 use crate::features::net::protocol::*;
 use crate::features::server::ServerCore;
 
+pub(super) struct PendingOpAuth {
+    pub(super) nickname: String,
+    pub(super) platform: String,
+    pub(super) nonce: [u8; 16],
+    pub(super) register: bool,
+    pub(super) is_op: bool,
+}
+
 pub(super) struct ConnectedClient {
     pub(super) id: u32,
     pub(super) stream: TcpStream,
@@ -18,6 +26,7 @@ pub(super) struct ConnectedClient {
     pub(super) accepted_at: Instant,
     pub(super) nickname: String,
     pub(super) authenticated: bool,
+    pub(super) pending_op_auth: Option<PendingOpAuth>,
     pub(super) ping_ms: u32,
     pub(super) packet_window_started: Instant,
     pub(super) packets_in_window: u16,
@@ -110,7 +119,7 @@ pub struct ServerConfig {
     pub gamemode: String,
     pub force_gamemode: bool,
     pub op_permission_level: u8,
-    pub op_password: Option<String>,
+    pub op_password_required: bool,
     pub allow_spawn_command: bool,
     pub difficulty: String,
     pub view_distance: u32,
@@ -159,7 +168,7 @@ impl Default for ServerConfig {
             gamemode: "survival".to_string(),
             force_gamemode: false,
             op_permission_level: 4,
-            op_password: None,
+            op_password_required: false,
             allow_spawn_command: false,
             difficulty: "normal".to_string(),
             view_distance: 8,
@@ -271,7 +280,7 @@ impl ServerConfig {
             default_gamemode: parse_gamemode(&self.gamemode).unwrap_or(0),
             force_gamemode: self.force_gamemode,
             op_permission_level: PermissionLevel::from_u8(self.op_permission_level.clamp(1, 4)),
-            op_password: self.op_password.clone(),
+            op_password_required: self.op_password_required,
             allow_spawn_command: self.allow_spawn_command,
             difficulty: self.difficulty.clone(),
             view_distance: self.view_distance.clamp(2, 128) as u8,

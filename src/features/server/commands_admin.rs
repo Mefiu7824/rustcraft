@@ -421,6 +421,27 @@ pub(super) fn cmd_op_deop(
         .map(|(_, n, _, _)| n.clone())
         .unwrap_or_else(|| target.to_string());
 
+    let online_op_key = online
+        .as_ref()
+        .and_then(|(pid, _, _, _)| core.players.get(pid).and_then(|p| p.op_key));
+    if grant && core.config.op_password_required {
+        if let Some((pid, _, _, _)) = &online {
+            if online_op_key.is_none() && core.ops.op_key_for(&display_name).is_none() {
+                core.send_system(
+                    sender_id,
+                    format!(
+                        "Cannot grant operator to {display_name}: they have no OP Password set. Ask them to enter an OP Password under their nickname in the Multiplayer menu and reconnect."
+                    ),
+                );
+                core.send_system(
+                    Some(*pid),
+                    "An administrator tried to grant you operator status, but this server requires an OP Password. Set one under your nickname in the Multiplayer menu and reconnect.",
+                );
+                return;
+            }
+        }
+    }
+
     let changed = if grant {
         let req_level = match args.get(1) {
             Some(raw) => match raw.parse::<u8>() {
@@ -432,7 +453,11 @@ pub(super) fn cmd_op_deop(
             },
             None => Some(core.config.op_permission_level.min(caller_level).max(PermissionLevel::Moderator)),
         };
-        core.ops.grant_op(&display_name, req_level)
+        let granted = core.ops.grant_op(&display_name, req_level);
+        if let Some(op_key) = online_op_key {
+            core.ops.set_op_key(&display_name, op_key);
+        }
+        granted
     } else {
         core.ops.revoke_op(&display_name)
     };
@@ -441,7 +466,6 @@ pub(super) fn cmd_op_deop(
         let new_level = core.ops.level_for(&display_name);
         if let Some(p) = core.players.get_mut(&pid) {
             p.permission_level = new_level;
-            p.op_authenticated = grant;
             if !grant && !matches!(p.gamemode, 1 | 3) {
                 p.allow_fly = false;
             }
@@ -450,12 +474,21 @@ pub(super) fn cmd_op_deop(
         if changed {
             core.send_system(
                 Some(pid),
-                if grant { "You are now an operator" } else { "You are no longer an operator" },
+                if grant && core.config.op_password_required && online_op_key.is_some() {
+                    "You are now an operator. Your OP Password has been bound to this server."
+                } else if grant {
+                    "You are now an operator."
+                } else {
+                    "You are no longer an operator."
+                },
             );
         }
     }
 
     let msg = match (changed, grant) {
+        (true, true) if core.config.op_password_required && online.is_none() => {
+            format!("Made {display_name} operator status (they will bind their OP Password on next login)")
+        }
         (true, true) => format!("Made {display_name} operator status"),
         (true, false) => format!("Removed {display_name} operator status"),
         (false, true) => "Nothing changed. That player already has that operator level".to_string(),

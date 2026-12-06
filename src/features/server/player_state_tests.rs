@@ -562,7 +562,7 @@ fn ops_from_ops_store_and_op_command_bypass_spawn_protection() {
     let mut core = test_core();
     core.config.spawn_pos = (8.5, 41.62, 8.5);
     core.config.spawn_protection = 8;
-    core.config.op_password = None;
+    core.config.op_password_required = false;
     core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
     core.world.set_block(DimensionId::Overworld, IVec3::new(10, 40, 8), BlockId::Dirt);
     core.world.set_block(DimensionId::Overworld, IVec3::new(10, 41, 8), BlockId::Air);

@@ -104,6 +104,35 @@ impl NetworkClient {
                         dimension,
                     });
                 }
+                Ok(ServerPacket::OpAuthChallenge {
+                    server_id,
+                    nonce,
+                    register,
+                }) => {
+                    let pkt = if self.op_password.is_empty() {
+                        ClientPacket::OpAuthResponse {
+                            has_password: false,
+                            payload: [0u8; 32],
+                        }
+                    } else {
+                        let op_key = crate::features::server::op_auth::derive_op_key(
+                            &server_id,
+                            &self.nickname,
+                            &self.op_password,
+                        );
+                        let payload = if register {
+                            op_key
+                        } else {
+                            crate::features::server::op_auth::compute_op_proof(&nonce, &op_key)
+                        };
+                        ClientPacket::OpAuthResponse {
+                            has_password: true,
+                            payload,
+                        }
+                    };
+                    let _ = self.send_packet(&pkt);
+                    let _ = self.flush_outgoing();
+                }
                 Ok(ServerPacket::LoginDisconnect { reason }) => {
                     self.is_connected = false;
                     self.disconnect_reason = Some(reason.clone());

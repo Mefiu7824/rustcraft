@@ -5,10 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 use crate::features::net::protocol::*;
-use crate::features::server::ServerCore;
+use crate::features::server::op_auth::{random_bytes_16, verify_op_proof};
+use crate::features::server::{PermissionLevel, ServerCore};
 
 use super::config::{
-    is_valid_nickname, load_player_achievements, load_player_data, ConnectedClient, ServerConfig,
+    is_valid_nickname, load_player_achievements, load_player_data, ConnectedClient, PendingOpAuth,
+    ServerConfig,
 };
 
 const MAX_READ_BYTES_PER_TICK: usize = 256 * 1024;
@@ -143,6 +145,27 @@ pub(super) fn read_client_packets(
                         break;
                     }
                 }
+                Ok(ClientPacket::OpAuthResponse {
+                    has_password,
+                    payload,
+                }) => {
+                    if !handle_op_auth_response(
+                        id,
+                        client,
+                        core,
+                        config,
+                        embedded,
+                        embedded_host_id,
+                        active_server_mods,
+                        has_password,
+                        payload,
+                        &mut authenticated_count,
+                        &mut authenticated_nicks,
+                        &mut out,
+                    ) {
+                        break;
+                    }
+                }
                 Ok(ClientPacket::Ping { seq }) => {
                     let _ = client.send_packet(&ServerPacket::Pong { seq });
                 }
@@ -194,7 +217,7 @@ pub(super) fn read_client_packets(
                     if let Err(err) = core.handle_client_packet(
                         id,
                         packet,
-                        config.op_password.as_deref(),
+                        None,
                         client.addr.ip().is_loopback(),
                     ) {
                         crate::server_warn!(
@@ -345,6 +368,171 @@ fn handle_handshake(
         );
     }
 
+    if !embedded && config.op_password_required {
+        let is_op = core.ops.level_for(&nickname) >= PermissionLevel::Moderator;
+        let has_stored_key = core.ops.op_key_for(&nickname).is_some();
+        let register = !(is_op && has_stored_key);
+        let nonce = random_bytes_16();
+        let server_id = core.ops.server_id();
+        client.pending_op_auth = Some(PendingOpAuth {
+            nickname,
+            platform,
+            nonce,
+            register,
+            is_op,
+        });
+        let _ = client.send_packet(&ServerPacket::OpAuthChallenge {
+            server_id,
+            nonce,
+            register,
+        });
+        return true;
+    }
+
+    complete_client_login(
+        id,
+        client,
+        core,
+        embedded,
+        embedded_host_id,
+        active_server_mods,
+        nickname,
+        platform,
+        None,
+        authenticated_count,
+        authenticated_nicks,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_op_auth_response(
+    id: u32,
+    client: &mut ConnectedClient,
+    core: &mut ServerCore,
+    config: &ServerConfig,
+    embedded: bool,
+    embedded_host_id: &mut Option<u32>,
+    active_server_mods: &[ModSyncEntry],
+    has_password: bool,
+    payload: [u8; 32],
+    authenticated_count: &mut usize,
+    authenticated_nicks: &mut HashSet<String>,
+    out: &mut TickClientInputs,
+) -> bool {
+    let Some(pending) = client.pending_op_auth.take() else {
+        if client.authenticated {
+            return true;
+        }
+        let msg = "Unexpected OP authentication response before handshake.".to_string();
+        let _ = client.send_packet(&ServerPacket::LoginDisconnect { reason: msg });
+        out.disconnected_clients
+            .push((id, "Unexpected OP auth response".to_string()));
+        return false;
+    };
+    let reject = |client: &mut ConnectedClient, out: &mut TickClientInputs, msg: String, log: &str| {
+        crate::server_warn!(
+            "[SERVER] Rejected OP auth from {} (ID {}, nick='{}'): {} ({})",
+            client.addr,
+            id,
+            pending.nickname,
+            log,
+            msg
+        );
+        let _ = client.send_packet(&ServerPacket::LoginDisconnect { reason: msg });
+        out.disconnected_clients.push((id, log.to_string()));
+        false
+    };
+    if authenticated_nicks.contains(&pending.nickname.to_lowercase()) {
+        return reject(
+            client,
+            out,
+            "That nickname is already in use.".to_string(),
+            "Nickname already in use",
+        );
+    }
+    if *authenticated_count >= config.max_players {
+        return reject(
+            client,
+            out,
+            format!("Server is full! (max players: {})", config.max_players),
+            "Server full",
+        );
+    }
+
+    let bound_key = if pending.is_op && !pending.register {
+        let Some(stored_key) = core.ops.op_key_for(&pending.nickname) else {
+            return reject(
+                client,
+                out,
+                "Operator key state changed; please reconnect.".to_string(),
+                "OP key missing",
+            );
+        };
+        if !has_password {
+            return reject(
+                client,
+                out,
+                "This operator account requires an OP Password. Enter your OP Password under your nickname in the Multiplayer menu and reconnect.".to_string(),
+                "Missing OP password",
+            );
+        }
+        if !verify_op_proof(&pending.nonce, &stored_key, &payload) {
+            return reject(
+                client,
+                out,
+                "Incorrect OP Password for this operator account. Check your OP Password under your nickname in the Multiplayer menu, or ask the server owner to /deop you to reset it.".to_string(),
+                "Invalid OP password",
+            );
+        }
+        Some(stored_key)
+    } else if pending.is_op && pending.register {
+        if !has_password {
+            return reject(
+                client,
+                out,
+                "This server requires an OP Password for operators. Set an OP Password under your nickname in the Multiplayer menu and reconnect.".to_string(),
+                "Operator password required",
+            );
+        }
+        core.ops.set_op_key(&pending.nickname, payload);
+        crate::server_info!(
+            "[SERVER] Bound initial OP password key for operator '{}'",
+            pending.nickname
+        );
+        Some(payload)
+    } else {
+        has_password.then_some(payload)
+    };
+
+    complete_client_login(
+        id,
+        client,
+        core,
+        embedded,
+        embedded_host_id,
+        active_server_mods,
+        pending.nickname,
+        pending.platform,
+        bound_key,
+        authenticated_count,
+        authenticated_nicks,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn complete_client_login(
+    id: u32,
+    client: &mut ConnectedClient,
+    core: &mut ServerCore,
+    embedded: bool,
+    embedded_host_id: &mut Option<u32>,
+    active_server_mods: &[ModSyncEntry],
+    nickname: String,
+    platform: String,
+    op_key: Option<[u8; 32]>,
+    authenticated_count: &mut usize,
+    authenticated_nicks: &mut HashSet<String>,
+) -> bool {
     client.nickname = nickname.clone();
     client.authenticated = true;
     *authenticated_count += 1;
@@ -375,6 +563,9 @@ fn handle_handshake(
         false,
         active_server_mods,
     );
+    if let Some(player) = core.players.get_mut(&id) {
+        player.op_key = op_key;
+    }
     if !is_host {
         if let Some(saved_ach) =
             load_player_achievements(std::path::Path::new("playerdata"), &nickname)

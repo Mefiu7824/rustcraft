@@ -291,10 +291,20 @@ pub struct NetworkClient {
     pub last_sent_hotbar_slot: u8,
     pub last_acknowledged_teleport_id: u32,
     pub(super) pickup_cooldowns: HashMap<(u8, u32), f64>,
+    pub(super) nickname: String,
+    pub(super) op_password: String,
 }
 
 impl NetworkClient {
     pub fn connect(server_addr_str: &str, nickname: &str) -> Result<Self, String> {
+        Self::connect_with_op_password(server_addr_str, nickname, "")
+    }
+
+    pub fn connect_with_op_password(
+        server_addr_str: &str,
+        nickname: &str,
+        op_password: &str,
+    ) -> Result<Self, String> {
         let stream = NetStream::connect(server_addr_str)?;
         let now = monotonic_seconds();
 
@@ -315,6 +325,8 @@ impl NetworkClient {
             last_sent_hotbar_slot: 255,
             last_acknowledged_teleport_id: 0,
             pickup_cooldowns: HashMap::new(),
+            nickname: nickname.to_string(),
+            op_password: op_password.to_string(),
         };
 
         let handshake = ClientPacket::Handshake {

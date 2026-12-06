@@ -256,6 +256,21 @@ impl WireCodec for (i32, i32, i32, u8) {
     }
 }
 
+impl WireCodec for [u8; 16] {
+    fn encode(&self, pw: &mut PacketWriter) {
+        pw.buf.extend_from_slice(self);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        if pr.remaining() < 16 {
+            return Err("Unexpected EOF reading [u8; 16]");
+        }
+        let mut arr = [0u8; 16];
+        arr.copy_from_slice(&pr.data[pr.cursor..pr.cursor + 16]);
+        pr.cursor += 16;
+        Ok(arr)
+    }
+}
+
 impl WireCodec for [u8; 32] {
     fn encode(&self, pw: &mut PacketWriter) {
         pw.buf.extend_from_slice(self);

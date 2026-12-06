@@ -14,6 +14,7 @@
   "nickname.controls_hint": "[ENTER/A] Zapisz   [X] Losuj   [ESC/B] Anuluj",
   "multiplayer.title": "GRA WIELOOSOBOWA",
   "multiplayer.nickname_label": "PSEUDONIM (NICK):",
+  "multiplayer.op_password_label": "HASŁO OP (OPCJONALNE):",
   "multiplayer.random_nick": "LOSUJ",
   "multiplayer.server_label": "ADRES SERWERA:",
   "multiplayer.server_invite_label": "ADRES SERWERA LUB ZAPROSZENIE:",

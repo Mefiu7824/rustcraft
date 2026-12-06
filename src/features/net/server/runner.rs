@@ -387,6 +387,7 @@ fn run_server(
                     accepted_at,
                     nickname: format!("Player{}", id),
                     authenticated: false,
+                    pending_op_auth: None,
                     ping_ms: 0,
                     packet_window_started: accepted_at,
                     packets_in_window: 0,

@@ -273,10 +273,15 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         is_secret: false,
     },
     PropertySpec {
-        key: "op-password",
-        default_value: "",
-        comments: &["Password required by remote operators for /auth (blank disables remote op auth)."],
-        is_secret: true,
+        key: "op-password-required",
+        default_value: "false",
+        comments: &[
+            "Require per-operator password authentication (true/false; default false).",
+            "When true, operators must enter an OP Password under their nickname in the Multiplayer menu.",
+            "The client derives a per-server SHA-256 key and proves it with a one-time challenge nonce.",
+            "Use /deop <player> to clear a forgotten OP password hash, then /op <player> again.",
+        ],
+        is_secret: false,
     },
     PropertySpec {
         key: "allow-spawn-command",
@@ -565,11 +570,19 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                     val, defaults.op_permission_level
                 )),
             },
+            "op-password-required" => match parse_bool_strict(val) {
+                Some(b) => cfg.op_password_required = b,
+                None => warnings.push(format!(
+                    "Invalid op-password-required='{}'; using default {}",
+                    val, defaults.op_password_required
+                )),
+            },
             "op-password" => {
-                if val.len() > 128 {
-                    warnings.push("op-password exceeds 128 characters; ignoring".to_string());
-                } else {
-                    cfg.op_password = (!val.is_empty()).then(|| val.to_string());
+                if !val.is_empty() {
+                    warnings.push(
+                        "Legacy op-password is deprecated; use op-password-required=true instead"
+                            .to_string(),
+                    );
                 }
             }
             "allow-spawn-command" => match parse_bool_strict(val) {
@@ -857,11 +870,8 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
 /// Returns `true` if a property key holds a secret that must be redacted in logs and crash reports.
 pub fn is_secret_property_key(key: &str) -> bool {
     let low = key.trim().to_ascii_lowercase();
-    if PROPERTY_SPECS
-        .iter()
-        .any(|spec| spec.is_secret && spec.key == low)
-    {
-        return true;
+    if let Some(spec) = PROPERTY_SPECS.iter().find(|spec| spec.key == low) {
+        return spec.is_secret;
     }
     low.contains("password")
         || low.contains("secret")

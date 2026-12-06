@@ -283,7 +283,7 @@ pub(super) fn build_frame_input(
     let tapped_mp_server_box = ui_left
         && matches!(ctx.app.state, GameState::MultiplayerMenu)
         && ui_pos.is_some_and(|(mx, my)| {
-            let (bx, by, bw, bh) = ctx.app.multiplayer_menu_rects[2];
+            let (bx, by, bw, bh) = ctx.app.multiplayer_menu_rects[3];
             (mx as i32) >= bx && (mx as i32) < bx + bw && (my as i32) >= by && (my as i32) < by + bh
         });
 

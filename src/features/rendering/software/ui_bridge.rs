@@ -74,6 +74,7 @@ impl Renderer {
     pub fn draw_multiplayer_menu(
         &mut self,
         nickname: &str,
+        op_password: &str,
         server_addr: &str,
         focused_field: usize,
         hovered_idx: Option<usize>,
@@ -88,6 +89,7 @@ impl Renderer {
             self.width,
             self.height,
             nickname,
+            op_password,
             server_addr,
             focused_field,
             hovered_idx,

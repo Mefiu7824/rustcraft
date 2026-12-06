@@ -76,21 +76,27 @@ impl RustCraftApp {
                     2 => {
                         self.multiplayer_focus = 1;
                         self.multiplayer_text_selected = false;
+                        let pw = self.settings.op_password.clone();
+                        self.request_ime("OP Password", &pw);
                     }
                     3 => {
-                        self.start_multiplayer_connect();
+                        self.multiplayer_focus = 2;
+                        self.multiplayer_text_selected = false;
                     }
                     4 => {
+                        self.start_multiplayer_connect();
+                    }
+                    5 => {
                         let _ = self.settings.save();
                         self.state = GameState::MainMenu;
                         crate::log_info!("MENU", "Returned to Main Menu from Multiplayer menu");
                     }
-                    5 => {
+                    6 => {
                         self.lan_discovery.refresh();
                         crate::log_info!("LAN", "LAN server discovery refreshed via button click");
                     }
-                    6..=9 => {
-                        let slot = idx - 6;
+                    7..=10 => {
+                        let slot = idx - 7;
                         let defaults = crate::features::net::DEFAULT_SERVERS;
                         if slot < defaults.len() {
                             self.selected_lan_server = Some(slot);
@@ -127,11 +133,11 @@ impl RustCraftApp {
             }
         }
 
-        if (tab_down && !self.prev_tab_down)
-            || (up_arrow_down && !self.prev_up_arrow_down)
-            || (down_arrow_down && !self.prev_down_arrow_down)
-        {
-            self.multiplayer_focus = 1 - self.multiplayer_focus;
+        if (tab_down && !self.prev_tab_down) || (down_arrow_down && !self.prev_down_arrow_down) {
+            self.multiplayer_focus = (self.multiplayer_focus + 1) % 3;
+            self.multiplayer_text_selected = false;
+        } else if up_arrow_down && !self.prev_up_arrow_down {
+            self.multiplayer_focus = (self.multiplayer_focus + 2) % 3;
             self.multiplayer_text_selected = false;
         }
         if (escape_down && !self.prev_escape_down)
@@ -159,6 +165,14 @@ impl RustCraftApp {
                 |ch| ch.is_alphanumeric() || ch == '_' || ch == '-',
                 &text_edit,
             );
+        } else if self.multiplayer_focus == 1 {
+            crate::app::text_input::apply_standard_text_edit(
+                &mut self.settings.op_password,
+                &mut self.multiplayer_text_selected,
+                64,
+                |ch| ch.is_ascii_graphic() || ch == ' ',
+                &text_edit,
+            );
         } else {
             crate::app::text_input::apply_standard_text_edit(
                 &mut self.multiplayer_server_addr,
@@ -171,6 +185,7 @@ impl RustCraftApp {
 
         self.renderer.draw_multiplayer_menu(
             &self.settings.nickname,
+            &self.settings.op_password,
             &self.multiplayer_server_addr,
             self.multiplayer_focus,
             hovered_idx,
@@ -381,6 +396,7 @@ impl RustCraftApp {
 
         self.renderer.draw_multiplayer_menu(
             &self.settings.nickname,
+            &self.settings.op_password,
             &self.multiplayer_server_addr,
             self.multiplayer_focus,
             None,

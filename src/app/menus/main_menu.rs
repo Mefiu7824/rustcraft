@@ -121,7 +121,7 @@ impl RustCraftApp {
             self.state = GameState::MultiplayerMenu;
             self.multiplayer_status = None;
             self.multiplayer_is_connecting = false;
-            self.multiplayer_focus = 1;
+            self.multiplayer_focus = 2;
             self.selected_lan_server = crate::features::net::DEFAULT_SERVERS
                 .iter()
                 .position(|s| s.addr() == self.multiplayer_server_addr);
@@ -327,7 +327,7 @@ impl RustCraftApp {
                 self.renderer.draw_settings_menu(&self.settings, self.settings_tab, None, None, server_ip, false, mouse_pos, self.is_gamepad_active);
             }
             PreviousMenu::MultiplayerMenu => {
-                self.renderer.draw_multiplayer_menu(&self.settings.nickname, &self.multiplayer_server_addr, self.multiplayer_focus, None, None, false, &self.lan_discovery.servers, self.selected_lan_server, false);
+                self.renderer.draw_multiplayer_menu(&self.settings.nickname, &self.settings.op_password, &self.multiplayer_server_addr, self.multiplayer_focus, None, None, false, &self.lan_discovery.servers, self.selected_lan_server, false);
             }
         }
 
@@ -362,6 +362,16 @@ impl RustCraftApp {
     pub fn apply_ime_text(&mut self, text: &str) {
         self.is_ime_active = false;
         self.ime_requested = None;
+        if matches!(self.state, GameState::MultiplayerMenu) && self.multiplayer_focus == 1 {
+            let filtered: String = text
+                .chars()
+                .filter(|c| c.is_ascii_graphic() || *c == ' ')
+                .take(64)
+                .collect();
+            self.settings.op_password = filtered;
+            let _ = self.settings.save();
+            return;
+        }
         let filtered: String = text
             .chars()
             .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
@@ -393,7 +403,7 @@ impl RustCraftApp {
     pub fn is_text_input_active(&self) -> bool {
         self.chat.is_open
             || matches!(self.state, GameState::EditNickname(_))
-            || (matches!(self.state, GameState::MultiplayerMenu) && (self.multiplayer_focus == 0 || self.multiplayer_focus == 1))
+            || (matches!(self.state, GameState::MultiplayerMenu) && self.multiplayer_focus <= 2)
             || (matches!(self.state, GameState::CreateWorld) && (self.create_world_focus == 0 || self.create_world_focus == 1))
             || (matches!(self.state, GameState::WorldMap) && self.worldmap.creating_waypoint)
             || (matches!(self.state, GameState::Inventory) && self.creative_search_focused)

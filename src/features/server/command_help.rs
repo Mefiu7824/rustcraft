@@ -37,7 +37,6 @@ pub const BUILTIN_COMMANDS: &[CommandHelpEntry] = &[
     cmd_entry!("perms", &[], PermissionLevel::Player),
     cmd_entry!("time", &[], PermissionLevel::Player),
     cmd_entry!("weather", &[], PermissionLevel::Player),
-    cmd_entry!("auth", &[], PermissionLevel::Player),
     cmd_entry!("mobs", &["moblist", "listmobs"], PermissionLevel::Player),
     cmd_entry!("reloadchunks", &[], PermissionLevel::Player),
     cmd_entry!("debug", &[], PermissionLevel::Player),

@@ -12,7 +12,6 @@ use crate::features::world::DimensionId;
 
 use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
 use super::movement_auth::validate_player_move;
-use super::permissions::PermissionLevel;
 use super::replication::PlayerDirty;
 
 impl ServerCore {
@@ -66,19 +65,7 @@ impl ServerCore {
         if let Some(p) = self.players.get_mut(&id) {
             p.is_local = is_local;
         }
-        let needs_op_auth = !is_host
-            && !is_local
-            && !is_loopback
-            && self.config.op_password.is_some()
-            && sp.permission_level >= PermissionLevel::Moderator;
-        if needs_op_auth {
-            if let Some(p) = self.players.get_mut(&id) {
-                p.permission_level = PermissionLevel::Player;
-                p.allow_fly = matches!(p.gamemode, 1 | 3);
-                p.op_authenticated = false;
-            }
-            sp = self.players[&id].clone();
-        }
+        let _ = is_loopback;
         self.set_player_spawn_point(id, saved_data.as_ref().and_then(|d| d.spawn_point));
         if let Some(ref mut data) = saved_data {
             data.gamemode = sp.gamemode;
@@ -144,12 +131,6 @@ impl ServerCore {
         } else if !self.config.motd.is_empty() {
             let motd = self.config.motd.clone();
             self.send_system(Some(id), motd);
-        }
-        if needs_op_auth {
-            self.send_system(
-                Some(id),
-                "Operator authentication required. Use /auth <password>.",
-            );
         }
         let all_metas = self.api.item_meta.all_entries();
         if !all_metas.is_empty() {
@@ -224,7 +205,8 @@ impl ServerCore {
                 self.set_player_view_distance(player_id, chunks);
             }
             ClientPacket::ChatMessage { text } => {
-                self.handle_chat_message(player_id, text, op_password, is_loopback);
+                let _ = (op_password, is_loopback);
+                self.handle_chat_message(player_id, text);
             }
             ClientPacket::AttackPlayer { target_id, damage: _ } => {
                 if !self.is_player_dead(player_id)
@@ -387,7 +369,8 @@ impl ServerCore {
             | ClientPacket::StatusRequest
             | ClientPacket::Ping { .. }
             | ClientPacket::Pong { .. }
-            | ClientPacket::Disconnect { .. } => {}
+            | ClientPacket::Disconnect { .. }
+            | ClientPacket::OpAuthResponse { .. } => {}
         }
         self.flush_api_sync();
         Ok(())
@@ -550,56 +533,12 @@ impl ServerCore {
         }
     }
 
-    fn handle_chat_message(
-        &mut self,
-        player_id: u32,
-        text: String,
-        op_password: Option<&str>,
-        is_loopback: bool,
-    ) {
+    fn handle_chat_message(&mut self, player_id: u32, text: String) {
         if text.chars().count() > 256 || text.chars().any(char::is_control) {
             self.send_system(
                 Some(player_id),
                 "Chat messages must be at most 256 characters and contain no control characters.",
             );
-            return;
-        }
-        let mut parts = text.split_whitespace();
-        if parts.next().is_some_and(|c| c.eq_ignore_ascii_case("/auth")) {
-            let Some((nickname, is_host, is_local, op_auth)) = self
-                .players
-                .get(&player_id)
-                .map(|p| (p.nickname.clone(), p.is_host, p.is_local, p.op_authenticated))
-            else {
-                return;
-            };
-            let password = parts.next();
-            let has_extra = parts.next().is_some();
-            let required_level = self.ops.level_for(&nickname);
-            let is_remote_op =
-                required_level >= PermissionLevel::Moderator && !is_loopback && !is_host && !is_local;
-            let auth_ok = op_password
-                .zip(password)
-                .is_some_and(|(exp, sup)| constant_time_eq(sup.as_bytes(), exp.as_bytes()));
-            let response = if !is_remote_op {
-                "This account does not require remote operator authentication."
-            } else if op_auth {
-                "Operator authentication is already active."
-            } else if has_extra || password.is_none() {
-                "Usage: /auth <password>"
-            } else if op_password.is_none() {
-                "Remote operator authentication is disabled; set op-password in server.properties."
-            } else if auth_ok {
-                if let Some(p) = self.players.get_mut(&player_id) {
-                    p.permission_level = required_level;
-                    p.op_authenticated = true;
-                }
-                self.send_permissions(player_id);
-                "Operator authentication successful."
-            } else {
-                "Invalid operator password."
-            };
-            self.send_system(Some(player_id), response);
             return;
         }
         if text.starts_with('/') {
@@ -624,12 +563,4 @@ impl ServerCore {
             }
         }
     }
-}
-
-pub(crate) fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    let mut diff = left.len() ^ right.len();
-    for i in 0..left.len().max(right.len()) {
-        diff |= (left.get(i).copied().unwrap_or(0) ^ right.get(i).copied().unwrap_or(0)) as usize;
-    }
-    diff == 0
 }

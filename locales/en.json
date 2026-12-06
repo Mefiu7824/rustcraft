@@ -14,6 +14,7 @@
   "nickname.controls_hint": "[ENTER/A] Save   [X] Random   [ESC/B] Cancel",
   "multiplayer.title": "MULTIPLAYER",
   "multiplayer.nickname_label": "NICKNAME:",
+  "multiplayer.op_password_label": "OP PASSWORD (OPTIONAL):",
   "multiplayer.random_nick": "RANDOM",
   "multiplayer.server_label": "SERVER ADDRESS:",
   "multiplayer.server_invite_label": "SERVER ADDRESS OR INVITE:",

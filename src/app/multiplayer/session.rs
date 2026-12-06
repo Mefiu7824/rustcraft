@@ -67,7 +67,11 @@ impl RustCraftApp {
         self.multiplayer_status = Some("Connecting to server...".to_string());
         self.multiplayer_is_connecting = true;
         let display_addr = redact_invite_address(&self.multiplayer_server_addr);
-        match NetworkClient::connect(&self.multiplayer_server_addr, &self.settings.nickname) {
+        match NetworkClient::connect_with_op_password(
+            &self.multiplayer_server_addr,
+            &self.settings.nickname,
+            &self.settings.op_password,
+        ) {
             Ok(client) => {
                 let _ = self.settings.save();
                 self.net_client = Some(client);
