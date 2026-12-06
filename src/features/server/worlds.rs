@@ -915,7 +915,7 @@ impl ServerCore {
                                 continue;
                             }
                             let b = storage.get_block(env, tp);
-                            if b != BlockId::Air && !b.is_bedrock() {
+                            if b != BlockId::Air && !b.is_blast_resistant() {
                                 storage.set_block(env, tp, BlockId::Air);
                                 destroyed.push(tp);
                             }

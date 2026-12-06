@@ -128,7 +128,7 @@ impl World {
                     if (dx * dx + dy * dy + dz * dz) as f32 <= r_sq {
                         let target_pos = center + IVec3::new(dx, dy, dz);
                         let b = self.get_block(target_pos);
-                        if b != BlockId::Air && !b.is_bedrock() {
+                        if b != BlockId::Air && !b.is_blast_resistant() {
                             if b == BlockId::Tnt { tnts_to_prime.push(target_pos); }
                             else { self.set_block(target_pos, BlockId::Air); }
                         }

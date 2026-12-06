@@ -398,6 +398,27 @@ fn tnt_explosion_destroys_blocks_and_emits_world_event() {
 }
 
 #[test]
+fn explosions_do_not_destroy_obsidian() {
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let obs_pos = IVec3::new(10, 48, 8);
+    let stone_pos = IVec3::new(11, 48, 8);
+    core.world.set_block(DimensionId::Overworld, obs_pos, BlockId::Obsidian);
+    core.world.set_block(DimensionId::Overworld, stone_pos, BlockId::Stone);
+    super::simulation::explode(&mut core, DimensionId::Overworld, IVec3::new(10, 49, 8), 3.5);
+    assert_eq!(
+        core.world.get_block(DimensionId::Overworld, obs_pos),
+        BlockId::Obsidian,
+        "Explosions (TNT/Reaper) must not destroy Obsidian"
+    );
+    assert_eq!(
+        core.world.get_block(DimensionId::Overworld, stone_pos),
+        BlockId::Air,
+        "Explosions must still destroy Stone"
+    );
+}
+
+#[test]
 fn server_decides_block_break_drops_from_held_tool_not_from_client() {
     let mut core = test_core();
     let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);

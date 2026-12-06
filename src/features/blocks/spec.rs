@@ -213,12 +213,13 @@ const fn set_break_and_mining(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
     }
     assign_field!(break_time = 0.8; [B::Sandstone, B::SandstoneStairs, B::SandstoneSlab]);
     specs[B::SmoothStone.to_u8() as usize].break_time = 2.0;
-    specs[B::Obsidian.to_u8() as usize].break_time = 9.0;
+    specs[B::Obsidian.to_u8() as usize].break_time = 50.0;
     specs[B::Bookshelf.to_u8() as usize].break_time = 1.5;
 
     assign_field!(required_pickaxe_tier = Some(0); [B::Stone, B::Cobblestone, B::CoalOre, B::RetherQuartzOre]);
     specs[B::IronOre.to_u8() as usize].required_pickaxe_tier = Some(1);
     assign_field!(required_pickaxe_tier = Some(2); [B::GoldOre, B::DiamondOre, B::EmeraldOre, B::RustStoneOre]);
+    specs[B::Obsidian.to_u8() as usize].required_pickaxe_tier = Some(3);
 
     assign_field!(mining_category = M::PickaxeTier0; [
         B::Stone, B::CoalOre, B::IronOre, B::Ice, B::Furnace, B::FurnaceLit, B::IronBlock, B::GoldBlock, B::GoldOre,
@@ -349,6 +350,12 @@ impl BlockId {
             BlockId::Custom(_) => 0.0,
             _ => self.spec().break_time,
         }
+    }
+
+    /// Blocks immune to TNT and Reaper (creeper) explosions.
+    #[inline(always)]
+    pub const fn is_blast_resistant(self) -> bool {
+        matches!(self, BlockId::Bedrock | BlockId::Obsidian)
     }
 
     pub fn spawn_mob_kind(self) -> Option<crate::gameplay::mob::MobKind> {

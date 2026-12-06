@@ -332,7 +332,7 @@ pub(super) fn explode(core: &mut ServerCore, dim: DimensionId, center: IVec3, ra
                 if (dx * dx + dy * dy + dz * dz) as f32 <= r_sq {
                     let target_pos = center + IVec3::new(dx, dy, dz);
                     let b = core.world.get_block(dim, target_pos);
-                    if b != BlockId::Air && !b.is_bedrock() {
+                    if b != BlockId::Air && !b.is_blast_resistant() {
                         if b == BlockId::Tnt {
                             tnts_to_prime.push(target_pos);
                         } else if core.world.set_block(dim, target_pos, BlockId::Air) {

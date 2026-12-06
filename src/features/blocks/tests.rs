@@ -71,7 +71,14 @@ fn test_new_blocks_and_tools() {
     assert!(BlockId::SandstoneSlab.is_half_block());
     assert!(BlockId::SmoothStone.is_solid());
     assert!(BlockId::Obsidian.is_solid());
-    assert_eq!(BlockId::Obsidian.break_time(), 9.0);
+    assert_eq!(BlockId::Obsidian.break_time(), 50.0);
+    assert_eq!(BlockId::Obsidian.break_time_with_tool(Some(BlockId::DiamondPickaxe)), 5.0);
+    assert_eq!(BlockId::Obsidian.break_time_with_tool(Some(BlockId::IronPickaxe)), 50.0);
+    assert!(BlockId::Obsidian.can_harvest_with_tool(Some(BlockId::DiamondPickaxe)));
+    assert!(!BlockId::Obsidian.can_harvest_with_tool(Some(BlockId::IronPickaxe)));
+    assert!(BlockId::Obsidian.is_blast_resistant());
+    assert!(BlockId::Bedrock.is_blast_resistant());
+    assert!(!BlockId::Stone.is_blast_resistant());
     assert_eq!(BlockId::mining_speed_multiplier(Some(BlockId::DiamondPickaxe), BlockId::Obsidian), 10.0);
     assert_eq!(BlockId::mining_speed_multiplier(Some(BlockId::StonePickaxe), BlockId::Obsidian), 1.0);
     assert!(BlockId::Bookshelf.is_solid());
