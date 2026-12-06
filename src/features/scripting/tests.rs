@@ -1137,3 +1137,45 @@ fn f5_singleplayer_local_session_loads_slot_scripts_and_persists_store() {
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 
+fn run_reference_gamemode_test(gamemode: &str, test_file: &str, min_assertions: u32) {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let gm_dir = root.join("gamemodes").join(gamemode);
+    let script_path = root.join("tests").join("scripting").join(test_file);
+    let report = super::run_headless_test_script(&script_path, &[], Some(&gm_dir));
+    assert!(
+        report.passed,
+        "reference gamemode '{}' failed ({}): {:?}",
+        gamemode,
+        script_path.display(),
+        report.error
+    );
+    assert!(
+        report.assertions >= min_assertions,
+        "reference gamemode '{}' ran only {} assertions (expected >= {})",
+        gamemode,
+        report.assertions,
+        min_assertions
+    );
+}
+
+#[test]
+fn f6_reference_gamemode_parkour() {
+    run_reference_gamemode_test("parkour", "parkour_test.lua", 9);
+}
+
+#[test]
+fn f6_reference_gamemode_skyblock() {
+    run_reference_gamemode_test("skyblock", "skyblock_test.lua", 9);
+}
+
+#[test]
+fn f6_reference_gamemode_bedwars_mini() {
+    run_reference_gamemode_test("bedwars_mini", "bedwars_mini_test.lua", 18);
+}
+
+#[test]
+fn f6_reference_gamemode_story_demo() {
+    run_reference_gamemode_test("story_demo", "story_demo_test.lua", 11);
+}
+
+

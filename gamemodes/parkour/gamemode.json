@@ -1,0 +1,12 @@
+{
+  "id": "parkour",
+  "name": "RustCraft Parkour",
+  "version": "1.0.0",
+  "author": "RustCraft",
+  "description": "Reference Parkour gamemode with checkpoints, gold jump pads, split timer, and persistent best times.",
+  "entry": "scripts/init.lua",
+  "limits": {
+    "max_instructions_per_event": 250000,
+    "max_memory_mb": 8
+  }
+}

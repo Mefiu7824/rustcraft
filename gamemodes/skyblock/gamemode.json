@@ -1,0 +1,12 @@
+{
+  "id": "skyblock",
+  "name": "RustCraft SkyBlock",
+  "version": "1.0.0",
+  "author": "RustCraft",
+  "description": "Reference SkyBlock gamemode with void world, template island schematic, protected islands, and Grid GUI shop.",
+  "entry": "scripts/init.lua",
+  "limits": {
+    "max_instructions_per_event": 250000,
+    "max_memory_mb": 12
+  }
+}

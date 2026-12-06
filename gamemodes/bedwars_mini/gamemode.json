@@ -1,0 +1,12 @@
+{
+  "id": "bedwars_mini",
+  "name": "RustCraft BedWars Mini",
+  "version": "1.0.0",
+  "author": "RustCraft",
+  "description": "Reference 2-team BedWars Mini gamemode with in-memory template world cloning, bed protection, NPC shop, generators, and match lifecycle.",
+  "entry": "scripts/init.lua",
+  "limits": {
+    "max_instructions_per_event": 250000,
+    "max_memory_mb": 16
+  }
+}

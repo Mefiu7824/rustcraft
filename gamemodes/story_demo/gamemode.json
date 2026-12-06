@@ -1,0 +1,12 @@
+{
+  "id": "story_demo",
+  "name": "RustCraft Story Demo: Crypt of Rust",
+  "version": "1.0.0",
+  "author": "RustCraft",
+  "description": "Reference RPG story gamemode with humanoid NPC, coroutine dialog branching, lightning gate opening, boss fight with BossBar, and persistent quest flags.",
+  "entry": "scripts/init.lua",
+  "limits": {
+    "max_instructions_per_event": 250000,
+    "max_memory_mb": 12
+  }
+}
