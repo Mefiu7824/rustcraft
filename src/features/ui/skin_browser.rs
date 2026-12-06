@@ -235,7 +235,7 @@ pub fn draw_skin_browser_tab(
     );
     ui.button(
         rects[11],
-        Button::new(t("settings.back"))
+        Button::new(t("settings.save_and_back"))
             .scale(1)
             .danger()
             .hovered(hovered_opt == Some(11)),
