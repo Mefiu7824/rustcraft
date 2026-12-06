@@ -12,7 +12,8 @@ local SHOP_POS_RED = { x = 6.5, y = 32.0, z = 4.5 }
 local SHOP_POS_BLUE = { x = 22.5, y = 32.0, z = 4.5 }
 local GEN_MID_POS = { x = 14.5, y = 32.5, z = 4.5 }
 
-local BW_SWORD = items.create("iron_sword", {
+local BW_SWORD = items.create({
+    block = "iron_sword",
     name = "&eArena Blade",
     lore = { "&7BedWars Mini shop weapon" },
     tag = "bw_sword",

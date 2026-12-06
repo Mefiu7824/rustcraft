@@ -680,10 +680,9 @@ function teams.get(team_id) end
 ---@class ItemsApi
 items = {}
 
----@param block string|integer
----@param opts? ItemSpec
+---@param spec ItemSpec
 ---@return ItemSpec
-function items.create(block, opts) end
+function items.create(spec) end
 
 --- Native Spatial Regions (`regions.*`)
 ---@class RegionsApi

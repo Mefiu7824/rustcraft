@@ -48,7 +48,7 @@ impl Default for HeadlessTestState {
 pub enum TestHostOp {
     SpawnBot {
         name: String,
-        gamemode: u8,
+        gamemode: Option<u8>,
         pos: Option<Vec3>,
         is_op: bool,
     },
@@ -306,20 +306,20 @@ pub(super) fn handle_test_fn(
                 .and_then(|v| v.as_str())
                 .map(str::to_string)
                 .unwrap_or_else(|| format!("Bot{}", st.next_bot_id));
-            let mut gamemode = 0u8;
+            let mut gamemode: Option<u8> = None;
             let mut pos = None;
             let mut is_op = false;
             if let Some(tbl) = args.get(1).and_then(|v| v.as_table()).and_then(|id| vm.get_table(id)) {
                 match tbl.get_str("gamemode") {
                     LuaValue::Str(s) => {
-                        gamemode = match s.trim().to_ascii_lowercase().as_str() {
+                        gamemode = Some(match s.trim().to_ascii_lowercase().as_str() {
                             "creative" | "c" => 1,
                             "adventure" | "a" => 2,
                             "spectator" | "sp" => 3,
                             _ => 0,
-                        };
+                        });
                     }
-                    LuaValue::Int(n) => gamemode = n.clamp(0, 3) as u8,
+                    LuaValue::Int(n) => gamemode = Some(n.clamp(0, 3) as u8),
                     _ => {}
                 }
                 let pos_val = tbl.get_str("pos");
@@ -492,8 +492,10 @@ pub(super) fn execute_test_op(
             }
             core.scripts = Some(host);
             core.on_player_join(bot_id, name, None, false, false, true, &[]);
-            if let Some(p) = core.players.get_mut(&bot_id) {
-                p.gamemode = gamemode;
+            if let Some(gm) = gamemode {
+                if let Some(p) = core.players.get_mut(&bot_id) {
+                    p.gamemode = gm;
+                }
             }
             if let Some(target) = pos {
                 let wid = core.players.get(&bot_id).map_or(0, |p| p.world_id);

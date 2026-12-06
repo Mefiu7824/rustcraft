@@ -824,6 +824,9 @@ fn f5_profiler_tracks_events_commands_timers_and_cmd_script() {
     core.world.set_block(DimensionId::Overworld, IVec3::new(9, 40, 8), BlockId::Stone);
     core.add_player(1, "ProfTester".to_string(), Some(0), false, (8.5, 40.0, 8.5), 0);
     core.ops.grant_op("ProfTester", Some(PermissionLevel::Owner));
+    if let Some(p) = core.players.get_mut(&1) {
+        p.permission_level = PermissionLevel::Owner;
+    }
 
     let pkg = ScriptPackage::from_inline(
         "prof_demo",

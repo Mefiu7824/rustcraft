@@ -10,7 +10,8 @@ local GATE_MAX = { x = 14, y = 7, z = 9 }
 local NPC_POS = { x = 10.0, y = 5.0, z = 8.5 }
 local BOSS_POS = { x = 18.5, y = 5.0, z = 8.5 }
 
-local RUNEBLADE = items.create("diamond_sword", {
+local RUNEBLADE = items.create({
+    block = "diamond_sword",
     name = "&dRuneblade of Valen",
     lore = { "&7Blessed to vanquish the Crypt Guardian" },
     tag = "valen_runeblade",

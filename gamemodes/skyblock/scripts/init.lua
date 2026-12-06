@@ -10,7 +10,8 @@ local SB_WORLD = worlds.create("skyblock_islands", { generator = "void", env = "
 SB_WORLD:set_rule("pvp", false)
 SB_WORLD:set_rule("void_kill_y", 0)
 
-local SKY_PICKAXE = items.create("iron_pickaxe", {
+local SKY_PICKAXE = items.create({
+    block = "iron_pickaxe",
     name = "&bSky Pickaxe",
     lore = { "&7Forged for SkyBlock pioneers" },
     tag = "sky_pickaxe",
