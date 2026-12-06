@@ -22,7 +22,7 @@ impl RustCraftApp {
                 {
                     let dx = mx - lx;
                     let dy = my - ly;
-                    self.skin_preview_yaw += dx * 0.015;
+                    self.skin_preview_yaw -= dx * 0.015;
                     self.skin_preview_pitch = (self.skin_preview_pitch + dy * 0.01).clamp(-0.55, 0.55);
                 }
                 self.skin_preview_last_mouse = input.mouse_pos;
