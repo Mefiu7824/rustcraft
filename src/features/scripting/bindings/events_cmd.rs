@@ -476,6 +476,24 @@ pub(super) fn handle_events_cmd_task(
                 .first()
                 .map(|v| v.to_lua_string())
                 .ok_or_else(|| LuaError::InvalidApi("server.execute expects command string".to_string()))?;
+            let cmd_name = line
+                .trim()
+                .trim_start_matches('/')
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            // DLACZEGO: Skrypty nie mogą eskalować uprawnień ani zatrzymywać/modyfikować serwera
+            // przez konsolowe komendy administracyjne.
+            if matches!(
+                cmd_name.as_str(),
+                "op" | "deop" | "ban" | "unban" | "pardon" | "stop" | "exit" | "quit" | "script"
+                    | "save-all"
+            ) {
+                return Err(LuaError::InvalidApi(format!(
+                    "server.execute is not allowed to run restricted command '/{cmd_name}'"
+                )));
+            }
             let sender_id = args.get(1).and_then(|v| v.as_i64()).map(|i| i as u32);
             Ok(HostAction::ReentrantExecuteCommand { sender_id, line })
         }

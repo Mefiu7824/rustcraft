@@ -502,14 +502,22 @@ fn cmd_script(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
         }
         "types" => {
             let out_path = if let Some(&raw) = args.get(1) {
-                if raw.contains("..") || raw.starts_with('/') || raw.starts_with('\\') {
+                let normalized = raw.trim().trim_start_matches("./");
+                let valid = !normalized.is_empty()
+                    && !normalized.contains("..")
+                    && !normalized.starts_with('/')
+                    && !normalized.contains('\\')
+                    && !normalized.contains(':')
+                    && normalized.starts_with("types/")
+                    && normalized.ends_with(".lua");
+                if !valid {
                     core.send_system(
                         sender_id,
-                        "Invalid path: use a relative path without '..' (e.g. types/rustcraft_api.lua).",
+                        "Invalid path: must be a relative .lua file inside types/ (e.g. types/rustcraft_api.lua).",
                     );
                     return;
                 }
-                std::path::PathBuf::from(raw)
+                std::path::PathBuf::from(normalized)
             } else {
                 std::path::PathBuf::from("types/rustcraft_api.lua")
             };

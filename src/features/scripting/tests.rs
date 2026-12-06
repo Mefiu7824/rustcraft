@@ -1140,6 +1140,44 @@ fn f5_singleplayer_local_session_loads_slot_scripts_and_persists_store() {
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 
+#[test]
+fn sandbox_blocks_restricted_server_execute_and_script_types_escape() {
+    let mut core = test_core();
+    let pkg = ScriptPackage::from_inline(
+        "sandbox_probe",
+        ScriptKind::Plugin,
+        r#"
+            local ok_op = pcall(function() server.execute("/op Evil") end)
+            local ok_stop = pcall(function() server.execute("/stop") end)
+            local ok_script = pcall(function() server.execute("/script types server.properties") end)
+            store.global:set("ok_op", ok_op)
+            store.global:set("ok_stop", ok_stop)
+            store.global:set("ok_script", ok_script)
+        "#,
+    );
+    core.load_script_package(pkg).expect("sandbox_probe loaded");
+    let ps = core
+        .scripts
+        .as_ref()
+        .unwrap()
+        .store
+        .plugin("sandbox_probe")
+        .unwrap();
+    assert_eq!(ps.get_global("ok_op"), Some(&super::StoreValue::Bool(false)));
+    assert_eq!(ps.get_global("ok_stop"), Some(&super::StoreValue::Bool(false)));
+    assert_eq!(ps.get_global("ok_script"), Some(&super::StoreValue::Bool(false)));
+    assert_eq!(core.ops.level_for("Evil"), PermissionLevel::Player);
+
+    // Direct /script types outside types/*.lua must be rejected
+    core.drain_outgoing();
+    core.execute_command(None, "/script types server.properties");
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ConsoleLog(msg) if msg.contains("Invalid path")
+    )));
+}
+
 fn run_reference_gamemode_test(gamemode: &str, test_file: &str, min_assertions: u32) {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let gm_dir = root.join("gamemodes").join(gamemode);

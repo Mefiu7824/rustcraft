@@ -252,12 +252,20 @@ pub fn load_package_from_dir(dir: &Path, kind: ScriptKind) -> Result<ScriptPacka
         ScriptKind::Gamemode => "gamemode.json",
     };
     let manifest_path = dir.join(manifest_file);
+    if std::fs::symlink_metadata(&manifest_path)
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
+        return Err(format!(
+            "refusing to follow symlink manifest {}",
+            manifest_path.display()
+        ));
+    }
     let manifest_text = std::fs::read_to_string(&manifest_path)
         .map_err(|e| format!("failed to read {}: {}", manifest_path.display(), e))?;
     let manifest = parse_manifest_json(&manifest_text, kind)?;
 
     let mut files = HashMap::new();
-    collect_lua_files(dir, dir, &mut files)?;
+    collect_lua_files(dir, dir, 0, &mut files)?;
     let pkg = ScriptPackage {
         manifest,
         files,
@@ -309,7 +317,7 @@ pub fn load_save_slot_packages(slot_dir: &Path) -> Vec<Result<ScriptPackage, Str
         };
         if let Some(entry) = entry_rel {
             let mut files = HashMap::new();
-            match collect_lua_files(slot_dir, &scripts_dir, &mut files) {
+            match collect_lua_files(slot_dir, &scripts_dir, 0, &mut files) {
                 Ok(()) => {
                     let mut manifest = ScriptManifest::new("map_script", ScriptKind::Gamemode);
                     manifest.name = "Singleplayer Map Script".to_string();
@@ -332,18 +340,46 @@ pub fn load_save_slot_packages(slot_dir: &Path) -> Vec<Result<ScriptPackage, Str
     results
 }
 
+const MAX_SCRIPT_FILES_PER_PACKAGE: usize = 128;
+const MAX_SCRIPT_FILE_BYTES: u64 = 512 * 1024;
+const MAX_SCRIPT_DIR_DEPTH: usize = 8;
+
 fn collect_lua_files(
     root: &Path,
     cur: &Path,
+    depth: usize,
     out: &mut HashMap<String, String>,
 ) -> Result<(), String> {
+    if depth > MAX_SCRIPT_DIR_DEPTH {
+        return Err(format!(
+            "script directory nesting exceeds maximum depth ({MAX_SCRIPT_DIR_DEPTH})"
+        ));
+    }
     let entries = std::fs::read_dir(cur)
         .map_err(|e| format!("failed to read script dir {}: {}", cur.display(), e))?;
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            collect_lua_files(root, &path, out)?;
-        } else if path.extension().and_then(|s| s.to_str()) == Some("lua") {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        // DLACZEGO: Ignorujemy symlinki, aby złośliwy pakiet nie mógł wczytać plików spoza swojego katalogu.
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            collect_lua_files(root, &path, depth + 1, out)?;
+        } else if meta.is_file() && path.extension().and_then(|s| s.to_str()) == Some("lua") {
+            if out.len() >= MAX_SCRIPT_FILES_PER_PACKAGE {
+                return Err(format!(
+                    "script package exceeds maximum file count ({MAX_SCRIPT_FILES_PER_PACKAGE})"
+                ));
+            }
+            if meta.len() > MAX_SCRIPT_FILE_BYTES {
+                return Err(format!(
+                    "script file {} exceeds maximum size ({MAX_SCRIPT_FILE_BYTES} bytes)",
+                    path.display()
+                ));
+            }
             let rel = path
                 .strip_prefix(root)
                 .map_err(|e| e.to_string())?
