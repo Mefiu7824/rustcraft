@@ -93,10 +93,19 @@ impl Renderer {
             let b = project_to_screen_ao(&clipped[i], width, height);
             let c = project_to_screen_ao(&clipped[i + 1], width, height);
 
-            let area = edge(a.x, a.y, b.x, b.y, c.x, c.y);
-            if area <= 0.0 {
+            // DLACZEGO: 3D backface culling already ran in `draw_skinned_oriented_box`;
+            // screen-Y-down projection inverts winding for outward-facing quads, so flip
+            // `(b, c)` when `area < 0` instead of culling every visible skin triangle.
+            let mut area = edge(a.x, a.y, b.x, b.y, c.x, c.y);
+            if area.abs() < 1e-6 {
                 continue;
             }
+            let (b, c) = if area < 0.0 {
+                area = -area;
+                (c, b)
+            } else {
+                (b, c)
+            };
 
             let min_x = a.x.min(b.x).min(c.x).floor().max(0.0) as i32;
             let max_x = a.x.max(b.x).max(c.x).ceil().min(width as f32 - 1.0) as i32;
@@ -205,6 +214,53 @@ impl Renderer {
                 w1_row -= dx1;
                 w2_row -= dx2;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::player::{SkinModelVariant, SKIN_RGBA_LEN};
+    use crate::graphics::camera::Camera;
+
+    #[test]
+    fn custom_skin_renders_visible_pixels_in_third_person_back_and_front() {
+        let skin = RustcraftSkin::from_rgba(
+            SkinModelVariant::Classic,
+            Box::new([220u8; SKIN_RGBA_LEN]),
+        );
+        for (cam_pos, cam_yaw) in [
+            (Vec3::new(0.0, 1.5, 3.5), -std::f32::consts::FRAC_PI_2),
+            (Vec3::new(0.0, 1.5, -3.5), std::f32::consts::FRAC_PI_2),
+        ] {
+            let mut r = Renderer::new(160, 120);
+            r.color_buffer.fill(0);
+            r.depth_buffer.fill(f32::INFINITY);
+            let mut cam = Camera::new(cam_pos);
+            cam.yaw = cam_yaw;
+            cam.pitch = 0.0;
+            let vp = cam.projection_matrix(160.0 / 120.0).mul(&cam.view_matrix());
+            r.draw_player_model_with_skin(
+                Vec3::new(0.0, 0.0, 0.0),
+                -std::f32::consts::FRAC_PI_2,
+                0.0,
+                0.0,
+                0.0,
+                false,
+                0.0,
+                None,
+                None,
+                &[None, None, None, None],
+                Some(&skin),
+                &cam,
+                &vp,
+            );
+            let lit_pixels = r.color_buffer.iter().filter(|&&px| px != 0).count();
+            assert!(
+                lit_pixels > 100,
+                "custom skin must render visible pixels in third-person (got {lit_pixels})"
+            );
         }
     }
 }
