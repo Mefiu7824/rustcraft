@@ -225,6 +225,10 @@ impl GameSettings {
         self.invert_z = !self.invert_z;
     }
 
+    pub fn toggle_invert_scroll(&mut self) {
+        self.invert_scroll = !self.invert_scroll;
+    }
+
     pub fn toggle_vibration(&mut self) {
         self.vibration = !self.vibration;
     }

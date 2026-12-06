@@ -110,6 +110,7 @@
   "settings.jump_mode": "JUMP: < {} >",
   "settings.invert_y": "INVERT Y AXIS: {}",
   "settings.invert_z": "INVERT Z AXIS: {}",
+  "settings.invert_scroll": "INVERT SCROLL: {}",
   "settings.mouse_sensitivity": "MOUSE SENSITIVITY: < {}% >",
   "settings.gamepad_sensitivity": "CONTROLLER SENSITIVITY: < {}% >",
   "settings.rebind_controls": "KEY & CONTROLLER BINDINGS...",

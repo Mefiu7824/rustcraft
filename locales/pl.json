@@ -107,6 +107,7 @@
   "settings.jump_mode": "TYP SKAKANIA: < {} >",
   "settings.invert_y": "ODWROCENIE OSI Y: {}",
   "settings.invert_z": "ODWROCENIE OSI Z: {}",
+  "settings.invert_scroll": "ODWROCENIE SCROLLA: {}",
   "settings.mouse_sensitivity": "CZULOSC MYSZY: < {}% >",
   "settings.gamepad_sensitivity": "CZULOSC KONTROLERA: < {}% >",
   "settings.rebind_controls": "PRZYPISANIE KLAWISZY I KONTROLERA...",

@@ -188,18 +188,19 @@ impl GameSettings {
                 let minimap_spawn_protection =
                     bytes.get(next_offset).copied().unwrap_or(0) != 0;
                 let op_pw_offset = next_offset + 1;
-                let op_password = if op_pw_offset < bytes.len() {
+                let (op_password, invert_scroll_offset) = if op_pw_offset < bytes.len() {
                     let len = (bytes[op_pw_offset] as usize).min(64);
                     let start = op_pw_offset + 1;
                     let end = start + len;
                     if end <= bytes.len() {
-                        String::from_utf8_lossy(&bytes[start..end]).into_owned()
+                        (String::from_utf8_lossy(&bytes[start..end]).into_owned(), end)
                     } else {
-                        String::new()
+                        (String::new(), bytes.len())
                     }
                 } else {
-                    String::new()
+                    (String::new(), bytes.len())
                 };
+                let invert_scroll = bytes.get(invert_scroll_offset).copied().unwrap_or(0) != 0;
 
         Some(Self {
             language,
@@ -223,6 +224,7 @@ impl GameSettings {
             jump_mode,
             invert_y,
             invert_z,
+            invert_scroll,
             mouse_sensitivity,
             gamepad_sensitivity,
             vibration,
@@ -327,6 +329,7 @@ impl GameSettings {
         let op_pw_len = op_pw_bytes.len().min(64) as u8;
         bytes.push(op_pw_len);
         bytes.extend_from_slice(&op_pw_bytes[..op_pw_len as usize]);
+        bytes.push(u8::from(self.invert_scroll));
         bytes
     }
 

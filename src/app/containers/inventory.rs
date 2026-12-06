@@ -9,14 +9,20 @@ use crate::app::{AppOutput, GameState, InputState, RustCraftApp};
 
 impl RustCraftApp {
     pub(super) fn cycle_hotbar_scroll(&mut self, input: &InputState) {
-        if input.scroll_delta < 0.0 || self.controls.is_just_pressed(Action::HotbarPrev) {
+        let scroll = if self.settings.invert_scroll {
+            -input.scroll_delta
+        } else {
+            input.scroll_delta
+        };
+        // Minecraft convention: scrolling up (> 0) moves left/prev, scrolling down (< 0) moves right/next.
+        if scroll > 0.0 || self.controls.is_just_pressed(Action::HotbarPrev) {
             self.player.selected_hotbar_slot = if self.player.selected_hotbar_slot == 0 {
                 9
             } else {
                 self.player.selected_hotbar_slot - 1
             };
         }
-        if input.scroll_delta > 0.0 || self.controls.is_just_pressed(Action::HotbarNext) {
+        if scroll < 0.0 || self.controls.is_just_pressed(Action::HotbarNext) {
             self.player.selected_hotbar_slot = if self.player.selected_hotbar_slot >= 9 {
                 0
             } else {
@@ -77,14 +83,19 @@ impl RustCraftApp {
             }
         }
 
+        let inv_scroll = if self.settings.invert_scroll {
+            -input.scroll_delta
+        } else {
+            input.scroll_delta
+        };
         let unlocked_recipe_indices = self.recipe_book.unlocked_recipe_indices(&self.achievements);
         if self.crafting_table_open
             && self.player.gamemode != GameMode::Creative
             && self.recipe_book_open
-            && input.scroll_delta != 0.0
+            && inv_scroll != 0.0
         {
             let max_scroll = unlocked_recipe_indices.len().saturating_sub(5);
-            if input.scroll_delta < 0.0 {
+            if inv_scroll < 0.0 {
                 self.recipe_book_scroll = (self.recipe_book_scroll + 1).min(max_scroll);
             } else {
                 self.recipe_book_scroll = self.recipe_book_scroll.saturating_sub(1);
@@ -96,9 +107,9 @@ impl RustCraftApp {
             );
             let total_rows = (blocks.len() + 8) / 9;
             let max_scroll = total_rows.saturating_sub(4);
-            if input.scroll_delta < 0.0 {
+            if inv_scroll < 0.0 {
                 self.player.creative_scroll = (self.player.creative_scroll + 1).min(max_scroll);
-            } else if input.scroll_delta > 0.0 {
+            } else if inv_scroll > 0.0 {
                 self.player.creative_scroll = self.player.creative_scroll.saturating_sub(1);
             }
         } else {

@@ -95,7 +95,7 @@ impl RustCraftApp {
         let max_opts = match self.settings_tab {
             0 => 16,
             1 => 8,
-            2 => 11,
+            2 => 12,
             3 => 7,
             _ => crate::ui::SKIN_BROWSER_RECT_COUNT,
         };
@@ -371,25 +371,29 @@ impl RustCraftApp {
                             crate::log_info!("SETTINGS", "Invert Z changed to {}", self.settings.invert_z);
                         }
                         5 => {
+                            self.settings.toggle_invert_scroll();
+                            crate::log_info!("SETTINGS", "Invert scroll changed to {}", self.settings.invert_scroll);
+                        }
+                        6 => {
                             self.settings.cycle_mouse_sensitivity(forward);
                             crate::log_info!("SETTINGS", "Mouse sensitivity changed to {:.1}x", self.settings.mouse_sensitivity);
                         }
-                        6 => {
+                        7 => {
                             self.settings.cycle_gamepad_sensitivity(forward);
                             crate::log_info!("SETTINGS", "Gamepad sensitivity changed to {:.1}x", self.settings.gamepad_sensitivity);
                         }
-                        7 => {
+                        8 => {
                             self.settings.toggle_vibration();
                             if self.settings.vibration {
                                 self.request_rumble(0.5, 0.5, 120);
                             }
                             crate::log_info!("SETTINGS", "Gamepad vibration changed to {}", self.settings.vibration);
                         }
-                        8 => {
+                        9 => {
                             self.settings.toggle_damage_tilt();
                             crate::log_info!("SETTINGS", "Damage tilt changed to {}", self.settings.damage_tilt);
                         }
-                        9 => {
+                        10 => {
                             if is_click && crate::platform::capabilities().supports_rebind_controls {
                                 self.rebind_search.clear();
                                 self.rebind_scroll = 0;
@@ -399,7 +403,7 @@ impl RustCraftApp {
                                 crate::log_info!("SETTINGS", "Opened Controls Rebinding menu");
                             }
                         }
-                        10 => {
+                        11 => {
                             if is_click {
                                 let _ = self.settings.save();
                                 crate::log_info!("SETTINGS", "Saved settings and returned to {:?}", prev);
