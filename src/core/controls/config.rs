@@ -33,8 +33,8 @@ impl ControlsConfig {
         bindings[Action::Save.index()] = ActionBinding { keys: vec![KeyCode::F5], gamepad: vec![], mouse: vec![] };
         bindings[Action::AttackBreak.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::RightTrigger], mouse: vec![MouseInput::Left] };
         bindings[Action::UsePlace.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::LeftTrigger], mouse: vec![MouseInput::Right] };
-        bindings[Action::HotbarPrev.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::LB], mouse: vec![MouseInput::WheelDown] };
-        bindings[Action::HotbarNext.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::RB], mouse: vec![MouseInput::WheelUp] };
+        bindings[Action::HotbarPrev.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::LB], mouse: vec![MouseInput::WheelUp] };
+        bindings[Action::HotbarNext.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::RB], mouse: vec![MouseInput::WheelDown] };
         bindings[Action::OpenChat.index()] = ActionBinding { keys: vec![KeyCode::T], gamepad: vec![GamepadInput::DpadRight], mouse: vec![] };
         bindings[Action::OpenCommand.index()] = ActionBinding { keys: vec![KeyCode::Slash], gamepad: vec![], mouse: vec![] };
         bindings[Action::PickBlock.index()] = ActionBinding { keys: vec![], gamepad: vec![], mouse: vec![MouseInput::Middle] };

@@ -50,19 +50,17 @@ impl RustCraftApp {
             selected_trade = 0;
         }
 
-        if input.scroll_delta < 0.0
-            || self.controls.is_just_pressed(Action::HotbarNext)
-            || input.gp_dpad_down_just_pressed
-            || input.gp_menu_down
-        {
+        let scroll_step = crate::app::containers::inventory::resolve_hotbar_scroll_step(
+            input.scroll_delta,
+            self.settings.invert_scroll,
+            self.controls.is_just_pressed(Action::HotbarPrev),
+            self.controls.is_just_pressed(Action::HotbarNext),
+        );
+        if scroll_step > 0 || input.gp_dpad_down_just_pressed || input.gp_menu_down {
             selected_trade = (selected_trade + 1) % trade_count;
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.5, 1.2);
-        } else if input.scroll_delta > 0.0
-            || self.controls.is_just_pressed(Action::HotbarPrev)
-            || input.gp_dpad_up_just_pressed
-            || input.gp_menu_up
-        {
+        } else if scroll_step < 0 || input.gp_dpad_up_just_pressed || input.gp_menu_up {
             selected_trade = if selected_trade == 0 {
                 trade_count - 1
             } else {

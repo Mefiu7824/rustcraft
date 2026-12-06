@@ -7,22 +7,50 @@ use crate::features::ui::{InventoryLayout, InventorySlotTarget};
 
 use crate::app::{AppOutput, GameState, InputState, RustCraftApp};
 
+/// Resolves a single-frame hotbar scroll step (`-1` = previous/left, `+1` = next/right, `0` = none).
+///
+/// DLACZEGO: Gdy `scroll_delta != 0.0`, pomijamy `Action::HotbarPrev`/`HotbarNext`, bo starsze pliki
+/// `controls.json` mapują `WheelUp`/`WheelDown` odwrotnie niż `invert_scroll` i w tej samej klatce
+/// kasowałyby przesunięcie slotu (`-1 + 1 == 0`).
+pub(crate) fn resolve_hotbar_scroll_step(
+    scroll_delta: f32,
+    invert_scroll: bool,
+    prev_action: bool,
+    next_action: bool,
+) -> i8 {
+    if scroll_delta != 0.0 {
+        let scroll = if invert_scroll { -scroll_delta } else { scroll_delta };
+        if scroll > 0.0 {
+            -1
+        } else if scroll < 0.0 {
+            1
+        } else {
+            0
+        }
+    } else if prev_action && !next_action {
+        -1
+    } else if next_action && !prev_action {
+        1
+    } else {
+        0
+    }
+}
+
 impl RustCraftApp {
     pub(super) fn cycle_hotbar_scroll(&mut self, input: &InputState) {
-        let scroll = if self.settings.invert_scroll {
-            -input.scroll_delta
-        } else {
-            input.scroll_delta
-        };
-        // Minecraft convention: scrolling up (> 0) moves left/prev, scrolling down (< 0) moves right/next.
-        if scroll > 0.0 || self.controls.is_just_pressed(Action::HotbarPrev) {
+        let step = resolve_hotbar_scroll_step(
+            input.scroll_delta,
+            self.settings.invert_scroll,
+            self.controls.is_just_pressed(Action::HotbarPrev),
+            self.controls.is_just_pressed(Action::HotbarNext),
+        );
+        if step < 0 {
             self.player.selected_hotbar_slot = if self.player.selected_hotbar_slot == 0 {
                 9
             } else {
                 self.player.selected_hotbar_slot - 1
             };
-        }
-        if scroll < 0.0 || self.controls.is_just_pressed(Action::HotbarNext) {
+        } else if step > 0 {
             self.player.selected_hotbar_slot = if self.player.selected_hotbar_slot >= 9 {
                 0
             } else {
@@ -780,5 +808,28 @@ impl RustCraftApp {
             RecipeBook::consume_grid(&mut self.player.inventory.crafting_2x2);
         }
         self.send_session_craft_recipe(grid_size, &pattern, 1, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_hotbar_scroll_step;
+
+    #[test]
+    fn test_hotbar_scroll_does_not_cancel_with_legacy_bindings() {
+        // Legacy controls.json binds WheelUp -> HotbarNext and WheelDown -> HotbarPrev.
+        // With invert_scroll = false, scrolling up (+1.0) must still step -1 (left/prev)
+        // even when next_action fires simultaneously in the same frame.
+        assert_eq!(resolve_hotbar_scroll_step(1.0, false, false, true), -1);
+        assert_eq!(resolve_hotbar_scroll_step(-1.0, false, true, false), 1);
+
+        // With invert_scroll = true, scrolling up (+1.0) steps +1 and down (-1.0) steps -1.
+        assert_eq!(resolve_hotbar_scroll_step(1.0, true, true, false), 1);
+        assert_eq!(resolve_hotbar_scroll_step(-1.0, true, false, true), -1);
+
+        // Without mouse wheel input, gamepad LB/RB or key bindings still work normally.
+        assert_eq!(resolve_hotbar_scroll_step(0.0, false, true, false), -1);
+        assert_eq!(resolve_hotbar_scroll_step(0.0, false, false, true), 1);
+        assert_eq!(resolve_hotbar_scroll_step(0.0, false, false, false), 0);
     }
 }

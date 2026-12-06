@@ -60,11 +60,11 @@
     "gamepad": ["LeftTrigger"]
   },
   "hotbar_prev": {
-    "mouse": ["WheelDown"],
+    "mouse": ["WheelUp"],
     "gamepad": ["LB"]
   },
   "hotbar_next": {
-    "mouse": ["WheelUp"],
+    "mouse": ["WheelDown"],
     "gamepad": ["RB"]
   },
   "open_chat": {

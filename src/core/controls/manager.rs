@@ -110,11 +110,11 @@ mod tests {
 
         let hotbar_prev = &cfg.bindings[Action::HotbarPrev.index()];
         assert!(hotbar_prev.gamepad.contains(&GamepadInput::LB));
-        assert!(hotbar_prev.mouse.contains(&MouseInput::WheelDown));
+        assert!(hotbar_prev.mouse.contains(&MouseInput::WheelUp));
 
         let hotbar_next = &cfg.bindings[Action::HotbarNext.index()];
         assert!(hotbar_next.gamepad.contains(&GamepadInput::RB));
-        assert!(hotbar_next.mouse.contains(&MouseInput::WheelUp));
+        assert!(hotbar_next.mouse.contains(&MouseInput::WheelDown));
 
         let jump = &cfg.bindings[Action::Jump.index()];
         assert!(jump.keys.contains(&KeyCode::Space));

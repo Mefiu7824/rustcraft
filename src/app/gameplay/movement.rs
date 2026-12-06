@@ -622,19 +622,19 @@ impl RustCraftApp {
         }
 
         if !self.chat.is_open {
-            let scroll = if self.settings.invert_scroll {
-                -input.scroll_delta
-            } else {
-                input.scroll_delta
-            };
-            if scroll > 0.0 || self.controls.is_just_pressed(Action::HotbarPrev) {
+            let step = crate::app::containers::inventory::resolve_hotbar_scroll_step(
+                input.scroll_delta,
+                self.settings.invert_scroll,
+                self.controls.is_just_pressed(Action::HotbarPrev),
+                self.controls.is_just_pressed(Action::HotbarNext),
+            );
+            if step < 0 {
                 self.player.selected_hotbar_slot = if self.player.selected_hotbar_slot == 0 {
                     9
                 } else {
                     self.player.selected_hotbar_slot - 1
                 };
-            }
-            if scroll < 0.0 || self.controls.is_just_pressed(Action::HotbarNext) {
+            } else if step > 0 {
                 self.player.selected_hotbar_slot = if self.player.selected_hotbar_slot >= 9 {
                     0
                 } else {
