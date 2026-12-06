@@ -591,7 +591,7 @@ fn normalize_ident(s: &str) -> String {
         .collect()
 }
 
-pub(super) fn parse_ivec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<IVec3, LuaError> {
+pub(in crate::features::scripting) fn parse_ivec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<IVec3, LuaError> {
     let tid = val
         .and_then(|v| v.as_table())
         .ok_or_else(|| LuaError::InvalidApi("expected {x, y, z} table".to_string()))?;
@@ -616,7 +616,7 @@ pub(super) fn parse_ivec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<IVec3, L
     Ok(IVec3::new(x, y, z))
 }
 
-pub(super) fn parse_vec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<Vec3, LuaError> {
+pub(in crate::features::scripting) fn parse_vec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<Vec3, LuaError> {
     let tid = val
         .and_then(|v| v.as_table())
         .ok_or_else(|| LuaError::InvalidApi("expected {x, y, z} table".to_string()))?;

@@ -815,11 +815,13 @@ fn f4_lua_multiworld_schematics_npcs_and_holograms_end_to_end() {
 
 #[test]
 fn f5_profiler_tracks_events_commands_timers_and_cmd_script() {
+    use crate::core::math::IVec3;
+    use crate::features::net::protocol::ClientPacket;
     use crate::features::server::PermissionLevel;
 
     let mut core = test_core();
     core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
-    core.world.set_block_id(DimensionId::Overworld, 9, 40, 8, BlockId::Stone);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(9, 40, 8), BlockId::Stone);
     core.add_player(1, "ProfTester".to_string(), Some(0), false, (8.5, 40.0, 8.5), 0);
     core.ops.grant_op("ProfTester", Some(PermissionLevel::Owner));
 
