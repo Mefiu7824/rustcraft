@@ -95,16 +95,19 @@ impl Renderer {
                 return;
             }
 
+            // DLACZEGO: 3D backface culling already ran above (`to_face.dot(normal) >= 0.0`);
+            // winding `(p0, p2, p1)` / `(p0, p3, p2)` yields positive screen-space area in
+            // `orient_screen_triangle` so default player models and armor boxes are not culled.
             let t1 = Triangle {
                 v0: Vertex::new(p0, (0.0, 1.0), shade),
-                v1: Vertex::new(p1, (1.0, 1.0), shade),
-                v2: Vertex::new(p2, (1.0, 0.0), shade),
+                v1: Vertex::new(p2, (1.0, 0.0), shade),
+                v2: Vertex::new(p1, (1.0, 1.0), shade),
                 texture: tex,
             };
             let t2 = Triangle {
                 v0: Vertex::new(p0, (0.0, 1.0), shade),
-                v1: Vertex::new(p2, (1.0, 0.0), shade),
-                v2: Vertex::new(p3, (0.0, 0.0), shade),
+                v1: Vertex::new(p3, (0.0, 0.0), shade),
+                v2: Vertex::new(p2, (1.0, 0.0), shade),
                 texture: tex,
             };
             self.raster_triangle_tinted(&t1, hurt_tint, view_proj);

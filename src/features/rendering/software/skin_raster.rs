@@ -261,6 +261,30 @@ mod tests {
                 lit_pixels > 100,
                 "custom skin must render visible pixels in third-person (got {lit_pixels})"
             );
+
+            // Also verify default (atlas-textured) player model is visible under F5
+            r.color_buffer.fill(0);
+            r.depth_buffer.fill(f32::INFINITY);
+            r.draw_player_model_with_skin(
+                Vec3::new(0.0, 0.0, 0.0),
+                -std::f32::consts::FRAC_PI_2,
+                0.0,
+                0.0,
+                0.0,
+                false,
+                0.0,
+                None,
+                None,
+                &[None, None, None, None],
+                None,
+                &cam,
+                &vp,
+            );
+            let default_lit = r.color_buffer.iter().filter(|&&px| px != 0).count();
+            assert!(
+                default_lit > 100,
+                "default skin must render visible pixels in third-person (got {default_lit})"
+            );
         }
     }
 }
