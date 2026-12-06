@@ -14,7 +14,8 @@ const MAX_CHUNKS_SENT_PER_TICK_PER_PLAYER: usize = 12;
 const MAX_LOCAL_CHUNKS_SENT_PER_TICK: usize = 64;
 const MAX_PENDING_GEN_IN_FLIGHT: usize = 256;
 const UNLOAD_HYSTERESIS: i32 = 2;
-const MAX_BLOCK_INTERACT_RANGE_SQ: f32 = 12.0 * 12.0;
+const MAX_BLOCK_INTERACT_RANGE_SQ: f32 = 6.5 * 6.5;
+const MAX_CREATIVE_BLOCK_INTERACT_RANGE_SQ: f32 = 7.5 * 7.5;
 const PORTAL_PRESTREAM_RANGE_SQ: f32 = 48.0 * 48.0;
 const PORTAL_PRESTREAM_RADIUS: i32 = 3;
 
@@ -272,7 +273,12 @@ pub(super) fn handle_block_change(
     let dx = (x as f32 + 0.5) - p.x;
     let dy = (y as f32 + 0.5) - p.y;
     let dz = (z as f32 + 0.5) - p.z;
-    if dx * dx + dy * dy + dz * dz > MAX_BLOCK_INTERACT_RANGE_SQ {
+    let max_range_sq = if p.gamemode == 1 {
+        MAX_CREATIVE_BLOCK_INTERACT_RANGE_SQ
+    } else {
+        MAX_BLOCK_INTERACT_RANGE_SQ
+    };
+    if dx * dx + dy * dy + dz * dz > max_range_sq {
         return Err("Block change out of range");
     }
 

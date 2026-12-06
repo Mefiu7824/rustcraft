@@ -148,13 +148,14 @@ impl ServerCore {
         furnace: Option<FurnaceSnapshot>,
     ) -> Result<(), &'static str> {
         let p = self.players.get(&id).ok_or("Unknown player")?;
-        if p.is_dead || p.dimension != dimension {
+        if p.is_dead || p.dimension != dimension || p.gamemode == 3 {
             return Err("Invalid player container state");
         }
         let pos = IVec3::new(x, y, z);
+        let max_reach_sq = if p.gamemode == 1 { 7.5 * 7.5 } else { 6.5 * 6.5 };
         if (Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5) - Vec3::new(p.x, p.y, p.z))
             .length_sq()
-            > 8.0 * 8.0
+            > max_reach_sq
         {
             return Err("Container out of reach");
         }

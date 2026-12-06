@@ -187,6 +187,43 @@ impl ServerCore {
         op_password: Option<&str>,
         is_loopback: bool,
     ) -> Result<(), &'static str> {
+        let is_world_action = matches!(
+            packet,
+            ClientPacket::BlockChange { .. }
+                | ClientPacket::InteractBlock { .. }
+                | ClientPacket::DropItem { .. }
+                | ClientPacket::PickupItem { .. }
+                | ClientPacket::PickupArrow { .. }
+                | ClientPacket::SpawnMob { .. }
+                | ClientPacket::PortalIgniteRequest { .. }
+                | ClientPacket::ShootArrow { .. }
+                | ClientPacket::ContainerAction { .. }
+                | ClientPacket::StartMining { .. }
+                | ClientPacket::AttackPlayer { .. }
+                | ClientPacket::AttackMob { .. }
+        );
+        if is_world_action {
+            const MAX_WORLD_ACTIONS_PER_SEC: u16 = 40;
+            const MAX_FLOOD_STRIKES: u8 = 3;
+            let now = self.sim_time;
+            if let Some(p) = self.players.get_mut(&player_id) {
+                if !p.is_local {
+                    if now - p.action_window_start >= 1.0 {
+                        p.action_window_start = now;
+                        p.action_burst_count = 0;
+                    }
+                    p.action_burst_count = p.action_burst_count.saturating_add(1);
+                    if p.action_burst_count > MAX_WORLD_ACTIONS_PER_SEC {
+                        p.flood_strikes = p.flood_strikes.saturating_add(1);
+                        if p.flood_strikes >= MAX_FLOOD_STRIKES {
+                            return Err("Action packet flood detected");
+                        }
+                        return Ok(());
+                    }
+                }
+            }
+        }
+
         match packet {
             ClientPacket::PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension, last_teleport_id } => {
                 if ![x, y, z, yaw, pitch].iter().all(|v| v.is_finite()) {

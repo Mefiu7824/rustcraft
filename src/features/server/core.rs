@@ -203,6 +203,9 @@ pub struct ServerPlayer {
     pub op_key: Option<[u8; 32]>,
     pub skin_hash: Option<[u8; 32]>,
     pub last_skin_upload_time: f64,
+    pub action_window_start: f64,
+    pub action_burst_count: u16,
+    pub flood_strikes: u8,
 }
 
 impl ServerPlayer {
@@ -571,6 +574,9 @@ impl ServerCore {
             op_key: None,
             skin_hash: None,
             last_skin_upload_time: -100.0,
+            action_window_start: self.sim_time,
+            action_burst_count: 0,
+            flood_strikes: 0,
         };
         self.players.insert(id, player.clone());
         player

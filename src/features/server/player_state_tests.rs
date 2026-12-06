@@ -685,6 +685,66 @@ fn cactus_contact_deals_damage_and_sets_death_cause() {
     assert_eq!(core.players[&1].death_cause, crate::features::player::DeathCause::Cactus);
 }
 
+#[test]
+fn server_enforces_reach_bounds_and_action_packet_flood_protection() {
+    let mut core = test_core();
+    core.config.spawn_protection = 0;
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 1, 0);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(16, 40, 8), BlockId::Stone);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(16, 41, 8), BlockId::Door);
+    core.add_player(1, "Tester".to_string(), Some(0), false, (8.5, 41.62, 8.5), 0);
+
+    // 1. Out-of-reach block change (8 blocks away > 6.5 survival reach) is rejected.
+    assert!(core.handle_block_change(1, 0, 16, 40, 8, BlockId::Air.to_u8()).is_err());
+
+    // 2. Out-of-reach StartMining is ignored.
+    core.handle_start_mining(1, 0, 16, 40, 8);
+    assert!(core.players[&1].mining_state.is_none());
+
+    // 3. Out-of-reach block interact is rejected.
+    assert!(core.handle_interact_block(1, 0, 16, 41, 8).is_err());
+
+    // 4. Out-of-reach item pickup (4.0 blocks away > 3.2 pickup reach) is rejected,
+    //    while within 2.5 blocks succeeds.
+    let far_item = core.entities.spawn_item(
+        DimensionId::Overworld,
+        Vec3::new(12.5, 41.62, 8.5),
+        Vec3::zero(),
+        BlockId::Dirt,
+        1,
+    );
+    core.entities.items.last_mut().unwrap().pickup_delay = 0.0;
+    assert!(!core.handle_pickup_item(1, far_item), "far item pickup (>3.2) must be rejected");
+
+    let near_item = core.entities.spawn_item(
+        DimensionId::Overworld,
+        Vec3::new(10.5, 41.62, 8.5),
+        Vec3::zero(),
+        BlockId::Dirt,
+        1,
+    );
+    core.entities.items.last_mut().unwrap().pickup_delay = 0.0;
+    assert!(core.handle_pickup_item(1, near_item), "nearby item pickup (<=3.2) should succeed");
+
+    // 5. Action packet flood (>40 world actions/sec + 3 strikes) triggers disconnect error.
+    let mut disconnected = false;
+    for _ in 0..45 {
+        let res = core.handle_client_packet(
+            1,
+            crate::features::net::protocol::ClientPacket::PickupItem { item_id: 999999 },
+            None,
+            false,
+        );
+        if res == Err("Action packet flood detected") {
+            disconnected = true;
+            break;
+        }
+    }
+    assert!(disconnected, "flooding world-action packets must trigger flood disconnect");
+}
+
+
 
 
 

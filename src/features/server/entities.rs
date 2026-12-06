@@ -685,7 +685,7 @@ pub(super) fn handle_pickup_item(core: &mut ServerCore, player_id: u32, item_id:
         it.id == item_id
             && it.dimension == pdim
             && it.pickup_delay <= 0.0
-            && (it.pos - ppos).length_sq() <= 4.5 * 4.5
+            && (it.pos - ppos).length_sq() <= 3.2 * 3.2
     }) else {
         return false;
     };

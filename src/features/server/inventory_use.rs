@@ -456,7 +456,7 @@ pub(super) fn tick_mining_progress(core: &mut ServerCore) {
         let dx = (m_pos.x as f32 + 0.5) - ppos.x;
         let dy = (m_pos.y as f32 + 0.5) - ppos.y;
         let dz = (m_pos.z as f32 + 0.5) - ppos.z;
-        if dx * dx + dy * dy + dz * dz > 100.0 {
+        if dx * dx + dy * dy + dz * dz > 7.5 * 7.5 {
             clear_player_mining_progress(core, pid);
             continue;
         }
@@ -489,6 +489,19 @@ pub(super) fn tick_mining_progress(core: &mut ServerCore) {
 
 impl ServerCore {
     pub fn handle_start_mining(&mut self, id: u32, dimension: u8, x: i32, y: i32, z: i32) {
+        if !(0..CHUNK_SIZE_Y).contains(&y) {
+            return;
+        }
+        let in_reach = self.players.get(&id).is_some_and(|p| {
+            let dx = (x as f32 + 0.5) - p.x;
+            let dy = (y as f32 + 0.5) - p.y;
+            let dz = (z as f32 + 0.5) - p.z;
+            dx * dx + dy * dy + dz * dz <= 6.5 * 6.5
+        });
+        if !in_reach {
+            clear_player_mining_progress(self, id);
+            return;
+        }
         let target_dim = DimensionId::from_u8(dimension);
         let target_pos = IVec3::new(x, y, z);
         if is_spawn_protected_for_player(self, id, target_dim, target_pos) {

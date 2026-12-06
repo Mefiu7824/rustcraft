@@ -161,7 +161,8 @@ pub(super) fn handle_interact_block(
     };
     let pos = IVec3::new(x, y, z);
     let center = Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5);
-    if (center - p_pos).length_sq() > 8.0 * 8.0 {
+    let max_reach_sq = if initial_gm == 1 { 7.5 * 7.5 } else { 6.5 * 6.5 };
+    if (center - p_pos).length_sq() > max_reach_sq {
         return Err("Interact out of range");
     }
     let dim = DimensionId::from_u8(dimension);

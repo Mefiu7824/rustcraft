@@ -138,7 +138,8 @@ pub(super) fn handle_pickup_arrow(
     arrow_id: u32,
 ) -> bool {
     let Some((pdim, ppos)) = core.players.get(&player_id).and_then(|p| {
-        (!p.is_dead).then_some((DimensionId::from_u8(p.dimension), Vec3::new(p.x, p.y, p.z)))
+        (!p.is_dead && p.gamemode != 3)
+            .then_some((DimensionId::from_u8(p.dimension), Vec3::new(p.x, p.y, p.z)))
     }) else {
         return false;
     };
@@ -148,7 +149,7 @@ pub(super) fn handle_pickup_arrow(
             && a.dimension == pdim
             && a.in_ground
             && (a.shooter_is_player || skeleton_allowed)
-            && (a.pos - ppos).length_sq() <= 4.0 * 4.0
+            && (a.pos - ppos).length_sq() <= 3.2 * 3.2
     }) else {
         return false;
     };
