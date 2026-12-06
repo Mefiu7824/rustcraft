@@ -88,16 +88,22 @@ impl Mob {
             false
         };
 
+        let villager_sheltering = self.update_villager_shelter_ai(dt, world);
+
         let pursuing_player = if seeking_shade && !self.is_in_shade(world) {
             false
         } else {
             self.update_hostile_ai(dt, player_pos, villager_pos)
         };
-        let (following_player, returning_home, skittish_avoiding) =
-            self.update_passive_social_ai(player_pos, player_held);
+        let (following_player, returning_home, skittish_avoiding) = if villager_sheltering {
+            (false, false, false)
+        } else {
+            self.update_passive_social_ai(player_pos, player_held)
+        };
 
         if !pursuing_player
             && !seeking_shade
+            && !villager_sheltering
             && !following_player
             && !skittish_avoiding
             && !returning_home
@@ -109,7 +115,9 @@ impl Mob {
             dt,
             world,
             in_water,
-            pursuing_player || (seeking_shade && self.ai_state_is_moving),
+            pursuing_player
+                || (seeking_shade && self.ai_state_is_moving)
+                || (villager_sheltering && self.ai_state_is_moving),
             skittish_avoiding,
             seeking_shade && self.ai_state_is_moving,
         );

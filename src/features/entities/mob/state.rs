@@ -64,7 +64,10 @@ pub struct Mob {
     pub attack_cooldown: f32,
     pub home_pos: Option<Vec3>,
     pub shelter_target: Option<Vec3>,
+    pub shelter_door: Option<IVec3>,
     pub shelter_search_timer: f32,
+    pub opened_door: Option<IVec3>,
+    pub door_close_timer: f32,
     pub player_anger_timer: f32,
     pub network_start_pos: Option<Vec3>,
     pub network_target_pos: Option<Vec3>,
@@ -154,7 +157,10 @@ impl Mob {
             attack_cooldown: 0.0,
             home_pos: matches!(kind, MobKind::Villager | MobKind::IronGolem).then_some(pos),
             shelter_target: None,
+            shelter_door: None,
             shelter_search_timer: 0.0,
+            opened_door: None,
+            door_close_timer: 0.0,
             player_anger_timer: 0.0,
             network_start_pos: None,
             network_target_pos: None,
@@ -287,7 +293,17 @@ impl Mob {
                 next_z + half_width,
             );
             if world.box_collides(min, max) {
-                continue;
+                // Villagers can open closed wooden doors in their path, so treat closed doors as passable
+                // during steering rather than steering away from the house entrance.
+                let door_ahead = self.kind == MobKind::Villager
+                    && world.get_block(IVec3::new(
+                        next_x.floor() as i32,
+                        self.pos.y.floor() as i32,
+                        next_z.floor() as i32,
+                    )) == crate::features::blocks::BlockId::Door;
+                if !door_ahead {
+                    continue;
+                }
             }
 
             let support_y = (self.pos.y - 0.1).floor() as i32;

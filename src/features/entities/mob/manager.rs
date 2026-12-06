@@ -356,6 +356,14 @@ impl MobManager {
             }
 
             mob.update(dt, world, &mut rng, target_pos, player_held, villager_pos);
+            super::ai_villager::try_villager_door_interaction(
+                mob_index,
+                mob,
+                dt,
+                world,
+                &villagers,
+                &mut self.pending_block_changes,
+            );
             if mob.kind == MobKind::Reaper && mob.fuse >= REAPER_FUSE_DURATION && !was_exploding {
                 self.pending_explosions.push(mob.center_pos());
             }

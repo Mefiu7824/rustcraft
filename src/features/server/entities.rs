@@ -51,6 +51,10 @@ impl<'a> MobWorldView for ServerWorldView<'a> {
         let ease = t * t * (3.0 - 2.0 * t);
         self.weather.modulate_daylight(0.08 + 0.92 * ease)
     }
+
+    fn is_thunderstorm(&self) -> bool {
+        self.dim != DimensionId::Rether && self.weather.current_type.is_thundering()
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -792,5 +792,95 @@ fn test_natural_watering_holes_and_water_adjacent_animal_spawning() {
     assert!(super::spawning::is_near_water(&world, 8, 26, 8));
 }
 
+#[test]
+fn test_villager_shelters_indoors_at_night_and_thunderstorm_using_doors() {
+    let mut world = World::new_with_seed(82);
+    world.chunks.clear();
+    let chunk = Chunk::new(0, 0, vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false);
+    world.chunks.insert((0, 0), chunk);
+
+    // Flat floor at y=25
+    for x in 0..16 {
+        for z in 0..16 {
+            world.set_block(IVec3::new(x, 25, z), BlockId::Grass);
+        }
+    }
+    // Build a 5x5 enclosed house at x=8..=12, z=6..=10, walls y=26..=28, roof y=29, closed door at (8, 26..=27, 8)
+    for x in 8..=12 {
+        for z in 6..=10 {
+            world.set_block(IVec3::new(x, 25, z), BlockId::Planks);
+            world.set_block(IVec3::new(x, 29, z), BlockId::Planks);
+            if x == 8 || x == 12 || z == 6 || z == 10 {
+                for y in 26..=28 {
+                    let b = if x == 8 && z == 8 && y <= 27 {
+                        BlockId::Door
+                    } else {
+                        BlockId::Planks
+                    };
+                    world.set_block(IVec3::new(x, y, z), b);
+                }
+            }
+        }
+    }
+
+    // Test 1: Nighttime sheltering — villager opens closed door, enters house, closes door behind them
+    world.time_of_day = 0.0; // midnight
+    let mut manager = MobManager::new();
+    manager.spawn_mob(MobKind::Villager, Vec3::new(5.5, 26.0, 8.5));
+    manager.mobs[0].on_ground = true;
+
+    let mut ever_opened = false;
+    for _ in 0..140 {
+        manager.update(0.05, &world, Vec3::new(2.0, 26.0, 2.0), None, true);
+        for (pos, blk) in manager.pending_block_changes.drain(..) {
+            if blk == BlockId::DoorOpen {
+                ever_opened = true;
+            }
+            world.set_block(pos, blk);
+        }
+    }
+
+    assert!(ever_opened, "villager should open the closed house door");
+    assert!(
+        manager.mobs[0].is_indoors(&world),
+        "villager should be inside the house at night (pos={:?})",
+        manager.mobs[0].pos
+    );
+    assert_eq!(
+        world.get_block(IVec3::new(8, 26, 8)),
+        BlockId::Door,
+        "villager should close bottom half of door behind them"
+    );
+    assert_eq!(
+        world.get_block(IVec3::new(8, 27, 8)),
+        BlockId::Door,
+        "villager should close top half of door behind them"
+    );
+
+    // Test 2: Daytime thunderstorm also triggers sheltering indoors
+    world.time_of_day = 240.0; // noon
+    world.weather.current_type = crate::features::world::WeatherType::Thunder;
+    let mut storm_mgr = MobManager::new();
+    storm_mgr.spawn_mob(MobKind::Villager, Vec3::new(5.5, 26.0, 8.5));
+    storm_mgr.mobs[0].on_ground = true;
+    for _ in 0..140 {
+        storm_mgr.update(0.05, &world, Vec3::new(2.0, 26.0, 2.0), None, true);
+        for (pos, blk) in storm_mgr.pending_block_changes.drain(..) {
+            world.set_block(pos, blk);
+        }
+    }
+    assert!(
+        storm_mgr.mobs[0].is_indoors(&world),
+        "villager should shelter indoors during a daytime thunderstorm (pos={:?})",
+        storm_mgr.mobs[0].pos
+    );
+    assert_eq!(
+        world.get_block(IVec3::new(8, 26, 8)),
+        BlockId::Door,
+        "villager should close door after sheltering from thunderstorm"
+    );
+}
+
+
 
 
