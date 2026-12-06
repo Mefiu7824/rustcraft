@@ -20,3 +20,4 @@ pub use movement::{
     move_flying_player_with_collision, move_player_with_collision, resolve_block_penetration,
 };
 pub use raycast::{raycast_camera_collision, raycast_world, RaycastHit};
+pub(crate) use raycast::traverse_voxels;

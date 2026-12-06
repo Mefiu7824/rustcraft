@@ -13,6 +13,7 @@ mod lighting;
 mod portals;
 mod redstone;
 pub mod save_meta;
+pub mod schematic;
 mod simulation;
 pub mod storage;
 mod streaming;
@@ -50,6 +51,10 @@ pub use gen::{
 };
 pub use portals::{PortalAxis, PortalFrame, PortalLink, PortalRenderView};
 pub use save_meta::{get_save_metadata, SaveMetadata};
+pub use schematic::{
+    PasteResult, Schematic, SchematicChest, SchematicFurnace, SchematicMarker, SchematicRotation,
+    MAX_SCHEMATIC_VOLUME, SCHEMATIC_MAGIC,
+};
 pub use storage::{
     achievement_progress_path, app_files_dir, capture_thumbnail, delete_save,
     load_achievement_progress, load_quest_progress, load_thumbnail, quest_progress_path,

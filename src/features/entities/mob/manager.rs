@@ -104,6 +104,9 @@ impl MobManager {
                 fuse: mob.fuse,
                 is_ignited: mob.is_ignited,
                 dimension,
+                custom_name: mob.custom_name.clone(),
+                flags: mob.npc_flags,
+                skin_hash: mob.skin_hash,
             })
             .take(MOB_SNAPSHOT_CAP)
             .collect()
@@ -177,6 +180,9 @@ impl MobManager {
             mob.is_puffed = entry.is_puffed;
             mob.fuse = entry.fuse;
             mob.is_ignited = entry.is_ignited;
+            mob.custom_name = entry.custom_name.clone();
+            mob.npc_flags = entry.flags;
+            mob.skin_hash = entry.skin_hash;
             mobs.push(mob);
         }
         self.next_mob_id = mobs
@@ -289,10 +295,19 @@ impl MobManager {
                     dx * dx + dz * dz
                 })
                 .fold(f32::INFINITY, f32::min);
-            let is_persistent_npc =
-                matches!(mob.kind, MobKind::Villager | MobKind::IronGolem);
+            let is_persistent_npc = matches!(mob.kind, MobKind::Villager | MobKind::IronGolem)
+                || mob.is_persistent()
+                || mob.has_no_ai();
             if is_persistent_npc && nearest_sq > DESPAWN_DISTANCE_SQ && !mob.is_dead {
                 // DLACZEGO: Village NPCs must not despawn or simulate into unloaded chunks when players leave.
+                continue;
+            }
+            if mob.has_no_ai() && !mob.is_dead {
+                mob.velocity = Vec3::zero();
+                mob.ai_state_is_moving = false;
+                if mob.hurt_timer > 0.0 {
+                    mob.hurt_timer = (mob.hurt_timer - dt).max(0.0);
+                }
                 continue;
             }
 

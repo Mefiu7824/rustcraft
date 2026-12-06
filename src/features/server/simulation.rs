@@ -136,7 +136,13 @@ pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
             }
         }
     }
-    if core.config.do_daylight_cycle && dt > 0.0 {
+    let do_daylight = core
+        .worlds
+        .rules(0)
+        .daylight_cycle
+        .unwrap_or(core.config.do_daylight_cycle)
+        && !core.worlds.is_time_locked(0);
+    if do_daylight && dt > 0.0 {
         let next_time = (prev_time + dt).rem_euclid(480.0);
         core.time_of_day = next_time;
         // Detect natural crossing of sunrise (`120.0`) from the nighttime segment `[0.0, 120.0)`.
@@ -153,6 +159,16 @@ pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
                 }
                 p.witnessed_night = false;
                 p.died_during_night = false;
+            }
+        }
+    }
+    if dt > 0.0 {
+        let default_cycle = core.config.do_daylight_cycle;
+        for wid in core.worlds.dynamic_ids() {
+            if let Some(dw) = core.worlds.get_mut(wid) {
+                if !dw.lock_time && dw.rules.daylight_cycle.unwrap_or(default_cycle) {
+                    dw.time_of_day = (dw.time_of_day + dt).rem_euclid(480.0);
+                }
             }
         }
     }
@@ -178,7 +194,12 @@ pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
 }
 
 fn tick_weather(core: &mut ServerCore, dt: f32) {
-    if !core.config.enable_weather {
+    let weather_enabled = core
+        .worlds
+        .rules(0)
+        .weather_cycle
+        .unwrap_or(core.config.enable_weather);
+    if !weather_enabled {
         if core.sim.weather.current_type != WeatherType::Clear
             || core.sim.weather.rain_strength > 0.0
             || core.sim.weather.thunder_strength > 0.0
@@ -294,7 +315,12 @@ pub(super) fn prime_tnt(core: &mut ServerCore, dim: DimensionId, pos: IVec3) {
 }
 
 pub(super) fn explode(core: &mut ServerCore, dim: DimensionId, center: IVec3, radius: f32) {
-    if !core.config.enable_explosions {
+    let explosions_enabled = core
+        .worlds
+        .rules(u16::from(dim.to_u8()))
+        .explosions
+        .unwrap_or(core.config.enable_explosions);
+    if !explosions_enabled {
         return;
     }
     let r_int = radius.ceil() as i32;

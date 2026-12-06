@@ -5,13 +5,14 @@ use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::server::api::{OwnerId, RegionFlags};
 use crate::features::server::{
-    parse_gamemode, parse_mob_kind, PlayerDirty, ServerCore, ServerOutgoing,
+    parse_gamemode, PlayerDirty, ServerCore, ServerOutgoing,
 };
 use crate::features::world::DimensionId;
 
 use super::super::host::ScriptPlugin;
 use super::super::lua::{LuaError, LuaValue, LuaVm, TableId};
 use super::super::store::{lua_to_store, store_to_lua};
+use super::world_f4::parse_world_id;
 use super::{HostAction, HostFn};
 
 const MAX_FILL_VOLUME: usize = 4_096;
@@ -33,6 +34,12 @@ pub fn build_player_handle(
     vm.table_set_str(t, "y", LuaValue::Float(p.y as f64))?;
     vm.table_set_str(t, "z", LuaValue::Float(p.z as f64))?;
     vm.table_set_str(t, "dimension", LuaValue::Int(p.dimension as i64))?;
+    vm.table_set_str(t, "world_id", LuaValue::Int(p.world_id as i64))?;
+    vm.table_set_str(
+        t,
+        "world",
+        LuaValue::Str(core.worlds.world_name(p.world_id)),
+    )?;
     vm.table_set_str(t, "health", LuaValue::Float(p.health as f64))?;
     vm.table_set_str(t, "max_health", LuaValue::Float(p.max_health as f64))?;
     vm.table_set_str(t, "hunger", LuaValue::Float(p.hunger as f64))?;
@@ -59,6 +66,7 @@ pub fn build_world_handle(
     dim: DimensionId,
 ) -> Result<LuaValue, LuaError> {
     let t = vm.new_table()?;
+    vm.table_set_str(t, "id", LuaValue::Int(dim.to_u8() as i64))?;
     vm.table_set_str(t, "dimension", LuaValue::Int(dim.to_u8() as i64))?;
     let name = if dim == DimensionId::Rether {
         "rether"
@@ -113,22 +121,22 @@ pub(super) fn handle_world_player_region_entity(
         }
         HostFn::PlayerTeleport => {
             let pid = extract_player_id(&plugin.vm, args.first())?;
-            let x = args.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-            let y = args.get(2).and_then(|v| v.as_f64()).unwrap_or(64.0) as f32;
-            let z = args.get(3).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-            let dim = args
-                .get(4)
-                .map(|v| parse_dimension(&plugin.vm, Some(v)).to_u8())
-                .unwrap_or_else(|| core.players.get(&pid).map(|p| p.dimension).unwrap_or(0));
-            if let Some(p) = core.players.get_mut(&pid) {
-                p.x = x;
-                p.y = y;
-                p.z = z;
-                p.dimension = dim;
-            }
-            core.reset_player_movement_state(pid, (x, y, z));
-            core.emit_teleport(pid, x, y, z, dim);
-            Ok(HostAction::Return(vec![LuaValue::Bool(true)]))
+            let (pos, world_arg) = if args.get(1).and_then(|v| v.as_table()).is_some() {
+                (parse_vec3(&plugin.vm, args.get(1))?, args.get(2))
+            } else {
+                let x = args.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let y = args.get(2).and_then(|v| v.as_f64()).unwrap_or(64.0) as f32;
+                let z = args.get(3).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                (Vec3::new(x, y, z), args.get(4))
+            };
+            let target_world_id = match world_arg {
+                Some(v) if !matches!(v, LuaValue::Nil) => parse_world_id(&plugin.vm, core, Some(v)),
+                _ => core.players.get(&pid).map(|p| p.world_id).unwrap_or(0),
+            };
+            let ok = core
+                .teleport_player_to_world(pid, target_world_id, pos, None, None)
+                .is_ok();
+            Ok(HostAction::Return(vec![LuaValue::Bool(ok)]))
         }
         HostFn::PlayerSetGamemode => {
             let pid = extract_player_id(&plugin.vm, args.first())?;
@@ -309,64 +317,58 @@ pub(super) fn handle_world_player_region_entity(
             Ok(HostAction::Return(Vec::new()))
         }
         HostFn::WorldsGetBlock => {
-            let dim = parse_dimension(&plugin.vm, args.first());
-            let x = args.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let y = args.get(2).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let z = args.get(3).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let blk = core.world.get_block(dim, IVec3::new(x, y, z));
+            let wid = parse_world_id(&plugin.vm, core, args.first());
+            let pos = if args.get(1).and_then(|v| v.as_table()).is_some() {
+                parse_ivec3(&plugin.vm, args.get(1))?
+            } else {
+                let x = args.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let y = args.get(2).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let z = args.get(3).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                IVec3::new(x, y, z)
+            };
+            let blk = core.get_block_in_world(wid, pos);
             Ok(HostAction::Return(vec![
                 LuaValue::Str(blk.variant_name().to_ascii_lowercase()),
                 LuaValue::Int(blk.to_u8() as i64),
             ]))
         }
         HostFn::WorldsSetBlock => {
-            let dim = parse_dimension(&plugin.vm, args.first());
-            let x = args.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let y = args.get(2).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let z = args.get(3).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let block = parse_block_value(args.get(4))
+            let wid = parse_world_id(&plugin.vm, core, args.first());
+            let (pos, blk_arg) = if args.get(1).and_then(|v| v.as_table()).is_some() {
+                (parse_ivec3(&plugin.vm, args.get(1))?, args.get(2))
+            } else {
+                let x = args.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let y = args.get(2).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let z = args.get(3).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                (IVec3::new(x, y, z), args.get(4))
+            };
+            let block = parse_block_value(blk_arg)
                 .ok_or_else(|| LuaError::InvalidApi("worlds.set_block unknown block".to_string()))?;
-            let pos = IVec3::new(x, y, z);
-            let changed = core.world.set_block(dim, pos, block);
-            if changed {
-                core.mark_block_dirty(dim, pos, block, 0);
-            }
+            let changed = core.set_block_in_world(wid, pos, block, 0);
             Ok(HostAction::Return(vec![LuaValue::Bool(changed)]))
         }
         HostFn::WorldsFill => {
-            let dim = parse_dimension(&plugin.vm, args.first());
-            let x1 = args.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let y1 = args.get(2).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let z1 = args.get(3).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let x2 = args.get(4).and_then(|v| v.as_i64()).unwrap_or(x1 as i64) as i32;
-            let y2 = args.get(5).and_then(|v| v.as_i64()).unwrap_or(y1 as i64) as i32;
-            let z2 = args.get(6).and_then(|v| v.as_i64()).unwrap_or(z1 as i64) as i32;
-            let block = parse_block_value(args.get(7))
+            let wid = parse_world_id(&plugin.vm, core, args.first());
+            let (a, b, blk_arg) = if args.get(1).and_then(|v| v.as_table()).is_some() {
+                (
+                    parse_ivec3(&plugin.vm, args.get(1))?,
+                    parse_ivec3(&plugin.vm, args.get(2))?,
+                    args.get(3),
+                )
+            } else {
+                let x1 = args.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let y1 = args.get(2).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let z1 = args.get(3).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let x2 = args.get(4).and_then(|v| v.as_i64()).unwrap_or(x1 as i64) as i32;
+                let y2 = args.get(5).and_then(|v| v.as_i64()).unwrap_or(y1 as i64) as i32;
+                let z2 = args.get(6).and_then(|v| v.as_i64()).unwrap_or(z1 as i64) as i32;
+                (IVec3::new(x1, y1, z1), IVec3::new(x2, y2, z2), args.get(7))
+            };
+            let block = parse_block_value(blk_arg)
                 .ok_or_else(|| LuaError::InvalidApi("worlds.fill unknown block".to_string()))?;
-            let (min_x, max_x) = (x1.min(x2), x1.max(x2));
-            let (min_y, max_y) = (y1.min(y2).max(0), y1.max(y2).min(63));
-            let (min_z, max_z) = (z1.min(z2), z1.max(z2));
-            let vol = ((max_x - min_x + 1).max(0) as usize)
-                .saturating_mul((max_y - min_y + 1).max(0) as usize)
-                .saturating_mul((max_z - min_z + 1).max(0) as usize);
-            if vol > MAX_FILL_VOLUME {
-                return Err(LuaError::Runtime(format!(
-                    "worlds.fill volume {} exceeds limit {}",
-                    vol, MAX_FILL_VOLUME
-                )));
-            }
-            let mut count = 0usize;
-            for x in min_x..=max_x {
-                for y in min_y..=max_y {
-                    for z in min_z..=max_z {
-                        let pos = IVec3::new(x, y, z);
-                        if core.world.set_block(dim, pos, block) {
-                            core.mark_block_dirty(dim, pos, block, 0);
-                            count += 1;
-                        }
-                    }
-                }
-            }
+            let count = core
+                .fill_in_world(wid, a, b, block, MAX_FILL_VOLUME)
+                .map_err(|e| LuaError::Runtime(e.to_string()))?;
             Ok(HostAction::Return(vec![LuaValue::Int(count as i64)]))
         }
         HostFn::RegionsDefineBox => {
@@ -433,20 +435,6 @@ pub(super) fn handle_world_player_region_entity(
                 }
             }
             Ok(HostAction::Return(vec![LuaValue::Table(tbl)]))
-        }
-        HostFn::EntitiesSpawnMob => {
-            let dim = parse_dimension(&plugin.vm, args.first());
-            let kind_name = args
-                .get(1)
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| LuaError::InvalidApi("entities.spawn_mob expects mob name".to_string()))?;
-            let kind = parse_mob_kind(kind_name)
-                .ok_or_else(|| LuaError::InvalidApi(format!("unknown mob kind '{}'", kind_name)))?;
-            let x = args.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-            let y = args.get(3).and_then(|v| v.as_f64()).unwrap_or(64.0) as f32;
-            let z = args.get(4).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-            let mob_id = core.entities.spawn_mob(dim, kind, Vec3::new(x, y, z));
-            Ok(HostAction::Return(vec![LuaValue::Int(mob_id as i64)]))
         }
         HostFn::EntitiesSpawnItem => {
             let dim = parse_dimension(&plugin.vm, args.first());
@@ -603,7 +591,7 @@ fn normalize_ident(s: &str) -> String {
         .collect()
 }
 
-fn parse_ivec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<IVec3, LuaError> {
+pub(super) fn parse_ivec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<IVec3, LuaError> {
     let tid = val
         .and_then(|v| v.as_table())
         .ok_or_else(|| LuaError::InvalidApi("expected {x, y, z} table".to_string()))?;
@@ -628,7 +616,7 @@ fn parse_ivec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<IVec3, LuaError> {
     Ok(IVec3::new(x, y, z))
 }
 
-fn parse_vec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<Vec3, LuaError> {
+pub(super) fn parse_vec3(vm: &LuaVm, val: Option<&LuaValue>) -> Result<Vec3, LuaError> {
     let tid = val
         .and_then(|v| v.as_table())
         .ok_or_else(|| LuaError::InvalidApi("expected {x, y, z} table".to_string()))?;

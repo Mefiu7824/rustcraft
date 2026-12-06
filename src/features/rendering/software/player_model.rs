@@ -151,37 +151,59 @@ impl Renderer {
     /// Projects and draws a floating player nametag above the given feet position into `color_buffer`.
     pub fn draw_floating_nametag(&mut self, feet_pos: Vec3, nickname: &str, view_proj: &Mat4) {
         let tag_pos = feet_pos + Vec3::new(0.0, 2.22, 0.0);
-        let clip = view_proj.transform_point(tag_pos);
-        if clip[3] > 0.2 {
-            let ndc_x = clip[0] / clip[3];
-            let ndc_y = clip[1] / clip[3];
-            if (-1.1..=1.1).contains(&ndc_x) && (-1.1..=1.1).contains(&ndc_y) {
-                let sx = ((ndc_x * 0.5 + 0.5) * self.width as f32) as i32;
-                let sy = ((1.0 - (ndc_y * 0.5 + 0.5)) * self.height as f32) as i32;
-                let ntw = font::measure_text(nickname, 1, 1);
-                crate::ui::draw::fill_rect_alpha(
-                    &mut self.color_buffer,
-                    self.width,
-                    self.height,
-                    sx - ntw / 2 - 4,
-                    sy - 10,
-                    ntw + 8,
-                    14,
-                    crate::ui::draw::pack_color(0.0, 0.0, 0.0),
-                    0.6,
-                );
-                crate::ui::draw::draw_text_colored_shadowed(
-                    &mut self.color_buffer,
-                    self.width,
-                    self.height,
-                    nickname,
-                    sx - ntw / 2,
-                    sy - 8,
-                    1,
-                    1,
-                    crate::ui::draw::pack_color(1.0, 1.0, 1.0),
-                );
+        self.draw_floating_lines(tag_pos, &[nickname.to_string()], view_proj);
+    }
+
+    /// Projects and draws one or more centered floating 3D billboard text lines (supporting `&0..&f` color codes).
+    pub fn draw_floating_lines(&mut self, world_pos: Vec3, lines: &[String], view_proj: &Mat4) {
+        if lines.is_empty() {
+            return;
+        }
+        let clip = view_proj.transform_point(world_pos);
+        if clip[3] <= 0.2 {
+            return;
+        }
+        let ndc_x = clip[0] / clip[3];
+        let ndc_y = clip[1] / clip[3];
+        if !(-1.15..=1.15).contains(&ndc_x) || !(-1.15..=1.15).contains(&ndc_y) {
+            return;
+        }
+        let sx = ((ndc_x * 0.5 + 0.5) * self.width as f32) as i32;
+        let base_sy = ((1.0 - (ndc_y * 0.5 + 0.5)) * self.height as f32) as i32;
+        let line_h = 14i32;
+        let total_h = (lines.len() as i32) * line_h;
+        let start_y = base_sy - total_h / 2;
+        let bg = crate::ui::draw::pack_color(0.0, 0.0, 0.0);
+
+        for (idx, raw_line) in lines.iter().enumerate() {
+            let (clean, color) = parse_leading_color_code(raw_line);
+            if clean.is_empty() {
+                continue;
             }
+            let ntw = font::measure_text(clean, 1, 1);
+            let sy = start_y + (idx as i32) * line_h;
+            crate::ui::draw::fill_rect_alpha(
+                &mut self.color_buffer,
+                self.width,
+                self.height,
+                sx - ntw / 2 - 4,
+                sy - 2,
+                ntw + 8,
+                13,
+                bg,
+                0.58,
+            );
+            crate::ui::draw::draw_text_colored_shadowed(
+                &mut self.color_buffer,
+                self.width,
+                self.height,
+                clean,
+                sx - ntw / 2,
+                sy,
+                1,
+                1,
+                color,
+            );
         }
     }
 
@@ -223,4 +245,34 @@ impl Renderer {
             view_proj,
         );
     }
+}
+
+fn parse_leading_color_code(raw: &str) -> (&str, u32) {
+    let default_color = crate::ui::draw::pack_color(1.0, 1.0, 1.0);
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 2 && bytes[0] == b'&' {
+        let color = match bytes[1].to_ascii_lowercase() {
+            b'0' => Some(crate::ui::draw::pack_color(0.12, 0.12, 0.14)),
+            b'1' => Some(crate::ui::draw::pack_color(0.0, 0.0, 0.67)),
+            b'2' => Some(crate::ui::draw::pack_color(0.0, 0.67, 0.0)),
+            b'3' => Some(crate::ui::draw::pack_color(0.0, 0.67, 0.67)),
+            b'4' => Some(crate::ui::draw::pack_color(0.67, 0.0, 0.0)),
+            b'5' => Some(crate::ui::draw::pack_color(0.67, 0.0, 0.67)),
+            b'6' => Some(crate::ui::draw::pack_color(1.0, 0.67, 0.0)),
+            b'7' => Some(crate::ui::draw::pack_color(0.67, 0.67, 0.67)),
+            b'8' => Some(crate::ui::draw::pack_color(0.38, 0.38, 0.40)),
+            b'9' => Some(crate::ui::draw::pack_color(0.33, 0.33, 1.0)),
+            b'a' => Some(crate::ui::draw::pack_color(0.33, 1.0, 0.33)),
+            b'b' => Some(crate::ui::draw::pack_color(0.33, 1.0, 1.0)),
+            b'c' => Some(crate::ui::draw::pack_color(1.0, 0.33, 0.33)),
+            b'd' => Some(crate::ui::draw::pack_color(1.0, 0.33, 1.0)),
+            b'e' => Some(crate::ui::draw::pack_color(1.0, 1.0, 0.33)),
+            b'f' | b'r' => Some(default_color),
+            _ => None,
+        };
+        if let Some(c) = color {
+            return (&raw[2..], c);
+        }
+    }
+    (raw, default_color)
 }

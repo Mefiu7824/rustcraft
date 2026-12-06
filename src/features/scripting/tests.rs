@@ -697,3 +697,118 @@ fn f3_lua_ui_teams_items_dialog_and_fx_end_to_end() {
     );
 }
 
+#[test]
+fn f4_lua_multiworld_schematics_npcs_and_holograms_end_to_end() {
+    use crate::features::net::protocol::HologramOp;
+
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "SkyPlayer".to_string(), Some(0), false, (8.5, 40.0, 8.5), 0);
+
+    let pkg = ScriptPackage::from_inline(
+        "f4_e2e",
+        ScriptKind::Gamemode,
+        r#"
+        local p = players.get(1)
+        local tpl = worlds.create("bw_tpl", { generator = "void", env = "overworld" })
+        tpl:set_block({x=0, y=30, z=0}, "gold_block")
+        tpl:fill({x=0, y=29, z=0}, {x=2, y=29, z=2}, "stone")
+        tpl:replace({x=0, y=29, z=0}, {x=2, y=29, z=2}, "stone", "cobblestone")
+        tpl:set_rule("pvp", false)
+        tpl:set_rule("void_kill_y", -20)
+        tpl:lock_time(true)
+        tpl:set_time(180)
+
+        local saved_vol = tpl:save_schematic("starter_island", {x=0, y=29, z=0}, {x=2, y=30, z=2}, {
+            spawn = {x=1, y=31, z=1}
+        })
+        store.global:set("saved_vol", saved_vol)
+        store.global:set("pvp_rule", tpl:get_rule("pvp"))
+
+        local match = worlds.clone_template("bw_tpl", "bw_arena_1")
+        local pasted = match:paste_schematic("starter_island", {x=10, y=30, z=10}, { rotation = 90 })
+        store.global:set("pasted_blocks", pasted.blocks_placed)
+        store.global:set("has_spawn_marker", pasted.markers.spawn ~= nil)
+
+        local snap = match:snapshot({x=0, y=29, z=0}, {x=2, y=30, z=2})
+        match:set_block({x=0, y=30, z=0}, "dirt")
+        match:restore_snapshot(snap)
+        local restored_blk = match:get_block({x=0, y=30, z=0})
+        store.global:set("restored_blk", restored_blk)
+
+        local hit = match:raycast({x=0.5, y=34.0, z=0.5}, {x=0.0, y=-1.0, z=0.0}, 10.0)
+        store.global:set("ray_hit", hit and hit.block or "none")
+
+        local holo = entities.spawn_hologram(match, {x=0.5, y=32.5, z=0.5}, { "&eGold Gen", "&fTier I" })
+        holo:set_lines({ "&eGold Gen", "&aTier II" })
+
+        local npc = entities.spawn_mob(worlds.main(), "humanoid", {x=10.5, y=40.0, z=8.5}, {
+            custom_name = "&6Shopkeeper",
+            no_ai = true,
+            invulnerable = true,
+            tags = { "shop_npc", "lobby" }
+        })
+        npc:add_tag("vip")
+        store.global:set("npc_has_tag", npc:has_tag("shop_npc"))
+        store.global:set("by_tag_cnt", #entities.by_tag("vip"))
+        store.global:set("npc_id", npc.id)
+
+        p:teleport({x=0.5, y=32.0, z=0.5}, match)
+        store.global:set("player_world", players.get(1).world)
+        store.global:set("world_count", #worlds.list())
+
+        commands.register("endmatch", {
+            handler = function(ctx)
+                worlds.destroy("bw_arena_1")
+            end
+        })
+        "#,
+    );
+
+    core.load_script_package(pkg).expect("f4_e2e loaded");
+    core.flush_api_sync();
+
+    let out = core.drain_outgoing();
+    assert!(out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::WorldReset { .. }))));
+    assert!(out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::HologramSync { ops })
+            if ops.iter().any(|op| matches!(op, HologramOp::Upsert(e) if e.lines.len() == 2)))));
+
+    let ps = core
+        .scripts
+        .as_ref()
+        .unwrap()
+        .store
+        .plugin("f4_e2e")
+        .unwrap();
+    assert_eq!(ps.get_global("saved_vol"), Some(&super::StoreValue::Int(18)));
+    assert_eq!(ps.get_global("pvp_rule"), Some(&super::StoreValue::Bool(false)));
+    assert_eq!(ps.get_global("pasted_blocks"), Some(&super::StoreValue::Int(18)));
+    assert_eq!(
+        ps.get_global("has_spawn_marker"),
+        Some(&super::StoreValue::Bool(true))
+    );
+    assert_eq!(
+        ps.get_global("restored_blk"),
+        Some(&super::StoreValue::Str("goldblock".to_string()))
+    );
+    assert_eq!(
+        ps.get_global("ray_hit"),
+        Some(&super::StoreValue::Str("goldblock".to_string()))
+    );
+    assert_eq!(ps.get_global("npc_has_tag"), Some(&super::StoreValue::Bool(true)));
+    assert_eq!(ps.get_global("by_tag_cnt"), Some(&super::StoreValue::Int(1)));
+    assert_eq!(
+        ps.get_global("player_world"),
+        Some(&super::StoreValue::Str("bw_arena_1".to_string()))
+    );
+    assert_eq!(ps.get_global("world_count"), Some(&super::StoreValue::Int(4)));
+
+    // Destroying bw_arena_1 evacuates player 1 back to Overworld (world_id = 0).
+    core.execute_command(Some(1), "/endmatch");
+    assert_eq!(core.players[&1].world_id, 0);
+    assert!(core.worlds.resolve_id("bw_arena_1").is_none());
+}

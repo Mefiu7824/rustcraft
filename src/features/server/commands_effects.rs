@@ -93,6 +93,9 @@ pub(super) fn teleport_player(
         p.y = y;
         p.z = z;
         p.dimension = dimension;
+        if p.world_id <= 1 {
+            p.world_id = u16::from(dimension);
+        }
     }
     core.reset_player_movement_state(player_id, (x, y, z));
     core.emit_teleport(player_id, x, y, z, dimension);

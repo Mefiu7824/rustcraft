@@ -257,6 +257,21 @@ pub enum NetworkEvent {
         vy: f32,
         vz: f32,
     },
+    WorldReset {
+        world_id: u16,
+        env_dimension: u8,
+        spawn_x: f32,
+        spawn_y: f32,
+        spawn_z: f32,
+        time_of_day: f32,
+    },
+    HologramSync {
+        ops: Vec<HologramOp>,
+    },
+    NpcSkinSync {
+        skin_hash: [u8; 32],
+        skin_data: Vec<u8>,
+    },
 }
 
 pub struct NetworkClient {

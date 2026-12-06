@@ -13,6 +13,7 @@ pub const MAX_SYNCED_WORLD_ITEMS: usize = 4096;
 pub const MAX_SYNCED_TILE_ENTITIES: usize = 4096;
 pub const MAX_SYNCED_PROJECTILES: usize = 2048;
 pub const MAX_SYNCED_PORTALS: usize = 256;
+pub const MAX_SYNCED_HOLOGRAMS: usize = 256;
 pub const MAX_COMPRESSED_CHUNK_BYTES: usize = 65_536;
 pub const MAX_WORLDMAP_TILE_REQUEST: usize = 32;
 
@@ -477,5 +478,23 @@ pub enum ServerPacket {
         vx: f32,
         vy: f32,
         vz: f32,
+    },
+    /// Resets client world chunks/entities when transitioning to a dynamic multi-world instance.
+    WorldReset {
+        world_id: u16,
+        env_dimension: u8,
+        spawn_x: f32,
+        spawn_y: f32,
+        spawn_z: f32,
+        time_of_day: f32,
+    },
+    /// Incremental or full sync of 3D floating text holograms in the player's current world.
+    HologramSync {
+        ops: Vec<HologramOp>,
+    },
+    /// Synchronizes an NPC skin (`RCSK` bytes) keyed by its SHA-256 hash.
+    NpcSkinSync {
+        skin_hash: [u8; 32],
+        skin_data: SkinPayload,
     },
 }

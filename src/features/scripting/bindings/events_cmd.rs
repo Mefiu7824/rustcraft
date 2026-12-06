@@ -15,7 +15,10 @@ use super::super::host::{dispatch_lua_command, dispatch_lua_listener, ScriptPlug
 use super::super::lua::{LuaError, LuaValue, LuaVm, TableId};
 use super::super::scheduler::{ScriptScheduler, TaskHandle, WaitCondition};
 use super::super::store::{lua_to_store, store_to_lua, ScriptStore};
-use super::{build_player_handle, build_world_handle, make_store_bucket, HostAction, HostFn, HostMetatables};
+use super::{
+    build_entity_handle, build_player_handle, build_world_handle, build_world_handle_by_id,
+    make_store_bucket, HostAction, HostFn, HostMetatables,
+};
 
 /// Mapuje czytelną nazwę zdarzenia Lua (`"block.break"`, `"player.chat"`) na `EventKind`.
 pub fn event_name_to_kind(name: &str) -> Option<EventKind> {
@@ -295,6 +298,18 @@ pub fn event_to_lua_table(
             vm.table_set_str(t, "player", ph)?;
         }
     }
+    let attach_entity_id = match ev {
+        ServerEvent::EntityInteract(e) => Some(e.entity_id),
+        ServerEvent::EntityDamage(e) => Some(e.entity_id),
+        ServerEvent::EntityDeath(e) => Some(e.entity_id),
+        _ => None,
+    };
+    if let Some(eid) = attach_entity_id {
+        let eh = build_entity_handle(vm, core, mts.entity_mt, eid)?;
+        if !matches!(eh, LuaValue::Nil) {
+            vm.table_set_str(t, "entity", eh)?;
+        }
+    }
     let attach_dim = match ev {
         ServerEvent::PlayerMoveBlock(e) => Some(e.dimension),
         ServerEvent::PlayerRegionEnter(e) | ServerEvent::PlayerRegionLeave(e) => Some(e.dimension),
@@ -310,7 +325,14 @@ pub fn event_to_lua_table(
         _ => None,
     };
     if let Some(dim) = attach_dim {
-        let wh = build_world_handle(vm, mts.world_mt, dim)?;
+        let player_wid = attach_player_id
+            .and_then(|pid| core.players.get(&pid))
+            .map(|p| p.world_id);
+        let wh = if let Some(wid) = player_wid {
+            build_world_handle_by_id(vm, core, mts.world_mt, wid)?
+        } else {
+            build_world_handle(vm, mts.world_mt, dim)?
+        };
         vm.table_set_str(t, "world", wh)?;
     }
     Ok(t)

@@ -279,4 +279,7 @@ pub struct RustCraftApp {
     pub item_metas: std::collections::HashMap<u32, crate::features::net::protocol::ItemMetaEntry>,
     pub teams: std::collections::HashMap<String, crate::features::net::protocol::TeamEntry>,
     pub player_teams: std::collections::HashMap<u32, String>,
+    pub current_world_id: u16,
+    pub holograms: std::collections::HashMap<u32, crate::features::net::protocol::HologramEntry>,
+    pub npc_skins: std::collections::HashMap<[u8; 32], crate::features::player::RustcraftSkin>,
 }

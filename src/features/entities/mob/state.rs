@@ -5,6 +5,10 @@ use std::f32::consts::PI;
 
 use crate::audio::SoundId;
 use crate::core::math::{IVec3, Vec3};
+use crate::features::net::protocol::{
+    MOB_FLAG_HUMANOID_NPC, MOB_FLAG_INVULNERABLE, MOB_FLAG_NAME_VISIBLE, MOB_FLAG_NO_AI,
+    MOB_FLAG_PERSISTENT, MOB_FLAG_SILENT,
+};
 use crate::features::player::trading::{TradeOffer, VillagerProfession};
 
 use super::kind::MobKind;
@@ -67,6 +71,12 @@ pub struct Mob {
     pub network_target_yaw: f32,
     pub network_start_walk_phase: f32,
     pub network_target_walk_phase: f32,
+    pub custom_name: Option<String>,
+    pub npc_flags: u8,
+    pub max_health: f32,
+    pub tags: Vec<String>,
+    pub owner_id: u32,
+    pub skin_hash: Option<[u8; 32]>,
 }
 
 impl Mob {
@@ -149,7 +159,65 @@ impl Mob {
             network_target_yaw: 0.0,
             network_start_walk_phase: 0.0,
             network_target_walk_phase: 0.0,
+            custom_name: None,
+            npc_flags: 0,
+            max_health: max_hp,
+            tags: Vec::new(),
+            owner_id: 0,
+            skin_hash: None,
         }
+    }
+
+    #[inline]
+    pub fn has_flag(&self, flag: u8) -> bool {
+        (self.npc_flags & flag) != 0
+    }
+
+    #[inline]
+    pub fn has_no_ai(&self) -> bool {
+        self.has_flag(MOB_FLAG_NO_AI)
+    }
+
+    #[inline]
+    pub fn is_invulnerable(&self) -> bool {
+        self.has_flag(MOB_FLAG_INVULNERABLE)
+    }
+
+    #[inline]
+    pub fn is_name_visible(&self) -> bool {
+        self.has_flag(MOB_FLAG_NAME_VISIBLE)
+    }
+
+    #[inline]
+    pub fn is_silent(&self) -> bool {
+        self.has_flag(MOB_FLAG_SILENT)
+    }
+
+    #[inline]
+    pub fn is_persistent(&self) -> bool {
+        self.has_flag(MOB_FLAG_PERSISTENT)
+    }
+
+    #[inline]
+    pub fn is_humanoid_npc(&self) -> bool {
+        self.has_flag(MOB_FLAG_HUMANOID_NPC)
+    }
+
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tags.iter().any(|t| t == tag)
+    }
+
+    pub fn add_tag(&mut self, tag: impl Into<String>) {
+        let tag = tag.into();
+        if !tag.is_empty() && self.tags.len() < 32 && !self.has_tag(&tag) {
+            self.tags.push(tag);
+        }
+    }
+
+    pub fn remove_tag(&mut self, tag: &str) -> bool {
+        let before = self.tags.len();
+        self.tags.retain(|t| t != tag);
+        self.tags.len() != before
     }
 
     pub fn aabb(&self) -> (Vec3, Vec3) {
@@ -235,7 +303,7 @@ impl Mob {
 
     /// Damage source for `Mob::hurt`, separating entity knockback from environmental hazards.
     pub fn hurt(&mut self, damage: f32, source: MobDamageSource) {
-        if self.is_dead {
+        if self.is_dead || self.is_invulnerable() {
             return;
         }
         self.health -= damage;
@@ -267,8 +335,10 @@ impl Mob {
             self.health = 0.0;
             self.is_dead = true;
             self.death_timer = 0.0;
-            self.pending_sound = Some(self.kind.death_sound());
-        } else {
+            if !self.is_silent() {
+                self.pending_sound = Some(self.kind.death_sound());
+            }
+        } else if !self.is_silent() {
             self.pending_sound = Some(self.kind.hurt_sound());
         }
     }

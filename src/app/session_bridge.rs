@@ -122,6 +122,9 @@ impl RustCraftApp {
         self.item_metas.clear();
         self.teams.clear();
         self.player_teams.clear();
+        self.current_world_id = 0;
+        self.holograms.clear();
+        self.npc_skins.clear();
     }
 
     /// Initializes a fast superflat `LocalServerSession` and transitions into `GameState::Playing`.

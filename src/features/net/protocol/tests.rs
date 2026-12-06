@@ -315,6 +315,9 @@ fn test_server_packets_roundtrip() {
             fuse: 0.0,
             is_ignited: false,
             dimension: 1,
+            custom_name: Some("Shopkeeper".to_string()),
+            flags: MOB_FLAG_NO_AI | MOB_FLAG_INVULNERABLE | MOB_FLAG_NAME_VISIBLE,
+            skin_hash: Some([0xAB; 32]),
         }],
     });
     assert_server_roundtrip(ServerPacket::PlayerData {
@@ -779,4 +782,77 @@ fn f3_ui_teams_items_and_fx_packets_roundtrip_and_validate_floats() {
     assert!(ServerPacket::deserialize(&payload).is_err());
 }
 
+#[test]
+fn f4_world_reset_holograms_and_npc_packets_roundtrip() {
+    use super::types::SkinPayload;
 
+    assert_server_roundtrip(ServerPacket::WorldReset {
+        world_id: 3,
+        env_dimension: 0,
+        spawn_x: 0.5,
+        spawn_y: 35.0,
+        spawn_z: 0.5,
+        time_of_day: 240.0,
+    });
+
+    assert_server_roundtrip(ServerPacket::HologramSync {
+        ops: vec![
+            HologramOp::Clear,
+            HologramOp::Upsert(HologramEntry {
+                id: 11,
+                dimension: 0,
+                x: 4.5,
+                y: 37.5,
+                z: 4.5,
+                lines: vec!["&eGenerator".to_string(), "&fTier I".to_string()],
+            }),
+            HologramOp::Remove { id: 11 },
+        ],
+    });
+
+    assert_server_roundtrip(ServerPacket::NpcSkinSync {
+        skin_hash: [0xAB; 32],
+        skin_data: SkinPayload(b"RCSK\x01npc".to_vec()),
+    });
+
+    assert_server_roundtrip(ServerPacket::MobSnapshot {
+        mobs: vec![MobSyncEntry {
+            id: 42,
+            dimension: 0,
+            kind: 6,
+            x: 10.5,
+            y: 34.0,
+            z: 10.5,
+            vx: 0.0,
+            vy: 0.0,
+            vz: 0.0,
+            yaw: 1.25,
+            walk_phase: 0.0,
+            health: 20.0,
+            hurt_timer: 0.0,
+            is_baby: false,
+            custom_name: Some("&6Shopkeeper".to_string()),
+            flags: MOB_FLAG_NO_AI
+                | MOB_FLAG_INVULNERABLE
+                | MOB_FLAG_NAME_VISIBLE
+                | MOB_FLAG_PERSISTENT
+                | MOB_FLAG_HUMANOID_NPC,
+            skin_hash: Some([0x7F; 32]),
+        }],
+    });
+
+    // Reject non-finite HologramEntry coordinates on deserialize.
+    let mut bad_holo = ServerPacket::HologramSync {
+        ops: vec![HologramOp::Upsert(HologramEntry {
+            id: 1,
+            dimension: 0,
+            x: f32::INFINITY,
+            y: 10.0,
+            z: 0.0,
+            lines: vec!["bad".to_string()],
+        })],
+    }
+    .serialize();
+    let payload = extract_packets(&mut bad_holo).unwrap().pop().unwrap();
+    assert!(ServerPacket::deserialize(&payload).is_err());
+}

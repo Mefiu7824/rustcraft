@@ -27,7 +27,7 @@ macro_rules! impl_struct_codec {
 impl_struct_codec! {
     PlayerInfo { id, nickname, ping_ms },
     PlayerPosUpdate { id, x, y, z, yaw, pitch, is_sneaking, is_sprinting, dimension, is_dead },
-    MobSyncEntry { id, kind, x, y, z, yaw, health, is_dead, walk_phase, is_baby, wool_color, is_sheared, is_puffed, fuse, is_ignited, dimension },
+    MobSyncEntry { id, kind, x, y, z, yaw, health, is_dead, walk_phase, is_baby, wool_color, is_sheared, is_puffed, fuse, is_ignited, dimension, custom_name, flags, skin_hash },
     PlayerItemStack { block, count, durability, meta_id },
     InventorySnapshot { selected_hotbar_slot, hotbar, main, armor, offhand, cursor },
     PlayerData { x, y, z, health, max_health, hunger, max_hunger, saturation, exhaustion, air, selected_hotbar_slot, hotbar, main, armor, offhand, spawn_point, dimension, gamemode },
@@ -405,6 +405,73 @@ impl WireCodec for Vec<TeamMemberEntry> {
     }
 }
 
+impl WireCodec for HologramEntry {
+    fn encode(&self, pw: &mut PacketWriter) {
+        self.id.encode(pw);
+        self.dimension.encode(pw);
+        self.x.encode(pw);
+        self.y.encode(pw);
+        self.z.encode(pw);
+        self.lines.encode(pw);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        let id = u32::decode(pr)?;
+        let dimension = u8::decode(pr)?;
+        let x = f32::decode(pr)?;
+        let y = f32::decode(pr)?;
+        let z = f32::decode(pr)?;
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+            return Err("HologramEntry contains non-finite coordinates");
+        }
+        let lines = Vec::<String>::decode(pr)?;
+        Ok(Self {
+            id,
+            dimension,
+            x,
+            y,
+            z,
+            lines,
+        })
+    }
+}
+
+impl WireCodec for HologramOp {
+    fn encode(&self, pw: &mut PacketWriter) {
+        match self {
+            Self::Upsert(entry) => {
+                pw.write_u8(0);
+                entry.encode(pw);
+            }
+            Self::Remove { id } => {
+                pw.write_u8(1);
+                id.encode(pw);
+            }
+            Self::Clear => pw.write_u8(2),
+        }
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        match pr.read_u8()? {
+            0 => Ok(Self::Upsert(HologramEntry::decode(pr)?)),
+            1 => Ok(Self::Remove { id: u32::decode(pr)? }),
+            2 => Ok(Self::Clear),
+            _ => Err("Unknown HologramOp tag"),
+        }
+    }
+}
+
+impl WireCodec for Vec<HologramOp> {
+    fn encode(&self, pw: &mut PacketWriter) {
+        write_vec_u16(pw, self, MAX_SYNCED_HOLOGRAMS);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        read_vec_u16_checked(
+            pr,
+            MAX_SYNCED_HOLOGRAMS,
+            "HologramSync exceeds maximum op count",
+        )
+    }
+}
+
 macro_rules! impl_packet_codec {
     ($enum_ty:ident, $unknown_err:literal, $( $opcode:literal => $variant:ident $( { $($field:ident),+ } )? ),* $(,)?) => {
         impl $enum_ty {
@@ -524,6 +591,9 @@ impl_packet_codec! {
     0xB3 => CustomSound { sound_name, x, y, z, is_3d, volume, pitch },
     0xB4 => ParticleBurst { kind, dimension, x, y, z, count, spread, r, g, b },
     0xB5 => PlayerVelocity { vx, vy, vz },
+    0xB6 => WorldReset { world_id, env_dimension, spawn_x, spawn_y, spawn_z, time_of_day },
+    0xB7 => HologramSync { ops },
+    0xB8 => NpcSkinSync { skin_hash, skin_data },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

@@ -458,6 +458,9 @@ impl RustCraftApp {
             item_metas: std::collections::HashMap::new(),
             teams: std::collections::HashMap::new(),
             player_teams: std::collections::HashMap::new(),
+            current_world_id: 0,
+            holograms: std::collections::HashMap::new(),
+            npc_skins: std::collections::HashMap::new(),
         };
         if autotest_enabled {
             let autotest_world = World::new_with_seed(seed);

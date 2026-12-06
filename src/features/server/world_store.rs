@@ -115,6 +115,44 @@ impl ServerWorld {
         self.hydrate_from_loaded_world(world);
     }
 
+    /// Tworzy lekką kopię świata w pamięci (`WorldPersistence::Memory`) metodą Copy-on-Write (`Arc::clone`).
+    /// Idealne do instancjonowania aren minigier (np. BedWars) z zerową kopią bloków do czasu modyfikacji.
+    pub fn clone_in_memory(&self) -> Self {
+        let clone_map = |src: &HashMap<(i32, i32), ServerChunk>| -> HashMap<(i32, i32), ServerChunk> {
+            let mut dst = HashMap::with_capacity(src.len());
+            for (&key, sc) in src {
+                let chunk = Chunk::from_arcs_with_fluid_meta(
+                    sc.chunk.cx,
+                    sc.chunk.cz,
+                    Arc::clone(&sc.chunk.blocks),
+                    Arc::clone(&sc.chunk.biomes),
+                    sc.chunk.fluid_meta.as_ref().map(Arc::clone),
+                    false,
+                );
+                dst.insert(
+                    key,
+                    ServerChunk::from_chunk_with_cache(
+                        chunk,
+                        false,
+                        0,
+                        sc.compressed_cache.as_ref().map(Arc::clone),
+                    ),
+                );
+            }
+            dst
+        };
+        Self {
+            seed: self.seed,
+            generator_type: self.generator_type,
+            persistence: WorldPersistence::Memory,
+            overworld: clone_map(&self.overworld),
+            rether: clone_map(&self.rether),
+            pending_gen: HashSet::new(),
+            workers: WorldWorkerPool::new(WorldPersistence::Memory),
+            tick_counter: 0,
+        }
+    }
+
     #[inline]
     pub fn dim_map(&self, dim: DimensionId) -> &HashMap<(i32, i32), ServerChunk> {
         match dim {

@@ -17,7 +17,7 @@ use super::super::host::ScriptPlugin;
 use super::super::lua::{LuaError, LuaValue, LuaVm};
 use super::super::scheduler::WaitCondition;
 use super::world_player::{
-    build_player_handle, extract_item_spec, extract_player_id, parse_dimension, parse_rgb_color,
+    build_player_handle, extract_item_spec, extract_player_id, parse_rgb_color,
 };
 use super::{HostAction, HostFn};
 
@@ -420,7 +420,12 @@ pub(super) fn handle_ui_teams_items(
             Ok(HostAction::Return(Vec::new()))
         }
         HostFn::WorldsSpawnParticles => {
-            let dim = parse_dimension(&plugin.vm, args.first());
+            let wid = super::world_f4::parse_world_id(&plugin.vm, core, args.first());
+            let dim_u8 = core
+                .worlds
+                .world_env(wid)
+                .map(|d| d.to_u8())
+                .unwrap_or(0);
             let kind = args
                 .get(1)
                 .map(|v| v.to_lua_string())
@@ -431,7 +436,6 @@ pub(super) fn handle_ui_teams_items(
             let count = args.get(5).and_then(|v| v.as_i64()).unwrap_or(16).clamp(1, 512) as u16;
             let spread = args.get(6).and_then(|v| v.as_f64()).unwrap_or(0.4) as f32;
             let color = parse_rgb_color(&plugin.vm, args.get(7)).unwrap_or([255, 255, 255]);
-            let dim_u8 = dim.to_u8();
             let pkt = ServerPacket::ParticleBurst {
                 kind,
                 dimension: dim_u8,
@@ -447,7 +451,7 @@ pub(super) fn handle_ui_teams_items(
             let targets: Vec<u32> = core
                 .players
                 .iter()
-                .filter(|(_, p)| p.dimension == dim_u8)
+                .filter(|(_, p)| p.world_id == wid)
                 .map(|(&pid, _)| pid)
                 .collect();
             for pid in targets {
@@ -456,14 +460,13 @@ pub(super) fn handle_ui_teams_items(
             Ok(HostAction::Return(Vec::new()))
         }
         HostFn::WorldsPlaySound => {
-            let dim = parse_dimension(&plugin.vm, args.first());
+            let wid = super::world_f4::parse_world_id(&plugin.vm, core, args.first());
             let sound = args.get(1).map(|v| v.to_lua_string()).unwrap_or_default();
             let x = args.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             let y = args.get(3).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             let z = args.get(4).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             let volume = args.get(5).and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
             let pitch = args.get(6).and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
-            let dim_u8 = dim.to_u8();
             let origin = Vec3::new(x, y, z);
             let pkt = ServerPacket::CustomSound {
                 sound_name: sound,
@@ -478,7 +481,7 @@ pub(super) fn handle_ui_teams_items(
                 .players
                 .iter()
                 .filter(|(_, p)| {
-                    p.dimension == dim_u8
+                    p.world_id == wid
                         && (Vec3::new(p.x, p.y, p.z) - origin).length_sq() <= 64.0 * 64.0
                 })
                 .map(|(&pid, _)| pid)

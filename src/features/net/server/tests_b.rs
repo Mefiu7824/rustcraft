@@ -28,6 +28,9 @@ fn embedded_server_hydrates_initial_state_and_syncs_late_joiners() {
         fuse: 0.0,
         is_ignited: false,
         dimension: 0,
+        custom_name: None,
+        flags: 0,
+        skin_hash: None,
     };
     let server = EmbeddedServer::start(
         0,

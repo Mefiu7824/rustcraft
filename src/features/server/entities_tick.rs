@@ -297,10 +297,11 @@ pub(super) fn populate_nearby_villages(core: &mut ServerCore, dt: f32) {
 
 fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
     let dim_u8 = dim.to_u8();
+    let expected_world_id = u16::from(dim_u8);
     let mut players_ctx: Vec<MobPlayerContext> = core
         .players
         .values()
-        .filter(|p| !p.is_dead && p.dimension == dim_u8)
+        .filter(|p| !p.is_dead && p.dimension == dim_u8 && p.world_id == expected_world_id)
         .map(|p| MobPlayerContext {
             position: Vec3::new(p.x, p.y, p.z),
             held_item: p.held_block(),
@@ -353,7 +354,12 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
             time_of_day: core.time_of_day,
             weather: &core.sim.weather,
         };
-        mgr.update_for_players_with_spawning(dt, &view, &players_ctx, core.config.spawn_mobs);
+        let allow_spawning = core
+            .worlds
+            .rules(expected_world_id)
+            .mob_spawning
+            .unwrap_or(core.config.spawn_mobs);
+        mgr.update_for_players_with_spawning(dt, &view, &players_ctx, allow_spawning);
 
         let block_changes: Vec<(IVec3, BlockId)> = mgr.pending_block_changes.drain(..).collect();
         let explosions: Vec<Vec3> = mgr.pending_explosions.drain(..).collect();
@@ -392,6 +398,7 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
                 !p.is_dead
                     && matches!(p.gamemode, 0 | 2)
                     && p.dimension == dim_u8
+                    && p.world_id == expected_world_id
                     && (p.y - mob.pos.y).abs() < 1.8
                     && {
                         let (dx, dz) = (p.x - mob.pos.x, p.z - mob.pos.z);

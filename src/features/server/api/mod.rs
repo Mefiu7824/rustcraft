@@ -4,6 +4,7 @@
 mod commands_script;
 mod event_bus;
 mod events;
+mod holograms;
 mod item_meta;
 mod regions;
 mod teams;
@@ -30,6 +31,7 @@ pub use events::{
     PlayerMoveBlockEvent, PlayerQuitEvent, PlayerRegionEvent, PlayerRespawnEvent,
     ScriptModalActionEvent, ServerEvent, ServerTickEvent,
 };
+pub use holograms::{HologramManager, ManagedHologram};
 pub use item_meta::ItemMetaStore;
 pub use regions::{Region, RegionManager};
 pub use teams::{TeamDef, TeamManager};
@@ -47,6 +49,7 @@ pub struct ServerApiState {
     pub item_meta: ItemMetaStore,
     pub teams: TeamManager,
     pub ui: UiStateManager,
+    pub holograms: HologramManager,
     pub tick_counter: u64,
     pub(super) player_last_block: HashMap<u32, (DimensionId, IVec3)>,
 }
@@ -64,6 +67,7 @@ impl ServerApiState {
         let commands = self.commands.remove_by_owner(owner);
         let _ = self.teams.remove_by_owner(owner);
         let _ = self.item_meta.remove_by_owner(owner);
+        let _ = self.holograms.remove_by_owner(owner);
         (listeners, regions, commands)
     }
 
@@ -233,6 +237,11 @@ impl ServerCore {
                 },
             ));
         }
+        for wid in self.worlds.world_ids_by_owner(owner) {
+            let _ = self.destroy_script_world(wid);
+        }
+        let _ = self.worlds.remove_snapshots_by_owner(owner);
+        let _ = self.entities.remove_mobs_by_owner(owner.0);
         let counts = self.api.remove_owner(owner);
         self.flush_api_sync();
         counts
@@ -259,7 +268,7 @@ impl ServerCore {
         ));
     }
 
-    /// Wysyła oczekujące delty metadanych przedmiotów i drużyn do podłączonych graczy.
+    /// Wysyła oczekujące delty metadanych przedmiotów, drużyn i hologramów do podłączonych graczy.
     pub fn flush_api_sync(&mut self) {
         let dirty_metas = self.api.item_meta.take_dirty_entries();
         if !dirty_metas.is_empty() {
@@ -271,6 +280,27 @@ impl ServerCore {
             self.api.teams.clear_dirty();
             let pkt = self.api.teams.to_sync_packet();
             self.emit(ServerOutgoing::Broadcast(pkt));
+        }
+        let dirty_holos = self.api.holograms.take_dirty_ops();
+        if !dirty_holos.is_empty() {
+            let mut by_world: HashMap<u16, Vec<crate::features::net::protocol::HologramOp>> =
+                HashMap::new();
+            for (wid, op) in dirty_holos {
+                by_world.entry(wid).or_default().push(op);
+            }
+            let targets: Vec<(u32, u16)> = self
+                .players
+                .iter()
+                .map(|(&pid, p)| (pid, p.world_id))
+                .collect();
+            for (pid, wid) in targets {
+                if let Some(ops) = by_world.get(&wid) {
+                    self.emit(ServerOutgoing::ToPlayer(
+                        pid,
+                        ServerPacket::HologramSync { ops: ops.clone() },
+                    ));
+                }
+            }
         }
     }
 

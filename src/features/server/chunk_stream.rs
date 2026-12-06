@@ -21,6 +21,12 @@ const PORTAL_PRESTREAM_RADIUS: i32 = 3;
 pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
     core.world.tick_counter = core.world.tick_counter.wrapping_add(1);
     core.world.poll_generated_chunks(128);
+    for wid in core.worlds.dynamic_ids() {
+        if let Some(dw) = core.worlds.get_mut(wid) {
+            dw.storage.tick_counter = dw.storage.tick_counter.wrapping_add(1);
+            dw.storage.poll_generated_chunks(128);
+        }
+    }
 
     let do_unload_sweep = core.world.tick_counter % 200 == 0;
     let player_ids: Vec<u32> = core.players.keys().copied().collect();
@@ -28,7 +34,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
     let mut sync_budget = 4usize;
 
     for pid in player_ids {
-        let (px_world, py_world, pz_world, px, pz, pdim, eff_r, is_local, current_loaded) = {
+        let (px_world, py_world, pz_world, px, pz, pdim, world_id, eff_r, is_local, current_loaded) = {
             let Some(p) = core.players.get(&pid) else {
                 continue;
             };
@@ -40,24 +46,28 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                 (p.x.floor() as i32) >> 4,
                 (p.z.floor() as i32) >> 4,
                 DimensionId::from_u8(p.dimension),
+                p.world_id,
                 eff_r,
                 p.is_local,
                 p.loaded_chunks.clone(),
             )
         };
 
+        let is_base_world = world_id <= 1;
         let other_dim = pdim.opposite();
         let mut portal_dst_centers: Vec<(i32, i32)> = Vec::new();
-        for link in &core.portals {
-            let center = link.frame_for(pdim).center();
-            let pdx = center.x - px_world;
-            let pdy = center.y - py_world;
-            let pdz = center.z - pz_world;
-            if pdx * pdx + pdy * pdy + pdz * pdz <= PORTAL_PRESTREAM_RANGE_SQ {
-                let dst = link.other_frame_for(pdim);
-                let ck = (dst.origin.x >> 4, dst.origin.z >> 4);
-                if !portal_dst_centers.contains(&ck) {
-                    portal_dst_centers.push(ck);
+        if is_base_world {
+            for link in &core.portals {
+                let center = link.frame_for(pdim).center();
+                let pdx = center.x - px_world;
+                let pdy = center.y - py_world;
+                let pdz = center.z - pz_world;
+                if pdx * pdx + pdy * pdy + pdz * pdz <= PORTAL_PRESTREAM_RANGE_SQ {
+                    let dst = link.other_frame_for(pdim);
+                    let ck = (dst.origin.x >> 4, dst.origin.z >> 4);
+                    if !portal_dst_centers.contains(&ck) {
+                        portal_dst_centers.push(ck);
+                    }
                 }
             }
         }
@@ -70,14 +80,15 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
             let dx = cx - px;
             let dz = cz - pz;
             let keep_main = dim == pdim && (dx * dx + dz * dz <= retain_sq);
-            let keep_portal = dim == other_dim
+            let keep_portal = is_base_world
+                && dim == other_dim
                 && portal_dst_centers.iter().any(|&(pcx, pcz)| {
                     let pdx = cx - pcx;
                     let pdz = cz - pcz;
                     pdx * pdx + pdz * pdz <= portal_retain_sq
                 });
             if keep_main || keep_portal {
-                if do_unload_sweep {
+                if do_unload_sweep && is_base_world {
                     all_needed.insert((dim, cx, cz));
                 }
             } else {
@@ -111,7 +122,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                 let d_sq = dx * dx + dz_sq;
                 if d_sq <= load_sq {
                     let key = (pdim, px + dx, pz + dz);
-                    if do_unload_sweep {
+                    if do_unload_sweep && is_base_world {
                         all_needed.insert(key);
                     }
                     if !current_loaded.contains(&key) {
@@ -120,7 +131,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                 }
             }
         }
-        if !portal_dst_centers.is_empty() {
+        if is_base_world && !portal_dst_centers.is_empty() {
             let mut portal_queued: HashSet<(DimensionId, i32, i32)> = HashSet::new();
             for (pcx, pcz) in portal_dst_centers {
                 for dz in -PORTAL_PRESTREAM_RADIUS..=PORTAL_PRESTREAM_RADIUS {
@@ -151,9 +162,15 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
         };
         let mut sent = 0usize;
         for (_, (dim, cx, cz)) in missing {
-            let has_in_world = core.world.has_chunk(dim, cx, cz);
+            let (has_in_world, pending_cnt) = if is_base_world {
+                (core.world.has_chunk(dim, cx, cz), core.world.pending_gen_count())
+            } else if let Some(dw) = core.worlds.get(world_id) {
+                (dw.storage.has_chunk(dim, cx, cz), dw.storage.pending_gen_count())
+            } else {
+                break;
+            };
             if !has_in_world {
-                if core.world.pending_gen_count() >= MAX_PENDING_GEN_IN_FLIGHT {
+                if pending_cnt >= MAX_PENDING_GEN_IN_FLIGHT {
                     if sent >= max_send {
                         break;
                     }
@@ -162,12 +179,25 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
             } else if sent >= max_send {
                 continue;
             }
-            let ready = core.world.request_chunk(dim, cx, cz, &mut sync_budget);
+            let ready = if is_base_world {
+                core.world.request_chunk(dim, cx, cz, &mut sync_budget)
+            } else if let Some(dw) = core.worlds.get_mut(world_id) {
+                dw.storage.request_chunk(dim, cx, cz, &mut sync_budget)
+            } else {
+                false
+            };
             if !ready || sent >= max_send {
                 continue;
             }
             if is_local {
-                if let Some((blocks, biomes, fluid_meta)) = core.world.get_chunk_arcs(dim, cx, cz) {
+                let arcs = if is_base_world {
+                    core.world.get_chunk_arcs(dim, cx, cz)
+                } else {
+                    core.worlds
+                        .get(world_id)
+                        .and_then(|dw| dw.storage.get_chunk_arcs(dim, cx, cz))
+                };
+                if let Some((blocks, biomes, fluid_meta)) = arcs {
                     if let Some(p) = core.players.get_mut(&pid) {
                         p.loaded_chunks.insert((dim, cx, cz));
                         p.explored_chunks.insert((dim, cx, cz));
@@ -183,21 +213,30 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                     });
                     sent += 1;
                 }
-            } else if let Some(compressed) = core.world.try_get_or_queue_compressed_chunk(dim, cx, cz) {
-                if let Some(p) = core.players.get_mut(&pid) {
-                    p.loaded_chunks.insert((dim, cx, cz));
-                    p.explored_chunks.insert((dim, cx, cz));
+            } else {
+                let compressed = if is_base_world {
+                    core.world.try_get_or_queue_compressed_chunk(dim, cx, cz)
+                } else {
+                    core.worlds
+                        .get_mut(world_id)
+                        .and_then(|dw| dw.storage.try_get_or_queue_compressed_chunk(dim, cx, cz))
+                };
+                if let Some(compressed) = compressed {
+                    if let Some(p) = core.players.get_mut(&pid) {
+                        p.loaded_chunks.insert((dim, cx, cz));
+                        p.explored_chunks.insert((dim, cx, cz));
+                    }
+                    core.emit(ServerOutgoing::ToPlayer(
+                        pid,
+                        ServerPacket::ChunkData {
+                            dimension: dim.to_u8(),
+                            cx,
+                            cz,
+                            compressed: Arc::unwrap_or_clone(compressed),
+                        },
+                    ));
+                    sent += 1;
                 }
-                core.emit(ServerOutgoing::ToPlayer(
-                    pid,
-                    ServerPacket::ChunkData {
-                        dimension: dim.to_u8(),
-                        cx,
-                        cz,
-                        compressed: Arc::unwrap_or_clone(compressed),
-                    },
-                ));
-                sent += 1;
             }
         }
     }
@@ -228,6 +267,7 @@ pub(super) fn handle_block_change(
     if p.dimension != dimension {
         return Err("Block change dimension mismatch");
     }
+    let player_world_id = p.world_id;
     let player_yaw = p.yaw;
     let dx = (x as f32 + 0.5) - p.x;
     let dy = (y as f32 + 0.5) - p.y;
@@ -238,8 +278,8 @@ pub(super) fn handle_block_change(
 
     let dim = DimensionId::from_u8(dimension);
     let pos = IVec3::new(x, y, z);
-    let prev_block = core.world.get_block(dim, pos);
-    let prev_meta = core.world.get_fluid_meta(dim, pos);
+    let prev_block = core.get_block_in_world(player_world_id, pos);
+    let prev_meta = core.get_fluid_meta_in_world(player_world_id, pos);
     let new_block = BlockId::from_u8(block);
     if prev_block == new_block {
         return Ok(());
@@ -274,7 +314,7 @@ pub(super) fn handle_block_change(
         return Ok(());
     }
 
-    let mut drop_items = true;
+    let mut drop_items = core.worlds.rules(player_world_id).block_drops.unwrap_or(true);
     if has_block_listeners {
         if is_break {
             let mut break_event =
@@ -283,7 +323,7 @@ pub(super) fn handle_block_change(
                     dimension: dim,
                     pos,
                     block: prev_block,
-                    drop_items: true,
+                    drop_items,
                     cancelled: false,
                 });
             if !core.dispatch_event(&mut break_event) {
@@ -316,14 +356,19 @@ pub(super) fn handle_block_change(
         }
     }
 
-    if !core.world.set_block(dim, pos, new_block) {
+    let set_ok = core
+        .world_storage_mut(player_world_id)
+        .is_some_and(|(w, wdim)| w.set_block(wdim, pos, new_block));
+    if !set_ok {
         return Err("Target chunk not loaded on server");
     }
     let mut new_meta = 0u8;
     if new_block.is_stairs() {
         new_meta = crate::features::blocks::stair_facing_from_yaw(player_yaw);
-        let _ = core.world.set_fluid_meta(dim, pos, new_meta);
-    } else if new_block == BlockId::Bed {
+        if let Some((w, wdim)) = core.world_storage_mut(player_world_id) {
+            let _ = w.set_fluid_meta(wdim, pos, new_meta);
+        }
+    } else if new_block == BlockId::Bed && player_world_id <= 1 {
         let yaw_facing = crate::features::blocks::stair_facing_from_yaw(player_yaw);
         let (dx, dz) = crate::features::blocks::bed_facing_offset(yaw_facing);
         if let Some((nb, (ox, oz))) = super::inventory_use::find_unpaired_bed_neighbor(
@@ -348,11 +393,15 @@ pub(super) fn handle_block_change(
         let _ = super::inventory_auth::damage_held_tool(core, player_id, 1);
     }
     core.modified_block_count += 1;
-    core.mark_block_dirty(dim, pos, new_block, new_meta);
-    if prev_block == BlockId::Obsidian && new_block != BlockId::Obsidian {
-        super::portals::invalidate_portals_touching(core, dim, pos);
+    if player_world_id <= 1 {
+        core.mark_block_dirty(dim, pos, new_block, new_meta);
+        if prev_block == BlockId::Obsidian && new_block != BlockId::Obsidian {
+            super::portals::invalidate_portals_touching(core, dim, pos);
+        }
+        super::sim_interact::on_block_changed(core, dim, pos, prev_block, new_block);
+    } else {
+        core.emit_block_change_to_world(player_world_id, dim, pos, new_block, new_meta);
     }
-    super::sim_interact::on_block_changed(core, dim, pos, prev_block, new_block);
     if drop_items {
         super::block_drops::spawn_break_drops(
             core, player_id, dim, pos, prev_block, prev_meta, new_block,
@@ -361,7 +410,8 @@ pub(super) fn handle_block_change(
     if new_block == BlockId::Air {
         core.record_mined_block(player_id, dim, pos, prev_block);
     }
-    if matches!(new_block, BlockId::Air | BlockId::Water)
+    if player_world_id <= 1
+        && matches!(new_block, BlockId::Air | BlockId::Water)
         && !matches!(prev_block, BlockId::Air | BlockId::Water)
     {
         super::inventory_use::cascade_broken_blocks(

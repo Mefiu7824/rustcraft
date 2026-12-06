@@ -574,6 +574,35 @@ impl NetworkClient {
                 Ok(ServerPacket::PlayerVelocity { vx, vy, vz }) => {
                     events.push(NetworkEvent::PlayerVelocity { vx, vy, vz });
                 }
+                Ok(ServerPacket::WorldReset {
+                    world_id,
+                    env_dimension,
+                    spawn_x,
+                    spawn_y,
+                    spawn_z,
+                    time_of_day,
+                }) => {
+                    events.push(NetworkEvent::WorldReset {
+                        world_id,
+                        env_dimension,
+                        spawn_x,
+                        spawn_y,
+                        spawn_z,
+                        time_of_day,
+                    });
+                }
+                Ok(ServerPacket::HologramSync { ops }) => {
+                    events.push(NetworkEvent::HologramSync { ops });
+                }
+                Ok(ServerPacket::NpcSkinSync {
+                    skin_hash,
+                    skin_data,
+                }) => {
+                    events.push(NetworkEvent::NpcSkinSync {
+                        skin_hash,
+                        skin_data: skin_data.0,
+                    });
+                }
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);

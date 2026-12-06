@@ -153,6 +153,53 @@ impl ServerEntities {
         self.mob_manager_mut(dim).spawn_mob(kind, pos)
     }
 
+    pub fn find_mob(&self, id: u32) -> Option<(DimensionId, &Mob)> {
+        if let Some(m) = self.overworld_mobs.mobs.iter().find(|m| m.id == id) {
+            return Some((DimensionId::Overworld, m));
+        }
+        self.rether_mobs
+            .mobs
+            .iter()
+            .find(|m| m.id == id)
+            .map(|m| (DimensionId::Rether, m))
+    }
+
+    pub fn find_mob_mut(&mut self, id: u32) -> Option<(DimensionId, &mut Mob)> {
+        if let Some(m) = self.overworld_mobs.mobs.iter_mut().find(|m| m.id == id) {
+            return Some((DimensionId::Overworld, m));
+        }
+        self.rether_mobs
+            .mobs
+            .iter_mut()
+            .find(|m| m.id == id)
+            .map(|m| (DimensionId::Rether, m))
+    }
+
+    pub fn remove_mob(&mut self, id: u32) -> bool {
+        let before = self.overworld_mobs.mobs.len() + self.rether_mobs.mobs.len();
+        self.overworld_mobs.mobs.retain(|m| m.id != id);
+        self.rether_mobs.mobs.retain(|m| m.id != id);
+        let removed = self.overworld_mobs.mobs.len() + self.rether_mobs.mobs.len() != before;
+        if removed {
+            self.mobs_dirty = true;
+        }
+        removed
+    }
+
+    pub fn remove_mobs_by_owner(&mut self, owner_id: u32) -> usize {
+        if owner_id == 0 {
+            return 0;
+        }
+        let before = self.overworld_mobs.mobs.len() + self.rether_mobs.mobs.len();
+        self.overworld_mobs.mobs.retain(|m| m.owner_id != owner_id);
+        self.rether_mobs.mobs.retain(|m| m.owner_id != owner_id);
+        let removed = before - (self.overworld_mobs.mobs.len() + self.rether_mobs.mobs.len());
+        if removed > 0 {
+            self.mobs_dirty = true;
+        }
+        removed
+    }
+
     pub fn spawn_item(
         &mut self,
         dim: DimensionId,
@@ -389,7 +436,7 @@ pub(super) fn handle_attack_mob(
         return Err("Attack is cooling down");
     }
 
-    let (mob_center, mob_kind, base_damage) = {
+    let (mob_center, mob_kind, mob_invulnerable, base_damage) = {
         let mgr = core.entities.mob_manager(dim);
         let Some(mob) = mgr.mobs.iter().find(|m| m.id == mob_id && !m.is_dead) else {
             return Err("Target mob not found");
@@ -397,9 +444,13 @@ pub(super) fn handle_attack_mob(
         (
             mob.center_pos(),
             mob.kind,
+            mob.is_invulnerable(),
             held.map_or(1.0, BlockId::attack_damage),
         )
     };
+    if mob_invulnerable {
+        return Ok(());
+    }
     let delta = mob_center - ppos;
     let distance = delta.length();
     if distance > 4.5 || distance < 0.001 {

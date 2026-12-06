@@ -2,8 +2,10 @@
 //! `players`, `worlds`, `regions`, `entities`, `store`, `server`, `rc`, `require`) oraz dyspozytor
 //! wywołań z bezstosowej trampoliny `LuaVm`.
 
+pub mod entities_f4;
 pub mod events_cmd;
 pub mod ui_items;
+pub mod world_f4;
 pub mod world_player;
 
 use crate::features::server::api::OwnerId;
@@ -14,7 +16,9 @@ use super::lua::{ClosureId, LuaError, LuaValue, LuaVm, NativeFnId, TableId, Thre
 use super::scheduler::{ScriptScheduler, WaitCondition};
 use super::store::ScriptStore;
 
+pub use entities_f4::{build_entity_handle, build_hologram_handle};
 pub use events_cmd::{apply_lua_event_mutations, event_kind_to_name, event_to_lua_table};
+pub use world_f4::{build_world_handle_by_id, parse_world_id};
 pub use world_player::{build_player_handle, build_world_handle};
 
 /// Identyfikatory wszystkich funkcji hosta dostępnych dla skryptów Lua.
@@ -133,6 +137,46 @@ pub enum HostFn {
 
     // items.*
     ItemsCreate = 150,
+
+    // F4: worlds.* & WorldHandle
+    WorldsMain = 160,
+    WorldsRether = 161,
+    WorldsCreate = 162,
+    WorldsCloneTemplate = 163,
+    WorldsGet = 164,
+    WorldsDestroy = 165,
+    WorldsList = 166,
+    WorldReplace = 167,
+    WorldSetRule = 168,
+    WorldGetRule = 169,
+    WorldSetTime = 170,
+    WorldLockTime = 171,
+    WorldSaveSchematic = 172,
+    WorldPasteSchematic = 173,
+    WorldSnapshot = 174,
+    WorldRestoreSnapshot = 175,
+    WorldSetChestSlot = 176,
+    WorldClearChest = 177,
+    WorldStrikeLightning = 178,
+    WorldExplode = 179,
+    WorldRaycast = 180,
+
+    // F4: entities.* / EntityHandle / HologramHandle
+    EntitiesGet = 185,
+    EntitiesByTag = 186,
+    EntitiesSpawnHologram = 187,
+    EntityPos = 188,
+    EntityTeleport = 189,
+    EntitySetName = 190,
+    EntityHasTag = 191,
+    EntityAddTag = 192,
+    EntityRemoveTag = 193,
+    EntityHealth = 194,
+    EntitySetHealth = 195,
+    EntityRemove = 196,
+    HologramSetLines = 200,
+    HologramMove = 201,
+    HologramRemove = 202,
 }
 
 impl HostFn {
@@ -224,6 +268,42 @@ impl HostFn {
             144 => Self::TeamsMembers,
             145 => Self::TeamsGet,
             150 => Self::ItemsCreate,
+            160 => Self::WorldsMain,
+            161 => Self::WorldsRether,
+            162 => Self::WorldsCreate,
+            163 => Self::WorldsCloneTemplate,
+            164 => Self::WorldsGet,
+            165 => Self::WorldsDestroy,
+            166 => Self::WorldsList,
+            167 => Self::WorldReplace,
+            168 => Self::WorldSetRule,
+            169 => Self::WorldGetRule,
+            170 => Self::WorldSetTime,
+            171 => Self::WorldLockTime,
+            172 => Self::WorldSaveSchematic,
+            173 => Self::WorldPasteSchematic,
+            174 => Self::WorldSnapshot,
+            175 => Self::WorldRestoreSnapshot,
+            176 => Self::WorldSetChestSlot,
+            177 => Self::WorldClearChest,
+            178 => Self::WorldStrikeLightning,
+            179 => Self::WorldExplode,
+            180 => Self::WorldRaycast,
+            185 => Self::EntitiesGet,
+            186 => Self::EntitiesByTag,
+            187 => Self::EntitiesSpawnHologram,
+            188 => Self::EntityPos,
+            189 => Self::EntityTeleport,
+            190 => Self::EntitySetName,
+            191 => Self::EntityHasTag,
+            192 => Self::EntityAddTag,
+            193 => Self::EntityRemoveTag,
+            194 => Self::EntityHealth,
+            195 => Self::EntitySetHealth,
+            196 => Self::EntityRemove,
+            200 => Self::HologramSetLines,
+            201 => Self::HologramMove,
+            202 => Self::HologramRemove,
             _ => return None,
         };
         Some(f)
@@ -265,12 +345,14 @@ pub enum HostAction {
     },
 }
 
-/// Zachowane metatabele dla uchwytów obiektowych (`player:*`, `store:*`, `world:*`).
+/// Zachowane metatabele dla uchwytów obiektowych (`player:*`, `store:*`, `world:*`, `entity:*`, `hologram:*`).
 #[derive(Clone, Copy, Debug)]
 pub struct HostMetatables {
     pub player_mt: TableId,
     pub store_mt: TableId,
     pub world_mt: TableId,
+    pub entity_mt: TableId,
+    pub hologram_mt: TableId,
 }
 
 fn host_val(f: HostFn) -> LuaValue {
@@ -385,9 +467,30 @@ pub fn install_host_api(vm: &mut LuaVm) -> Result<HostMetatables, LuaError> {
     let worlds_tbl = build_module(
         vm,
         &[
+            ("main", HostFn::WorldsMain),
+            ("rether", HostFn::WorldsRether),
+            ("create", HostFn::WorldsCreate),
+            ("clone_template", HostFn::WorldsCloneTemplate),
+            ("get", HostFn::WorldsGet),
+            ("destroy", HostFn::WorldsDestroy),
+            ("list", HostFn::WorldsList),
             ("get_block", HostFn::WorldsGetBlock),
             ("set_block", HostFn::WorldsSetBlock),
             ("fill", HostFn::WorldsFill),
+            ("replace", HostFn::WorldReplace),
+            ("set_rule", HostFn::WorldSetRule),
+            ("get_rule", HostFn::WorldGetRule),
+            ("set_time", HostFn::WorldSetTime),
+            ("lock_time", HostFn::WorldLockTime),
+            ("save_schematic", HostFn::WorldSaveSchematic),
+            ("paste_schematic", HostFn::WorldPasteSchematic),
+            ("snapshot", HostFn::WorldSnapshot),
+            ("restore_snapshot", HostFn::WorldRestoreSnapshot),
+            ("set_chest_slot", HostFn::WorldSetChestSlot),
+            ("clear_chest", HostFn::WorldClearChest),
+            ("strike_lightning", HostFn::WorldStrikeLightning),
+            ("explode", HostFn::WorldExplode),
+            ("raycast", HostFn::WorldRaycast),
             ("spawn_particles", HostFn::WorldsSpawnParticles),
             ("play_sound", HostFn::WorldsPlaySound),
         ],
@@ -443,8 +546,39 @@ pub fn install_host_api(vm: &mut LuaVm) -> Result<HostMetatables, LuaError> {
             ("spawn_item", HostFn::EntitiesSpawnItem),
             ("clear_mobs", HostFn::EntitiesClearMobs),
             ("count_mobs", HostFn::EntitiesCountMobs),
+            ("get", HostFn::EntitiesGet),
+            ("by_tag", HostFn::EntitiesByTag),
+            ("spawn_hologram", HostFn::EntitiesSpawnHologram),
         ],
     )?;
+
+    let entity_methods = build_module(
+        vm,
+        &[
+            ("pos", HostFn::EntityPos),
+            ("teleport", HostFn::EntityTeleport),
+            ("set_name", HostFn::EntitySetName),
+            ("has_tag", HostFn::EntityHasTag),
+            ("add_tag", HostFn::EntityAddTag),
+            ("remove_tag", HostFn::EntityRemoveTag),
+            ("health", HostFn::EntityHealth),
+            ("set_health", HostFn::EntitySetHealth),
+            ("remove", HostFn::EntityRemove),
+        ],
+    )?;
+    let entity_mt = vm.new_table()?;
+    vm.table_set_str(entity_mt, "__index", LuaValue::Table(entity_methods))?;
+
+    let hologram_methods = build_module(
+        vm,
+        &[
+            ("set_lines", HostFn::HologramSetLines),
+            ("move", HostFn::HologramMove),
+            ("remove", HostFn::HologramRemove),
+        ],
+    )?;
+    let hologram_mt = vm.new_table()?;
+    vm.table_set_str(hologram_mt, "__index", LuaValue::Table(hologram_methods))?;
 
     let store_tbl = build_module(
         vm,
@@ -481,6 +615,8 @@ pub fn install_host_api(vm: &mut LuaVm) -> Result<HostMetatables, LuaError> {
         player_mt,
         store_mt,
         world_mt,
+        entity_mt,
+        hologram_mt,
     })
 }
 
@@ -578,6 +714,43 @@ pub fn dispatch_host_call(
         | HostFn::WorldsPlaySound => {
             ui_items::handle_ui_teams_items(core, plugin, owner, func, args)
         }
+        HostFn::WorldsMain
+        | HostFn::WorldsRether
+        | HostFn::WorldsCreate
+        | HostFn::WorldsCloneTemplate
+        | HostFn::WorldsGet
+        | HostFn::WorldsDestroy
+        | HostFn::WorldsList
+        | HostFn::WorldReplace
+        | HostFn::WorldSetRule
+        | HostFn::WorldGetRule
+        | HostFn::WorldSetTime
+        | HostFn::WorldLockTime
+        | HostFn::WorldSaveSchematic
+        | HostFn::WorldPasteSchematic
+        | HostFn::WorldSnapshot
+        | HostFn::WorldRestoreSnapshot
+        | HostFn::WorldSetChestSlot
+        | HostFn::WorldClearChest
+        | HostFn::WorldStrikeLightning
+        | HostFn::WorldExplode
+        | HostFn::WorldRaycast => world_f4::handle_world_f4(core, plugin, owner, func, args),
+        HostFn::EntitiesSpawnMob
+        | HostFn::EntitiesGet
+        | HostFn::EntitiesByTag
+        | HostFn::EntitiesSpawnHologram
+        | HostFn::EntityPos
+        | HostFn::EntityTeleport
+        | HostFn::EntitySetName
+        | HostFn::EntityHasTag
+        | HostFn::EntityAddTag
+        | HostFn::EntityRemoveTag
+        | HostFn::EntityHealth
+        | HostFn::EntitySetHealth
+        | HostFn::EntityRemove
+        | HostFn::HologramSetLines
+        | HostFn::HologramMove
+        | HostFn::HologramRemove => entities_f4::handle_entities_f4(core, plugin, owner, func, args),
         _ => world_player::handle_world_player_region_entity(core, plugin, owner, func, args),
     }
 }

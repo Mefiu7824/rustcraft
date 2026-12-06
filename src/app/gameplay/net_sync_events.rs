@@ -750,6 +750,89 @@ impl RustCraftApp {
                     }
                 }
             }
+            ServerPacket::WorldReset {
+                world_id,
+                env_dimension,
+                spawn_x,
+                spawn_y,
+                spawn_z,
+                time_of_day,
+            } => {
+                let target_dim = DimensionId::from_u8(env_dimension);
+                let spawn = Vec3::new(
+                    if spawn_x.is_finite() { spawn_x } else { 8.5 },
+                    if spawn_y.is_finite() { spawn_y } else { 20.0 },
+                    if spawn_z.is_finite() { spawn_z } else { 8.5 },
+                );
+                let mut next_world = crate::features::world::World::new_client(target_dim);
+                next_world.seed = self.world.seed;
+                next_world.gamemode = self.world.gamemode;
+                next_world.time_of_day = if time_of_day.is_finite() {
+                    time_of_day
+                } else {
+                    120.0
+                };
+                next_world.player_position = spawn;
+                self.world = next_world;
+                self.current_world_id = world_id;
+                self.renderer.clear_mesh_cache();
+                self.worldmap.invalidate_cache();
+                self.mob_manager = crate::features::entities::MobManager::new();
+                self.portal_mob_manager = crate::features::entities::MobManager::new();
+                self.items.clear();
+                self.arrows.clear();
+                self.particles = crate::features::entities::ParticleSystem::new();
+                self.holograms.clear();
+                self.remote_break_progress.clear();
+                self.pending_portal_confirm = None;
+                self.camera.position = spawn;
+                self.prev_camera_pos = spawn;
+                self.vertical_velocity = 0.0;
+                self.horiz_velocity = Vec3::zero();
+                self.fly_velocity = Vec3::zero();
+                self.on_ground = false;
+            }
+            ServerPacket::HologramSync { ops } => {
+                use crate::features::net::protocol::{HologramOp, MAX_SYNCED_HOLOGRAMS};
+                for op in ops {
+                    match op {
+                        HologramOp::Upsert(entry) => {
+                            if self.holograms.contains_key(&entry.id)
+                                || self.holograms.len() < MAX_SYNCED_HOLOGRAMS
+                            {
+                                self.holograms.insert(entry.id, entry);
+                            }
+                        }
+                        HologramOp::Remove { id } => {
+                            self.holograms.remove(&id);
+                        }
+                        HologramOp::Clear => {
+                            self.holograms.clear();
+                        }
+                    }
+                }
+            }
+            ServerPacket::NpcSkinSync {
+                skin_hash,
+                skin_data,
+            } => {
+                if skin_data.0.is_empty() {
+                    self.npc_skins.remove(&skin_hash);
+                } else {
+                    match crate::features::player::RustcraftSkin::decode_wire(&skin_data.0) {
+                        Ok(skin) => {
+                            self.npc_skins.insert(skin_hash, skin);
+                        }
+                        Err(err) => {
+                            crate::log_warn!(
+                                "SKIN",
+                                "Rejected invalid NpcSkinSync: {}",
+                                err
+                            );
+                        }
+                    }
+                }
+            }
             _ => {}
         }
     }

@@ -686,3 +686,130 @@ fn f3_teams_item_meta_ui_state_and_velocity_knockback_grace() {
     assert!(core.api.item_meta.is_empty());
     assert!(!core.api.teams.has_any_state());
 }
+
+#[test]
+fn f4_multiworld_schematics_npcs_holograms_and_cleanup() {
+    use crate::features::net::protocol::{
+        HologramOp, MOB_FLAG_INVULNERABLE, MOB_FLAG_NAME_VISIBLE, MOB_FLAG_NO_AI,
+        MOB_FLAG_PERSISTENT,
+    };
+    use crate::features::server::{WorldPersistence, WorldRuleValue, WORLD_ID_OVERWORLD};
+    use crate::features::world::{SchematicRotation, WorldGeneratorType};
+
+    let mut core = test_core();
+    core.add_player(1, "Builder".to_string(), Some(0), false, (8.5, 40.0, 8.5), 0);
+    let owner = OwnerId(88);
+
+    // Create a Void template world, build a mini island, capture schematic + snapshot.
+    let tpl_id = core
+        .worlds
+        .create_world(
+            owner,
+            "bedwars_tpl".to_string(),
+            DimensionId::Overworld,
+            WorldGeneratorType::Void,
+            1234,
+            WorldPersistence::MemoryOnly,
+        )
+        .unwrap();
+    assert!(core.set_block_in_world(tpl_id, IVec3::new(0, 30, 0), BlockId::GoldBlock, 0));
+    assert!(core.set_block_in_world(tpl_id, IVec3::new(2, 30, 0), BlockId::DiamondBlock, 0));
+
+    let schem = core
+        .capture_schematic(
+            tpl_id,
+            IVec3::new(0, 30, 0),
+            IVec3::new(2, 30, 0),
+            vec![("spawn".to_string(), IVec3::new(1, 31, 0))],
+        )
+        .unwrap();
+    let pasted = core
+        .paste_schematic(
+            tpl_id,
+            &schem,
+            IVec3::new(10, 30, 10),
+            SchematicRotation::Deg90,
+            false,
+        )
+        .unwrap();
+    assert_eq!(pasted.blocks_placed, 3);
+    assert!(pasted.markers.contains_key("spawn"));
+
+    // Clone template via CoW and verify isolation.
+    let inst_id = core
+        .worlds
+        .clone_template(owner, "bedwars_tpl", "bedwars_match_1".to_string(), &core.world)
+        .unwrap();
+    assert_eq!(
+        core.get_block_in_world(inst_id, IVec3::new(0, 30, 0)),
+        BlockId::GoldBlock
+    );
+    let snap_id = core
+        .snapshot_region(owner, inst_id, IVec3::new(0, 30, 0), IVec3::new(2, 30, 0))
+        .unwrap();
+    assert!(core.set_block_in_world(inst_id, IVec3::new(0, 30, 0), BlockId::Stone, 0));
+    assert_eq!(
+        core.get_block_in_world(tpl_id, IVec3::new(0, 30, 0)),
+        BlockId::GoldBlock
+    );
+    let _ = core.restore_snapshot(snap_id).unwrap();
+    assert_eq!(
+        core.get_block_in_world(inst_id, IVec3::new(0, 30, 0)),
+        BlockId::GoldBlock
+    );
+
+    // Spawn hologram in dynamic world and teleport player into it -> WorldReset + HologramSync.
+    let holo_id = core
+        .api
+        .holograms
+        .spawn(
+            owner,
+            inst_id,
+            0,
+            Vec3::new(0.5, 32.5, 0.5),
+            vec!["&bMatch 1".to_string()],
+        )
+        .unwrap();
+    assert!(holo_id > 0);
+    core.drain_outgoing();
+    core.teleport_player_to_world(1, inst_id, Vec3::new(0.5, 32.0, 0.5), None, None)
+        .unwrap();
+    assert_eq!(core.players[&1].world_id, inst_id);
+    let tp_out = core.drain_outgoing();
+    assert!(tp_out.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::ToPlayer(1, ServerPacket::WorldReset { world_id, .. }) if *world_id == inst_id
+    )));
+    assert!(tp_out.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::ToPlayer(1, ServerPacket::HologramSync { ops })
+            if ops.iter().any(|op| matches!(op, HologramOp::Upsert(e) if e.id == holo_id))
+    )));
+
+    // Per-world rules + invulnerable no-AI NPC.
+    assert!(core
+        .worlds
+        .rules_mut(inst_id)
+        .unwrap()
+        .set_rule("pvp", WorldRuleValue::Bool(false)));
+    let npc_id = core
+        .entities
+        .spawn_mob(DimensionId::Overworld, MobKind::Villager, Vec3::new(2.5, 32.0, 2.5));
+    if let Some((_, m)) = core.entities.find_mob_mut(npc_id) {
+        m.owner_id = Some(owner.0);
+        m.custom_name = Some("Shop".to_string());
+        m.npc_flags =
+            MOB_FLAG_NO_AI | MOB_FLAG_INVULNERABLE | MOB_FLAG_NAME_VISIBLE | MOB_FLAG_PERSISTENT;
+    }
+    assert!(core.handle_attack_mob(1, npc_id, 10.0).is_ok());
+    assert_eq!(core.entities.find_mob(npc_id).unwrap().1.health, 20.0);
+
+    // Owner cleanup destroys dynamic worlds, evacuates players back to Overworld, removes NPCs & holograms.
+    let _ = core.api_remove_owner(owner);
+    assert_eq!(core.players[&1].world_id, WORLD_ID_OVERWORLD);
+    assert!(core.worlds.get(tpl_id).is_none());
+    assert!(core.worlds.get(inst_id).is_none());
+    assert!(core.entities.find_mob(npc_id).is_none());
+    assert!(core.api.holograms.is_empty());
+}
+

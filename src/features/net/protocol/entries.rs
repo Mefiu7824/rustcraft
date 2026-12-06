@@ -21,6 +21,13 @@ pub struct PlayerPosUpdate {
     pub is_dead: bool,
 }
 
+pub const MOB_FLAG_NO_AI: u8 = 1 << 0;
+pub const MOB_FLAG_INVULNERABLE: u8 = 1 << 1;
+pub const MOB_FLAG_NAME_VISIBLE: u8 = 1 << 2;
+pub const MOB_FLAG_SILENT: u8 = 1 << 3;
+pub const MOB_FLAG_PERSISTENT: u8 = 1 << 4;
+pub const MOB_FLAG_HUMANOID_NPC: u8 = 1 << 5;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct MobSyncEntry {
     pub id: u32,
@@ -39,6 +46,9 @@ pub struct MobSyncEntry {
     pub fuse: f32,
     pub is_ignited: bool,
     pub dimension: u8,
+    pub custom_name: Option<String>,
+    pub flags: u8,
+    pub skin_hash: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,4 +313,21 @@ pub struct TeamEntry {
 pub struct TeamMemberEntry {
     pub player_id: u32,
     pub team_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HologramEntry {
+    pub id: u32,
+    pub dimension: u8,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub lines: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum HologramOp {
+    Upsert(HologramEntry),
+    Remove { id: u32 },
+    Clear,
 }

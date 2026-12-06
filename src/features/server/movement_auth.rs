@@ -176,16 +176,31 @@ pub(super) fn validate_player_move(
         return;
     }
 
+    let active_world_id = if portal_transition {
+        u16::from(dimension)
+    } else {
+        player.world_id
+    };
     let (target_cx, target_cz, _, _) =
         World::world_to_chunk(target_pos.x.floor() as i32, target_pos.z.floor() as i32);
-    let chunk_loaded = core.world.has_chunk(target_dim, target_cx, target_cz);
-    if !is_spectator && chunk_loaded && core.player_position_collides(dimension, target_pos, is_sneaking) {
+    let chunk_loaded = core
+        .world_storage(active_world_id)
+        .is_some_and(|(w, wdim)| w.has_chunk(wdim, target_cx, target_cz));
+    if !is_spectator
+        && chunk_loaded
+        && core.player_position_collides_in_world(active_world_id, target_pos, is_sneaking)
+    {
         if can_fly
             && !portal_transition
-            && !core.player_position_collides(dimension, old_pos, is_sneaking)
+            && !core.player_position_collides_in_world(active_world_id, old_pos, is_sneaking)
         {
-            let resolved =
-                resolve_flying_slide_on_server(core, dimension, old_pos, target_pos, is_sneaking);
+            let resolved = resolve_flying_slide_on_server(
+                core,
+                active_world_id,
+                old_pos,
+                target_pos,
+                is_sneaking,
+            );
             let penetration = (target_pos - resolved).length();
             if penetration <= 0.65 {
                 target_pos = resolved;
@@ -213,11 +228,14 @@ pub(super) fn validate_player_move(
     } else {
         STANDING_HEIGHT
     };
-    let supported = is_player_supported(&core.world, target_dim, target_pos, feet);
+    let (storage, storage_dim) = core
+        .world_storage(active_world_id)
+        .unwrap_or((&core.world, target_dim));
+    let supported = is_player_supported(storage, storage_dim, target_pos, feet);
     let near_ground = supported
         || box_collides_server_world(
-            &core.world,
-            target_dim,
+            storage,
+            storage_dim,
             Vec3::new(
                 target_pos.x - PLAYER_HALF_WIDTH,
                 feet - 0.55,
@@ -230,8 +248,8 @@ pub(super) fn validate_player_move(
             ),
         );
     let in_safe_medium = aabb_touches_safe_medium(
-        &core.world,
-        target_dim,
+        storage,
+        storage_dim,
         target_pos,
         feet - 0.35,
         height + 0.35,
@@ -413,7 +431,7 @@ pub(super) fn validate_player_move(
 /// so minor wall/floor/ceiling grazes slide cleanly instead of rubber-banding.
 fn resolve_flying_slide_on_server(
     core: &ServerCore,
-    dimension: u8,
+    world_id: u16,
     old_pos: Vec3,
     target_pos: Vec3,
     is_sneaking: bool,
@@ -437,14 +455,14 @@ fn resolve_flying_slide_on_server(
             1 => Vec3::new(cur.x, cur.y + v, cur.z),
             _ => Vec3::new(cur.x, cur.y, cur.z + v),
         };
-        if !core.player_position_collides(dimension, make(d), is_sneaking) {
+        if !core.player_position_collides_in_world(world_id, make(d), is_sneaking) {
             return d;
         }
         let mut low = 0.0f32;
         let mut high = d;
         for _ in 0..6 {
             let mid = (low + high) * 0.5;
-            if !core.player_position_collides(dimension, make(mid), is_sneaking) {
+            if !core.player_position_collides_in_world(world_id, make(mid), is_sneaking) {
                 low = mid;
             } else {
                 high = mid;

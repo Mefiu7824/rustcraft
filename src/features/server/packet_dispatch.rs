@@ -155,6 +155,13 @@ impl ServerCore {
             let teams_pkt = self.api.teams.to_sync_packet();
             self.emit(ServerOutgoing::ToPlayer(id, teams_pkt));
         }
+        let holos = self.api.holograms.snapshot_ops_for_world(sp.world_id);
+        if !holos.is_empty() {
+            self.emit(ServerOutgoing::ToPlayer(
+                id,
+                ServerPacket::HologramSync { ops: holos },
+            ));
+        }
         let join_dim = DimensionId::from_u8(sp.dimension);
         let join_pos = crate::core::math::Vec3::new(sp.x, sp.y, sp.z);
         self.api

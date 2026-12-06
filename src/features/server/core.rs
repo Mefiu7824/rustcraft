@@ -124,6 +124,7 @@ pub struct ServerPlayer {
     pub yaw: f32,
     pub pitch: f32,
     pub dimension: u8,
+    pub world_id: u16,
     pub is_sneaking: bool,
     pub is_sprinting: bool,
     pub is_blocking: bool,
@@ -237,6 +238,7 @@ pub struct ServerCore {
     pub ops: OpsStore,
     pub bans: BanStore,
     pub world: ServerWorld,
+    pub worlds: super::worlds::WorldRegistry,
     pub entities: ServerEntities,
     pub sim: ServerSimulation,
     pub players: HashMap<u32, ServerPlayer>,
@@ -295,6 +297,10 @@ impl ServerCore {
             WorldPersistence::Directory(dir) => Some(dir.join("script_data")),
             WorldPersistence::SaveSlot(_) | WorldPersistence::Memory => None,
         };
+        let mut worlds = super::worlds::WorldRegistry::new();
+        if let WorldPersistence::Directory(dir) = &persistence {
+            worlds.add_schematic_dir(dir.join("schematics"));
+        }
         let world = ServerWorld::new(config.level_seed, generator_type, persistence);
         let mut sim = ServerSimulation::new(config.level_seed, weather_type, weather_timer);
         sim.chests = loaded_chests;
@@ -308,6 +314,7 @@ impl ServerCore {
             ops,
             bans: BanStore::memory(),
             world,
+            worlds,
             entities,
             sim,
             players: HashMap::new(),
@@ -484,6 +491,7 @@ impl ServerCore {
             yaw: 0.0,
             pitch: 0.0,
             dimension,
+            world_id: u16::from(dimension),
             is_sneaking: false,
             is_sprinting: false,
             is_blocking: false,
@@ -870,9 +878,20 @@ impl ServerCore {
         &self,
         dimension: u8,
         position: crate::core::math::Vec3,
+        is_sneaking: bool,
+    ) -> bool {
+        self.player_position_collides_in_world(u16::from(dimension), position, is_sneaking)
+    }
+
+    pub fn player_position_collides_in_world(
+        &self,
+        world_id: u16,
+        position: crate::core::math::Vec3,
         _is_sneaking: bool,
     ) -> bool {
-        let dim = DimensionId::from_u8(dimension);
+        let Some((storage, dim)) = self.world_storage(world_id) else {
+            return false;
+        };
         let half_width = crate::features::physics::PLAYER_HALF_WIDTH;
         let aabb_collides = |eye_offset: f32, height: f32| {
             let feet_y = position.y - eye_offset;
@@ -886,7 +905,7 @@ impl ServerCore {
                 feet_y + height - 0.02,
                 position.z + half_width,
             );
-            box_collides_server_world(&self.world, dim, min, max)
+            box_collides_server_world(storage, dim, min, max)
         };
         let standing_collides = aabb_collides(
             crate::features::physics::STANDING_EYE_OFFSET,

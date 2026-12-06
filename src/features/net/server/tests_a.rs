@@ -167,6 +167,9 @@ fn authoritative_mob_attacks_damage_and_replicate_health() {
                 fuse: 0.0,
                 is_ignited: false,
                 dimension: 0,
+                custom_name: None,
+                flags: 0,
+                skin_hash: None,
             }],
             ..Default::default()
         },

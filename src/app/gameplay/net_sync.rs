@@ -481,6 +481,29 @@ impl RustCraftApp {
                 NetworkEvent::PlayerVelocity { vx, vy, vz } => {
                     Some(ServerPacket::PlayerVelocity { vx, vy, vz })
                 }
+                NetworkEvent::WorldReset {
+                    world_id,
+                    env_dimension,
+                    spawn_x,
+                    spawn_y,
+                    spawn_z,
+                    time_of_day,
+                } => Some(ServerPacket::WorldReset {
+                    world_id,
+                    env_dimension,
+                    spawn_x,
+                    spawn_y,
+                    spawn_z,
+                    time_of_day,
+                }),
+                NetworkEvent::HologramSync { ops } => Some(ServerPacket::HologramSync { ops }),
+                NetworkEvent::NpcSkinSync {
+                    skin_hash,
+                    skin_data,
+                } => Some(ServerPacket::NpcSkinSync {
+                    skin_hash,
+                    skin_data: crate::features::net::protocol::SkinPayload(skin_data),
+                }),
                 NetworkEvent::Connected { .. } | NetworkEvent::PlayerState { .. } => None,
             };
             if let Some(pkt) = pkt {

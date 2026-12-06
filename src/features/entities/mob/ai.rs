@@ -56,6 +56,12 @@ impl Mob {
             return;
         }
 
+        if self.has_no_ai() {
+            self.velocity = Vec3::zero();
+            self.ai_state_is_moving = false;
+            return;
+        }
+
         let in_water = self.apply_environment_hazards(world, rng);
 
         if self.kind.is_aquatic() {
@@ -102,7 +108,7 @@ impl Mob {
             }
         }
 
-        if !self.is_dead {
+        if !self.is_dead && !self.is_silent() {
             self.ambient_sound_timer -= dt;
             if self.ambient_sound_timer <= 0.0 {
                 self.ambient_sound_timer = 7.0 + next_rng_f32(rng) * 9.0;

@@ -63,6 +63,7 @@ mod skins;
 mod world_store;
 mod world_workers;
 mod worldmap_stream;
+mod worlds;
 
 pub use api::{
     ActivePlayerModal, BlockBreakEvent, BlockInteractEvent, BlockPlaceEvent, CustomScriptEvent,
@@ -87,3 +88,7 @@ pub use persistence::{LevelMeta, WorldPersistence};
 pub use portals::{portal_link_from_entry, portal_link_to_entry};
 pub use replication::{PlayerDirty, Replicated, ReplicationHub, WorldDirty};
 pub use world_store::{ServerChunk, ServerWorld};
+pub use worlds::{
+    DynamicWorld, SavedRegionSnapshot, WorldRegistry, WorldRuleValue, WorldRules,
+    WORLD_ID_OVERWORLD, WORLD_ID_RETHER,
+};

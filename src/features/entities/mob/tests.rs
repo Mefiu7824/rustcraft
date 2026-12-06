@@ -30,6 +30,9 @@ fn test_network_snapshot_replaces_mobs_and_preserves_state() {
         fuse: 0.0,
         is_ignited: false,
         dimension: 0,
+        custom_name: None,
+        flags: 0,
+        skin_hash: None,
     }];
 
     manager.apply_network_snapshot(&snapshot).unwrap();
@@ -67,6 +70,9 @@ fn network_mob_positions_interpolate_during_authoritative_sessions() {
         fuse: 0.0,
         is_ignited: false,
         dimension: 0,
+        custom_name: None,
+        flags: 0,
+        skin_hash: None,
     }];
 
     manager.apply_network_snapshot(&snapshot).unwrap();
@@ -533,6 +539,9 @@ fn network_mob_interpolates_yaw_walk_phase_and_advances_hurt_and_death_timers() 
         fuse: 0.0,
         is_ignited: false,
         dimension: 0,
+        custom_name: None,
+        flags: 0,
+        skin_hash: None,
     }];
     manager.apply_network_snapshot(&damaged).unwrap();
     assert!(manager.mobs[0].hurt_timer > 0.3);
@@ -546,7 +555,7 @@ fn network_mob_interpolates_yaw_walk_phase_and_advances_hurt_and_death_timers() 
     let died = vec![crate::net::protocol::MobSyncEntry {
         health: 0.0,
         is_dead: true,
-        ..damaged[0]
+        ..damaged[0].clone()
     }];
     manager.apply_network_snapshot(&died).unwrap();
     manager.tick_network_interpolation(0.25);

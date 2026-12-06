@@ -93,9 +93,9 @@ impl RustCraftApp {
         // DLACZEGO: W trybie direct_gpu_3d (PS Vita GXM / WebGL2) 3D renderuje bezposrednio backend GPU; color_buffer sluzy wylacznie jako warstwa HUD (alpha=0).
         if self.direct_gpu_3d {
             self.renderer.color_buffer.fill(0);
+            let active_dim = self.world.active_dimension.to_u8();
+            let view_proj = self.proj_matrix.mul(&effective_camera.view_matrix());
             if let Some(client) = &self.net_client {
-                let active_dim = self.world.active_dimension.to_u8();
-                let view_proj = self.proj_matrix.mul(&effective_camera.view_matrix());
                 for rp in client.remote_players.values() {
                     if rp.is_dead || rp.dimension != active_dim {
                         continue;
@@ -107,6 +107,31 @@ impl RustCraftApp {
                     );
                     self.renderer
                         .draw_floating_nametag(feet_pos, &rp.nickname, &view_proj);
+                }
+            }
+            for mob in &self.mob_manager.mobs {
+                if mob.is_name_visible() {
+                    if let Some(name) = &mob.custom_name {
+                        let tag_h = if mob.is_humanoid_npc() {
+                            2.22
+                        } else {
+                            mob.kind.height() + 0.35
+                        };
+                        self.renderer.draw_floating_lines(
+                            mob.pos + Vec3::new(0.0, tag_h, 0.0),
+                            std::slice::from_ref(name),
+                            &view_proj,
+                        );
+                    }
+                }
+            }
+            for holo in self.holograms.values() {
+                if holo.dimension == active_dim {
+                    self.renderer.draw_floating_lines(
+                        Vec3::new(holo.x, holo.y, holo.z),
+                        &holo.lines,
+                        &view_proj,
+                    );
                 }
             }
             return effective_camera;
@@ -167,7 +192,41 @@ impl RustCraftApp {
             }
 
             for mob in &self.mob_manager.mobs {
-                self.renderer.draw_mob(mob, &overlay_cam, &overlay_vp);
+                if mob.is_humanoid_npc() {
+                    let hurt_tint = if mob.hurt_timer > 0.0 { 0.65 } else { 0.0 };
+                    let skin = mob.skin_hash.and_then(|h| self.npc_skins.get(&h));
+                    self.renderer.draw_player_model_with_skin(
+                        mob.pos,
+                        mob.yaw,
+                        0.0,
+                        mob.walk_phase,
+                        0.0,
+                        false,
+                        hurt_tint,
+                        None,
+                        None,
+                        &[None, None, None, None],
+                        skin,
+                        &overlay_cam,
+                        &overlay_vp,
+                    );
+                } else {
+                    self.renderer.draw_mob(mob, &overlay_cam, &overlay_vp);
+                }
+                if mob.is_name_visible() {
+                    if let Some(name) = &mob.custom_name {
+                        let tag_h = if mob.is_humanoid_npc() {
+                            2.22
+                        } else {
+                            mob.kind.height() + 0.35
+                        };
+                        self.renderer.draw_floating_lines(
+                            mob.pos + Vec3::new(0.0, tag_h, 0.0),
+                            std::slice::from_ref(name),
+                            &overlay_vp,
+                        );
+                    }
+                }
             }
 
             for tnt in &self.world.primed_tnts {
@@ -318,6 +377,19 @@ impl RustCraftApp {
                 let skin = self.remote_player_skins.get(&id);
                 self.renderer
                     .draw_remote_player_with_skin(rp, skin, &overlay_cam, &overlay_vp);
+            }
+        }
+
+        if !self.holograms.is_empty() {
+            let active_dim = self.world.active_dimension.to_u8();
+            for holo in self.holograms.values() {
+                if holo.dimension == active_dim {
+                    self.renderer.draw_floating_lines(
+                        Vec3::new(holo.x, holo.y, holo.z),
+                        &holo.lines,
+                        &overlay_vp,
+                    );
+                }
             }
         }
 

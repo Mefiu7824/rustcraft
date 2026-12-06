@@ -51,6 +51,9 @@ impl ServerCore {
             p.is_sprinting = is_sprinting;
             p.is_blocking = is_blocking;
             p.dimension = dimension;
+            if p.world_id <= 1 {
+                p.world_id = u16::from(dimension);
+            }
         }
     }
 
@@ -119,6 +122,11 @@ pub(super) fn handle_player_death(
         )
     };
 
+    let world_keep_inventory = core
+        .players
+        .get(&player_id)
+        .and_then(|p| core.worlds.rules(p.world_id).keep_inventory)
+        .unwrap_or(false);
     let default_death_message = core
         .config
         .enable_death_messages
@@ -127,7 +135,7 @@ pub(super) fn handle_player_death(
         player_id,
         cause,
         killer,
-        keep_inventory: false,
+        keep_inventory: world_keep_inventory,
         death_message: default_death_message,
     });
     core.dispatch_event(&mut death_event);
@@ -195,7 +203,7 @@ pub(super) fn apply_player_damage(
     if !amount.is_finite() || amount <= 0.0 {
         return false;
     }
-    let (victim_dim, victim_pos) = {
+    let (victim_dim, victim_world_id, victim_pos) = {
         let Some(victim) = core.players.get(&victim_id) else {
             return false;
         };
@@ -208,6 +216,7 @@ pub(super) fn apply_player_damage(
         }
         (
             DimensionId::from_u8(victim.dimension),
+            victim.world_id,
             Vec3::new(victim.x, victim.y, victim.z),
         )
     };
@@ -218,6 +227,15 @@ pub(super) fn apply_player_damage(
                 | crate::features::player::DeathCause::Projectile
         )
         && core.api.teams.are_allies_no_ff(attacker_id, victim_id)
+    {
+        return false;
+    }
+    let world_rules = core.worlds.rules(victim_world_id);
+    if cause == crate::features::player::DeathCause::Player && world_rules.pvp == Some(false) {
+        return false;
+    }
+    if cause == crate::features::player::DeathCause::Fall
+        && world_rules.fall_damage == Some(false)
     {
         return false;
     }
@@ -334,7 +352,7 @@ pub(super) fn handle_attack_player(
     attacker_id: u32,
     target_id: u32,
 ) -> bool {
-    if !core.config.pvp || attacker_id == target_id {
+    if attacker_id == target_id {
         return false;
     }
     if core.api.teams.are_allies_no_ff(attacker_id, target_id) {
@@ -346,12 +364,19 @@ pub(super) fn handle_attack_player(
     let Some(target) = core.players.get(&target_id) else {
         return false;
     };
-    if attacker.is_dead
+    let pvp_enabled = core
+        .worlds
+        .rules(attacker.world_id)
+        .pvp
+        .unwrap_or(core.config.pvp);
+    if !pvp_enabled
+        || attacker.is_dead
         || target.is_dead
         || matches!(attacker.gamemode, 1 | 3)
         || matches!(target.gamemode, 1 | 3)
         || target.god_mode
         || attacker.dimension != target.dimension
+        || attacker.world_id != target.world_id
         || attacker.attack_cooldown > 0.0
     {
         return false;
@@ -359,23 +384,24 @@ pub(super) fn handle_attack_player(
 
     let attacker_pos = Vec3::new(attacker.x, attacker.y, attacker.z);
     let target_pos = Vec3::new(target.x, target.y, target.z);
-    let attacker_dimension = attacker.dimension;
+    let attacker_world_id = attacker.world_id;
     let held_block = attacker.held_block();
     let delta = target_pos - attacker_pos;
     let distance = delta.length();
     if distance > 4.5 || distance < 0.001 {
         return false;
     }
-    let dimension = DimensionId::from_u8(attacker_dimension);
-    let blocked_distance = super::entities_tick::raycast_server_world_dist(
-        &core.world,
-        dimension,
-        attacker_pos,
-        delta,
-        distance,
-    );
-    if blocked_distance + 0.15 < distance {
-        return false;
+    if let Some((storage, dimension)) = core.world_storage(attacker_world_id) {
+        let blocked_distance = super::entities_tick::raycast_server_world_dist(
+            storage,
+            dimension,
+            attacker_pos,
+            delta,
+            distance,
+        );
+        if blocked_distance + 0.15 < distance {
+            return false;
+        }
     }
 
     let damage = held_block.map_or(1.0, BlockId::attack_damage);
@@ -476,9 +502,16 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             continue;
         }
 
-        let dimension = DimensionId::from_u8(player.dimension);
+        let (storage, dimension) = if player.world_id <= 1 {
+            (&core.world, DimensionId::from_u8(player.dimension))
+        } else if let Some(dw) = core.worlds.get(player.world_id) {
+            (&dw.storage, dw.env)
+        } else {
+            (&core.world, DimensionId::from_u8(player.dimension))
+        };
+        let world_rules = core.worlds.rules(player.world_id);
         let eye_pos = Vec3::new(player.x, player.y, player.z);
-        let eye_block = core.world.get_block(dimension, eye_pos.floor_to_ivec());
+        let eye_block = storage.get_block(dimension, eye_pos.floor_to_ivec());
         let eye_offset = if player.is_sneaking {
             crate::features::physics::CROUCH_EYE_OFFSET
         } else {
@@ -491,18 +524,18 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
         };
         let feet_now = player.y - eye_offset;
         let feet_pos = Vec3::new(player.x, feet_now, player.z);
-        let feet_block = core.world.get_block(dimension, feet_pos.floor_to_ivec());
-        let supported = super::movement_auth::is_player_supported(&core.world, dimension, eye_pos, feet_now);
+        let feet_block = storage.get_block(dimension, feet_pos.floor_to_ivec());
+        let supported = super::movement_auth::is_player_supported(storage, dimension, eye_pos, feet_now);
         let in_safe_medium = super::movement_auth::aabb_touches_safe_medium(
-            &core.world,
+            storage,
             dimension,
             eye_pos,
             feet_now - 0.35,
             height + 0.35,
         );
 
-        let hunger_disabled =
-            core.api.regions.effective_flags_at_point(dimension, eye_pos).hunger == Some(false);
+        let hunger_disabled = world_rules.hunger_drain == Some(false)
+            || core.api.regions.effective_flags_at_point(dimension, eye_pos).hunger == Some(false);
         if !hunger_disabled {
             let moved = (player.x - player.last_tick_x).abs() > 0.001
                 || (player.z - player.last_tick_z).abs() > 0.001;
@@ -552,7 +585,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
                 player.air = (player.air + 20.0 * dt).min(player.max_air);
             }
 
-            let body_block = core.world.get_block(
+            let body_block = storage.get_block(
                 dimension,
                 Vec3::new(player.x, (feet_now + player.y) * 0.5, player.z).floor_to_ivec(),
             );
@@ -598,7 +631,8 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             }
         }
 
-        if player.y < -16.0 {
+        let void_kill_y = world_rules.void_kill_y.unwrap_or(-16.0);
+        if player.y < void_kill_y {
             player.void_timer += dt;
             if player.void_timer >= 1.0 {
                 player.void_timer -= 1.0;
@@ -615,7 +649,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
 
         let (player_cx, player_cz, _, _) =
             crate::features::world::World::world_to_chunk(player.x.floor() as i32, player.z.floor() as i32);
-        let chunk_loaded = core.world.has_chunk(dimension, player_cx, player_cz);
+        let chunk_loaded = storage.has_chunk(dimension, player_cx, player_cz);
         if let Some(dmg) = super::movement_auth::advance_fall_tracking(
             &mut player.fall_distance,
             player.last_tick_y,
@@ -758,6 +792,9 @@ pub(super) fn handle_player_respawn(
         p.fall_distance = 0.0;
         p.last_tick_y = ry - STANDING_EYE_OFFSET;
         p.dimension = respawn_dim_u8;
+        if p.world_id <= 1 {
+            p.world_id = u16::from(respawn_dim_u8);
+        }
         p.x = rx;
         p.y = ry;
         p.z = rz;
