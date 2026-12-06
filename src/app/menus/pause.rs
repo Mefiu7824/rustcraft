@@ -66,6 +66,7 @@ impl RustCraftApp {
             None,
             &self.settings.nickname,
             false,
+            false,
             self.is_gamepad_active,
             splash_text,
             self.total_time,

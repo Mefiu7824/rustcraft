@@ -48,6 +48,7 @@ pub use script_modal::{
 };
 pub use menu::{
     draw_main_menu, draw_rustcraft_logo, main_menu_button_rects, main_menu_skin_preview_rect,
+    main_menu_skins_button_rect,
 };
 pub use save_select::{draw_save_select_menu, save_bottom_button_rects, save_card_rects, MAX_SAVE_SLOTS, VISIBLE_SAVE_ROWS};
 pub use settings_ui::{

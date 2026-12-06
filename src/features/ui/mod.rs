@@ -62,6 +62,7 @@ pub use inventory::{
 };
 pub use menu::{
     draw_main_menu, draw_rustcraft_logo, main_menu_button_rects, main_menu_skin_preview_rect,
+    main_menu_skins_button_rect,
 };
 pub use minimap::{
     MinimapMode, MinimapState, WAYPOINT_COLORS, Waypoint, WorldMapContextMenu, WorldMapState,

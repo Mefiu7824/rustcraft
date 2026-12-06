@@ -2,6 +2,7 @@
   "menu.play": "SINGLEPLAYER",
   "menu.multiplayer": "MULTIPLAYER",
   "menu.settings": "SETTINGS",
+  "menu.skins": "SKINS",
   "menu.quit": "QUIT GAME",
   "menu.nickname": "PLAYER: {}",
   "menu.controls": "CONTROLS: [WASD] MOVE | [SPACE] JUMP | [LMB] BREAK | [RMB] PLACE | [E] INVENTORY",

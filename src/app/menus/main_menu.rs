@@ -157,6 +157,15 @@ impl RustCraftApp {
         if let Some(card) = crate::ui::main_menu_skin_preview_rect(self.width, self.height) {
             self.update_skin_preview_drag(card, input);
         }
+        let skins_btn_rect = crate::ui::main_menu_skins_button_rect(self.width, self.height);
+        let skins_btn_hovered = skins_btn_rect.is_some_and(|r| r.contains_mouse(mouse_pos));
+        if left_down && !self.prev_left_down && skins_btn_hovered {
+            self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
+            self.settings_tab = 4;
+            self.settings_hovered_opt = Some(0);
+            self.refresh_skin_browser_list();
+            self.state = GameState::Settings(PreviousMenu::MainMenu);
+        }
 
         let splash_text = crate::ui::splashes::splash_text(self.splash_index);
         let preview = crate::ui::SkinPreview3DParams::simple(
@@ -170,6 +179,7 @@ impl RustCraftApp {
             hovered_idx,
             &self.settings.nickname,
             self.main_menu_nick_hovered,
+            skins_btn_hovered,
             self.is_gamepad_active,
             splash_text,
             self.total_time,
@@ -332,6 +342,7 @@ impl RustCraftApp {
                 self.renderer.draw_main_menu(
                     None,
                     &self.settings.nickname,
+                    false,
                     false,
                     self.is_gamepad_active,
                     splash_text,

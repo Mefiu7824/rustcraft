@@ -55,6 +55,12 @@ pub fn main_menu_skin_preview_rect(width: usize, height: usize) -> Option<Rect> 
     Some(Rect::new(x, y, w, h))
 }
 
+/// Returns the `SKINS` button rectangle directly below the Main Menu 3D skin showcase card.
+pub fn main_menu_skins_button_rect(width: usize, height: usize) -> Option<Rect> {
+    let card = main_menu_skin_preview_rect(width, height)?;
+    Some(Rect::new(card.x, card.bottom() + 8, card.w, 30))
+}
+
 /// Renders the title screen, animated logo, nickname badge, menu choices, and platform controls guide.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_main_menu(
@@ -64,6 +70,7 @@ pub fn draw_main_menu(
     hovered_idx: Option<usize>,
     nickname: &str,
     nick_hovered: bool,
+    skins_btn_hovered: bool,
     is_gamepad_active: bool,
     splash_text: &str,
     time_sec: f32,
@@ -162,6 +169,15 @@ pub fn draw_main_menu(
             1,
             pack_color(0.58, 0.66, 0.80),
         );
+        if let Some(btn_rect) = main_menu_skins_button_rect(width, height) {
+            ui.button(
+                btn_rect,
+                Button::new(crate::core::i18n::t("menu.skins"))
+                    .scale(1)
+                    .accent()
+                    .hovered(skins_btn_hovered),
+            );
+        }
     }
 
     let footer = if is_gamepad_active {
