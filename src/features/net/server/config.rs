@@ -269,6 +269,7 @@ impl ServerConfig {
             default_gamemode: parse_gamemode(&self.gamemode).unwrap_or(0),
             force_gamemode: self.force_gamemode,
             op_permission_level: PermissionLevel::from_u8(self.op_permission_level.clamp(1, 4)),
+            op_password: self.op_password.clone(),
             allow_spawn_command: self.allow_spawn_command,
             difficulty: self.difficulty.clone(),
             view_distance: self.view_distance.clamp(2, 128) as u8,

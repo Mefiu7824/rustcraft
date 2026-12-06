@@ -321,6 +321,29 @@ fn remote_ops_require_the_configured_password() {
 }
 
 #[test]
+fn remote_ops_keep_permissions_when_op_password_is_disabled() {
+    use crate::features::server::PermissionLevel;
+    let mut core = io_test_core();
+    core.config.op_password = None;
+    core.ops.set_level("Admin", PermissionLevel::Owner);
+    let sp = core.on_player_join(1, "Admin".to_string(), None, false, false, false, &[]);
+    assert_eq!(sp.permission_level, PermissionLevel::Owner);
+    assert_eq!(core.players[&1].permission_level, PermissionLevel::Owner);
+    assert!(core.players[&1].op_authenticated);
+}
+
+#[test]
+fn remote_ops_are_stripped_on_join_only_when_op_password_is_set() {
+    use crate::features::server::PermissionLevel;
+    let mut core = io_test_core();
+    core.config.op_password = Some("secret".to_string());
+    core.ops.set_level("Admin", PermissionLevel::Owner);
+    let sp = core.on_player_join(1, "Admin".to_string(), None, false, false, false, &[]);
+    assert_eq!(sp.permission_level, PermissionLevel::Player);
+    assert!(!core.players[&1].op_authenticated);
+}
+
+#[test]
 fn read_loop_drains_multiple_coalesced_packets_in_one_tick() {
     use crate::features::net::protocol::{extract_packets, ClientPacket, InventorySnapshot, PlayerItemStack, ServerPacket};
     use std::collections::HashMap;

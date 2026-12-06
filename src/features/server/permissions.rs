@@ -63,7 +63,15 @@ impl OpsStore {
         let path = path.into();
         let default_op_level = default_op_level.max(PermissionLevel::Moderator);
         let entries = match std::fs::read_to_string(&path) {
-            Ok(text) => Self::parse_str(&text, default_op_level),
+            Ok(text) => {
+                let parsed = Self::parse_str(&text, default_op_level);
+                crate::server_info!(
+                    "[SERVER] Loaded {} operator(s) from {}",
+                    parsed.len(),
+                    path.display()
+                );
+                parsed
+            }
             Err(_) => {
                 const DEFAULT_OPS: &str =
                     "# RustCraft operators\n# Format: nickname or nickname:permission_level (1-4)\n";
@@ -95,7 +103,7 @@ impl OpsStore {
     ) -> HashMap<String, PermissionLevel> {
         let mut entries = HashMap::new();
         for line in text.lines() {
-            let trimmed = line.trim();
+            let trimmed = line.trim().trim_start_matches('\u{feff}').trim();
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
@@ -246,7 +254,7 @@ mod tests {
     #[test]
     fn ops_store_parses_legacy_and_leveled_entries_and_persists() {
         let parsed = OpsStore::parse_str(
-            "# comment\n\nAlice\nBob:2\nCarol:4\nZeroGuy:0\n",
+            "\u{feff}# comment\n\n\u{feff}Alice\nBob:2\nCarol:4\nZeroGuy:0\n",
             PermissionLevel::Admin,
         );
         assert_eq!(parsed.get("alice"), Some(&PermissionLevel::Admin));

@@ -69,6 +69,7 @@ impl ServerCore {
         let needs_op_auth = !is_host
             && !is_local
             && !is_loopback
+            && self.config.op_password.is_some()
             && sp.permission_level >= PermissionLevel::Moderator;
         if needs_op_auth {
             if let Some(p) = self.players.get_mut(&id) {
@@ -143,6 +144,12 @@ impl ServerCore {
         } else if !self.config.motd.is_empty() {
             let motd = self.config.motd.clone();
             self.send_system(Some(id), motd);
+        }
+        if needs_op_auth {
+            self.send_system(
+                Some(id),
+                "Operator authentication required. Use /auth <password>.",
+            );
         }
         let all_metas = self.api.item_meta.all_entries();
         if !all_metas.is_empty() {

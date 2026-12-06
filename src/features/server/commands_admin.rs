@@ -441,6 +441,7 @@ pub(super) fn cmd_op_deop(
         let new_level = core.ops.level_for(&display_name);
         if let Some(p) = core.players.get_mut(&pid) {
             p.permission_level = new_level;
+            p.op_authenticated = grant;
             if !grant && !matches!(p.gamemode, 1 | 3) {
                 p.allow_fly = false;
             }
