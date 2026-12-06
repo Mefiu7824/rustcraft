@@ -308,6 +308,64 @@ pub fn ensure_skins_dir() -> PathBuf {
     dir
 }
 
+/// Computes a fast metadata fingerprint (filenames, sizes, mtimes) of `skins/*.png`
+/// so the Skin Browser can auto-refresh whenever files are added, modified, or removed.
+/// Returns `0` on platforms without a local `skins/` filesystem (e.g. Web/WASM).
+pub fn skins_dir_fingerprint() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        0
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut records: Vec<(String, u64, u128)> = Vec::new();
+        for dir in [skins_dir(), PathBuf::from("skins")] {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() || !meta.is_file() {
+                    continue;
+                }
+                let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if name.starts_with('.') || !name.to_ascii_lowercase().ends_with(".png") {
+                    continue;
+                }
+                let mtime_ns = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos());
+                records.push((name.to_string(), meta.len(), mtime_ns));
+            }
+        }
+        records.sort();
+        records.dedup();
+        let mut hash: u64 = 0xcbf29ce484222325;
+        for (name, len, mtime) in records {
+            for b in name.as_bytes() {
+                hash ^= *b as u64;
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
+            for b in len.to_le_bytes() {
+                hash ^= b as u64;
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
+            for b in mtime.to_le_bytes() {
+                hash ^= b as u64;
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
+        }
+        hash
+    }
+}
+
 /// Lists valid `.png` skin filenames found in `skins/`, sorted alphabetically.
 /// Ignores symlinks, hidden dotfiles, and files exceeding `MAX_SKIN_PNG_BYTES`.
 pub fn list_local_skin_pngs() -> Vec<String> {

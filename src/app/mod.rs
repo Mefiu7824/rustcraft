@@ -174,6 +174,8 @@ pub struct RustCraftApp {
     pub skin_browser_files: Vec<crate::ui::SkinBrowserEntry>,
     pub skin_browser_page: usize,
     pub skin_browser_status: Option<String>,
+    pub skin_browser_fingerprint: u64,
+    pub skin_browser_last_poll_secs: f64,
     pub skin_preview_yaw: f32,
     pub skin_preview_pitch: f32,
     pub skin_preview_dragging: bool,

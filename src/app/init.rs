@@ -124,6 +124,7 @@ impl RustCraftApp {
         let settings_debug_rects = renderer.settings_debug_rects();
         let settings_skins_rects = renderer.settings_skins_rects();
         let skin_browser_files = crate::app::menus::skin_browser::scan_skin_browser_entries();
+        let skin_browser_fingerprint = crate::platform::storage::skins_dir_fingerprint();
         let pause_menu_rects = renderer.pause_menu_button_rects();
         let death_screen_rects = renderer.death_screen_button_rects();
 
@@ -358,6 +359,8 @@ impl RustCraftApp {
             skin_browser_files,
             skin_browser_page: 0,
             skin_browser_status: None,
+            skin_browser_fingerprint,
+            skin_browser_last_poll_secs: 0.0,
             skin_preview_yaw: 0.35,
             skin_preview_pitch: 0.08,
             skin_preview_dragging: false,

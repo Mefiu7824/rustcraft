@@ -509,6 +509,7 @@ impl RustCraftApp {
             self.render_menu_world_backdrop();
         }
         if self.settings_tab == 4 {
+            self.poll_skin_browser_auto_refresh();
             let preview_rect = crate::ui::skin_browser_preview_rect(self.width, self.height);
             self.update_skin_preview_drag(preview_rect, input);
         }

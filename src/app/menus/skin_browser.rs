@@ -50,10 +50,34 @@ impl RustCraftApp {
 
     pub(crate) fn refresh_skin_browser_list(&mut self) {
         self.skin_browser_files = scan_skin_browser_entries();
+        self.skin_browser_fingerprint = crate::platform::storage::skins_dir_fingerprint();
         let total_entries = 1 + self.skin_browser_files.len();
         let total_pages = total_entries.div_ceil(SKIN_BROWSER_VISIBLE_ROWS).max(1);
         if self.skin_browser_page >= total_pages {
             self.skin_browser_page = total_pages - 1;
+        }
+    }
+
+    /// Polls `skins/` metadata every 0.5s on supported platforms and auto-refreshes the list
+    /// (and reloads the active custom skin if its PNG changed on disk).
+    pub(crate) fn poll_skin_browser_auto_refresh(&mut self) {
+        let now = crate::platform::system::monotonic_seconds();
+        if now - self.skin_browser_last_poll_secs < 0.5 {
+            return;
+        }
+        self.skin_browser_last_poll_secs = now;
+        let fp = crate::platform::storage::skins_dir_fingerprint();
+        if fp != 0 && fp != self.skin_browser_fingerprint {
+            self.skin_browser_fingerprint = fp;
+            self.skin_browser_files = scan_skin_browser_entries();
+            let total_entries = 1 + self.skin_browser_files.len();
+            let total_pages = total_entries.div_ceil(SKIN_BROWSER_VISIBLE_ROWS).max(1);
+            if self.skin_browser_page >= total_pages {
+                self.skin_browser_page = total_pages - 1;
+            }
+            if self.settings.skin_file.trim() != DEFAULT_SKIN_SENTINEL {
+                self.reload_and_sync_local_skin();
+            }
         }
     }
 
