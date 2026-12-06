@@ -32,7 +32,9 @@ impl Renderer {
             let edge2 = p3 - p0;
             let normal = edge2.cross(edge1);
             let center = (p0 + p1 + p2 + p3) * 0.25;
-            if (center - camera_pos).dot(normal) >= 0.0 {
+            // DLACZEGO: 3D overlay layers (hat, jacket, sleeves, pants) are rendered double-sided
+            // like Minecraft so inner brims/collars remain visible through transparent pixels.
+            if !part.is_overlay && (center - camera_pos).dot(normal) >= 0.0 {
                 return;
             }
 
@@ -166,8 +168,7 @@ impl Renderer {
                                 let tx = rx + ((u * rw_f) as usize).min(rw - 1);
                                 let ty = ry + ((v * rh_f) as usize).min(rh - 1);
                                 let [sr, sg, sb, sa] = skin.sample_rgba(tx, ty);
-                                if !is_overlay || sa >= 128 {
-                                    self.depth_buffer[idx] = depth;
+                                if !is_overlay || sa > 0 {
                                     let ao = (l0 * a.ao_over_w
                                         + l1 * b.ao_over_w
                                         + l2 * c.ao_over_w)
@@ -199,7 +200,21 @@ impl Renderer {
                                     let fr = r * (1.0 - fog_t) + fog_color[0] * fog_t;
                                     let fg = g * (1.0 - fog_t) + fog_color[1] * fog_t;
                                     let fb = bl * (1.0 - fog_t) + fog_color[2] * fog_t;
-                                    self.color_buffer[idx] = pack_color(fr, fg, fb);
+                                    if !is_overlay || sa >= 250 {
+                                        self.depth_buffer[idx] = depth;
+                                        self.color_buffer[idx] = pack_color(fr, fg, fb);
+                                    } else {
+                                        let alpha = sa as f32 / 255.0;
+                                        let bg = self.color_buffer[idx];
+                                        let br = ((bg >> 16) & 0xff) as f32 / 255.0;
+                                        let bgc = ((bg >> 8) & 0xff) as f32 / 255.0;
+                                        let bb = (bg & 0xff) as f32 / 255.0;
+                                        self.color_buffer[idx] = pack_color(
+                                            fr * alpha + br * (1.0 - alpha),
+                                            fg * alpha + bgc * (1.0 - alpha),
+                                            fb * alpha + bb * (1.0 - alpha),
+                                        );
+                                    }
                                 }
                             }
                         }

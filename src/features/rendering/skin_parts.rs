@@ -121,7 +121,7 @@ where
     emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: head_origin,
         center: Vec3::new(0.0, 0.24, 0.0),
-        size: Vec3::new(0.525, 0.525, 0.525),
+        size: Vec3::new(0.54, 0.54, 0.54),
         forward: head_forward,
         right: player_right,
         up: head_up,
@@ -149,11 +149,11 @@ where
         (player_forward * sneak_torso_pitch.cos() - player_up * sneak_torso_pitch.sin()).normalized();
     let torso_up =
         (player_up * sneak_torso_pitch.cos() + player_forward * sneak_torso_pitch.sin()).normalized();
-    let torso_center = Vec3::new(0.0, 0.35 - sneak_y_drop * 0.5, 0.0) + sneak_forward * 0.5;
+    let torso_center = Vec3::new(0.0, 0.36 - sneak_y_drop * 0.5, 0.0) + sneak_forward * 0.5;
     emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: body_origin,
         center: torso_center,
-        size: Vec3::new(0.48, 0.70, 0.26),
+        size: Vec3::new(0.48, 0.72, 0.24),
         forward: torso_forward,
         right: player_right,
         up: torso_up,
@@ -163,7 +163,7 @@ where
     emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: body_origin,
         center: torso_center,
-        size: Vec3::new(0.515, 0.735, 0.295),
+        size: Vec3::new(0.51, 0.75, 0.27),
         forward: torso_forward,
         right: player_right,
         up: torso_up,
@@ -171,9 +171,9 @@ where
         is_overlay: true,
     }));
 
-    // 3. Left arm + Left sleeve overlay
+    // 3. Left arm + Left sleeve overlay (exact 12px = 0.72 height, +0.25px/side overlay)
     let left_shoulder_origin =
-        pos - player_right * shoulder_offset + player_up * (1.36 - sneak_y_drop) + sneak_forward * 0.5;
+        pos - player_right * shoulder_offset + player_up * (1.44 - sneak_y_drop) + sneak_forward * 0.5;
     let left_arm_pitch = -leg_swing;
     let left_arm_forward =
         (player_forward * left_arm_pitch.cos() + player_up * left_arm_pitch.sin()).normalized();
@@ -181,8 +181,8 @@ where
         (player_up * left_arm_pitch.cos() - player_forward * left_arm_pitch.sin()).normalized();
     emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: left_shoulder_origin,
-        center: Vec3::new(0.0, -0.32, 0.0),
-        size: Vec3::new(arm_w_world, 0.64, 0.24),
+        center: Vec3::new(0.0, -0.36, 0.0),
+        size: Vec3::new(arm_w_world, 0.72, 0.24),
         forward: left_arm_forward,
         right: player_right,
         up: left_arm_up,
@@ -191,8 +191,8 @@ where
     }));
     emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: left_shoulder_origin,
-        center: Vec3::new(0.0, -0.32, 0.0),
-        size: Vec3::new(arm_w_world + 0.035, 0.675, 0.275),
+        center: Vec3::new(0.0, -0.36, 0.0),
+        size: Vec3::new(arm_w_world + 0.03, 0.75, 0.27),
         forward: left_arm_forward,
         right: player_right,
         up: left_arm_up,
@@ -208,15 +208,15 @@ where
         leg_swing
     };
     let right_shoulder_origin =
-        pos + player_right * shoulder_offset + player_up * (1.36 - sneak_y_drop) + sneak_forward * 0.5;
+        pos + player_right * shoulder_offset + player_up * (1.44 - sneak_y_drop) + sneak_forward * 0.5;
     let right_arm_forward =
         (player_forward * arm_swing_angle.cos() + player_up * arm_swing_angle.sin()).normalized();
     let right_arm_up =
         (player_up * arm_swing_angle.cos() - player_forward * arm_swing_angle.sin()).normalized();
     emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: right_shoulder_origin,
-        center: Vec3::new(0.0, -0.32, 0.0),
-        size: Vec3::new(arm_w_world, 0.64, 0.24),
+        center: Vec3::new(0.0, -0.36, 0.0),
+        size: Vec3::new(arm_w_world, 0.72, 0.24),
         forward: right_arm_forward,
         right: player_right,
         up: right_arm_up,
@@ -225,8 +225,8 @@ where
     }));
     emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: right_shoulder_origin,
-        center: Vec3::new(0.0, -0.32, 0.0),
-        size: Vec3::new(arm_w_world + 0.035, 0.675, 0.275),
+        center: Vec3::new(0.0, -0.36, 0.0),
+        size: Vec3::new(arm_w_world + 0.03, 0.75, 0.27),
         forward: right_arm_forward,
         right: player_right,
         up: right_arm_up,
@@ -272,8 +272,8 @@ where
             forward: right_arm_forward,
         });
 
-    // 5. Left leg + Left pants overlay
-    let left_hip_origin = pos - player_right * 0.14 + player_up * 0.72;
+    // 5. Left leg + Left pants overlay (legs meet cleanly at x = ±0.12 like Minecraft)
+    let left_hip_origin = pos - player_right * 0.12 + player_up * 0.72;
     let left_leg_pitch = leg_swing;
     let left_leg_forward =
         (player_forward * left_leg_pitch.cos() + player_up * left_leg_pitch.sin()).normalized();
@@ -292,7 +292,7 @@ where
     emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: left_hip_origin,
         center: Vec3::new(0.0, -0.36, 0.0),
-        size: Vec3::new(0.275, 0.755, 0.275),
+        size: Vec3::new(0.27, 0.75, 0.27),
         forward: left_leg_forward,
         right: player_right,
         up: left_leg_up,
@@ -301,7 +301,7 @@ where
     }));
 
     // 6. Right leg + Right pants overlay
-    let right_hip_origin = pos + player_right * 0.14 + player_up * 0.72;
+    let right_hip_origin = pos + player_right * 0.12 + player_up * 0.72;
     let right_leg_pitch = -leg_swing;
     let right_leg_forward =
         (player_forward * right_leg_pitch.cos() + player_up * right_leg_pitch.sin()).normalized();
@@ -320,7 +320,7 @@ where
     emit(SkinnedModelPart::Skin(SkinBoxPart {
         origin: right_hip_origin,
         center: Vec3::new(0.0, -0.36, 0.0),
-        size: Vec3::new(0.275, 0.755, 0.275),
+        size: Vec3::new(0.27, 0.75, 0.27),
         forward: right_leg_forward,
         right: player_right,
         up: right_leg_up,

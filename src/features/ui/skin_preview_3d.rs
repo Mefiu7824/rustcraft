@@ -239,7 +239,7 @@ fn raster_skin_box(
     for (p0, p1, p2, p3, uv_rect, shade) in faces {
         let normal = (p3 - p0).cross(p1 - p0);
         let center = (p0 + p1 + p2 + p3) * 0.25;
-        if (center - cam_pos).dot(normal) >= 0.0 {
+        if !part.is_overlay && (center - cam_pos).dot(normal) >= 0.0 {
             continue;
         }
         let v0 = (p0, 1.0f32, 1.0f32);
@@ -388,13 +388,25 @@ fn raster_tri_skin(
                         let tx = rx + ((u * rw_f) as usize).min(rw - 1);
                         let ty = ry + ((v * rh_f) as usize).min(rh - 1);
                         let [sr, sg, sb, sa] = skin.sample_rgba(tx, ty);
-                        if !is_overlay || sa >= 128 {
-                            depth_buf[d_idx] = depth;
-                            buffer[fb_row + px] = pack_color(
-                                (sr as f32 / 255.0) * shade,
-                                (sg as f32 / 255.0) * shade,
-                                (sb as f32 / 255.0) * shade,
-                            );
+                        if !is_overlay || sa > 0 {
+                            let fr = (sr as f32 / 255.0) * shade;
+                            let fg = (sg as f32 / 255.0) * shade;
+                            let fb = (sb as f32 / 255.0) * shade;
+                            if !is_overlay || sa >= 250 {
+                                depth_buf[d_idx] = depth;
+                                buffer[fb_row + px] = pack_color(fr, fg, fb);
+                            } else {
+                                let alpha = sa as f32 / 255.0;
+                                let bg = buffer[fb_row + px];
+                                let br = ((bg >> 16) & 0xff) as f32 / 255.0;
+                                let bgc = ((bg >> 8) & 0xff) as f32 / 255.0;
+                                let bb = (bg & 0xff) as f32 / 255.0;
+                                buffer[fb_row + px] = pack_color(
+                                    fr * alpha + br * (1.0 - alpha),
+                                    fg * alpha + bgc * (1.0 - alpha),
+                                    fb * alpha + bb * (1.0 - alpha),
+                                );
+                            }
                         }
                     }
                 }
