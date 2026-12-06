@@ -24,6 +24,7 @@ fn test_core() -> ServerCore {
         difficulty: "normal".to_string(),
         view_distance: 4,
         spawn_pos: (8.5, 50.0, 8.5),
+        spawn_protection_pvp: true,
         level_name: "test".to_string(),
         auto_save_interval_secs: 60,
         skeleton_arrows_pickup: true,
@@ -594,6 +595,52 @@ fn ops_from_ops_store_and_op_command_bypass_spawn_protection() {
     assert!(core.handle_block_change(2, 0, 10, 42, 8, BlockId::Dirt.to_u8()).is_ok());
     core.execute_command(None, "/deop Builder");
     assert!(core.handle_block_change(2, 0, 10, 43, 8, BlockId::Dirt.to_u8()).is_err());
+}
+
+#[test]
+fn spawn_protection_pvp_toggles_pvp_inside_spawn_area() {
+    let mut core = test_core();
+    core.config.spawn_pos = (8.5, 50.0, 8.5);
+    core.config.spawn_protection = 8;
+    core.config.spawn_protection_pvp = false;
+    core.config.pvp = true;
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 1, 0);
+    for x in 6..=24 {
+        for y in 49..=54 {
+            for z in 6..=11 {
+                core.world.set_block(DimensionId::Overworld, IVec3::new(x, y, z), BlockId::Air);
+            }
+        }
+    }
+
+    core.add_player(1, "Alice".to_string(), Some(0), false, (8.5, 51.0, 8.5), 0);
+    core.add_player(2, "Bob".to_string(), Some(0), false, (10.5, 51.0, 8.5), 0);
+
+    // Blocked when both are inside spawn protection and spawn_protection_pvp = false
+    assert!(!core.handle_attack_player(1, 2));
+    assert_eq!(core.players[&2].health, 20.0);
+
+    // Blocked when attacker is outside (x=17.5 -> |17-8|=9 > 8) and target is inside (x=15.5 -> |15-8|=7 <= 8)
+    core.players.get_mut(&1).unwrap().x = 17.5;
+    core.players.get_mut(&2).unwrap().x = 15.5;
+    assert!(!core.handle_attack_player(1, 2));
+
+    // Allowed when both are outside spawn protection
+    core.players.get_mut(&1).unwrap().x = 18.5;
+    core.players.get_mut(&2).unwrap().x = 20.5;
+    assert!(core.handle_attack_player(1, 2));
+    assert!(core.players[&2].health < 20.0);
+
+    // Allowed inside spawn protection when spawn_protection_pvp = true
+    core.config.spawn_protection_pvp = true;
+    core.players.get_mut(&1).unwrap().x = 8.5;
+    core.players.get_mut(&1).unwrap().attack_cooldown = 0.0;
+    core.players.get_mut(&2).unwrap().x = 10.5;
+    core.players.get_mut(&2).unwrap().invulnerability_timer = 0.0;
+    let prev_hp = core.players[&2].health;
+    assert!(core.handle_attack_player(1, 2));
+    assert!(core.players[&2].health < prev_hp);
 }
 
 

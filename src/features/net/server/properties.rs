@@ -249,6 +249,15 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         is_secret: false,
     },
     PropertySpec {
+        key: "spawn-protection-pvp",
+        default_value: "false",
+        comments: &[
+            "Allow player-vs-player combat inside the spawn-protected area (true/false; default false).",
+            "Only applies when both pvp=true and spawn-protection > 0.",
+        ],
+        is_secret: false,
+    },
+    PropertySpec {
         key: "pause-should-stop-player",
         default_value: "false",
         comments: &[
@@ -616,6 +625,13 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                     val, defaults.spawn_protection
                 )),
             },
+            "spawn-protection-pvp" => match parse_bool_strict(val) {
+                Some(b) => cfg.spawn_protection_pvp = b,
+                None => warnings.push(format!(
+                    "Invalid spawn-protection-pvp='{}'; using default {}",
+                    val, defaults.spawn_protection_pvp
+                )),
+            },
             "pause-should-stop-player" => match parse_bool_strict(val) {
                 Some(b) => cfg.pause_should_stop_player = b,
                 None => warnings.push(format!(
@@ -906,7 +922,12 @@ mod tests {
         assert_eq!(cfg.platform_filter_mode, PlatformFilterMode::None);
         assert!(!cfg.hide_ping_logs);
         assert_eq!(cfg.spawn_protection, 16);
+        assert!(!cfg.spawn_protection_pvp);
         assert!(!cfg.pause_should_stop_player);
+        let sp_idx = raw.find("spawn-protection=16").unwrap();
+        let sp_pvp_idx = raw.find("spawn-protection-pvp=false").unwrap();
+        let pause_idx = raw.find("pause-should-stop-player=false").unwrap();
+        assert!(sp_idx < sp_pvp_idx && sp_pvp_idx < pause_idx);
     }
 
     #[test]
@@ -926,6 +947,7 @@ mod tests {
         assert!(updated.contains("welcome-message="));
         assert!(updated.contains("hide-ping-logs=false"));
         assert!(updated.contains("spawn-protection=16"));
+        assert!(updated.contains("spawn-protection-pvp=false"));
         assert!(updated.contains("pause-should-stop-player=false"));
 
         // Second pass on migrated file should produce no further migration.
@@ -947,6 +969,7 @@ mod tests {
         assert_eq!(cfg.platform_filter_mode, PlatformFilterMode::None);
         assert_eq!(cfg.auto_save_interval_secs, ServerConfig::default().auto_save_interval_secs);
         assert_eq!(cfg.spawn_protection, 16);
+        assert!(!cfg.spawn_protection_pvp);
         assert!(!cfg.pause_should_stop_player);
         assert!(cfg.enable_villager_trading);
     }

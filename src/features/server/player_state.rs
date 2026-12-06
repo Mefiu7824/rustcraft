@@ -384,6 +384,20 @@ pub(super) fn handle_attack_player(
 
     let attacker_pos = Vec3::new(attacker.x, attacker.y, attacker.z);
     let target_pos = Vec3::new(target.x, target.y, target.z);
+    let attacker_dim = DimensionId::from_u8(attacker.dimension);
+    if !core.config.spawn_protection_pvp
+        && (super::inventory_use::is_pos_in_spawn_protection(
+            core,
+            attacker_dim,
+            attacker_pos.floor_to_ivec(),
+        ) || super::inventory_use::is_pos_in_spawn_protection(
+            core,
+            attacker_dim,
+            target_pos.floor_to_ivec(),
+        ))
+    {
+        return false;
+    }
     let attacker_world_id = attacker.world_id;
     let held_block = attacker.held_block();
     let delta = target_pos - attacker_pos;
@@ -858,6 +872,7 @@ mod tests {
             difficulty: "normal".to_string(),
             view_distance: 4,
             spawn_pos: (8.5, 50.0, 8.5),
+            spawn_protection_pvp: true,
             level_name: "test".to_string(),
             auto_save_interval_secs: 60,
             skeleton_arrows_pickup: true,

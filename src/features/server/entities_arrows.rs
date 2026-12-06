@@ -243,7 +243,19 @@ pub(super) fn tick_arrows(core: &mut ServerCore, dt: f32) {
         }
 
         let pvp = core.config.pvp;
+        let spawn_protection_pvp = core.config.spawn_protection_pvp;
         let shooter_is_player = arrows[i].shooter_is_player;
+        let shooter_in_spawn_protection = shooter_is_player
+            && !spawn_protection_pvp
+            && shooter_id
+                .and_then(|sid| core.players.get(&sid))
+                .is_some_and(|sp| {
+                    super::inventory_use::is_pos_in_spawn_protection(
+                        core,
+                        dim,
+                        Vec3::new(sp.x, sp.y, sp.z).floor_to_ivec(),
+                    )
+                });
         let life = arrows[i].lifetime;
         let hit_player_id = core
             .players
@@ -252,7 +264,15 @@ pub(super) fn tick_arrows(core: &mut ServerCore, dt: f32) {
                 !p.is_dead
                     && matches!(p.gamemode, 0 | 2)
                     && p.dimension == dim.to_u8()
-                    && (!shooter_is_player || pvp)
+                    && (!shooter_is_player
+                        || (pvp
+                            && !shooter_in_spawn_protection
+                            && (spawn_protection_pvp
+                                || !super::inventory_use::is_pos_in_spawn_protection(
+                                    core,
+                                    dim,
+                                    Vec3::new(p.x, p.y, p.z).floor_to_ivec(),
+                                ))))
                     && !(Some(p.id) == shooter_id && life < 0.15)
                     && next_pos.x >= p.x - 0.4
                     && next_pos.x <= p.x + 0.4

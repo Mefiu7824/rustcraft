@@ -190,6 +190,7 @@ fn io_test_core() -> crate::features::server::ServerCore {
             op_permission_level: PermissionLevel::Owner, allow_spawn_command: false,
             difficulty: "normal".to_string(), view_distance: 4,
             spawn_pos: (8.5, 60.0, 8.5), level_name: "test".to_string(),
+            spawn_protection_pvp: true,
             auto_save_interval_secs: 60, skeleton_arrows_pickup: true,
             arrow_despawn_seconds: 30.0,
             ..ServerCoreConfig::default()
