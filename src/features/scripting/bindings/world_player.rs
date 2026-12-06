@@ -415,7 +415,7 @@ pub(super) fn handle_world_player_region_entity(
             let item_id = core.entities.spawn_item(
                 dim,
                 Vec3::new(x, y, z),
-                Vec3::ZERO,
+                Vec3::new(0.0, 0.0, 0.0),
                 block,
                 count,
             );

@@ -48,7 +48,7 @@ fn run_lua_chunk(src: &str, fuel_limit: u64, mem_limit: usize) -> Result<Vec<Lua
 #[test]
 fn lua_vm_closures_recursion_metatables_and_patterns() {
     let vals = run_lua_chunk(
-        r#"
+        r##"
         local function make_counter(start)
             local n = start
             return function(step)
@@ -81,7 +81,7 @@ fn lua_vm_closures_recursion_metatables_and_patterns() {
         local replaced = ("abc 123 def 456"):gsub("%d+", "#")
         local ok, err = pcall(function() error("boom") end)
         return a, b, fact(5), v3:sum(), key, tonumber(num), replaced, ok, type(err)
-        "#,
+        "##,
         50_000,
         2 * 1024 * 1024,
     )
@@ -197,7 +197,7 @@ fn memory_cap_stops_runaway_table_allocation() {
         500_000,
         128 * 1024,
     );
-    assert_eq!(res, Err(LuaError::OutOfMemory));
+    assert!(matches!(res, Err(LuaError::OutOfMemory)));
 }
 
 #[test]

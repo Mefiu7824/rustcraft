@@ -293,7 +293,7 @@ impl ServerCore {
         let loaded_entities = persistence.load_entities();
         let script_data_dir = match &persistence {
             WorldPersistence::Directory(dir) => Some(dir.join("script_data")),
-            WorldPersistence::Memory => None,
+            WorldPersistence::SaveSlot(_) | WorldPersistence::Memory => None,
         };
         let world = ServerWorld::new(config.level_seed, generator_type, persistence);
         let mut sim = ServerSimulation::new(config.level_seed, weather_type, weather_timer);
