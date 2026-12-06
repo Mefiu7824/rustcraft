@@ -378,15 +378,70 @@ fn emit_build_info() {
 
     let flags_str = format!("opt={}, feats=[{}]", opt_level, features_str);
 
-    let full_info = format!(
-        "RustCraft v{} [{}] | {} | {} | {}",
+    // Emit rerun triggers for git HEAD so commit hash & author refresh after every commit.
+    if std::path::Path::new(".git/HEAD").exists() {
+        println!("cargo:rerun-if-changed=.git/HEAD");
+        if let Ok(head_contents) = std::fs::read_to_string(".git/HEAD") {
+            if let Some(ref_path) = head_contents.trim().strip_prefix("ref: ") {
+                let full_ref = format!(".git/{}", ref_path.trim());
+                if std::path::Path::new(&full_ref).exists() {
+                    println!("cargo:rerun-if-changed={}", full_ref);
+                }
+            }
+        }
+    }
+
+    let git_commit = Command::new("git")
+        .args(["rev-parse", "--short=7", "HEAD"])
+        .output()
+        .ok()
+        .and_then(|out| {
+            if out.status.success() {
+                String::from_utf8(out.stdout)
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| "unknown".to_string());
+
+    let git_author = Command::new("git")
+        .args(["log", "-1", "--format=%an"])
+        .output()
+        .ok()
+        .and_then(|out| {
+            if out.status.success() {
+                String::from_utf8(out.stdout)
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| "unknown".to_string());
+
+    let version_full = format!(
+        "v{}+{} ({})",
         env!("CARGO_PKG_VERSION"),
+        git_commit,
+        git_author
+    );
+
+    let full_info = format!(
+        "RustCraft {} [{}] | {} | {} | {}",
+        version_full,
         profile,
         build_datetime,
         platform_full,
         flags_str
     );
 
+    println!("cargo:rustc-env=RUSTCRAFT_GIT_COMMIT={}", git_commit);
+    println!("cargo:rustc-env=RUSTCRAFT_GIT_AUTHOR={}", git_author);
+    println!("cargo:rustc-env=RUSTCRAFT_VERSION_FULL={}", version_full);
     println!("cargo:rustc-env=RUSTCRAFT_BUILD_DATETIME={}", build_datetime);
     println!("cargo:rustc-env=RUSTCRAFT_BUILD_PROFILE={}", profile);
     println!("cargo:rustc-env=RUSTCRAFT_BUILD_TARGET={}", target);

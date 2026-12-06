@@ -98,7 +98,7 @@ pub(super) fn handle_panic(panic_info: &std::panic::PanicHookInfo<'_>) {
 
     report.push_str("--------------------------------------------------------------------------------\n");
     report.push_str("-- System & Game Details --\n");
-    report.push_str(&format!("RustCraft Version: {}\n", env!("CARGO_PKG_VERSION")));
+    report.push_str(&format!("RustCraft Version: {}\n", crate::core::build_info::VERSION_FULL));
     report.push_str(&format!("Operating System:  {} ({})\n", std::env::consts::OS, std::env::consts::ARCH));
     report.push_str(&format!(
         "CPU Logical Cores: {}\n",

@@ -142,6 +142,7 @@ fn parse_port(name: &str, value: Option<String>) -> Result<u16, String> {
 fn main() -> ExitCode {
     match parse_args() {
         Ok(Mode::Relay { port }) => {
+            rustcraft::core::build_info::print_startup_banner();
             let address = format!("0.0.0.0:{port}");
             match rustcraft::net::run_relay_server(&address) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -152,6 +153,7 @@ fn main() -> ExitCode {
             }
         }
         Ok(Mode::Server { port, seed }) => {
+            rustcraft::core::build_info::print_startup_banner();
             rustcraft::net::run_dedicated_server(port, seed);
             ExitCode::SUCCESS
         }

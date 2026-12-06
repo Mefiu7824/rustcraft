@@ -74,6 +74,8 @@ pub mod xbox360;
 
 /// Launches the active target's native application entrypoint.
 pub fn run_app() {
+    crate::core::build_info::print_startup_banner();
+
     #[cfg(target_os = "vita")]
     {
         vita::install_vita_panic_hook();

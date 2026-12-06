@@ -91,7 +91,11 @@ pub fn run_desktop_app() {
     crate::audio::preload_intro_music();
 
     let mut window = Window::new(
-        &format!("RustCraft - {} renderer", renderer_choice),
+        &format!(
+            "RustCraft {} - {} renderer",
+            crate::core::build_info::VERSION_FULL,
+            renderer_choice
+        ),
         WIDTH,
         HEIGHT,
         WindowOptions {
