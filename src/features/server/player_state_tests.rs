@@ -519,6 +519,7 @@ fn spawn_protection_blocks_non_ops_inside_radius_allows_outside_and_exempts_ops(
     core.world.ensure_chunk_sync(DimensionId::Overworld, 1, 0);
     core.world.set_block(DimensionId::Overworld, IVec3::new(10, 40, 8), BlockId::Dirt);
     core.world.set_block(DimensionId::Overworld, IVec3::new(20, 40, 8), BlockId::Dirt);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(20, 41, 8), BlockId::Air);
 
     core.add_player(1, "Op".to_string(), Some(0), true, (10.5, 41.62, 9.5), 0);
     core.add_player(2, "Guest".to_string(), Some(0), false, (10.5, 41.62, 9.5), 0);
@@ -553,6 +554,46 @@ fn spawn_protection_blocks_non_ops_inside_radius_allows_outside_and_exempts_ops(
     core.players.get_mut(&2).unwrap().z = 9.5;
     let res_disabled = core.handle_block_change(2, 0, 10, 40, 8, BlockId::Dirt.to_u8());
     assert!(res_disabled.is_ok());
+}
+
+#[test]
+fn ops_from_ops_store_and_op_command_bypass_spawn_protection() {
+    let mut core = test_core();
+    core.config.spawn_pos = (8.5, 41.62, 8.5);
+    core.config.spawn_protection = 8;
+    core.config.op_password = None;
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(10, 40, 8), BlockId::Dirt);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(10, 41, 8), BlockId::Air);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(10, 42, 8), BlockId::Air);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(10, 43, 8), BlockId::Air);
+
+    // Remote operator from ops.txt bypasses spawn protection immediately upon join
+    core.ops.set_level("ModUser", PermissionLevel::Moderator);
+    core.on_player_join(1, "ModUser".to_string(), None, false, false, false, &[]);
+    {
+        let p = core.players.get_mut(&1).unwrap();
+        p.x = 10.5;
+        p.y = 41.62;
+        p.z = 9.5;
+        p.inventory.hotbar[0] = Some(ItemStack::new(BlockId::Dirt, 8));
+    }
+    assert!(core.handle_block_change(1, 0, 10, 41, 8, BlockId::Dirt.to_u8()).is_ok());
+
+    // Non-op is blocked until granted /op, then bypasses, and is blocked again after /deop
+    core.on_player_join(2, "Builder".to_string(), None, false, false, false, &[]);
+    {
+        let p = core.players.get_mut(&2).unwrap();
+        p.x = 10.5;
+        p.y = 41.62;
+        p.z = 9.5;
+        p.inventory.hotbar[0] = Some(ItemStack::new(BlockId::Dirt, 8));
+    }
+    assert!(core.handle_block_change(2, 0, 10, 42, 8, BlockId::Dirt.to_u8()).is_err());
+    core.execute_command(None, "/op Builder");
+    assert!(core.handle_block_change(2, 0, 10, 42, 8, BlockId::Dirt.to_u8()).is_ok());
+    core.execute_command(None, "/deop Builder");
+    assert!(core.handle_block_change(2, 0, 10, 43, 8, BlockId::Dirt.to_u8()).is_err());
 }
 
 

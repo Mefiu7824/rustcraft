@@ -34,9 +34,8 @@ pub(super) fn revert_client_block(
     emit_inventory_sync(core, player_id);
 }
 
-pub(super) fn is_spawn_protected_for_player(
+pub(super) fn is_pos_in_spawn_protection(
     core: &ServerCore,
-    player_id: u32,
     dim: DimensionId,
     pos: IVec3,
 ) -> bool {
@@ -44,16 +43,24 @@ pub(super) fn is_spawn_protected_for_player(
     if radius <= 0 || dim != DimensionId::Overworld {
         return false;
     }
-    let is_op = core
-        .players
-        .get(&player_id)
-        .is_some_and(|p| p.permission_level >= super::permissions::PermissionLevel::Moderator);
-    if is_op {
-        return false;
-    }
     let sx = core.config.spawn_pos.0.floor() as i32;
     let sz = core.config.spawn_pos.2.floor() as i32;
     (pos.x - sx).abs().max((pos.z - sz).abs()) <= radius
+}
+
+pub(super) fn is_spawn_protected_for_player(
+    core: &ServerCore,
+    player_id: u32,
+    dim: DimensionId,
+    pos: IVec3,
+) -> bool {
+    if !is_pos_in_spawn_protection(core, dim, pos) {
+        return false;
+    }
+    let is_op = core.players.get(&player_id).is_some_and(|p| {
+        p.is_host || p.permission_level >= super::permissions::PermissionLevel::Moderator
+    });
+    !is_op
 }
 
 fn notify_spawn_protected(core: &mut ServerCore, player_id: u32) {
