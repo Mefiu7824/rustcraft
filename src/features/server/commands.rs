@@ -468,9 +468,65 @@ fn cmd_script(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
                 Err(e) => core.send_system(sender_id, format!("Failed: {}", e)),
             }
         }
+        "profile" => {
+            let Some(host) = core.scripts.as_mut() else {
+                core.send_system(sender_id, "Scripting host is unavailable.");
+                return;
+            };
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                Some("reset") | Some("clear") => {
+                    host.profiler.reset();
+                    core.send_system(sender_id, "Script profiler counters reset.");
+                }
+                Some(raw) => {
+                    if let Ok(secs) = raw.parse::<f64>() {
+                        let clamped = secs.clamp(1.0, 300.0);
+                        host.profiler.start_window(clamped);
+                        core.send_system(
+                            sender_id,
+                            format!(
+                                "Started script profile capture for {clamped:.0}s. Run /script profile to view."
+                            ),
+                        );
+                    } else {
+                        core.send_system(sender_id, "Usage: /script profile [reset|<seconds>]");
+                    }
+                }
+                None => {
+                    let lines = host.profiler.format_report(15);
+                    for line in lines {
+                        core.send_system(sender_id, line);
+                    }
+                }
+            }
+        }
+        "types" => {
+            let out_path = if let Some(&raw) = args.get(1) {
+                if raw.contains("..") || raw.starts_with('/') || raw.starts_with('\\') {
+                    core.send_system(
+                        sender_id,
+                        "Invalid path: use a relative path without '..' (e.g. types/rustcraft_api.lua).",
+                    );
+                    return;
+                }
+                std::path::PathBuf::from(raw)
+            } else {
+                std::path::PathBuf::from("types/rustcraft_api.lua")
+            };
+            match crate::features::scripting::write_luals_definitions(&out_path) {
+                Ok(lines) => core.send_system(
+                    sender_id,
+                    format!(
+                        "Wrote LuaLS API definitions ({lines} lines) to {}.",
+                        out_path.display()
+                    ),
+                ),
+                Err(e) => core.send_system(sender_id, format!("Failed to write LuaLS types: {e}")),
+            }
+        }
         _ => core.send_system(
             sender_id,
-            "Usage: /script <list|info <id>|reload [id]|enable <id>|disable <id>>",
+            "Usage: /script <list|info <id>|reload [id]|enable <id>|disable <id>|profile [reset|secs]|types [path]>",
         ),
     }
 }

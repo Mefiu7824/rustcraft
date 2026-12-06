@@ -79,4 +79,12 @@ impl LocalServerSession {
             player.inventory.held_item = sp.cursor_item;
         }
     }
+
+    /// Zapisuje zmienione magazyny skryptów (`store.*`) do `saves/slot_X/script_data/`.
+    pub fn save_script_stores(&mut self) -> Result<usize, String> {
+        let Some(host) = self.core.scripts.as_mut() else {
+            return Ok(0);
+        };
+        host.save_stores()
+    }
 }

@@ -21,6 +21,12 @@ pub fn save_path(slot: u8) -> String {
         .into_owned()
 }
 
+/// Returns the companion directory (`saves/slot_<slot>/`) for singleplayer story scripts,
+/// schematics, and persistent `store.*` data associated with a save slot.
+pub fn save_slot_dir(slot: u8) -> PathBuf {
+    saves_dir().join(format!("slot_{slot}"))
+}
+
 /// Returns the absolute path to the world thumbnail image for a given 1-based `slot` number.
 pub fn thumbnail_path(slot: u8) -> String {
     saves_dir()

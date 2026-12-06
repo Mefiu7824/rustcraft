@@ -44,11 +44,32 @@ pub struct LocalServerSession {
 impl LocalServerSession {
     pub fn from_world(
         save_slot: u8,
+        loaded_world: World,
+        start_pos: Vec3,
+        nickname: String,
+        view_distance: u8,
+        initial_inv: InventorySnapshot,
+    ) -> (Self, World) {
+        let slot_dir = (save_slot > 0).then(|| crate::features::world::save_slot_dir(save_slot));
+        Self::from_world_with_script_dir(
+            save_slot,
+            loaded_world,
+            start_pos,
+            nickname,
+            view_distance,
+            initial_inv,
+            slot_dir.as_deref(),
+        )
+    }
+
+    pub fn from_world_with_script_dir(
+        save_slot: u8,
         mut loaded_world: World,
         start_pos: Vec3,
         nickname: String,
         view_distance: u8,
         initial_inv: InventorySnapshot,
+        script_dir: Option<&std::path::Path>,
     ) -> (Self, World) {
         let active_dim = loaded_world.active_dimension;
         let other_dim = loaded_world.other_dim.dimension;
@@ -122,6 +143,29 @@ impl LocalServerSession {
         core.world.hydrate_from_loaded_world(loaded_world);
         core.world
             .pregenerate_spawn((start_pos.x, start_pos.y, start_pos.z), 2);
+
+        if let Some(dir) = script_dir.filter(|d| d.is_dir()) {
+            if let Some(host) = core.scripts.take() {
+                let (host, errs) = crate::features::scripting::ScriptHost::load_from_save_slot_dir(
+                    host,
+                    &mut core,
+                    dir,
+                );
+                let loaded = host.plugins.len();
+                core.scripts = Some(host);
+                if loaded > 0 {
+                    crate::log_info!(
+                        "SCRIPT",
+                        "Loaded {} singleplayer script package(s) from {}",
+                        loaded,
+                        dir.display()
+                    );
+                }
+                for err in errs {
+                    crate::log_warn!("SCRIPT", "Singleplayer script error: {}", err);
+                }
+            }
+        }
 
         let local_id = 1u32;
         let join_data = PlayerData {

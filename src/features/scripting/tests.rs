@@ -812,3 +812,316 @@ fn f4_lua_multiworld_schematics_npcs_and_holograms_end_to_end() {
     assert_eq!(core.players[&1].world_id, 0);
     assert!(core.worlds.resolve_id("bw_arena_1").is_none());
 }
+
+#[test]
+fn f5_profiler_tracks_events_commands_timers_and_cmd_script() {
+    use crate::features::server::PermissionLevel;
+
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world.set_block_id(DimensionId::Overworld, 9, 40, 8, BlockId::Stone);
+    core.add_player(1, "ProfTester".to_string(), Some(0), false, (8.5, 40.0, 8.5), 0);
+    core.ops.grant_op("ProfTester", Some(PermissionLevel::Owner));
+
+    let pkg = ScriptPackage::from_inline(
+        "prof_demo",
+        ScriptKind::Plugin,
+        r#"
+        commands.register("work", {
+            handler = function(ctx)
+                local sum = 0
+                for i = 1, 200 do sum = sum + i end
+                ctx.reply("sum=" .. tostring(sum))
+            end
+        })
+        events.on("block.break", function(ev)
+            store.global:set("broken_once", true)
+        end)
+        task.after(0.05, function()
+            store.global:set("timer_fired", true)
+        end)
+        "#,
+    );
+    core.load_script_package(pkg).expect("prof_demo loaded");
+    core.execute_command(Some(1), "/work");
+    let _ = core.handle_client_packet(
+        1,
+        ClientPacket::BlockChange {
+            x: 9,
+            y: 40,
+            z: 8,
+            block: 0,
+            dimension: 0,
+        },
+        None,
+        true,
+    );
+    core.tick(0.05);
+    core.tick(0.05);
+
+    let rows = core.scripts.as_ref().unwrap().profiler.snapshot_sorted();
+    assert!(rows.iter().any(|r| r.plugin_id == "prof_demo" && r.category == "init"));
+    assert!(rows.iter().any(|r| r.plugin_id == "prof_demo" && r.category == "cmd:/work"));
+    assert!(rows.iter().any(|r| r.plugin_id == "prof_demo" && r.category == "event:block.break"));
+    assert!(rows.iter().any(|r| r.plugin_id == "prof_demo" && r.category == "timer"));
+
+    let _ = core.drain_outgoing();
+    core.execute_command(Some(1), "/script profile");
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::ToPlayer(1, ServerPacket::ChatMessage { text, .. })
+            if text.contains("prof_demo")
+    )));
+
+    core.execute_command(Some(1), "/script profile reset");
+    assert!(core.scripts.as_ref().unwrap().profiler.snapshot_sorted().is_empty());
+
+    let _ = core.drain_outgoing();
+    core.execute_command(Some(1), "/script profile 5");
+    let out_win = core.drain_outgoing();
+    assert!(out_win.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::ToPlayer(1, ServerPacket::ChatMessage { text, .. })
+            if text.contains("Started script profile capture") && text.contains("5")
+    )));
+}
+
+#[test]
+fn f5_luals_generator_contains_all_core_modules_and_writes_file() {
+    let defs = super::generate_luals_definitions();
+    for needle in [
+        "---@meta",
+        "---@class PlayerHandle",
+        "---@class WorldHandle",
+        "---@class EntityHandle",
+        "---@class HologramHandle",
+        "server = {}",
+        "events = {}",
+        "commands = {}",
+        "task = {}",
+        "players = {}",
+        "worlds = {}",
+        "ui = {}",
+        "teams = {}",
+        "items = {}",
+        "regions = {}",
+        "entities = {}",
+        "store = {}",
+        "test = {}",
+    ] {
+        assert!(defs.contains(needle), "missing LuaLS token: {needle}");
+    }
+
+    let tmp_path = std::env::temp_dir().join(format!(
+        "rustcraft_f5_luals_{}.lua",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&tmp_path);
+    super::write_luals_definitions(&tmp_path).expect("write_luals_definitions");
+    let on_disk = std::fs::read_to_string(&tmp_path).expect("read generated types");
+    assert_eq!(on_disk, defs);
+    let _ = std::fs::remove_file(&tmp_path);
+}
+
+#[test]
+fn f5_headless_test_runner_bots_events_modals_and_assertions() {
+    let gm_pkg = ScriptPackage::from_inline(
+        "arena_gm",
+        ScriptKind::Gamemode,
+        r#"
+        commands.register("ping", {
+            handler = function(ctx)
+                ctx.reply("pong from arena")
+            end
+        })
+
+        events.on("block.break", function(ev)
+            if ev.block == "goldblock" then
+                ev.cancelled = true
+                if ev.player then ev.player:send_message("Protected block!") end
+            end
+        end)
+
+        local guide = entities.spawn_mob(worlds.main(), "humanoid", { x = 10.0, y = 5.0, z = 8.5 }, {
+            custom_name = "Guide",
+            no_ai = true,
+            invulnerable = true,
+            tags = { "guide_npc" }
+        })
+
+        events.on("entity.interact", function(ev)
+            if ev.entity_id == guide.id and ev.player then
+                ui.open_dialog(ev.player, "guide_dlg", "Guide", "Ready for battle?", {
+                    { id = "accept", label = "Accept" },
+                    { id = "skip", label = "Skip" },
+                })
+            end
+        end)
+
+        events.on("ui.modal_click", function(ev)
+            if ev.modal_id == "guide_dlg" and ev.player then
+                store.global:set("choice_idx", ev.slot)
+                ev.player:send_message("Quest accepted!")
+                ui.close_modal(ev.player, "guide_dlg")
+            end
+        end)
+        "#,
+    );
+
+    let test_lua = r#"
+        local bot = test.spawn_bot("RunnerBot", {
+            gamemode = "survival",
+            pos = { x = 8.5, y = 5.0, z = 8.5 },
+            op = true
+        })
+        test.assert(bot ~= nil, "bot must spawn")
+        test.assert_eq(players.count(), 1, "one bot online")
+
+        test.command(bot, "/ping")
+        local msgs = test.drain_messages(bot)
+        local got_pong = false
+        for _, m in ipairs(msgs) do
+            if m:find("pong from arena", 1, true) then got_pong = true end
+        end
+        test.assert(got_pong, "bot received /ping reply")
+
+        worlds.main():set_block({ x = 9, y = 5, z = 8 }, "gold_block")
+        test.break_block(bot, { x = 9, y = 5, z = 8 })
+        test.assert_eq(worlds.main():get_block({ x = 9, y = 5, z = 8 }), "goldblock", "gold block protected")
+
+        local npcs = entities.by_tag("guide_npc")
+        test.assert_eq(#npcs, 1, "guide npc found")
+        test.interact_mob(bot, npcs[1])
+        local clicked = test.click_modal(bot, 0, 0)
+        test.assert(clicked, "dialog button clicked")
+        local dlg_msgs = test.drain_messages(bot)
+        local got_quest = false
+        for _, m in ipairs(dlg_msgs) do
+            if m:find("Quest accepted!", 1, true) then got_quest = true end
+        end
+        test.assert(got_quest, "quest confirmation received")
+
+        local timer_done = false
+        task.after(0.15, function()
+            timer_done = true
+        end)
+        test.tick(5)
+        test.assert(timer_done, "timer fired after ticks")
+
+        test.move_bot(bot, { x = 9.0, y = 5.0, z = 8.5 })
+        test.assert(test.remove_bot(bot), "bot removed")
+        test.assert_eq(players.count(), 0, "zero players left")
+    "#;
+
+    let report = super::run_headless_test_source("arena_flow", test_lua, vec![gm_pkg]);
+    assert!(report.passed, "headless test failed: {:?}", report.error);
+    assert!(report.assertions >= 9, "expected >= 9 assertions, got {}", report.assertions);
+    assert!(report.ticks_simulated >= 5);
+
+    let fail = super::run_headless_test_source(
+        "fail_case",
+        r#"test.assert_eq(1, 2, "math check")"#,
+        Vec::new(),
+    );
+    assert!(!fail.passed);
+    assert!(fail
+        .error
+        .as_deref()
+        .unwrap_or("")
+        .contains("test.assert_eq failed"));
+}
+
+#[test]
+fn f5_singleplayer_local_session_loads_slot_scripts_and_persists_store() {
+    use crate::core::math::Vec3;
+    use crate::features::net::protocol::InventorySnapshot;
+    use crate::features::server::LocalServerSession;
+    use crate::features::world::{World, WorldGeneratorType};
+
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "rustcraft_f5_sp_slot_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let scripts_dir = tmp_dir.join("scripts");
+    std::fs::create_dir_all(&scripts_dir).expect("create scripts dir");
+    std::fs::write(
+        scripts_dir.join("main.lua"),
+        r#"
+        events.on("player.join", function(ev)
+            local visits = (store.global:get("visits") or 0) + 1
+            store.global:set("visits", visits)
+            ev.player:send_message("Welcome visit #" .. tostring(visits))
+        end)
+        commands.register("story", {
+            handler = function(ctx)
+                ctx.reply("visits=" .. tostring(store.global:get("visits") or 0))
+            end
+        })
+        "#,
+    )
+    .expect("write slot main.lua");
+
+    let empty_inv = || InventorySnapshot {
+        selected_hotbar_slot: 0,
+        hotbar: std::array::from_fn(|_| None),
+        main: std::array::from_fn(|_| None),
+        armor: std::array::from_fn(|_| None),
+        offhand: None,
+        cursor: None,
+    };
+
+    {
+        let world = World::new_with_generator(42, WorldGeneratorType::Superflat);
+        let (mut s1, _) = LocalServerSession::from_world_with_script_dir(
+            1,
+            world,
+            Vec3::new(8.5, 6.0, 8.5),
+            "SoloHero".to_string(),
+            4,
+            empty_inv(),
+            Some(&tmp_dir),
+        );
+        let visits1 = s1
+            .core
+            .scripts
+            .as_ref()
+            .unwrap()
+            .store
+            .plugin("map_script")
+            .and_then(|p| p.get_global("visits"))
+            .cloned();
+        assert_eq!(visits1, Some(super::StoreValue::Int(1)));
+
+        let saved = s1.save_script_stores().expect("save_script_stores");
+        assert!(saved >= 1);
+        assert!(tmp_dir.join("script_data").join("map_script.json").is_file());
+    }
+
+    {
+        let world2 = World::new_with_generator(42, WorldGeneratorType::Superflat);
+        let (s2, _) = LocalServerSession::from_world_with_script_dir(
+            1,
+            world2,
+            Vec3::new(8.5, 6.0, 8.5),
+            "SoloHero".to_string(),
+            4,
+            empty_inv(),
+            Some(&tmp_dir),
+        );
+        let visits2 = s2
+            .core
+            .scripts
+            .as_ref()
+            .unwrap()
+            .store
+            .plugin("map_script")
+            .and_then(|p| p.get_global("visits"))
+            .cloned();
+        assert_eq!(visits2, Some(super::StoreValue::Int(2)));
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+

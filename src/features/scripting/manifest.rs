@@ -211,10 +211,16 @@ pub fn parse_manifest_json(json_str: &str, kind: ScriptKind) -> Result<ScriptMan
         }
     }
     if let Some(lim) = obj.get("limits").and_then(JsonNode::as_object) {
-        if let Some(JsonNode::Number(n)) = lim.get("instruction_fuel") {
+        if let Some(JsonNode::Number(n)) = lim
+            .get("instruction_fuel")
+            .or_else(|| lim.get("max_instructions_per_event"))
+        {
             manifest.limits.instruction_fuel = (*n as u64).clamp(1_000, 2_000_000);
         }
-        if let Some(JsonNode::Number(n)) = lim.get("memory_mb") {
+        if let Some(JsonNode::Number(n)) = lim
+            .get("memory_mb")
+            .or_else(|| lim.get("max_memory_mb"))
+        {
             let bytes = ((*n as usize).clamp(1, 64)) * 1024 * 1024;
             manifest.limits.memory_limit_bytes = bytes;
         }
@@ -277,6 +283,51 @@ pub fn discover_plugins_in_dir(plugins_dir: &Path) -> Vec<Result<ScriptPackage, 
         if dir.join("plugin.json").exists() {
             results.push(load_package_from_dir(&dir, ScriptKind::Plugin));
         }
+    }
+    results
+}
+
+/// Ładuje skrypty z katalogu zapisu Singleplayer (`saves/slot_X/`):
+/// 1) `gamemode.json` + pliki `.lua`, lub uproszczony `scripts/main.lua` / `scripts/init.lua`,
+/// 2) opcjonalne pod-pluginy z `saves/slot_X/plugins/*/plugin.json`.
+pub fn load_save_slot_packages(slot_dir: &Path) -> Vec<Result<ScriptPackage, String>> {
+    let mut results = Vec::new();
+    if !slot_dir.is_dir() {
+        return results;
+    }
+
+    if slot_dir.join("gamemode.json").is_file() {
+        results.push(load_package_from_dir(slot_dir, ScriptKind::Gamemode));
+    } else {
+        let scripts_dir = slot_dir.join("scripts");
+        let entry_rel = if scripts_dir.join("main.lua").is_file() {
+            Some("scripts/main.lua")
+        } else if scripts_dir.join("init.lua").is_file() {
+            Some("scripts/init.lua")
+        } else {
+            None
+        };
+        if let Some(entry) = entry_rel {
+            let mut files = HashMap::new();
+            match collect_lua_files(slot_dir, &scripts_dir, &mut files) {
+                Ok(()) => {
+                    let mut manifest = ScriptManifest::new("map_script", ScriptKind::Gamemode);
+                    manifest.name = "Singleplayer Map Script".to_string();
+                    manifest.entry = entry.to_string();
+                    results.push(Ok(ScriptPackage {
+                        manifest,
+                        files,
+                        source_dir: Some(slot_dir.to_path_buf()),
+                    }));
+                }
+                Err(e) => results.push(Err(e)),
+            }
+        }
+    }
+
+    let plugins_dir = slot_dir.join("plugins");
+    if plugins_dir.is_dir() {
+        results.extend(discover_plugins_in_dir(&plugins_dir));
     }
     results
 }

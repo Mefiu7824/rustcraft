@@ -1,17 +1,33 @@
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-RustCraft headless server and relay
+RustCraft headless server, relay, and scripting DX CLI
 
 Usage:
   rustcraft-server --relay-server [--relay-port PORT]
   rustcraft-server --server [--port PORT] [--seed SEED]
+  rustcraft-server --test-script PATH [--plugin-dir DIR]... [--gamemode-dir DIR]
+  rustcraft-server --emit-lua-types [PATH]
 ";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
-    Relay { port: u16 },
-    Server { port: u16, seed: u32 },
+    Relay {
+        port: u16,
+    },
+    Server {
+        port: u16,
+        seed: u32,
+    },
+    TestScript {
+        script_path: PathBuf,
+        plugin_dirs: Vec<PathBuf>,
+        gamemode_dir: Option<PathBuf>,
+    },
+    EmitLuaTypes {
+        output_path: PathBuf,
+    },
 }
 
 fn parse_args() -> Result<Mode, String> {
@@ -26,17 +42,54 @@ where
     let mut relay_port = 26657;
     let mut server_port = rustcraft::net::DEFAULT_SERVER_PORT;
     let mut seed = 0;
+    let mut test_script: Option<PathBuf> = None;
+    let mut plugin_dirs: Vec<PathBuf> = Vec::new();
+    let mut gamemode_dir: Option<PathBuf> = None;
+    let mut types_output = PathBuf::from("types/rustcraft_api.lua");
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--relay-server" => {
                 if mode.replace("relay").is_some() {
-                    return Err("Choose either --relay-server or --server.".to_string());
+                    return Err("Choose only one primary mode.".to_string());
                 }
             }
             "--server" => {
                 if mode.replace("server").is_some() {
-                    return Err("Choose either --relay-server or --server.".to_string());
+                    return Err("Choose only one primary mode.".to_string());
+                }
+            }
+            "--test-script" => {
+                if mode.replace("test-script").is_some() {
+                    return Err("Choose only one primary mode.".to_string());
+                }
+                let path = args
+                    .next()
+                    .ok_or_else(|| "--test-script requires a path to a .lua file.".to_string())?;
+                test_script = Some(PathBuf::from(path));
+            }
+            "--plugin-dir" => {
+                let path = args
+                    .next()
+                    .ok_or_else(|| "--plugin-dir requires a directory path.".to_string())?;
+                plugin_dirs.push(PathBuf::from(path));
+            }
+            "--gamemode-dir" => {
+                let path = args
+                    .next()
+                    .ok_or_else(|| "--gamemode-dir requires a directory path.".to_string())?;
+                gamemode_dir = Some(PathBuf::from(path));
+            }
+            "--emit-lua-types" => {
+                if mode.replace("emit-lua-types").is_some() {
+                    return Err("Choose only one primary mode.".to_string());
+                }
+                if let Some(next_arg) = args.next() {
+                    if !next_arg.starts_with('-') {
+                        types_output = PathBuf::from(next_arg);
+                    } else {
+                        return Err(format!("Unexpected flag after --emit-lua-types: {next_arg}"));
+                    }
                 }
             }
             "--relay-port" => {
@@ -62,6 +115,14 @@ where
         Some("server") => Ok(Mode::Server {
             port: server_port,
             seed,
+        }),
+        Some("test-script") => Ok(Mode::TestScript {
+            script_path: test_script.ok_or_else(|| USAGE.to_string())?,
+            plugin_dirs,
+            gamemode_dir,
+        }),
+        Some("emit-lua-types") => Ok(Mode::EmitLuaTypes {
+            output_path: types_output,
         }),
         _ => Err(USAGE.to_string()),
     }
@@ -93,6 +154,55 @@ fn main() -> ExitCode {
         Ok(Mode::Server { port, seed }) => {
             rustcraft::net::run_dedicated_server(port, seed);
             ExitCode::SUCCESS
+        }
+        Ok(Mode::TestScript {
+            script_path,
+            plugin_dirs,
+            gamemode_dir,
+        }) => {
+            let plugin_refs: Vec<&std::path::Path> =
+                plugin_dirs.iter().map(PathBuf::as_path).collect();
+            let report = rustcraft::features::scripting::run_headless_test_script(
+                &script_path,
+                &plugin_refs,
+                gamemode_dir.as_deref(),
+            );
+            for line in &report.logs {
+                println!("{line}");
+            }
+            if report.passed {
+                println!(
+                    "PASS {} ({} assertion(s), {} tick(s))",
+                    script_path.display(),
+                    report.assertions,
+                    report.ticks_simulated
+                );
+                ExitCode::SUCCESS
+            } else {
+                eprintln!(
+                    "FAIL {} ({} assertion(s), {} tick(s)): {}",
+                    script_path.display(),
+                    report.assertions,
+                    report.ticks_simulated,
+                    report.error.as_deref().unwrap_or("unknown error")
+                );
+                ExitCode::FAILURE
+            }
+        }
+        Ok(Mode::EmitLuaTypes { output_path }) => {
+            match rustcraft::features::scripting::write_luals_definitions(&output_path) {
+                Ok(lines) => {
+                    println!(
+                        "Wrote LuaLS API definitions ({lines} lines) to {}",
+                        output_path.display()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("Failed to emit LuaLS types: {err}");
+                    ExitCode::FAILURE
+                }
+            }
         }
         Err(message) => {
             eprintln!("{message}");
@@ -146,6 +256,53 @@ mod tests {
             Mode::Server {
                 port: rustcraft::net::DEFAULT_SERVER_PORT,
                 seed: 0
+            }
+        );
+    }
+
+    #[test]
+    fn parses_test_script_and_emit_lua_types_modes() {
+        let test_mode = parse_args_from(
+            [
+                "--test-script",
+                "tests/arena_test.lua",
+                "--gamemode-dir",
+                "gamemodes/parkour",
+                "--plugin-dir",
+                "plugins/essentials",
+            ]
+            .into_iter()
+            .map(String::from),
+        )
+        .unwrap();
+        assert_eq!(
+            test_mode,
+            Mode::TestScript {
+                script_path: PathBuf::from("tests/arena_test.lua"),
+                plugin_dirs: vec![PathBuf::from("plugins/essentials")],
+                gamemode_dir: Some(PathBuf::from("gamemodes/parkour")),
+            }
+        );
+
+        let default_types =
+            parse_args_from(["--emit-lua-types"].into_iter().map(String::from)).unwrap();
+        assert_eq!(
+            default_types,
+            Mode::EmitLuaTypes {
+                output_path: PathBuf::from("types/rustcraft_api.lua"),
+            }
+        );
+
+        let custom_types = parse_args_from(
+            ["--emit-lua-types", "out/api.lua"]
+                .into_iter()
+                .map(String::from),
+        )
+        .unwrap();
+        assert_eq!(
+            custom_types,
+            Mode::EmitLuaTypes {
+                output_path: PathBuf::from("out/api.lua"),
             }
         );
     }

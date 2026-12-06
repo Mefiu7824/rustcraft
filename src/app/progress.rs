@@ -189,9 +189,12 @@ impl RustCraftApp {
     }
 
     pub(crate) fn save_world_progress(&mut self) -> Result<(), String> {
-        if let Some(session) = &self.local_session {
+        if let Some(session) = &mut self.local_session {
             session.sync_into_world_for_save(&mut self.world);
             session.sync_player_for_save(&mut self.player);
+            if let Err(err) = session.save_script_stores() {
+                crate::log_warn!("SCRIPT", "Failed to save singleplayer script store: {}", err);
+            }
         } else if self.world.is_remote_world {
             return Ok(());
         }

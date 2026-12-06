@@ -10,14 +10,17 @@ use crate::features::server::{ServerCore, ServerOutgoing};
 
 use super::bindings::{
     apply_lua_event_mutations, build_player_handle, dispatch_host_call, event_kind_to_name,
-    event_to_lua_table, install_host_api, HostAction, HostMetatables,
+    event_to_lua_table, install_host_api, install_test_api, HostAction, HostMetatables,
 };
 use super::lua::{LuaError, LuaValue, LuaVm, ThreadId, VmStep};
 use super::manifest::{
-    discover_plugins_in_dir, load_package_from_dir, ScriptKind, ScriptManifest, ScriptPackage,
+    discover_plugins_in_dir, load_package_from_dir, load_save_slot_packages, ScriptKind,
+    ScriptManifest, ScriptPackage,
 };
+use super::profiler::ScriptProfiler;
 use super::scheduler::{DueWork, ScriptScheduler};
 use super::store::{ScriptStore, StoreValue};
+use super::test_runner::{execute_test_op, HeadlessTestState};
 
 /// Status załadowanego pluginu lub gamemode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +79,8 @@ pub struct ScriptHost {
     pub plugins: Vec<ScriptPlugin>,
     pub scheduler: ScriptScheduler,
     pub store: ScriptStore,
+    pub profiler: ScriptProfiler,
+    pub test_state: Option<HeadlessTestState>,
     pub data_dir: Option<PathBuf>,
     gc_counter: u64,
 }
@@ -94,6 +99,8 @@ impl ScriptHost {
             plugins: Vec::new(),
             scheduler: ScriptScheduler::new(),
             store: ScriptStore::default(),
+            profiler: ScriptProfiler::new(),
+            test_state: None,
             data_dir,
             gc_counter: 0,
         }
@@ -155,7 +162,14 @@ impl ScriptHost {
         let waiters = host.scheduler.take_dialog_waiters(player_id, modal_id);
         let ret_val = choice_id.map(LuaValue::Str).unwrap_or(LuaValue::Nil);
         for (owner, thread) in waiters {
+            let pid = host
+                .find_idx_by_owner(owner)
+                .map(|i| host.plugins[i].manifest.id.clone());
+            let t0 = ScriptProfiler::now_secs();
             host = resume_thread_with_vals(host, core, owner, thread, vec![ret_val.clone()]);
+            if let Some(pid) = pid {
+                host.profiler.record_duration(&pid, "wait_dialog", t0);
+            }
         }
         host
     }
@@ -227,6 +241,17 @@ impl ScriptHost {
             Ok(mt) => mt,
             Err(e) => return (host, Err(e.to_string())),
         };
+        if host.test_state.is_some() {
+            if let Err(e) = install_test_api(&mut vm) {
+                return (host, Err(e.to_string()));
+            }
+        }
+        if let Some(src_dir) = pkg.source_dir.as_ref() {
+            let schem_dir = src_dir.join("schematics");
+            if schem_dir.is_dir() {
+                core.worlds.add_schematic_dir(schem_dir);
+            }
+        }
         let entry_closure = match vm.load_chunk(&pkg.manifest.entry, &entry_src) {
             Ok(c) => c,
             Err(e) => return (host, Err(e.to_string())),
@@ -253,7 +278,9 @@ impl ScriptHost {
         };
         host.plugins.push(plugin);
 
+        let t0 = ScriptProfiler::now_secs();
         let (mut host, res) = run_thread_trampoline(core, host, owner, init_tid, fuel);
+        host.profiler.record_duration(&id, "init", t0);
         match res {
             Ok(_) => {
                 core.emit(ServerOutgoing::ConsoleLog(format!(
@@ -344,6 +371,10 @@ impl ScriptHost {
         active_gamemode: &str,
     ) -> (Box<Self>, Vec<String>) {
         let mut errors = Vec::new();
+        let global_schems = Path::new("schematics");
+        if global_schems.is_dir() {
+            core.worlds.add_schematic_dir(global_schems.to_path_buf());
+        }
         if !active_gamemode.trim().is_empty() {
             let gm_dir = gamemodes_dir.join(active_gamemode.trim());
             match load_package_from_dir(&gm_dir, ScriptKind::Gamemode) {
@@ -373,6 +404,37 @@ impl ScriptHost {
         (host, errors)
     }
 
+    /// Ładuje skrypty z katalogu zapisu Singleplayer (`saves/slot_X/`) oraz konfiguruje `script_data/` i `schematics/`.
+    pub fn load_from_save_slot_dir(
+        mut host: Box<Self>,
+        core: &mut ServerCore,
+        slot_dir: &Path,
+    ) -> (Box<Self>, Vec<String>) {
+        let mut errors = Vec::new();
+        if !slot_dir.is_dir() {
+            return (host, errors);
+        }
+        host.data_dir = Some(slot_dir.join("script_data"));
+        let schems_dir = slot_dir.join("schematics");
+        if schems_dir.is_dir() {
+            core.worlds.add_schematic_dir(schems_dir);
+        }
+        for item in load_save_slot_packages(slot_dir) {
+            match item {
+                Ok(pkg) => {
+                    let pid = pkg.manifest.id.clone();
+                    let (h2, res) = Self::load_package(host, core, pkg);
+                    host = h2;
+                    if let Err(e) = res {
+                        errors.push(format!("save script '{}': {}", pid, e));
+                    }
+                }
+                Err(e) => errors.push(e),
+            }
+        }
+        (host, errors)
+    }
+
     /// Wykonuje gotowe timery oraz wybudzone korutyny w bieżącym ticku serwera.
     pub fn tick_scripts(mut host: Box<Self>, core: &mut ServerCore) -> Box<Self> {
         let due = host
@@ -385,7 +447,14 @@ impl ScriptHost {
                     callback_pin,
                     one_shot,
                 } => {
+                    let pid = host
+                        .find_idx_by_owner(owner)
+                        .map(|i| host.plugins[i].manifest.id.clone());
+                    let t0 = ScriptProfiler::now_secs();
                     host = invoke_pinned_fn(core, host, owner, callback_pin, Vec::new(), one_shot);
+                    if let Some(pid) = pid {
+                        host.profiler.record_duration(&pid, "timer", t0);
+                    }
                 }
                 DueWork::ResumeCoro {
                     owner,
@@ -398,6 +467,7 @@ impl ScriptHost {
                     if host.plugins[idx].status != PluginStatus::Active {
                         continue;
                     }
+                    let pid = host.plugins[idx].manifest.id.clone();
                     let fuel = host.plugins[idx].manifest.limits.instruction_fuel;
                     let wake_vals = if timed_out {
                         vec![LuaValue::Nil]
@@ -409,7 +479,9 @@ impl ScriptHost {
                         .resume_host_call(thread, Ok(wake_vals))
                         .is_ok()
                     {
-                        let (h2, _) = run_thread_trampoline(core, host, owner, thread, fuel);
+                        let t0 = ScriptProfiler::now_secs();
+                        let (mut h2, _) = run_thread_trampoline(core, host, owner, thread, fuel);
+                        h2.profiler.record_duration(&pid, "coro", t0);
                         host = h2;
                     }
                 }
@@ -452,6 +524,7 @@ impl ScriptHost {
                 if host.plugins[idx].status != PluginStatus::Active {
                     continue;
                 }
+                let pid = host.plugins[idx].manifest.id.clone();
                 let fuel = host.plugins[idx].manifest.limits.instruction_fuel;
                 let mts = host.plugins[idx].metatables;
                 let ev_val = match event_to_lua_table(&mut host.plugins[idx].vm, core, mts, ev) {
@@ -463,7 +536,10 @@ impl ScriptHost {
                     .resume_host_call(thread, Ok(vec![ev_val]))
                     .is_ok()
                 {
-                    let (h2, _) = run_thread_trampoline(core, host, owner, thread, fuel);
+                    let t0 = ScriptProfiler::now_secs();
+                    let (mut h2, _) = run_thread_trampoline(core, host, owner, thread, fuel);
+                    h2.profiler
+                        .record_duration(&pid, &format!("wait_event:{name}"), t0);
                     host = h2;
                 }
             }
@@ -516,6 +592,12 @@ pub fn dispatch_lua_listener(
         return;
     }
 
+    let pid = host.plugins[idx].manifest.id.clone();
+    let ev_name = match ev {
+        ServerEvent::Custom(ce) => format!("event:{}", ce.name),
+        _ => format!("event:{}", event_kind_to_name(ev.kind())),
+    };
+    let t0 = ScriptProfiler::now_secs();
     let mts = host.plugins[idx].metatables;
     let ev_tbl = match event_to_lua_table(&mut host.plugins[idx].vm, core, mts, ev) {
         Ok(t) => t,
@@ -532,6 +614,7 @@ pub fn dispatch_lua_listener(
         apply_lua_event_mutations(&host.plugins[idx2].vm, ev_tbl, ev);
         host.plugins[idx2].vm.unpin_value(ev_pin);
     }
+    host.profiler.record_duration(&pid, &ev_name, t0);
     core.scripts = Some(host);
 }
 
@@ -554,6 +637,9 @@ pub fn dispatch_lua_command(
         return;
     }
 
+    let pid = host.plugins[idx].manifest.id.clone();
+    let cmd_cat = format!("cmd:/{}", ctx.command);
+    let t0 = ScriptProfiler::now_secs();
     let ctx_val = {
         let plugin = &mut host.plugins[idx];
         let mt = plugin.metatables.player_mt;
@@ -564,6 +650,7 @@ pub fn dispatch_lua_command(
         return;
     };
     host = invoke_pinned_fn(core, host, owner, pin_id, vec![LuaValue::Table(ctx_tbl)], false);
+    host.profiler.record_duration(&pid, &cmd_cat, t0);
     core.scripts = Some(host);
 }
 
@@ -670,6 +757,7 @@ fn run_thread_trampoline(
                         plugins,
                         scheduler,
                         store,
+                        test_state,
                         ..
                     } = &mut *host;
                     dispatch_host_call(
@@ -677,6 +765,7 @@ fn run_thread_trampoline(
                         &mut plugins[idx],
                         scheduler,
                         store,
+                        test_state.as_mut(),
                         owner,
                         fn_id,
                         args,
@@ -792,6 +881,16 @@ fn run_thread_trampoline(
                                 .vm
                                 .resume_host_call(tid, Ok(vec![LuaValue::Bool(applied)]));
                         }
+                    }
+                    Ok(HostAction::ReentrantTestOp(op)) => {
+                        let (mut h2, res) = execute_test_op(core, host, owner, op);
+                        if let Some(i2) = h2.find_idx_by_owner(owner) {
+                            if let Err(err) = h2.plugins[i2].vm.resume_host_call(tid, res) {
+                                record_fault(core, &mut h2, owner, &err);
+                                return (h2, Err(err));
+                            }
+                        }
+                        host = h2;
                     }
                     Err(err) => {
                         if let Err(unhandled) = host.plugins[idx].vm.resume_host_call(tid, Err(err)) {

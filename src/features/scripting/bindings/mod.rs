@@ -15,11 +15,13 @@ use super::host::ScriptPlugin;
 use super::lua::{ClosureId, LuaError, LuaValue, LuaVm, NativeFnId, TableId, ThreadId};
 use super::scheduler::{ScriptScheduler, WaitCondition};
 use super::store::ScriptStore;
+use super::test_runner::{handle_test_fn, HeadlessTestState, TestHostOp};
 
 pub use entities_f4::build_entity_handle;
 pub use events_cmd::{apply_lua_event_mutations, event_kind_to_name, event_to_lua_table};
 pub use world_f4::build_world_handle_by_id;
 pub use world_player::{build_player_handle, build_world_handle};
+pub(super) use world_player::{parse_block_value, parse_ivec3, parse_vec3};
 
 /// Identyfikatory wszystkich funkcji hosta dostępnych dla skryptów Lua.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +179,23 @@ pub enum HostFn {
     HologramSetLines = 200,
     HologramMove = 201,
     HologramRemove = 202,
+
+    // F5: Headless Test Runner (`test.*`, aktywne wyłącznie pod `--test-script`)
+    TestSpawnBot = 210,
+    TestRemoveBot = 211,
+    TestTick = 212,
+    TestCommand = 213,
+    TestChat = 214,
+    TestMoveBot = 215,
+    TestBreakBlock = 216,
+    TestPlaceBlock = 217,
+    TestInteractMob = 218,
+    TestClickModal = 219,
+    TestCloseModal = 220,
+    TestUseItem = 221,
+    TestDrainMessages = 222,
+    TestAssert = 223,
+    TestAssertEq = 224,
 }
 
 impl HostFn {
@@ -304,6 +323,21 @@ impl HostFn {
             200 => Self::HologramSetLines,
             201 => Self::HologramMove,
             202 => Self::HologramRemove,
+            210 => Self::TestSpawnBot,
+            211 => Self::TestRemoveBot,
+            212 => Self::TestTick,
+            213 => Self::TestCommand,
+            214 => Self::TestChat,
+            215 => Self::TestMoveBot,
+            216 => Self::TestBreakBlock,
+            217 => Self::TestPlaceBlock,
+            218 => Self::TestInteractMob,
+            219 => Self::TestClickModal,
+            220 => Self::TestCloseModal,
+            221 => Self::TestUseItem,
+            222 => Self::TestDrainMessages,
+            223 => Self::TestAssert,
+            224 => Self::TestAssertEq,
             _ => return None,
         };
         Some(f)
@@ -343,6 +377,7 @@ pub enum HostAction {
         kx: f32,
         kz: f32,
     },
+    ReentrantTestOp(TestHostOp),
 }
 
 /// Zachowane metatabele dla uchwytów obiektowych (`player:*`, `store:*`, `world:*`, `entity:*`, `hologram:*`).
@@ -620,6 +655,33 @@ pub fn install_host_api(vm: &mut LuaVm) -> Result<HostMetatables, LuaError> {
     })
 }
 
+/// Instaluje moduł `test.*` w globalnej przestrzeni VM — WYŁĄCZNIE dla headless `--test-script`.
+pub fn install_test_api(vm: &mut LuaVm) -> Result<(), LuaError> {
+    let g = vm.globals;
+    let test_tbl = build_module(
+        vm,
+        &[
+            ("spawn_bot", HostFn::TestSpawnBot),
+            ("remove_bot", HostFn::TestRemoveBot),
+            ("tick", HostFn::TestTick),
+            ("command", HostFn::TestCommand),
+            ("chat", HostFn::TestChat),
+            ("move_bot", HostFn::TestMoveBot),
+            ("break_block", HostFn::TestBreakBlock),
+            ("place_block", HostFn::TestPlaceBlock),
+            ("interact_mob", HostFn::TestInteractMob),
+            ("click_modal", HostFn::TestClickModal),
+            ("close_modal", HostFn::TestCloseModal),
+            ("use_item", HostFn::TestUseItem),
+            ("drain_messages", HostFn::TestDrainMessages),
+            ("assert", HostFn::TestAssert),
+            ("assert_eq", HostFn::TestAssertEq),
+        ],
+    )?;
+    vm.table_set_str(g, "test", LuaValue::Table(test_tbl))?;
+    Ok(())
+}
+
 fn build_module(vm: &mut LuaVm, fns: &[(&str, HostFn)]) -> Result<TableId, LuaError> {
     let tbl = vm.new_table()?;
     for &(name, f) in fns {
@@ -642,11 +704,13 @@ pub fn make_store_bucket(
 }
 
 /// Główny dyspozytor wywołań hosta z bezstosowej pętli `ScriptHost`.
+#[allow(clippy::too_many_arguments)]
 pub fn dispatch_host_call(
     core: &mut ServerCore,
     plugin: &mut ScriptPlugin,
     scheduler: &mut ScriptScheduler,
     store: &mut ScriptStore,
+    test_state: Option<&mut HeadlessTestState>,
     owner: OwnerId,
     fn_id: u16,
     args: Vec<LuaValue>,
@@ -751,6 +815,21 @@ pub fn dispatch_host_call(
         | HostFn::HologramSetLines
         | HostFn::HologramMove
         | HostFn::HologramRemove => entities_f4::handle_entities_f4(core, plugin, owner, func, args),
+        HostFn::TestSpawnBot
+        | HostFn::TestRemoveBot
+        | HostFn::TestTick
+        | HostFn::TestCommand
+        | HostFn::TestChat
+        | HostFn::TestMoveBot
+        | HostFn::TestBreakBlock
+        | HostFn::TestPlaceBlock
+        | HostFn::TestInteractMob
+        | HostFn::TestClickModal
+        | HostFn::TestCloseModal
+        | HostFn::TestUseItem
+        | HostFn::TestDrainMessages
+        | HostFn::TestAssert
+        | HostFn::TestAssertEq => handle_test_fn(plugin, test_state, func, args),
         _ => world_player::handle_world_player_region_entity(core, plugin, owner, func, args),
     }
 }
