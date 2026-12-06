@@ -66,8 +66,8 @@ pub fn draw_skin_preview_3d(
     let mut depth_buf = vec![f32::INFINITY; vw * vh];
 
     let pitch = params.pitch.clamp(-0.55, 0.55);
-    let cam_dist = 3.15f32;
-    let target = Vec3::new(0.0, 0.96, 0.0);
+    let cam_dist = 3.65f32;
+    let target = Vec3::new(0.0, 0.94, 0.0);
     let cam_pos = Vec3::new(
         0.0,
         target.y + cam_dist * pitch.sin(),
