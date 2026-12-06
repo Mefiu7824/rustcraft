@@ -46,16 +46,19 @@ pub use script_modal::{
     ModalUiAction, ScriptDialogLayout, ScriptGridLayout, ScriptModalState, draw_script_modal,
     handle_script_modal_input,
 };
-pub use menu::{draw_main_menu, draw_rustcraft_logo, main_menu_button_rects};
+pub use menu::{
+    draw_main_menu, draw_rustcraft_logo, main_menu_button_rects, main_menu_skin_preview_rect,
+};
 pub use save_select::{draw_save_select_menu, save_bottom_button_rects, save_card_rects, MAX_SAVE_SLOTS, VISIBLE_SAVE_ROWS};
 pub use settings_ui::{
     draw_settings_menu, settings_audio_rects, settings_controls_rects, settings_debug_rects,
     settings_graphics_rects, settings_option_rects, settings_tab_rects,
 };
 pub use crate::features::ui::skin_browser::{
-    draw_skin_browser_tab, settings_skins_rects, SkinBrowserView, SKIN_BROWSER_RECT_COUNT,
-    SKIN_BROWSER_VISIBLE_ROWS,
+    draw_skin_browser_tab, settings_skins_rects, skin_browser_preview_rect, SkinBrowserView,
+    SKIN_BROWSER_RECT_COUNT, SKIN_BROWSER_VISIBLE_ROWS,
 };
+pub use crate::features::ui::skin_preview_3d::{draw_skin_preview_3d, SkinPreview3DParams};
 pub use controls_ui::{
     draw_controls_rebind_menu, filter_actions, ControlsRebindLayout, RebindSlot,
 };

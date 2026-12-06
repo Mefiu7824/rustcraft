@@ -504,12 +504,20 @@ impl RustCraftApp {
         if prev == PreviousMenu::Paused {
             self.render_menu_world_backdrop();
         }
+        if self.settings_tab == 4 {
+            let preview_rect = crate::ui::skin_browser_preview_rect(self.width, self.height);
+            self.update_skin_preview_drag(preview_rect, input);
+        }
+
         let server_ip = self.profiler_server.as_ref().map(|s| s.ip_address.as_str()).unwrap_or("127.0.0.1");
         let skin_view = crate::ui::SkinBrowserView {
             files: &self.skin_browser_files,
             page: self.skin_browser_page,
             active_skin: self.local_skin.as_ref(),
             status_msg: self.skin_browser_status.as_deref(),
+            preview_yaw: self.skin_preview_yaw,
+            preview_pitch: self.skin_preview_pitch,
+            idle_time: self.total_time as f32,
         };
         self.renderer.draw_settings_menu(
             &self.settings,

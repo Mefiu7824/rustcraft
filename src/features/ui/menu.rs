@@ -37,6 +37,24 @@ pub fn draw_rustcraft_logo(buffer: &mut [u32], width: usize, height: usize, cx: 
     }
 }
 
+/// Returns the right-side 3D character showcase card rectangle in the Main Menu
+/// when the viewport is wide enough (`width >= 820`).
+pub fn main_menu_skin_preview_rect(width: usize, height: usize) -> Option<Rect> {
+    if width < 820 {
+        return None;
+    }
+    let cx = width as i32 / 2;
+    let x = cx + 252;
+    let avail_w = width as i32 - x - 14;
+    if avail_w < 140 {
+        return None;
+    }
+    let w = avail_w.clamp(140, 220);
+    let h = (height as i32 - 140).clamp(220, 320);
+    let y = ((height as i32 - h) / 2).max(52);
+    Some(Rect::new(x, y, w, h))
+}
+
 /// Renders the title screen, animated logo, nickname badge, menu choices, and platform controls guide.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_main_menu(
@@ -49,6 +67,7 @@ pub fn draw_main_menu(
     is_gamepad_active: bool,
     splash_text: &str,
     time_sec: f32,
+    skin_preview: Option<super::skin_preview_3d::SkinPreview3DParams<'_>>,
 ) {
     let mut ui = UiCanvas::new(buffer, width, height);
     let cx = ui.cx();
@@ -111,6 +130,38 @@ pub fn draw_main_menu(
     let rects = main_menu_button_rects(width, height);
     for (i, (&label, &rect)) in buttons.iter().zip(rects.iter()).enumerate() {
         ui.button(rect, Button::new(label).hovered(hovered_idx == Some(i)));
+    }
+
+    if let (Some(card), Some(preview)) = (main_menu_skin_preview_rect(width, height), skin_preview) {
+        ui.bordered_box(
+            card,
+            2,
+            pack_color(0.03, 0.04, 0.07),
+            pack_color(0.24, 0.30, 0.44),
+        );
+        ui.text_centered_x(
+            nickname,
+            card.x + card.w / 2,
+            card.y + 8,
+            1,
+            1,
+            pack_color(0.95, 0.88, 0.50),
+        );
+        let vp = Rect::new(
+            card.x + 4,
+            card.y + 22,
+            (card.w - 8).max(1),
+            (card.h - 40).max(1),
+        );
+        super::skin_preview_3d::draw_skin_preview_3d(ui.buffer, ui.width, ui.height, vp, preview);
+        ui.text_centered_x(
+            crate::core::i18n::t("skins.drag_rotate_hint"),
+            card.x + card.w / 2,
+            card.bottom() - 14,
+            1,
+            1,
+            pack_color(0.58, 0.66, 0.80),
+        );
     }
 
     let footer = if is_gamepad_active {

@@ -78,6 +78,7 @@
   "skins.refresh": "Refresh List",
   "skins.preview_custom": "Custom PNG",
   "skins.preview_default": "Default Skin",
+  "skins.drag_rotate_hint": "Drag to rotate 3D",
   "skins.empty_hint": "Drop 64x64 or 64x32 PNG files into skins/ and click Refresh.",
   "skins.found_count": "Found {0} PNG skin(s) in skins/ (click any to equip).",
   "settings.master_volume": "MASTER VOLUME: < {}% >",

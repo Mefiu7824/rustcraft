@@ -19,6 +19,7 @@ impl Renderer {
         crate::ui::multiplayer_menu_rects(self.width, self.height)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_main_menu(
         &mut self,
         hovered: Option<usize>,
@@ -27,6 +28,7 @@ impl Renderer {
         is_gamepad_active: bool,
         splash_text: &str,
         time_sec: f32,
+        skin_preview: Option<crate::ui::SkinPreview3DParams<'_>>,
     ) {
         crate::ui::draw_main_menu(
             &mut self.color_buffer,
@@ -38,6 +40,7 @@ impl Renderer {
             is_gamepad_active,
             splash_text,
             time_sec,
+            skin_preview,
         );
     }
 
@@ -387,6 +390,8 @@ impl Renderer {
         mouse_pos: Option<(f32, f32)>,
         is_gamepad_active: bool,
         item_metas: &std::collections::HashMap<u32, crate::features::net::protocol::ItemMetaEntry>,
+        local_skin: Option<&crate::features::player::RustcraftSkin>,
+        skin_slim: bool,
     ) {
         crate::ui::draw_inventory_screen_with_meta(
             &mut self.color_buffer,
@@ -405,6 +410,8 @@ impl Renderer {
             mouse_pos,
             is_gamepad_active,
             item_metas,
+            local_skin,
+            skin_slim,
         );
     }
 

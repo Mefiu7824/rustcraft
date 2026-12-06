@@ -21,6 +21,9 @@ pub struct SkinBrowserView<'a> {
     pub page: usize,
     pub active_skin: Option<&'a RustcraftSkin>,
     pub status_msg: Option<&'a str>,
+    pub preview_yaw: f32,
+    pub preview_pitch: f32,
+    pub idle_time: f32,
 }
 
 impl<'a> Default for SkinBrowserView<'a> {
@@ -30,8 +33,21 @@ impl<'a> Default for SkinBrowserView<'a> {
             page: 0,
             active_skin: None,
             status_msg: None,
+            preview_yaw: 0.35,
+            preview_pitch: 0.08,
+            idle_time: 0.0,
         }
     }
+}
+
+/// Returns the 3D preview viewport rectangle on the right side of the Skins tab.
+pub fn skin_browser_preview_rect(width: usize, height: usize) -> Rect {
+    let (_, top, _, _) = skins_body_bounds(width, height);
+    let rects = settings_skins_rects(width, height);
+    let right_x = rects[8].0;
+    let right_w = rects[8].2;
+    let preview_h = (rects[8].1 - top - 8).max(80);
+    Rect::new(right_x, top, right_w, preview_h)
 }
 
 #[inline]
@@ -95,7 +111,7 @@ pub fn draw_skin_browser_tab(
     view: SkinBrowserView<'_>,
 ) {
     let rects = settings_skins_rects(width, height);
-    let (left_x, top, total_w, total_h) = skins_body_bounds(width, height);
+    let (left_x, _top, total_w, total_h) = skins_body_bounds(width, height);
     let total_entries = 1 + view.files.len();
     let total_pages = total_entries.div_ceil(SKIN_BROWSER_VISIBLE_ROWS).max(1);
     let page = view.page.min(total_pages - 1);
@@ -193,18 +209,41 @@ pub fn draw_skin_browser_tab(
             }),
     );
 
-    // Right column: Live 2D preview box above action buttons
-    let right_x = rects[8].0;
-    let right_w = rects[8].2;
-    let preview_h = (rects[8].1 - top - 8).max(80);
-    let preview_rect = Rect::new(right_x, top, right_w, preview_h);
+    // Right column: Interactive 3D preview box above action buttons
+    let preview_rect = skin_browser_preview_rect(width, height);
     ui.bordered_box(
         preview_rect,
         2,
         pack_color(0.05, 0.07, 0.11),
         pack_color(0.28, 0.34, 0.48),
     );
-    draw_skin_2d_preview(ui, preview_rect, view.active_skin, settings.skin_slim);
+    let render_vp = Rect::new(
+        preview_rect.x + 2,
+        preview_rect.y + 2,
+        (preview_rect.w - 4).max(1),
+        (preview_rect.h - 16).max(1),
+    );
+    super::skin_preview_3d::draw_skin_preview_3d(
+        ui.buffer,
+        ui.width,
+        ui.height,
+        render_vp,
+        super::skin_preview_3d::SkinPreview3DParams::simple(
+            view.active_skin,
+            settings.skin_slim,
+            view.preview_yaw,
+            view.preview_pitch,
+            view.idle_time,
+        ),
+    );
+    ui.text_centered_x(
+        t("skins.drag_rotate_hint"),
+        preview_rect.x + preview_rect.w / 2,
+        preview_rect.bottom() - 12,
+        1,
+        1,
+        pack_color(0.65, 0.72, 0.85),
+    );
 
     // Action buttons: Model toggle, Open folder, Refresh, Back
     let variant_name = if settings.skin_slim {
@@ -267,95 +306,6 @@ pub fn draw_skin_browser_tab(
     let _ = total_h;
 }
 
-/// Renders a crisp pixel-art front-view character preview (32 logical skin pixels tall)
-/// directly from `RustcraftSkin` (with outer overlays) or a built-in default palette.
-fn draw_skin_2d_preview(
-    ui: &mut UiCanvas<'_>,
-    rect: Rect,
-    skin: Option<&RustcraftSkin>,
-    slim: bool,
-) {
-    let arm_w = if slim { 3 } else { 4 };
-    let total_px_w = 8 + arm_w * 2;
-    let total_px_h = 32;
-    let scale = ((rect.h - 22) / total_px_h)
-        .min((rect.w - 16) / total_px_w)
-        .clamp(2, 6);
-    let draw_w = total_px_w * scale;
-    let draw_h = total_px_h * scale;
-    let ox = rect.x + (rect.w - draw_w) / 2;
-    let oy = rect.y + (rect.h - draw_h - 8) / 2 + 2;
-
-    if let Some(s) = skin {
-        // Head (8x8) + Hat overlay
-        blit_part(ui, ox + arm_w * scale, oy, scale, s, (8, 8, 8, 8), Some((40, 8)));
-        // Torso (8x12) + Jacket overlay
-        blit_part(ui, ox + arm_w * scale, oy + 8 * scale, scale, s, (20, 20, 8, 12), Some((20, 36)));
-        // Right arm (viewer's left) + Sleeve overlay
-        blit_part(ui, ox, oy + 8 * scale, scale, s, (44, 20, arm_w as usize, 12), Some((44, 36)));
-        // Left arm (viewer's right) + Sleeve overlay
-        blit_part(ui, ox + (arm_w + 8) * scale, oy + 8 * scale, scale, s, (36, 52, arm_w as usize, 12), Some((52, 52)));
-        // Right leg (viewer's left) + Pants overlay
-        blit_part(ui, ox + arm_w * scale, oy + 20 * scale, scale, s, (4, 20, 4, 12), Some((4, 36)));
-        // Left leg (viewer's right) + Pants overlay
-        blit_part(ui, ox + (arm_w + 4) * scale, oy + 20 * scale, scale, s, (20, 52, 4, 12), Some((4, 52)));
-    } else {
-        // Stylized built-in Steve preview when using Default skin
-        let head = pack_color(0.78, 0.58, 0.44);
-        let hair = pack_color(0.24, 0.16, 0.10);
-        let shirt = pack_color(0.18, 0.58, 0.68);
-        let pants = pack_color(0.22, 0.25, 0.56);
-        let shoes = pack_color(0.26, 0.26, 0.28);
-        ui.fill(Rect::new(ox + arm_w * scale, oy, 8 * scale, 8 * scale), head);
-        ui.fill(Rect::new(ox + arm_w * scale, oy, 8 * scale, 2 * scale), hair);
-        ui.fill(Rect::new(ox + arm_w * scale, oy + 8 * scale, 8 * scale, 12 * scale), shirt);
-        ui.fill(Rect::new(ox, oy + 8 * scale, arm_w * scale, 4 * scale), shirt);
-        ui.fill(Rect::new(ox, oy + 12 * scale, arm_w * scale, 8 * scale), head);
-        ui.fill(Rect::new(ox + (arm_w + 8) * scale, oy + 8 * scale, arm_w * scale, 4 * scale), shirt);
-        ui.fill(Rect::new(ox + (arm_w + 8) * scale, oy + 12 * scale, arm_w * scale, 8 * scale), head);
-        ui.fill(Rect::new(ox + arm_w * scale, oy + 20 * scale, 8 * scale, 10 * scale), pants);
-        ui.fill(Rect::new(ox + arm_w * scale, oy + 30 * scale, 8 * scale, 2 * scale), shoes);
-    }
-
-    let caption = if skin.is_some() {
-        t("skins.preview_custom")
-    } else {
-        t("skins.preview_default")
-    };
-    ui.text_centered_x(caption, rect.x + rect.w / 2, rect.bottom() - 12, 1, 1, pack_color(0.65, 0.72, 0.85));
-}
-
-fn blit_part(
-    ui: &mut UiCanvas<'_>,
-    dx: i32,
-    dy: i32,
-    scale: i32,
-    skin: &RustcraftSkin,
-    base: (usize, usize, usize, usize),
-    overlay: Option<(usize, usize)>,
-) {
-    let (bx, by, bw, bh) = base;
-    for py in 0..bh {
-        for px in 0..bw {
-            let mut c = skin.sample_rgba(bx + px, by + py);
-            if let Some((ox, oy)) = overlay {
-                let ov = skin.sample_rgba(ox + px, oy + py);
-                if ov[3] >= 128 {
-                    c = ov;
-                }
-            }
-            if c[3] == 0 {
-                continue;
-            }
-            let packed = pack_color(c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0);
-            ui.fill(
-                Rect::new(dx + px as i32 * scale, dy + py as i32 * scale, scale, scale),
-                packed,
-            );
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,6 +344,9 @@ mod tests {
                 page: 0,
                 active_skin: Some(&skin),
                 status_msg: Some("Equipped 'knight.png' (slim)"),
+                preview_yaw: 0.4,
+                preview_pitch: 0.1,
+                idle_time: 0.0,
             },
         );
         assert!(buf.iter().any(|&px| px != 0));

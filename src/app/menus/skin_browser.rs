@@ -2,14 +2,37 @@
 //! Handles listing `skins/*.png`, live skin switching, Classic/Slim toggling, folder opening,
 //! and re-uploading the chosen skin to an active multiplayer server.
 
-use crate::app::{GameState, PreviousMenu, RustCraftApp};
+use crate::app::{GameState, InputState, PreviousMenu, RustCraftApp};
 use crate::features::player::{import_minecraft_skin_png, SkinModelVariant};
 use crate::platform::storage::{
     ensure_skins_dir, list_local_skin_pngs, load_local_skin_png, DEFAULT_SKIN_SENTINEL,
 };
-use crate::ui::SKIN_BROWSER_VISIBLE_ROWS;
+use crate::ui::{Rect, SKIN_BROWSER_VISIBLE_ROWS};
 
 impl RustCraftApp {
+    /// Updates `skin_preview_yaw` / `skin_preview_pitch` when the user drags inside `preview_rect`.
+    pub(crate) fn update_skin_preview_drag(&mut self, preview_rect: Rect, input: &InputState) {
+        if input.mouse_left {
+            if !self.prev_left_down && preview_rect.contains_mouse(input.mouse_pos) {
+                self.skin_preview_dragging = true;
+                self.skin_preview_last_mouse = input.mouse_pos;
+            } else if self.skin_preview_dragging {
+                if let (Some((lx, ly)), Some((mx, my))) =
+                    (self.skin_preview_last_mouse, input.mouse_pos)
+                {
+                    let dx = mx - lx;
+                    let dy = my - ly;
+                    self.skin_preview_yaw += dx * 0.015;
+                    self.skin_preview_pitch = (self.skin_preview_pitch + dy * 0.01).clamp(-0.55, 0.55);
+                }
+                self.skin_preview_last_mouse = input.mouse_pos;
+            }
+        } else {
+            self.skin_preview_dragging = false;
+            self.skin_preview_last_mouse = None;
+        }
+    }
+
     pub(crate) fn refresh_skin_browser_list(&mut self) {
         self.skin_browser_files = list_local_skin_pngs();
         let total_entries = 1 + self.skin_browser_files.len();

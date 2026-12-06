@@ -20,6 +20,7 @@ pub mod save_select;
 pub mod script_modal;
 pub mod settings_ui;
 pub mod skin_browser;
+pub mod skin_preview_3d;
 pub mod splashes;
 pub mod widgets;
 
@@ -59,7 +60,9 @@ pub use inventory::{
     draw_armor_and_offhand_slots, draw_inventory_screen, draw_inventory_screen_with_meta,
     draw_item_icon, draw_player_inventory_preview, draw_trash_icon, filter_creative_blocks,
 };
-pub use menu::{draw_main_menu, draw_rustcraft_logo, main_menu_button_rects};
+pub use menu::{
+    draw_main_menu, draw_rustcraft_logo, main_menu_button_rects, main_menu_skin_preview_rect,
+};
 pub use minimap::{
     MinimapMode, MinimapState, WAYPOINT_COLORS, Waypoint, WorldMapContextMenu, WorldMapState,
     draw_clipped_rect_outline, draw_minimap, draw_waypoint_manager, draw_world_waypoint_markers,
@@ -90,7 +93,8 @@ pub use settings_ui::{
     settings_graphics_rects, settings_option_rects, settings_tab_rects,
 };
 pub use skin_browser::{
-    draw_skin_browser_tab, settings_skins_rects, SkinBrowserView, SKIN_BROWSER_RECT_COUNT,
-    SKIN_BROWSER_VISIBLE_ROWS,
+    draw_skin_browser_tab, settings_skins_rects, skin_browser_preview_rect, SkinBrowserView,
+    SKIN_BROWSER_RECT_COUNT, SKIN_BROWSER_VISIBLE_ROWS,
 };
+pub use skin_preview_3d::{draw_skin_preview_3d, SkinPreview3DParams};
 pub use widgets::{Button, ButtonVariant, Grid, HStack, Rect, TextInput, Toast, UiCanvas, VStack};

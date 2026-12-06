@@ -154,7 +154,18 @@ impl RustCraftApp {
             }
         }
 
+        if let Some(card) = crate::ui::main_menu_skin_preview_rect(self.width, self.height) {
+            self.update_skin_preview_drag(card, input);
+        }
+
         let splash_text = crate::ui::splashes::splash_text(self.splash_index);
+        let preview = crate::ui::SkinPreview3DParams::simple(
+            self.local_skin.as_ref(),
+            self.settings.skin_slim,
+            self.skin_preview_yaw,
+            self.skin_preview_pitch,
+            self.total_time as f32,
+        );
         self.renderer.draw_main_menu(
             hovered_idx,
             &self.settings.nickname,
@@ -162,6 +173,7 @@ impl RustCraftApp {
             self.is_gamepad_active,
             splash_text,
             self.total_time,
+            Some(preview),
         );
     }
 
@@ -310,7 +322,22 @@ impl RustCraftApp {
         match prev {
             PreviousMenu::MainMenu => {
                 let splash_text = crate::ui::splashes::splash_text(self.splash_index);
-                self.renderer.draw_main_menu(None, &self.settings.nickname, false, self.is_gamepad_active, splash_text, self.total_time);
+                let preview = crate::ui::SkinPreview3DParams::simple(
+                    self.local_skin.as_ref(),
+                    self.settings.skin_slim,
+                    self.skin_preview_yaw,
+                    self.skin_preview_pitch,
+                    self.total_time as f32,
+                );
+                self.renderer.draw_main_menu(
+                    None,
+                    &self.settings.nickname,
+                    false,
+                    self.is_gamepad_active,
+                    splash_text,
+                    self.total_time,
+                    Some(preview),
+                );
             }
             PreviousMenu::Paused => {
                 self.renderer.draw_pause_menu(
@@ -329,6 +356,9 @@ impl RustCraftApp {
                     page: self.skin_browser_page,
                     active_skin: self.local_skin.as_ref(),
                     status_msg: self.skin_browser_status.as_deref(),
+                    preview_yaw: self.skin_preview_yaw,
+                    preview_pitch: self.skin_preview_pitch,
+                    idle_time: self.total_time as f32,
                 };
                 self.renderer.draw_settings_menu(
                     &self.settings,

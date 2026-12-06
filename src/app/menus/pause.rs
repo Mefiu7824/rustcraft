@@ -55,6 +55,13 @@ impl RustCraftApp {
         is_sync: bool,
     ) {
         let splash_text = crate::ui::splashes::splash_text(self.splash_index);
+        let preview = crate::ui::SkinPreview3DParams::simple(
+            self.local_skin.as_ref(),
+            self.settings.skin_slim,
+            self.skin_preview_yaw,
+            self.skin_preview_pitch,
+            self.total_time as f32,
+        );
         self.renderer.draw_main_menu(
             None,
             &self.settings.nickname,
@@ -62,6 +69,7 @@ impl RustCraftApp {
             self.is_gamepad_active,
             splash_text,
             self.total_time,
+            Some(preview),
         );
 
         if is_sync {

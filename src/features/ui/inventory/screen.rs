@@ -13,7 +13,43 @@ use super::icons::draw_item_icon;
 use super::layout::{
     creative_tab_label, filter_creative_blocks, InventoryLayout, InventorySlotTarget, CREATIVE_TABS,
 };
-use super::preview::{draw_armor_and_offhand_slots, draw_player_inventory_preview, draw_player_vitals_panel};
+use super::preview::{draw_armor_and_offhand_slots, draw_player_vitals_panel};
+use crate::features::player::RustcraftSkin;
+use crate::features::ui::skin_preview_3d::{draw_skin_preview_3d, SkinPreview3DParams};
+
+fn draw_inventory_player_3d(
+    ui: &mut UiCanvas<'_>,
+    viewport: Rect,
+    mouse_pos: Option<(f32, f32)>,
+    armor: &[Option<ItemStack>; 4],
+    local_skin: Option<&RustcraftSkin>,
+    skin_slim: bool,
+) {
+    let cx = viewport.x as f32 + viewport.w as f32 * 0.5;
+    let cy = viewport.y as f32 + viewport.h as f32 * 0.35;
+    let (yaw, head_pitch) = if let Some((mx, my)) = mouse_pos {
+        let dx = ((mx - cx) / 140.0).clamp(-1.0, 1.0);
+        let dy = ((my - cy) / 140.0).clamp(-1.0, 1.0);
+        (-dx * 0.75, -dy * 0.38)
+    } else {
+        (0.25, 0.0)
+    };
+    draw_skin_preview_3d(
+        ui.buffer,
+        ui.width,
+        ui.height,
+        viewport,
+        SkinPreview3DParams {
+            skin: local_skin,
+            slim: skin_slim,
+            armor,
+            yaw,
+            pitch: 0.06,
+            head_pitch,
+            idle_time: 0.0,
+        },
+    );
+}
 
 pub fn draw_trash_icon(buffer: &mut [u32], buf_w: usize, buf_h: usize, x: i32, y: i32) {
     let red_hi = pack_color(1.0, 0.40, 0.40);
@@ -104,6 +140,8 @@ fn draw_creative_screen(
     creative_search_focused: bool,
     mouse_pos: Option<(f32, f32)>,
     is_gamepad_active: bool,
+    local_skin: Option<&RustcraftSkin>,
+    skin_slim: bool,
 ) {
     let start_x = layout.start_x;
     let start_y = layout.start_y;
@@ -303,8 +341,14 @@ fn draw_creative_screen(
 
         let char_box = Rect::new(start_x + 18, start_y + 34, 180, 104);
         ui.inset_panel(char_box, pack_color(0.08, 0.08, 0.10), 0.95);
-        ui.fill_alpha(Rect::new(char_box.x + 12, char_box.y + 86, 64, 12), pack_color(0.14, 0.14, 0.18), 0.7);
-        draw_player_inventory_preview(ui.buffer, ui.width, ui.height, char_box.x + 52, char_box.y + 54, mouse_pos, &player.inventory.armor, &player.inventory.offhand);
+        draw_inventory_player_3d(
+            ui,
+            Rect::new(char_box.x + 26, char_box.y + 4, 72, 96),
+            mouse_pos,
+            &player.inventory.armor,
+            local_skin,
+            skin_slim,
+        );
         draw_armor_and_offhand_slots(ui.buffer, ui.width, ui.height, start_x + 22, start_y + 36, start_x + 82, start_y + 114, player, hovered_slot);
 
         ui.text("PLAYER", char_box.x + 110, char_box.y + 16, 1, 1, pack_color(1.0, 0.88, 0.25));
@@ -380,6 +424,8 @@ pub fn draw_inventory_screen(
         mouse_pos,
         is_gamepad_active,
         &empty_meta,
+        None,
+        false,
     );
 }
 
@@ -401,6 +447,8 @@ pub fn draw_inventory_screen_with_meta(
     mouse_pos: Option<(f32, f32)>,
     is_gamepad_active: bool,
     item_metas: &HashMap<u32, ItemMetaEntry>,
+    local_skin: Option<&RustcraftSkin>,
+    skin_slim: bool,
 ) {
     let mut ui = UiCanvas::new(buffer, width, height);
     ui.backdrop(None, pack_color(0.0, 0.0, 0.0), 0.55);
@@ -420,6 +468,8 @@ pub fn draw_inventory_screen_with_meta(
             creative_search_focused,
             mouse_pos,
             is_gamepad_active,
+            local_skin,
+            skin_slim,
         );
     } else {
         let win_rect = Rect::new(start_x - 8, start_y, 480, 360);
@@ -479,9 +529,15 @@ pub fn draw_inventory_screen_with_meta(
 
             let char_box = Rect::new(start_x + 300, start_y + 30, 150, 108);
             ui.inset_panel(char_box, pack_color(0.08, 0.08, 0.10), 0.95);
+            draw_inventory_player_3d(
+                &mut ui,
+                Rect::new(char_box.x + 22, char_box.y + 4, 54, 100),
+                mouse_pos,
+                &player.inventory.armor,
+                local_skin,
+                skin_slim,
+            );
             draw_armor_and_offhand_slots(ui.buffer, ui.width, ui.height, start_x + 300, start_y + 34, start_x + 360, start_y + 112, player, hovered_slot);
-            ui.fill_alpha(Rect::new(char_box.x + 30, char_box.y + 88, 45, 12), pack_color(0.14, 0.14, 0.18), 0.7);
-            draw_player_inventory_preview(ui.buffer, ui.width, ui.height, char_box.x + 50, char_box.y + 54, mouse_pos, &player.inventory.armor, &player.inventory.offhand);
             draw_player_vitals_panel(&mut ui, char_box.x + 75, char_box.y, 68, player);
 
             if recipe_book_open {
@@ -511,9 +567,15 @@ pub fn draw_inventory_screen_with_meta(
         } else {
             let char_box = Rect::new(start_x + 14, start_y + 32, 186, 106);
             ui.inset_panel(char_box, pack_color(0.08, 0.08, 0.10), 0.95);
+            draw_inventory_player_3d(
+                &mut ui,
+                Rect::new(char_box.x + 28, char_box.y + 4, 72, 98),
+                mouse_pos,
+                &player.inventory.armor,
+                local_skin,
+                skin_slim,
+            );
             draw_armor_and_offhand_slots(ui.buffer, ui.width, ui.height, start_x + 18, start_y + 34, start_x + 78, start_y + 112, player, hovered_slot);
-            ui.fill_alpha(Rect::new(char_box.x + 36, char_box.y + 88, 48, 12), pack_color(0.14, 0.14, 0.18), 0.7);
-            draw_player_inventory_preview(ui.buffer, ui.width, ui.height, char_box.x + 56, char_box.y + 54, mouse_pos, &player.inventory.armor, &player.inventory.offhand);
             draw_player_vitals_panel(&mut ui, char_box.x + 106, char_box.y, 72, player);
 
             let craft_box = Rect::new(start_x + 208, start_y + 32, 242, 106);

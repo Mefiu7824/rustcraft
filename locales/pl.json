@@ -75,6 +75,7 @@
   "skins.refresh": "Odśwież listę",
   "skins.preview_custom": "Własny PNG",
   "skins.preview_default": "Domyślny skin",
+  "skins.drag_rotate_hint": "Przeciągnij, aby obrócić 3D",
   "skins.empty_hint": "Wrzuć pliki PNG (64x64 lub 64x32) do skins/ i kliknij Odśwież.",
   "skins.found_count": "Znaleziono {0} skin(ów) PNG w skins/ (kliknij, aby założyć).",
   "settings.master_volume": "GLOSNOSC GLOWNA: < {}% >",

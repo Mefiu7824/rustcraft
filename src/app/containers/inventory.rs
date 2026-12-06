@@ -392,6 +392,8 @@ impl RustCraftApp {
             mouse_pos,
             self.is_gamepad_active,
             &self.item_metas,
+            self.local_skin.as_ref(),
+            self.settings.skin_slim,
         );
     }
 
