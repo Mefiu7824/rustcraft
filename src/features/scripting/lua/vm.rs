@@ -692,7 +692,18 @@ impl LuaVm {
             }
             LuaValue::Str(_) => {
                 if let Some(smt) = self.string_mt {
-                    let out = self.lookup_table_chain(smt, &key);
+                    let index_mm = self
+                        .get_table(smt)
+                        .map(|t| t.get_str("__index"))
+                        .unwrap_or(LuaValue::Nil);
+                    let out = match index_mm {
+                        LuaValue::Table(idx_tbl) => self.lookup_table_chain(idx_tbl, &key),
+                        LuaValue::Nil => OpOutcome::Value(LuaValue::Nil),
+                        func => OpOutcome::MetaCall {
+                            func,
+                            args: vec![target, key],
+                        },
+                    };
                     self.finish_outcome(tid, out, fuel)
                 } else {
                     Err(LuaError::Runtime("attempt to index a string value".to_string()))
@@ -759,8 +770,10 @@ impl LuaVm {
             },
             LuaValue::Str(_) => {
                 if let Some(smt) = self.string_mt {
-                    if let OpOutcome::Value(v) = self.lookup_table_chain(smt, &key) {
-                        return Ok(v);
+                    if let Some(LuaValue::Table(idx_tbl)) = self.get_table(smt).map(|t| t.get_str("__index")) {
+                        if let OpOutcome::Value(v) = self.lookup_table_chain(idx_tbl, &key) {
+                            return Ok(v);
+                        }
                     }
                 }
                 Ok(LuaValue::Nil)

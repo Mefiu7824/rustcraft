@@ -833,7 +833,9 @@ fn f5_profiler_tracks_events_commands_timers_and_cmd_script() {
             handler = function(ctx)
                 local sum = 0
                 for i = 1, 200 do sum = sum + i end
-                ctx.reply("sum=" .. tostring(sum))
+                if ctx.player then
+                    ctx.player:send_message("sum=" .. tostring(sum))
+                end
             end
         })
         events.on("block.break", function(ev)
@@ -846,6 +848,10 @@ fn f5_profiler_tracks_events_commands_timers_and_cmd_script() {
     );
     core.load_script_package(pkg).expect("prof_demo loaded");
     core.execute_command(Some(1), "/work");
+    let sim_time = core.sim_time;
+    if let Some(p) = core.players.get_mut(&1) {
+        p.mining_state = Some((DimensionId::Overworld, IVec3::new(9, 40, 8), sim_time - 60.0));
+    }
     let _ = core.handle_client_packet(
         1,
         ClientPacket::BlockChange {
@@ -934,7 +940,9 @@ fn f5_headless_test_runner_bots_events_modals_and_assertions() {
         r#"
         commands.register("ping", {
             handler = function(ctx)
-                ctx.reply("pong from arena")
+                if ctx.player then
+                    ctx.player:send_message("pong from arena")
+                end
             end
         })
 
@@ -1058,7 +1066,9 @@ fn f5_singleplayer_local_session_loads_slot_scripts_and_persists_store() {
         end)
         commands.register("story", {
             handler = function(ctx)
-                ctx.reply("visits=" .. tostring(store.global:get("visits") or 0))
+                if ctx.player then
+                    ctx.player:send_message("visits=" .. tostring(store.global:get("visits") or 0))
+                end
             end
         })
         "#,

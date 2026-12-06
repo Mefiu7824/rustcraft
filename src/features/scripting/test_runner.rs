@@ -583,6 +583,14 @@ pub(super) fn execute_test_op(
         }
         TestHostOp::BreakBlock { player_id, pos } => {
             let dim = core.players.get(&player_id).map_or(0, |p| p.dimension);
+            let sim_time = core.sim_time;
+            if let Some(p) = core.players.get_mut(&player_id) {
+                p.mining_state = Some((
+                    crate::features::world::DimensionId::from_u8(dim),
+                    pos,
+                    sim_time - 60.0,
+                ));
+            }
             core.scripts = Some(host);
             let _ = core.handle_client_packet(
                 player_id,
