@@ -111,6 +111,7 @@ impl RustCraftApp {
         let main_menu_nick_rect = renderer.main_menu_nickname_rect();
         let nickname_dialog_rects = renderer.nickname_dialog_rects();
         let default_nickname = settings.nickname.clone();
+        let default_op_password = settings.op_password.clone();
         let multiplayer_menu_rects = renderer.multiplayer_menu_rects();
         let save_card_rects = renderer.save_card_rects();
         let save_btn_rects = renderer.save_bottom_button_rects();
@@ -302,6 +303,9 @@ impl RustCraftApp {
             main_menu_nick_rect,
             nickname_input: default_nickname,
             nickname_selected: false,
+            op_password_input: default_op_password,
+            op_password_selected: false,
+            nickname_dialog_focus: 0,
             nickname_dialog_hovered_btn: Some(0),
             nickname_dialog_rects,
             ime_requested: None,

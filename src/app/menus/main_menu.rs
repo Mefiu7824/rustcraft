@@ -196,7 +196,6 @@ impl RustCraftApp {
         let mouse_pos = input.mouse_pos;
         let left_down = input.mouse_left;
         let escape_down = input.key_escape;
-        let q_down = input.key_q;
         let enter_down = input.key_enter;
         let tab_down = input.key_tab;
         let left_arrow_down = input.key_left;
@@ -212,41 +211,76 @@ impl RustCraftApp {
             self.nickname_dialog_hovered_btn = Some(hovered);
         }
 
-        // D-Pad / arrows navigation between elements
+        // D-Pad / arrows / Tab navigation between elements:
+        // 0 = Nickname input, 1 = OP Password input, 2 = Save, 3 = Random, 4 = Cancel
         let left_just = (left_arrow_down && !self.prev_left_arrow_down) || input.gp_dpad_left_just_pressed || input.gp_menu_left;
         let right_just = (right_arrow_down && !self.prev_right_arrow_down) || input.gp_dpad_right_just_pressed || input.gp_menu_right;
         let up_just = (up_arrow_down && !self.prev_up_arrow_down) || input.gp_dpad_up_just_pressed || input.gp_menu_up;
         let down_just = (down_arrow_down && !self.prev_down_arrow_down) || input.gp_dpad_down_just_pressed || input.gp_menu_down;
         let tab_just = tab_down && !self.prev_tab_down;
 
-        if left_just {
-            let cur = hovered_idx.unwrap_or(1);
-            let next = if cur <= 1 { 3 } else { cur - 1 };
+        if tab_just {
+            self.nickname_dialog_focus = if self.nickname_dialog_focus == 0 { 1 } else { 0 };
+            self.nickname_selected = false;
+            self.op_password_selected = false;
+            hovered_idx = Some(self.nickname_dialog_focus);
+            self.nickname_dialog_hovered_btn = Some(self.nickname_dialog_focus);
+        } else if left_just {
+            let cur = hovered_idx.unwrap_or(2);
+            let next = if cur <= 2 { 4 } else { cur - 1 };
             hovered_idx = Some(next);
             self.nickname_dialog_hovered_btn = Some(next);
-        } else if right_just || tab_just {
-            let cur = hovered_idx.unwrap_or(0);
-            let next = if cur >= 3 { 1 } else { cur + 1 };
+        } else if right_just {
+            let cur = hovered_idx.unwrap_or(1);
+            let next = if cur < 2 || cur >= 4 { 2 } else { cur + 1 };
             hovered_idx = Some(next);
             self.nickname_dialog_hovered_btn = Some(next);
         } else if up_just {
-            hovered_idx = Some(0);
-            self.nickname_dialog_hovered_btn = Some(0);
+            let next = match hovered_idx.unwrap_or(0) {
+                0 => 0,
+                1 => 0,
+                _ => 1,
+            };
+            hovered_idx = Some(next);
+            self.nickname_dialog_hovered_btn = Some(next);
+            if next <= 1 {
+                self.nickname_dialog_focus = next;
+                self.nickname_selected = false;
+                self.op_password_selected = false;
+            }
         } else if down_just {
-            if hovered_idx == Some(0) || hovered_idx.is_none() {
-                hovered_idx = Some(1);
-                self.nickname_dialog_hovered_btn = Some(1);
+            let next = match hovered_idx.unwrap_or(0) {
+                0 => 1,
+                1 => 2,
+                other => other,
+            };
+            hovered_idx = Some(next);
+            self.nickname_dialog_hovered_btn = Some(next);
+            if next <= 1 {
+                self.nickname_dialog_focus = next;
+                self.nickname_selected = false;
+                self.op_password_selected = false;
             }
         }
 
         let text_edit = crate::app::text_input::TextEditInput::from_app(self, input);
-        crate::app::text_input::apply_standard_text_edit(
-            &mut self.nickname_input,
-            &mut self.nickname_selected,
-            24,
-            |ch| ch.is_alphanumeric() || ch == '_' || ch == '-',
-            &text_edit,
-        );
+        if self.nickname_dialog_focus == 0 {
+            crate::app::text_input::apply_standard_text_edit(
+                &mut self.nickname_input,
+                &mut self.nickname_selected,
+                24,
+                |ch| ch.is_alphanumeric() || ch == '_' || ch == '-',
+                &text_edit,
+            );
+        } else {
+            crate::app::text_input::apply_standard_text_edit(
+                &mut self.op_password_input,
+                &mut self.op_password_selected,
+                64,
+                |ch| ch.is_ascii_graphic() || ch == ' ',
+                &text_edit,
+            );
+        }
 
         // Randomize shortcut: Gamepad West (X)
         let r_just = input.gp_west_just_pressed;
@@ -258,7 +292,7 @@ impl RustCraftApp {
 
         let click = (left_down && !self.prev_left_down) || input.gp_south_just_pressed;
         let enter_just = enter_down && !self.prev_enter_down;
-        let esc_just = (escape_down && !self.prev_escape_down) || (q_down && !self.prev_q_down) || input.gp_east_just_pressed;
+        let esc_just = (escape_down && !self.prev_escape_down) || input.gp_east_just_pressed;
 
         if esc_just {
             self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
@@ -275,6 +309,7 @@ impl RustCraftApp {
             } else {
                 self.settings.nickname = crate::core::settings::generate_default_nickname();
             }
+            self.settings.op_password = self.op_password_input.clone();
             let _ = self.settings.save();
             self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
             crate::log_info!("SETTINGS", "Nickname saved as {}", self.settings.nickname);
@@ -288,17 +323,27 @@ impl RustCraftApp {
             if let Some(idx) = hovered_idx {
                 match idx {
                     0 => {
+                        self.nickname_dialog_focus = 0;
                         self.nickname_selected = false;
+                        self.op_password_selected = false;
                         let cur = self.nickname_input.clone();
                         self.request_ime("Change Nickname", &cur);
                     }
                     1 => {
+                        self.nickname_dialog_focus = 1;
+                        self.nickname_selected = false;
+                        self.op_password_selected = false;
+                        let cur = self.op_password_input.clone();
+                        self.request_ime("OP Password", &cur);
+                    }
+                    2 => {
                         let trimmed = self.nickname_input.trim();
                         if !trimmed.is_empty() {
                             self.settings.nickname = trimmed.to_string();
                         } else {
                             self.settings.nickname = crate::core::settings::generate_default_nickname();
                         }
+                        self.settings.op_password = self.op_password_input.clone();
                         let _ = self.settings.save();
                         self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                         crate::log_info!("SETTINGS", "Nickname saved as {}", self.settings.nickname);
@@ -309,12 +354,12 @@ impl RustCraftApp {
                             PreviousMenu::MultiplayerMenu => GameState::MultiplayerMenu,
                         };
                     }
-                    2 => {
+                    3 => {
                         self.nickname_input = crate::core::settings::generate_default_nickname();
                         self.nickname_selected = false;
                         self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                     }
-                    3 => {
+                    4 => {
                         self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                         self.state = match prev {
                             PreviousMenu::MainMenu => GameState::MainMenu,
@@ -389,9 +434,16 @@ impl RustCraftApp {
         }
 
         let cursor_visible = (self.total_time * 2.5).fract() < 0.5;
+        let active_selected = if self.nickname_dialog_focus == 0 {
+            self.nickname_selected
+        } else {
+            self.op_password_selected
+        };
         self.renderer.draw_nickname_dialog(
             &self.nickname_input,
-            self.nickname_selected,
+            &self.op_password_input,
+            self.nickname_dialog_focus,
+            active_selected,
             hovered_idx,
             cursor_visible,
             self.is_gamepad_active,
@@ -402,6 +454,9 @@ impl RustCraftApp {
         let current_nick = self.settings.nickname.clone();
         self.nickname_input = current_nick.clone();
         self.nickname_selected = false;
+        self.op_password_input = self.settings.op_password.clone();
+        self.op_password_selected = false;
+        self.nickname_dialog_focus = 0;
         self.nickname_dialog_hovered_btn = Some(0);
         self.state = GameState::EditNickname(prev);
         self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
@@ -419,12 +474,15 @@ impl RustCraftApp {
     pub fn apply_ime_text(&mut self, text: &str) {
         self.is_ime_active = false;
         self.ime_requested = None;
-        if matches!(self.state, GameState::MultiplayerMenu) && self.multiplayer_focus == 1 {
+        if (matches!(self.state, GameState::MultiplayerMenu) && self.multiplayer_focus == 1)
+            || (matches!(self.state, GameState::EditNickname(_)) && self.nickname_dialog_focus == 1)
+        {
             let filtered: String = text
                 .chars()
                 .filter(|c| c.is_ascii_graphic() || *c == ' ')
                 .take(64)
                 .collect();
+            self.op_password_input = filtered.clone();
             self.settings.op_password = filtered;
             let _ = self.settings.save();
             return;

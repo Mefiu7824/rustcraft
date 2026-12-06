@@ -51,13 +51,16 @@ impl Renderer {
     }
 
     #[inline(always)]
-    pub fn nickname_dialog_rects(&self) -> [(i32, i32, i32, i32); 4] {
+    pub fn nickname_dialog_rects(&self) -> [(i32, i32, i32, i32); 5] {
         crate::ui::nickname_dialog_rects(self.width, self.height)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_nickname_dialog(
         &mut self,
         current_nick: &str,
+        op_password: &str,
+        focused_field: usize,
         is_selected: bool,
         hovered_elem: Option<usize>,
         cursor_visible: bool,
@@ -68,6 +71,8 @@ impl Renderer {
             self.width,
             self.height,
             current_nick,
+            op_password,
+            focused_field,
             is_selected,
             hovered_elem,
             cursor_visible,
