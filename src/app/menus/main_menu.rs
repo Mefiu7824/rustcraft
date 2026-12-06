@@ -324,7 +324,23 @@ impl RustCraftApp {
             }
             PreviousMenu::Settings => {
                 let server_ip = self.profiler_server.as_ref().map(|s| s.ip_address.as_str()).unwrap_or("127.0.0.1");
-                self.renderer.draw_settings_menu(&self.settings, self.settings_tab, None, None, server_ip, false, mouse_pos, self.is_gamepad_active);
+                let skin_view = crate::ui::SkinBrowserView {
+                    files: &self.skin_browser_files,
+                    page: self.skin_browser_page,
+                    active_skin: self.local_skin.as_ref(),
+                    status_msg: self.skin_browser_status.as_deref(),
+                };
+                self.renderer.draw_settings_menu(
+                    &self.settings,
+                    self.settings_tab,
+                    None,
+                    None,
+                    server_ip,
+                    false,
+                    mouse_pos,
+                    self.is_gamepad_active,
+                    skin_view,
+                );
             }
             PreviousMenu::MultiplayerMenu => {
                 self.renderer.draw_multiplayer_menu(&self.settings.nickname, &self.settings.op_password, &self.multiplayer_server_addr, self.multiplayer_focus, None, None, false, &self.lan_discovery.servers, self.selected_lan_server, false);

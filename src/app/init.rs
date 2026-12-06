@@ -122,6 +122,8 @@ impl RustCraftApp {
         let settings_audio_rects = renderer.settings_audio_rects();
         let settings_controls_rects = renderer.settings_controls_rects();
         let settings_debug_rects = renderer.settings_debug_rects();
+        let settings_skins_rects = renderer.settings_skins_rects();
+        let skin_browser_files = crate::platform::storage::list_local_skin_pngs();
         let pause_menu_rects = renderer.pause_menu_button_rects();
         let death_screen_rects = renderer.death_screen_button_rects();
 
@@ -352,6 +354,10 @@ impl RustCraftApp {
             settings_audio_rects,
             settings_controls_rects,
             settings_debug_rects,
+            settings_skins_rects,
+            skin_browser_files,
+            skin_browser_page: 0,
+            skin_browser_status: None,
             rebind_search: String::new(),
             rebind_scroll: 0,
             rebinding_target: None,

@@ -19,6 +19,7 @@ pub mod quests_ui;
 pub mod save_select;
 pub mod script_modal;
 pub mod settings_ui;
+pub mod skin_browser;
 pub mod splashes;
 pub mod widgets;
 
@@ -87,5 +88,9 @@ pub use script_modal::{
 pub use settings_ui::{
     draw_settings_menu, settings_audio_rects, settings_controls_rects, settings_debug_rects,
     settings_graphics_rects, settings_option_rects, settings_tab_rects,
+};
+pub use skin_browser::{
+    draw_skin_browser_tab, settings_skins_rects, SkinBrowserView, SKIN_BROWSER_RECT_COUNT,
+    SKIN_BROWSER_VISIBLE_ROWS,
 };
 pub use widgets::{Button, ButtonVariant, Grid, HStack, Rect, TextInput, Toast, UiCanvas, VStack};

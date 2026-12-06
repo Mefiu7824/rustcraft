@@ -4,17 +4,19 @@ RustCraft supports custom **Minecraft-compatible PNG skins** (`64×64` modern fo
 
 ---
 
-## 1. Quick Start (Installing Your Skin)
+## 1. Quick Start (In-Game Skin Browser)
 
-1. Obtain a standard Minecraft PNG skin (`64×64` or `64×32`, `<= 64 KiB`).
-2. Create a `skins/` folder next to your RustCraft executable (or in the working directory):
-   - **Desktop (Linux / Windows / macOS):** `./skins/player.png` (or `<exe_dir>/skins/player.png`)
-   - **Android:** `<app_files>/skins/player.png`
-   - **PS Vita:** `ux0:data/rustcraft/skins/player.png`
-3. Launch RustCraft. Your skin is automatically validated on startup, rendered in third-person (`F5`), and uploaded once to multiplayer servers when you join.
-4. If the file is missing, oversized, corrupted, or has unsupported dimensions, RustCraft logs a warning and falls back to the built-in default player skin.
+1. Open **Settings → `5. SKINS`** (available from both the Main Menu and Pause Menu).
+2. Click **Open `skins/` Folder** — RustCraft creates the `skins/` directory automatically if it does not exist:
+   - **Desktop (Linux / Windows / macOS):** `./skins/` (or `<exe_dir>/skins/`)
+   - **Android:** `<app_files>/skins/`
+   - **PS Vita:** `ux0:data/rustcraft/skins/`
+3. Drop one or more Minecraft PNG skins (`64×64` or `64×32`, `<= 64 KiB`, any `.png` filename) into `skins/`.
+4. Click **Refresh List**, then click any skin in the browser to equip it immediately with a **live 2D preview** (including hat/jacket/sleeve/pants overlays).
+5. Use **Model: Classic (4px) / Slim (3px)** to toggle arm width, or select **Default (Built-in)** at any time to revert. Your selection is saved in settings and automatically uploaded to multiplayer servers live.
+6. If a file is missing, oversized, corrupted, or has unsupported dimensions, RustCraft displays the exact reason in the Skin Browser and falls back cleanly.
 
-> **Security note on skin paths:** Local skin selection is strictly restricted to a single filename inside `skins/` (default `player.png`). Path separators (`/`, `\`), `..`, drive prefixes (`:`), and hidden dotfiles are rejected before touching the filesystem, and file size is verified (`<= 64 KiB`) before reading.
+> **Security note on skin paths:** Local skin selection is strictly restricted to single `.png` filenames inside `skins/` (no symlinks, path separators `/`/`\`, `..`, drive prefixes `:`, or hidden dotfiles), and file size is verified (`<= 64 KiB`) before reading.
 
 ---
 

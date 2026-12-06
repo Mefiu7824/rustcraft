@@ -6,6 +6,7 @@ pub mod pause;
 pub mod saves;
 pub mod script_modal;
 pub mod settings;
+pub mod skin_browser;
 pub mod worldmap;
 
 use crate::ui::Rect;

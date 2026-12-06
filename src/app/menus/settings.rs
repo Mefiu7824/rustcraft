@@ -29,7 +29,8 @@ impl RustCraftApp {
                     0 => &self.settings_rects,
                     1 => &self.settings_audio_rects,
                     2 => &self.settings_controls_rects,
-                    _ => &self.settings_debug_rects,
+                    3 => &self.settings_debug_rects,
+                    _ => &self.settings_skins_rects,
                 };
                 find_hovered_rect(mouse_pos, rects)
             } else {
@@ -48,12 +49,13 @@ impl RustCraftApp {
             hovered_opt = None;
         }
 
-        // Tab switching via keyboard (Tab / 1 / 2 / 3 / 4) or Gamepad LB / RB
+        // Tab switching via keyboard (Tab / 1 / 2 / 3 / 4 / 5) or Gamepad LB / RB
         let tab_key_just = (tab_down && !self.prev_tab_down)
             || (input.key_digits[1] && !self.prev_key_digits[1])
             || (input.key_digits[2] && !self.prev_key_digits[2])
             || (input.key_digits[3] && !self.prev_key_digits[3])
-            || (input.key_digits[4] && !self.prev_key_digits[4]);
+            || (input.key_digits[4] && !self.prev_key_digits[4])
+            || (input.key_digits[5] && !self.prev_key_digits[5]);
         let gp_l1_just = input.gp_btn_lb && !self.prev_l1_btn;
         let gp_r1_just = input.gp_btn_rb && !self.prev_r1_btn;
         self.prev_l1_btn = input.gp_btn_lb;
@@ -76,12 +78,16 @@ impl RustCraftApp {
             self.settings_tab = 3;
             self.settings_hovered_opt = Some(0);
             hovered_opt = Some(0);
+        } else if input.key_digits[5] && !self.prev_key_digits[5] {
+            self.settings_tab = 4;
+            self.settings_hovered_opt = Some(0);
+            hovered_opt = Some(0);
         } else if tab_key_just || gp_r1_just {
-            self.settings_tab = (self.settings_tab + 1) % 4;
+            self.settings_tab = (self.settings_tab + 1) % 5;
             self.settings_hovered_opt = Some(0);
             hovered_opt = Some(0);
         } else if gp_l1_just {
-            self.settings_tab = (self.settings_tab + 3) % 4;
+            self.settings_tab = (self.settings_tab + 4) % 5;
             self.settings_hovered_opt = Some(0);
             hovered_opt = Some(0);
         }
@@ -90,7 +96,8 @@ impl RustCraftApp {
             0 => 16,
             1 => 8,
             2 => 11,
-            _ => 7,
+            3 => 7,
+            _ => crate::ui::SKIN_BROWSER_RECT_COUNT,
         };
 
         if input.gp_dpad_up_just_pressed || input.gp_menu_up || (up_arrow_down && !self.prev_up_arrow_down) {
@@ -120,6 +127,9 @@ impl RustCraftApp {
             }
         }
         if self.settings_tab != prev_tab {
+            if self.settings_tab == 4 {
+                self.refresh_skin_browser_list();
+            }
             crate::log_debug!(
                 "SETTINGS",
                 "Switched to tab {} ({})",
@@ -128,7 +138,8 @@ impl RustCraftApp {
                     0 => "Graphics",
                     1 => "Audio",
                     2 => "Controls",
-                    _ => "Debug",
+                    3 => "Debug",
+                    _ => "Skins",
                 }
             );
         }
@@ -145,7 +156,8 @@ impl RustCraftApp {
                     0 => self.settings_rects.get(opt_idx),
                     1 => self.settings_audio_rects.get(opt_idx),
                     2 => self.settings_controls_rects.get(opt_idx),
-                    _ => self.settings_debug_rects.get(opt_idx),
+                    3 => self.settings_debug_rects.get(opt_idx),
+                    _ => self.settings_skins_rects.get(opt_idx),
                 };
                 if let Some(&(bx, _, bw, _)) = rect {
                     mx >= (bx as f32 + bw as f32 / 2.0)
@@ -401,7 +413,7 @@ impl RustCraftApp {
                         _ => {}
                     }
                 }
-                _ => {
+                3 => {
                     // DEBUG TAB
                     match opt_idx {
                         0 => {
@@ -469,6 +481,11 @@ impl RustCraftApp {
                         _ => {}
                     }
                 }
+                _ => {
+                    if is_click {
+                        self.handle_skin_browser_action(opt_idx, prev);
+                    }
+                }
             }
         }
 
@@ -488,6 +505,22 @@ impl RustCraftApp {
             self.render_menu_world_backdrop();
         }
         let server_ip = self.profiler_server.as_ref().map(|s| s.ip_address.as_str()).unwrap_or("127.0.0.1");
-        self.renderer.draw_settings_menu(&self.settings, self.settings_tab, hovered_tab, hovered_opt, server_ip, self.profiler_copied_timer > 0.0, mouse_pos, self.is_gamepad_active);
+        let skin_view = crate::ui::SkinBrowserView {
+            files: &self.skin_browser_files,
+            page: self.skin_browser_page,
+            active_skin: self.local_skin.as_ref(),
+            status_msg: self.skin_browser_status.as_deref(),
+        };
+        self.renderer.draw_settings_menu(
+            &self.settings,
+            self.settings_tab,
+            hovered_tab,
+            hovered_opt,
+            server_ip,
+            self.profiler_copied_timer > 0.0,
+            mouse_pos,
+            self.is_gamepad_active,
+            skin_view,
+        );
     }
 }

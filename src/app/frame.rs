@@ -579,6 +579,7 @@ impl RustCraftApp {
         self.settings_audio_rects = self.renderer.settings_audio_rects();
         self.settings_controls_rects = self.renderer.settings_controls_rects();
         self.settings_debug_rects = self.renderer.settings_debug_rects();
+        self.settings_skins_rects = self.renderer.settings_skins_rects();
         self.pause_menu_rects = self.renderer.pause_menu_button_rects();
         self.death_screen_rects = self.renderer.death_screen_button_rects();
 

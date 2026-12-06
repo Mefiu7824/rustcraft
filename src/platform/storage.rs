@@ -295,6 +295,64 @@ pub fn skins_dir() -> PathBuf {
     PathBuf::from("skins")
 }
 
+/// Sentinel stored in `GameSettings::skin_file` when the user explicitly selects the built-in default skin.
+pub const DEFAULT_SKIN_SENTINEL: &str = "__default__";
+
+/// Ensures the platform `skins/` directory exists and returns its path.
+pub fn ensure_skins_dir() -> PathBuf {
+    let dir = skins_dir();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = std::fs::create_dir_all(&dir);
+    }
+    dir
+}
+
+/// Lists valid `.png` skin filenames found in `skins/`, sorted alphabetically.
+/// Ignores symlinks, hidden dotfiles, and files exceeding `MAX_SKIN_PNG_BYTES`.
+pub fn list_local_skin_pngs() -> Vec<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        Vec::new()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let max_bytes = crate::features::player::MAX_SKIN_PNG_BYTES as u64;
+        let mut names = std::collections::BTreeSet::new();
+        for dir in [skins_dir(), PathBuf::from("skins")] {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() || !meta.is_file() {
+                    continue;
+                }
+                if meta.len() == 0 || meta.len() > max_bytes {
+                    continue;
+                }
+                let Some(file_name) = path.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if file_name.starts_with('.')
+                    || file_name.contains('/')
+                    || file_name.contains('\\')
+                    || file_name.contains("..")
+                    || file_name.contains(':')
+                    || !file_name.to_ascii_lowercase().ends_with(".png")
+                {
+                    continue;
+                }
+                names.insert(file_name.to_string());
+            }
+        }
+        names.into_iter().collect()
+    }
+}
+
 /// Loads a local skin PNG by filename from `skins/` (defaulting to `player.png` when empty).
 /// Rejects path traversal, symlinks escaping `skins/`, and files exceeding `MAX_SKIN_PNG_BYTES`
 /// before reading them into memory. Returns `None` on WASM or when no skin file exists.
@@ -307,6 +365,9 @@ pub fn load_local_skin_png(file_name: &str) -> Option<Vec<u8>> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let trimmed = file_name.trim();
+        if trimmed == DEFAULT_SKIN_SENTINEL {
+            return None;
+        }
         let safe_name = if trimmed.is_empty() { "player.png" } else { trimmed };
         // DLACZEGO: Restrict local skin selection strictly to a single filename inside `skins/`
         // so untrusted settings or CLI values can never traverse directories or read arbitrary files.

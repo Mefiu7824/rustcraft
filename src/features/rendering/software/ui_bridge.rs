@@ -149,7 +149,7 @@ impl Renderer {
     }
 
     #[inline(always)]
-    pub fn settings_tab_rects(&self) -> [(i32, i32, i32, i32); 4] {
+    pub fn settings_tab_rects(&self) -> [(i32, i32, i32, i32); 5] {
         crate::ui::settings_tab_rects(self.width, self.height)
     }
 
@@ -171,6 +171,10 @@ impl Renderer {
     #[inline(always)]
     pub fn settings_debug_rects(&self) -> [(i32, i32, i32, i32); 7] {
         crate::ui::settings_debug_rects(self.width, self.height)
+    }
+
+    pub fn settings_skins_rects(&self) -> [(i32, i32, i32, i32); crate::ui::SKIN_BROWSER_RECT_COUNT] {
+        crate::ui::settings_skins_rects(self.width, self.height)
     }
 
     #[inline(always)]
@@ -254,6 +258,7 @@ impl Renderer {
         profiler_copied: bool,
         mouse_pos: Option<(f32, f32)>,
         is_gamepad_active: bool,
+        skin_view: crate::ui::SkinBrowserView<'_>,
     ) {
         crate::ui::draw_settings_menu(
             &mut self.color_buffer,
@@ -267,6 +272,7 @@ impl Renderer {
             profiler_copied,
             mouse_pos,
             is_gamepad_active,
+            skin_view,
         );
     }
 

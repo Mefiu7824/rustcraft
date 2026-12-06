@@ -13,12 +13,12 @@ fn settings_tab_top(height: usize) -> i32 {
     (height as i32 / 2 - 185).max(28)
 }
 
-pub fn settings_tab_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 4] {
+pub fn settings_tab_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 5] {
     let top = settings_tab_top(height);
     let gap = 6;
     let max_total = (width as i32 - 24).max(16);
-    let tab_w = ((max_total - gap * 3) / 4).clamp(64, 150);
-    HStack::centered_row(width, top, tab_w, 24, 4, gap).array(tab_w)
+    let tab_w = ((max_total - gap * 4) / 5).clamp(56, 136);
+    HStack::centered_row(width, top, tab_w, 24, 5, gap).array(tab_w)
 }
 
 fn settings_column_rects<const N: usize>(
@@ -485,6 +485,7 @@ fn build_debug_options(settings: &GameSettings, server_ip: &str, profiler_copied
     ]
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw_settings_menu(
     buffer: &mut [u32],
     width: usize,
@@ -497,6 +498,7 @@ pub fn draw_settings_menu(
     profiler_copied: bool,
     mouse_pos: Option<(f32, f32)>,
     is_gamepad_active: bool,
+    skin_view: super::skin_browser::SkinBrowserView<'_>,
 ) {
     let mut ui = UiCanvas::new(buffer, width, height);
     ui.backdrop(None, pack_color(0.0, 0.0, 0.0), 0.78);
@@ -519,6 +521,7 @@ pub fn draw_settings_menu(
         t("settings.tab_audio"),
         t("settings.tab_controls"),
         t("settings.tab_debug"),
+        t("settings.tab_skins"),
     ];
     for (t_idx, (&label, &rect)) in tab_labels.iter().zip(tab_rects.iter()).enumerate() {
         draw_tab_button(&mut ui, rect.into(), label, active_tab == t_idx, hovered_tab == Some(t_idx));
@@ -542,7 +545,7 @@ pub fn draw_settings_menu(
         for (i, (label, &rect)) in options.iter().zip(rects.iter()).enumerate() {
             draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 9 || i == 10, mouse_pos);
         }
-    } else {
+    } else if active_tab == 3 {
         let options = build_debug_options(settings, server_ip, profiler_copied);
         let rects = settings_debug_rects(width, height);
         for (i, (label, &rect)) in options.iter().zip(rects.iter()).enumerate() {
@@ -555,6 +558,15 @@ pub fn draw_settings_menu(
                 draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 6, mouse_pos);
             }
         }
+    } else {
+        super::skin_browser::draw_skin_browser_tab(
+            &mut ui,
+            width,
+            height,
+            settings,
+            hovered_idx,
+            skin_view,
+        );
     }
 
     let hint = if is_gamepad_active {

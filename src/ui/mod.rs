@@ -52,6 +52,10 @@ pub use settings_ui::{
     draw_settings_menu, settings_audio_rects, settings_controls_rects, settings_debug_rects,
     settings_graphics_rects, settings_option_rects, settings_tab_rects,
 };
+pub use crate::features::ui::skin_browser::{
+    draw_skin_browser_tab, settings_skins_rects, SkinBrowserView, SKIN_BROWSER_RECT_COUNT,
+    SKIN_BROWSER_VISIBLE_ROWS,
+};
 pub use controls_ui::{
     draw_controls_rebind_menu, filter_actions, ControlsRebindLayout, RebindSlot,
 };
