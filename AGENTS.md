@@ -1,7 +1,7 @@
 # AGENTS.md — RustCraft Architecture & AI Rules
 
 ## 1. Mandatory Rules for AI Agents
-1. **Fix `ROADMAP.md` Bugs Before New Features:** Before implementing any new features, review [ROADMAP.md](ROADMAP.md) and prioritize fixing the open bugs listed there (starting from `P0` -> `P3`).
+1. **Bugfix-First Discipline:** Prioritize fixing reported bugs and regressions cleanly before adding unrelated new features, and verify every fix with targeted unit tests.
 2. **Strict Platform Isolation (`#[cfg]`):** NEVER put platform `#[cfg(...)]` or `cfg!(...)` in `src/features/` or `src/core/`. All OS/console/WASM/GPU-availability branching belongs exclusively in `src/platform/`.
 3. **90/10 Self-Documenting Standard:**
    - **90% Code & Types:** Use strong types (`WorldPos`, `ChunkPos`, `LocalPos`, `BlockFace`), enums, and small single-purpose files (**150–350 LOC**, hard split >400–450 LOC) with narrow `pub use` facades in `mod.rs` (`pub(super)`/private internals).

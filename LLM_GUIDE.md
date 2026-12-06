@@ -2,7 +2,7 @@
 
 This guide is designed for LLMs (and developers) to understand the codebase structure quickly, locate relevant modules, adhere to conventions, and safely add new features.
 
-> **IMPORTANT FOR LLMs — BUGFIX PRIORITY & COMMIT DISCIPLINE:** Before adding any new features, check [`ROADMAP.md`](ROADMAP.md) and fix the open bugs listed there first (in priority order `P0` -> `P4`). Do not start new feature work while critical/high-priority bugs in `ROADMAP.md` remain unresolved unless explicitly instructed by the user. Follow the commit policy in `ROADMAP.md` §1.3 (one commit per task/milestone).
+> **IMPORTANT FOR LLMs — BUGFIX PRIORITY & COMMIT DISCIPLINE:** Prioritize fixing reported bugs and regressions before adding unrelated features, keep platform `#[cfg]` code strictly inside `src/platform/`, and follow the git checkpoint discipline in [`AGENTS.md`](AGENTS.md) (one focused commit per change/fix, verified with `cargo check` and targeted tests).
 
 ---
 
@@ -12,7 +12,11 @@ This guide is designed for LLMs (and developers) to understand the codebase stru
 
 | To modify / add: | Primary file/module: | Notes: |
 |---|---|---|
-| **New Block Type** | `src/features/blocks/`, `src/features/rendering/atlas/` | Built-in IDs are `0..=192`; mod IDs start at `193`. The WGPU texture array is already at 256 layers (229 built-in + 27 custom) — reuse existing textures or verify layer limits before adding layers. |
+| **New Block Type** | `src/features/blocks/`, `src/features/rendering/atlas/` | Built-in texture array IDs are `0..=221` (222 layers) and mod layers `222..=255` (34 custom layers, `TEXTURE_LAYER_COUNT = 256`). Verify layer limits with `test_vulkan_context_texture_array_creation`. |
+| **Authoritative Server & SP** | `src/features/server/`, `src/app/session_bridge.rs` | Single `ServerCore` powers both dedicated servers and singleplayer (`LocalServerSession`) at 20 Hz, with `ReplicationHub`, `world_workers`, `op_auth`, spawn protection (`spawn-protection`, `spawn-protection-pvp`), and Survival/Creative/Adventure/Spectator modes. |
+| **Server-Side Scripting (Lua)** | `src/features/scripting/`, `src/features/server/api/`, `gamemodes/`, `plugins/` | Zero-dependency Lua 5.4 VM, event bus, regions, teams, holograms, scriptable HUD/modals, dynamic worlds, and headless test runner (see [`SCRIPTING_GUIDE.md`](SCRIPTING_GUIDE.md)). |
+| **Player Skins** | `src/features/player/skin.rs`, `src/features/player/skin_png.rs`, `src/features/server/skins.rs` | Hardened Minecraft 64×64 / 64×32 PNG importer normalized into `RCSK` v1 payloads and synced to clients (see [`SKINS_GUIDE.md`](SKINS_GUIDE.md)). |
+| **OP Authentication** | `src/features/server/op_auth.rs`, `src/features/server/permissions.rs`, `src/features/net/server/client_io.rs` | Per-server `server-id` in `ops.txt` + one-time `nonce` challenge-response (`OpAuthChallenge`/`OpAuthResponse`), toggled via `op-password-required` in `server.properties`. |
 | **New Mob Type** | `src/gameplay/mob.rs` | Add a `MobKind` variant (15 current kinds), define bounding boxes & AI tick, and add draw calls in the software and Vita renderers. |
 | **Dynamic Weather** | `src/world/weather.rs` | Manage weather states (Clear, Rain, Thunderstorm), precipitation by biome temperature (rain/snow), storm audio, lightning flash, and `/weather` commands. |
 | **Villages & Trading** | `src/world/mod.rs`, `src/gameplay/trading.rs` | Village layout generator, professions, trade offerings, emerald currency, and trading window in `src/ui/container_ui.rs`. |

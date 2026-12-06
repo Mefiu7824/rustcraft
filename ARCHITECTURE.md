@@ -91,12 +91,23 @@ The codebase is organized into isolated, single-responsibility modules to maximi
   * WebAssembly (`wasm.rs`): Web Audio API integration via JavaScript AudioContext.
   * Null (`null.rs`): Headless audio fallback for automated testing and CI.
 
-### `src/net/` (Multiplayer Networking)
-* **`protocol.rs`**: Compact binary packet serialization over UDP for player positions, yaw/pitch models, voxel updates, combat hits, chat, mod definition exchange (`ServerPacket::ModSync`), and player health.
-* **`server.rs`**: Dedicated and in-game authoritative multiplayer servers, world state synchronization, and player synchronization.
-* **`relay.rs`**: Room-based reverse TCP relay for hosts behind NAT; guest game streams are paired with outbound host connections.
-* **`client.rs`**: Multiplayer network client with client-side prediction, delta reconciliation, and server packet ingestion.
-* **`discovery.rs`**: Zero-configuration LAN server discovery using UDP broadcast beacons.
+### `src/features/server/` (Authoritative Game Engine & Local Singleplayer)
+* **`core.rs`, `packet_dispatch.rs`, `replication.rs`**: Unified 20 Hz `ServerCore` shared by both dedicated multiplayer servers and in-process singleplayer (`LocalServerSession` via `src/app/session_bridge.rs`), with dirty-flag `ReplicationHub`, Survival/Creative/Adventure/Spectator gamemodes, and spawn protection (`spawn-protection`, `spawn-protection-pvp`).
+* **`world_store.rs`, `world_workers.rs`, `chunk_stream.rs`, `worldmap_stream.rs`**: Authoritative chunk storage, background disk/flate2 worker pool, level-aware fluid simulation (`fluid_meta`), and rate-limited WorldMap tile streaming.
+* **`permissions.rs`, `op_auth.rs`, `bans.rs`, `commands*.rs`**: 5-tier permission hierarchy (`0..=4`), `ops.txt` persistence with per-server `server-id` and SHA-256 challenge-response OP authentication (`op-password-required`), ban lists, and unified chat/console commands.
+* **`skins.rs`, `portals.rs`, `entities*.rs`, `inventory*.rs`, `simulation.rs`**: Server-authoritative skin validation (`RCSK` v1), linked Overworld↔Rether portals, combat/mobs/arrows/drops, container conservation, and blast-resistant block rules (`Bedrock`, `Obsidian`).
+* **`api/` & `worlds.rs`**: Server scripting API state — `EventBus`, `RegionManager`, `TeamManager`, `ItemMetaStore`, `UiStateManager`, `HologramManager`, `DynamicWorld` / `WorldRegistry`.
+
+### `src/features/scripting/` (Zero-Dependency Lua 5.4 Runtime)
+* **`lua/`**: Built-in Lua 5.4 lexer, parser, bytecode compiler, VM, pattern matcher, and sandboxed stdlib (no `io`/`os`/`debug`).
+* **`host.rs`, `bindings/`, `scheduler.rs`, `store.rs`, `profiler.rs`, `luals.rs`, `test_runner.rs`**: Isolated per-package VMs for `plugins/` and `gamemodes/`, LuaLS type generation (`types/rustcraft_api.lua`), and headless integration testing (see [`SCRIPTING_GUIDE.md`](SCRIPTING_GUIDE.md)).
+
+### `src/features/net/` (Multiplayer Networking — facade `src/net/`)
+* **`protocol/`**: Compact binary packet codec over TCP for handshake, OP challenge-response (`OpAuthChallenge`/`OpAuthResponse`), player state, chunk/fluid/entity/container sync, skins, worldmap tiles, scriptable HUD/modals, and mod definitions (`ModSync`).
+* **`server/`**: Dedicated and embedded TCP server runner, `server.properties` schema/migration/redaction, and client I/O.
+* **`relay/`**: Room-based reverse TCP + RFC 6455 WebSocket relay for hosts behind CG-NAT with end-to-end ChaCha20-Poly1305 encryption.
+* **`client/`**: Non-blocking multiplayer client with entity interpolation, OP challenge-response handling, and server packet ingestion.
+* **`discovery.rs`**: Zero-configuration LAN server discovery using UDP broadcast beacons (`26655`).
 
 ### `src/world/` (Voxel World, Meshing, Weather & Storage)
 * **`block.rs`**: `BlockId` maps built-in IDs `0..=185`; mod manifests may use IDs `186..=249` for custom blocks and items. That mod range matches the 64 custom texture layers. IDs outside it are not valid mod IDs.
@@ -110,8 +121,8 @@ The codebase is organized into isolated, single-responsibility modules to maximi
   * `fuel_burn_time()`: Burn times: Coal (80 s), Wood/Planks/CraftingTable/Chest (15 s), wooden tools (10 s), Stick (5 s), Leaves (2 s).
 * **`mod.rs`**: `World` struct (chunks, seed, tile entities, TNT/explosions, fluid simulation, day/night cycle `time_of_day`, sim tick counter). **20-biome procedural generator** using temperature × humidity × continentalness noise axes: DeepOcean, Ocean, Swamp, Mountain, Desert, Savanna, AutumnForest, Forest, CherryGrove, Plains, SnowyTaiga, SnowyTundra, Jungle, Badlands, DarkForest, Taiga, BirchForest, IceSpikes, MushroomIsland, Meadow. Procedural structures: **villages** (Plains, Savanna, Desert) with paths, houses, farms, wells, lamp posts, chests; desert wells; stone ruins; forest log cabins; coral ruins; underwater kelp forests and seagrass fields. Raycasting (`RaycastHit`), acoustic occlusion checks, fluid flow, falling sand/gravel simulation, chunk streaming with async background loading.
 
-### `src/gameplay/` (Entities, Player, Trading & Simulation)
-* **`player.rs`**: Player entity state, `GameMode` (Survival / Creative), health, hunger and saturation simulation, invulnerability frames, fall damage tracking, and 3rd-person camera perspective.
+### `src/features/player/` & `src/features/entities/` (Entities, Player, Skins & Trading — facade `src/gameplay/`)
+* **`player/`**: Player state, `GameMode` (`Survival`, `Creative`, `Adventure`, `Spectator`), `DeathCause`, health/hunger/saturation, fall damage, Minecraft PNG→`RCSK` v1 skins (`skin.rs`, `skin_png.rs`), inventory/hotbar/armor, recipes, quests, and achievements.
 * **`inventory.rs`**: Item stacking, slot management, hotbar (10 slots) and main inventory (27 slots).
 * **`item.rs`**: `ItemEntity` physics for dropped items (floating, bouncing, pickup radius).
 * **`physics.rs`**: AABB collision detection (`block_intersects_player`, `move_player_with_collision`), step jumping, crouching offsets, friction (ice, ground, air), underwater buoyancy, and lava drag.
@@ -130,11 +141,11 @@ The codebase is organized into isolated, single-responsibility modules to maximi
 * **`software/`**: Multi-threaded CPU software rasterizer utilizing Rayon (tiled parallel scanline rasterization, sub-pixel precision, depth buffering, fog, per-biome post-process color filters, underwater tints, bilinear texture sampling, precipitation particles for rain and snow, lightning flash overlay). Block-break crack overlay, 3D dropped items, lava/underwater fog. Rayon is disabled on WASM targets.
 * **`gpu/`**: WGPU hardware backend with compute shaders (SSBO readback / direct swapchain), supporting Vulkan, DirectX 12, Metal, and WebGPU.
 
-### `src/ui/` (2D Interface & HUD)
-* **`draw.rs`**: 2D primitives (`fill_rect`, `fill_rect_alpha`, `draw_text_shadowed`, `draw_text_colored_shadowed`, `pack_color`, `unpack_color`).
-* **`menu.rs`**: Main menu layout, logo voxel art, save slot carousel, and interactive button hitboxes.
-* **`hud.rs`**: Crosshair, block break progress bar, hotbar overlay, underwater/lava wave effect, damage vignette, death screen, debug statistics panel (including current biome name), pause menu, chat overlay, and music track toasts.
-* **`minimap.rs`**: Real-time 2D top-down radar and compass minimap displaying terrain surface voxels, player position, and orientation pointer.
+### `src/features/ui/` (2D Interface, HUD & WorldMap — facade `src/ui/`)
+* **`draw.rs` & `widgets/`**: 2D primitives and reusable UI widgets (`UiCanvas`, `Button`, `TextInput`).
+* **`hud/` & `script_modal/`**: Crosshair, block break progress, hotbar, underwater/lava effects, damage vignette, death screen, `F3` debug overlay, scriptable HUD overlays (titles, actionbar, sidebar, bossbars), and scriptable grid/dialog modals.
+* **`minimap/` & `worldmap/`**: Real-time 2D minimap with optional spawn-protection boundary overlay and fullscreen tile-based WorldMap with waypoints and server tile streaming.
+* **`multiplayer_menu.rs`**: Multiplayer connect screen with nickname, masked `OP Password` field, server address/invite input, and LAN server discovery cards.
 * **`inventory_ui.rs`**: Tabbed creative picker with category pagination (Blocks, Tools, Items, All), quick-access hotbar, 2D inventory grid, and crafting table interface (2×2 / 3×3).
 * **`container_ui.rs`**: Interactive UI for tile entities and trading — Chest inventory (27-slot drag & drop), Furnace interface (input / fuel / output slots with animated progress bars), and Villager Trading interface (trade offers, emerald pricing, output reward slot, trader experience bar). Handles slot hit testing, mouse drag, and item transfer.
 * **`create_world.rs`**: Create World form — name text field, seed text field with random-seed button, game mode toggle (Survival/Creative), create and cancel buttons. Provides `create_world_rects()` for accurate click-zone layout.

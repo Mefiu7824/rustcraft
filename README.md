@@ -15,7 +15,7 @@ Desktop (Linux x86_64 / x86 32-bit / ARM64 / RISC-V 64, Windows x86_64 / 32-bit 
 
 Runtime support and testing vary by platform; a build script or CI compile does not imply validation on every device. RustCraft includes a multithreaded CPU software rasterizer, a WGPU hardware renderer (Vulkan / OpenGL / DX12 / Metal with render distances up to 128 chunks), a native WebGL2 (OpenGL ES 3.0) browser renderer, and a bare-metal PlayStation Vita GXM renderer.
 
-See the [modding guide](MODDING_GUIDE.md), [music playlist guide](MUSIC_GUIDE.md), [player skins guide](SKINS_GUIDE.md), [porting guide](PORTING_GUIDE.md), [architecture overview](ARCHITECTURE.md), and [agent architecture rules](AGENTS.md) for details.
+See the [scripting guide](SCRIPTING_GUIDE.md), [modding guide](MODDING_GUIDE.md), [music playlist guide](MUSIC_GUIDE.md), [player skins guide](SKINS_GUIDE.md), [porting guide](PORTING_GUIDE.md), [architecture overview](ARCHITECTURE.md), and [agent architecture rules](AGENTS.md) for details.
 
 ---
 
@@ -23,15 +23,15 @@ See the [modding guide](MODDING_GUIDE.md), [music playlist guide](MUSIC_GUIDE.md
 
 | Component | Files | Lines of Code | Notes |
 |---|---:|---:|---|
-| `src/features/` | 261 | 56,534 | Platform-agnostic gameplay domains (world, meshing, rendering, UI, entities, audio, net, modding) |
-| `src/platform/` | 69 | 15,042 | PAL backends (`wgpu`, `vita/gxm`, `desktop`, `android`, `web`, `macos`, `audio`, `clipboard`) |
-| `src/app/` | 37 | 11,603 | Top-level game loop, state machine, gameplay ticks, containers, menus, text input |
-| `src/core/` | 27 | 4,709 | Math, noise, coords, controls, settings, i18n, profiler, HTTP profiler server, crash reporter |
-| Root, bin, `src/engine/`, facades | 75 | 1,357 | `lib.rs`, `main.rs`, `cli.rs`, `rustcraft-server.rs`, compatibility facades (`src/{world,gameplay,graphics,ui,audio,net}/`) |
-| `build.rs` | 1 | 384 | Cross-platform build setup & PS Vita `psp2cgc` Cg→GXP shader compilation |
-| **Total Rust (`src/` + `build.rs`)** | **470** | **89,629** | `src/` alone: 469 files, 89,245 LOC; includes **277 unit tests** (`cargo test --lib`) |
+| `src/features/` | 378 | 114,958 | Platform-agnostic gameplay domains (world, meshing, rendering, UI, entities, audio, net, server, scripting, modding) |
+| `src/platform/` | 90 | 22,494 | PAL backends (`wgpu`, `vita/gxm`, `desktop`, `android`, `web`/`webgl`, `macos`, `audio`, `clipboard`, `ota`) |
+| `src/app/` | 42 | 14,415 | Top-level game loop, state machine, unified session bridge, gameplay ticks, containers, menus, text input |
+| `src/core/` | 27 | 5,001 | Math, noise, coords, controls, settings, i18n, profiler, HTTP profiler server, crash reporter |
+| Root, bin, `src/engine/`, facades | 76 | 1,553 | `lib.rs`, `main.rs`, `cli.rs`, `rustcraft-server.rs`, compatibility facades (`src/{world,gameplay,graphics,ui,audio,net}/`) |
+| `build.rs` | 1 | 396 | Cross-platform build setup & PS Vita `psp2cgc` Cg→GXP shader compilation |
+| **Total Rust (`src/` + `build.rs`)** | **614** | **158,817** | `src/` alone: 613 files, 158,421 LOC; includes **558 unit tests** (`cargo test --lib`) |
 | Shaders (`vita/shaders/*.cg`) | 12 | 352 | PlayStation Vita GXM vertex/fragment Cg shaders (WGPU WGSL embedded in `src/platform/wgpu/shaders.rs`) |
-| Build & tooling scripts (`scripts/*.sh`, `*.py`) | 24 | 2,807 | Cross-compilation, Pioza release packagers, headless servers, locale sync |
+| Build & tooling scripts (`scripts/*.sh`, `*.py`) | 28 | 3,639 | Cross-compilation, Pioza release packagers, headless servers, OTA, locale sync |
 
 ---
 
@@ -85,8 +85,12 @@ RustCraft strictly isolates all platform/OS/GPU `#[cfg]` code inside `src/platfo
   Hardened Minecraft 64×64 / legacy 64×32 PNG importer normalized server-side into compact `RCSK` v1 payloads with Classic/Slim arms and outer overlays (see [SKINS_GUIDE.md](SKINS_GUIDE.md)).
 * **Crash Reporter & Sentry Telemetry (`src/core/crash_reporter/`)**:
   Panic handler capturing thread state, stack backtraces, telemetry, logger breadcrumbs, and optional Sentry upload (`--sentry-dsn <DSN>` or `SENTRY_DSN`).
+* **Authoritative Server Engine (`src/features/server/`)**:
+  Unified 20 Hz `ServerCore` powering both dedicated multiplayer servers and in-process singleplayer (`LocalServerSession`), with dirty-flag `ReplicationHub`, async chunk disk/compression workers (`world_workers`), level-aware fluid simulation (`fluid_meta`), Survival/Creative/Adventure/Spectator gamemodes, per-server challenge-response OP authentication (`op_auth`), and spawn protection (`spawn-protection`, `spawn-protection-pvp`).
+* **Server-Side Lua 5.4 Scripting (`src/features/scripting/`)**:
+  Zero-dependency embedded Lua 5.4 VM running isolated plugins (`plugins/`) and gamemodes (`gamemodes/`) identically across dedicated servers and singleplayer, with events, regions, teams, holograms, scriptable HUD/modals, dynamic worlds, LuaLS types (`types/rustcraft_api.lua`), and headless test runner (see [SCRIPTING_GUIDE.md](SCRIPTING_GUIDE.md)).
 * **Multiplayer Networking (`src/features/net/`, `src/bin/rustcraft-server.rs`)**:
-  TCP client-server synchronization, entity interpolation, UDP LAN discovery, encrypted CG-NAT relay hosting, operator commands (`/god`, `/setspawn`, `/effect`, `/weather`, …), and `server.properties` controls (`spawn-protection`, `pause-should-stop-player`, etc.).
+  TCP client-server synchronization, entity interpolation, UDP LAN discovery, encrypted CG-NAT relay hosting (TCP + WebSocket), operator commands (`/god`, `/setspawn`, `/effect`, `/weather`, `/locate`, `/script`, …), and `server.properties` controls (`spawn-protection`, `spawn-protection-pvp`, `op-password-required`, `pause-should-stop-player`, etc.).
 * **Wi-Fi / HTTP OTA Auto-Updater (`src/platform/ota/`, `src/platform/vita/updater.rs`, `RustCraftUpdater.java`)**:
   Zero-config startup self-patcher for **PlayStation Vita** and **Android** with UDP LAN auto-discovery (`port 26657`), HTTP streaming (`port 26658`), `SHA-256` + binary header verification (`SCE\0` / `\x7FELF`), `.bak` rollback protection, and voxel-styled 3D progress UI.
 * **CLI Argument Parser (`src/cli.rs`)**:
@@ -382,36 +386,39 @@ python3 scripts/sync_locales.py --check  # Verify translation completeness in CI
 rustcraft/
 ├── Cargo.toml                         # Workspace crate, targets, and profiles (dev / release / dist)
 ├── build.rs                           # Cross-target link setup & PS Vita Cg→GXP shader compilation
-├── ARCHITECTURE.md / MODDING_GUIDE.md / PORTING_GUIDE.md / LLM_GUIDE.md / AGENTS.md
+├── ARCHITECTURE.md / SCRIPTING_GUIDE.md / MODDING_GUIDE.md / SKINS_GUIDE.md / MUSIC_GUIDE.md / PORTING_GUIDE.md / LLM_GUIDE.md / AGENTS.md
 ├── locales/                           # Embedded i18n JSON dictionaries (en.json, pl.json)
+├── gamemodes/ / plugins/ / types/     # Reference Lua 5.4 gamemodes, server plugins & LuaLS API stubs
 ├── scripts/                           # Cross-builds, ota_vita.sh, ota_android.sh, dev_update_server.py
 ├── vita/                              # PS Vita Cg shaders (12 files), updater/main.c & LiveArea assets
 └── src/
     ├── lib.rs, main.rs, cli.rs        # Crate root, native entrypoint, CLI parser
     ├── bin/rustcraft-server.rs        # Headless dedicated server & CG-NAT relay binary
-    ├── core/                          # Zero-platform-#[cfg] core modules (27 files, 4,709 LOC)
+    ├── core/                          # Zero-platform-#[cfg] core modules (27 files, 5,001 LOC)
     │   ├── math.rs, noise.rs, coords.rs, events.rs, i18n.rs, logger.rs, build_info.rs
     │   ├── controls/, settings/, crash_reporter/, profiler.rs, profiler_server/
-    ├── platform/                      # All OS/console/GPU #[cfg] implementations
+    ├── platform/                      # All OS/console/GPU #[cfg] implementations (90 files, 22,494 LOC)
     │   ├── traits.rs, threading.rs, storage.rs, clipboard.rs, system.rs, gpu_bridge.rs, ota/
-    │   ├── desktop/, macos.rs, web.rs, android/, audio/, xbox360.rs
+    │   ├── desktop/, macos.rs, web/ (incl. webgl/), android/, audio/, xbox360.rs
     │   ├── wgpu/                      # WGPU Vulkan/GL/DX12/Metal backend & WGSL shaders
     │   └── vita/                      # PS Vita SceDisplay/SceCtrl/IME, OTA updater & libgxm (`gxm/`)
-    ├── features/                      # Platform-agnostic game domains (261 files, 56,534 LOC)
-    │   ├── blocks/                    # BlockId (0..=192), specs, colors, tools, texture tables
+    ├── features/                      # Platform-agnostic game domains (378 files, 114,958 LOC)
+    │   ├── blocks/                    # BlockId, specs, blast resistance, colors, tools, texture tables
     │   ├── meshing/                   # CPU chunk/subchunk mesher, AO flip, non-cube shapes
-    │   ├── world/                     # Chunks, 37 biomes, Rether, portals, villages, weather, lighting, storage
+    │   ├── world/                     # Chunks, fluid_meta, 37 biomes, Rether, portals, villages, weather, lighting, storage
     │   ├── physics/                   # Player/mob AABB collision, fluid/ladder physics, raycasting, acoustics
     │   ├── entities/                  # 15 mobs (AI, models, combat), dropped items, arrows, particles
-    │   ├── player/                    # Player state, Jump Boost effects, inventory, recipes, quests, achievements
-    │   ├── rendering/                 # Procedural atlas (229+27), camera, chest_model, clouds, font, software rasterizer
-    │   ├── ui/                        # HUD, menus, inventory, containers, minimap, worldmap, chat + commands
+    │   ├── player/                    # Player state, skins (RCSK), Jump Boost, inventory, recipes, quests, achievements
+    │   ├── rendering/                 # Procedural atlas (222+34), camera, chest_model, clouds, font, software rasterizer
+    │   ├── ui/                        # HUD, script modals, menus, inventory, containers, minimap, worldmap, chat + commands
     │   ├── audio/                     # 64-voice SPSC mixer, synth SFX, spatial audio, Ogg/Opus soundtrack
-    │   ├── net/                       # TCP protocol, client, server, ChaCha20 relay, LAN discovery
+    │   ├── net/                       # TCP protocol, client, server, ChaCha20 relay + WebSocket, LAN discovery
+    │   ├── server/                    # Authoritative ServerCore, LocalServerSession, ReplicationHub, op_auth, API state
+    │   ├── scripting/                 # Zero-dep Lua 5.4 VM, bindings, scheduler, profiler, headless test runner
     │   ├── modding/                   # JSON mod loader & runtime texture synthesis
     │   └── autotest/                  # Automated gameplay smoke-test runner
-    ├── app/                           # Game loop & state orchestration (37 files, 11,603 LOC)
-    │   ├── mod.rs, init.rs, frame.rs, progress.rs, types.rs, profiler.rs, text_input.rs
+    ├── app/                           # Game loop & state orchestration (42 files, 14,415 LOC)
+    │   ├── mod.rs, init.rs, frame.rs, progress.rs, session_bridge.rs, types.rs, profiler.rs, text_input.rs
     │   └── gameplay/, containers/, menus/, multiplayer/
     ├── engine/                        # Modular EngineApp / EngineModule / fonts subsystems
     └── {world,gameplay,graphics,ui,audio,net}/  # Thin pub use compatibility facades
