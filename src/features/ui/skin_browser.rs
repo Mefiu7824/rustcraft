@@ -14,10 +14,70 @@ pub const SKIN_BROWSER_VISIBLE_ROWS: usize = 6;
 /// `8` = Classic/Slim toggle, `9` = Open `skins/` folder, `10` = Refresh list, `11` = Back.
 pub const SKIN_BROWSER_RECT_COUNT: usize = 12;
 
+/// 8×8 packed RGB face thumbnail (head front + hat overlay composited) for Skin Browser rows.
+pub type SkinFaceIcon = [u32; 64];
+
+/// One discovered `.png` entry in `skins/` with its cached 8×8 face thumbnail.
+#[derive(Clone, Debug)]
+pub struct SkinBrowserEntry {
+    pub file_name: String,
+    pub face: Option<SkinFaceIcon>,
+}
+
+/// Extracts an 8×8 packed RGB face icon (front head `(8..16, 8..16)` + hat `(40..48, 8..16)`).
+pub fn extract_skin_face_icon(skin: &RustcraftSkin) -> SkinFaceIcon {
+    let mut out = [0u32; 64];
+    for y in 0..8 {
+        for x in 0..8 {
+            let base = skin.sample_rgba(8 + x, 8 + y);
+            let hat = skin.sample_rgba(40 + x, 8 + y);
+            let (r, g, b) = if hat[3] == 0 {
+                (base[0] as f32 / 255.0, base[1] as f32 / 255.0, base[2] as f32 / 255.0)
+            } else {
+                let a = hat[3] as f32 / 255.0;
+                (
+                    (hat[0] as f32 * a + base[0] as f32 * (1.0 - a)) / 255.0,
+                    (hat[1] as f32 * a + base[1] as f32 * (1.0 - a)) / 255.0,
+                    (hat[2] as f32 * a + base[2] as f32 * (1.0 - a)) / 255.0,
+                )
+            };
+            out[y * 8 + x] = pack_color(r, g, b);
+        }
+    }
+    out
+}
+
+/// Returns the 8×8 face thumbnail for the built-in Default (Steve) skin.
+pub fn default_steve_face_icon() -> SkinFaceIcon {
+    let skin = pack_color(0.80, 0.60, 0.46);
+    let hair = pack_color(0.23, 0.15, 0.09);
+    let eye_w = pack_color(0.96, 0.96, 0.98);
+    let eye_b = pack_color(0.27, 0.36, 0.77);
+    let mouth = pack_color(0.52, 0.32, 0.23);
+    let mut out = [skin; 64];
+    for y in 0..2 {
+        for x in 0..8 {
+            out[y * 8 + x] = hair;
+        }
+    }
+    out[2 * 8] = hair;
+    out[2 * 8 + 7] = hair;
+    out[3 * 8] = hair;
+    out[3 * 8 + 7] = hair;
+    out[4 * 8 + 1] = eye_w;
+    out[4 * 8 + 2] = eye_b;
+    out[4 * 8 + 5] = eye_b;
+    out[4 * 8 + 6] = eye_w;
+    for x in 2..6 {
+        out[6 * 8 + x] = mouth;
+    }
+    out
+}
+
 /// Read-only view model passed from `RustCraftApp` into the Settings Skins tab renderer.
 #[derive(Clone, Copy)]
 pub struct SkinBrowserView<'a> {
-    pub files: &'a [String],
+    pub files: &'a [SkinBrowserEntry],
     pub page: usize,
     pub active_skin: Option<&'a RustcraftSkin>,
     pub status_msg: Option<&'a str>,
@@ -133,14 +193,19 @@ pub fn draw_skin_browser_tab(
             );
             continue;
         }
-        let (label, is_active) = if entry_idx == 0 {
-            (t("skins.default_entry").to_string(), is_default_active)
+        let (label, is_active, face_icon) = if entry_idx == 0 {
+            (
+                t("skins.default_entry").to_string(),
+                is_default_active,
+                Some(default_steve_face_icon()),
+            )
         } else {
-            let fname = &view.files[entry_idx - 1];
+            let entry = &view.files[entry_idx - 1];
+            let fname = &entry.file_name;
             let active = !is_default_active
                 && (active_file == fname
                     || (active_file.is_empty() && fname.eq_ignore_ascii_case("player.png")));
-            (fname.clone(), active)
+            (fname.clone(), active, entry.face)
         };
 
         let is_hovered = hovered_opt == Some(row);
@@ -164,13 +229,39 @@ pub fn draw_skin_browser_tab(
             )
         };
         ui.bordered_box(rect, 2, bg, border);
-        let max_chars = ((rect.w - 86) / 7).max(8) as usize;
+        let px_scale = ((rect.h - 6) / 8).clamp(2, 3);
+        let icon_sz = px_scale * 8;
+        let icon_x = rect.x + 6;
+        let icon_y = rect.y + (rect.h - icon_sz) / 2;
+        if let Some(face) = face_icon {
+            ui.bordered_box(
+                Rect::new(icon_x - 1, icon_y - 1, icon_sz + 2, icon_sz + 2),
+                1,
+                pack_color(0.02, 0.02, 0.04),
+                pack_color(0.30, 0.34, 0.44),
+            );
+            for fy in 0..8 {
+                for fx in 0..8 {
+                    ui.fill(
+                        Rect::new(
+                            icon_x + fx as i32 * px_scale,
+                            icon_y + fy as i32 * px_scale,
+                            px_scale,
+                            px_scale,
+                        ),
+                        face[fy * 8 + fx],
+                    );
+                }
+            }
+        }
+        let text_x = icon_x + icon_sz + 8;
+        let max_chars = ((rect.right() - text_x - 76) / 7).max(6) as usize;
         let mut shown: String = label.chars().take(max_chars).collect();
         if label.chars().count() > max_chars {
             shown.pop();
             shown.push_str("..");
         }
-        ui.text(&shown, rect.x + 10, rect.y + (rect.h - 8) / 2, 1, 1, text_col);
+        ui.text(&shown, text_x, rect.y + (rect.h - 8) / 2, 1, 1, text_col);
         if is_active {
             ui.text_right(
                 t("skins.active_badge"),
@@ -328,7 +419,16 @@ mod tests {
         let mut buf = vec![0u32; w * h];
         let mut ui = UiCanvas::new(&mut buf, w, h);
         let settings = GameSettings::default();
-        let files = vec!["alex.png".to_string(), "knight.png".to_string()];
+        let files = vec![
+            SkinBrowserEntry {
+                file_name: "alex.png".to_string(),
+                face: Some(default_steve_face_icon()),
+            },
+            SkinBrowserEntry {
+                file_name: "knight.png".to_string(),
+                face: Some(default_steve_face_icon()),
+            },
+        ];
         let skin = RustcraftSkin::from_rgba(
             crate::features::player::SkinModelVariant::Slim,
             Box::new([255u8; crate::features::player::SKIN_RGBA_LEN]),

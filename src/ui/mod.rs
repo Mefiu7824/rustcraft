@@ -56,7 +56,8 @@ pub use settings_ui::{
     settings_graphics_rects, settings_option_rects, settings_tab_rects,
 };
 pub use crate::features::ui::skin_browser::{
-    draw_skin_browser_tab, settings_skins_rects, skin_browser_preview_rect, SkinBrowserView,
+    default_steve_face_icon, draw_skin_browser_tab, extract_skin_face_icon, settings_skins_rects,
+    skin_browser_preview_rect, SkinBrowserEntry, SkinBrowserView, SkinFaceIcon,
     SKIN_BROWSER_RECT_COUNT, SKIN_BROWSER_VISIBLE_ROWS,
 };
 pub use crate::features::ui::skin_preview_3d::{draw_skin_preview_3d, SkinPreview3DParams};

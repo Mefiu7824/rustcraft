@@ -7,7 +7,22 @@ use crate::features::player::{import_minecraft_skin_png, SkinModelVariant};
 use crate::platform::storage::{
     ensure_skins_dir, list_local_skin_pngs, load_local_skin_png, DEFAULT_SKIN_SENTINEL,
 };
-use crate::ui::{Rect, SKIN_BROWSER_VISIBLE_ROWS};
+use crate::ui::{
+    extract_skin_face_icon, Rect, SkinBrowserEntry, SKIN_BROWSER_VISIBLE_ROWS,
+};
+
+/// Scans `skins/*.png` and extracts a cached 8×8 face icon for each valid PNG skin.
+pub(crate) fn scan_skin_browser_entries() -> Vec<SkinBrowserEntry> {
+    list_local_skin_pngs()
+        .into_iter()
+        .map(|file_name| {
+            let face = load_local_skin_png(&file_name)
+                .and_then(|bytes| import_minecraft_skin_png(&bytes, SkinModelVariant::Classic).ok())
+                .map(|skin| extract_skin_face_icon(&skin));
+            SkinBrowserEntry { file_name, face }
+        })
+        .collect()
+}
 
 impl RustCraftApp {
     /// Updates `skin_preview_yaw` / `skin_preview_pitch` when the user drags inside `preview_rect`.
@@ -34,7 +49,7 @@ impl RustCraftApp {
     }
 
     pub(crate) fn refresh_skin_browser_list(&mut self) {
-        self.skin_browser_files = list_local_skin_pngs();
+        self.skin_browser_files = scan_skin_browser_entries();
         let total_entries = 1 + self.skin_browser_files.len();
         let total_pages = total_entries.div_ceil(SKIN_BROWSER_VISIBLE_ROWS).max(1);
         if self.skin_browser_page >= total_pages {
@@ -121,7 +136,7 @@ impl RustCraftApp {
                 if entry_idx == 0 {
                     self.settings.skin_file = DEFAULT_SKIN_SENTINEL.to_string();
                 } else {
-                    self.settings.skin_file = self.skin_browser_files[entry_idx - 1].clone();
+                    self.settings.skin_file = self.skin_browser_files[entry_idx - 1].file_name.clone();
                 }
                 self.reload_and_sync_local_skin();
             }

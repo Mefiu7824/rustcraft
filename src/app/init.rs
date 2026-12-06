@@ -123,7 +123,7 @@ impl RustCraftApp {
         let settings_controls_rects = renderer.settings_controls_rects();
         let settings_debug_rects = renderer.settings_debug_rects();
         let settings_skins_rects = renderer.settings_skins_rects();
-        let skin_browser_files = crate::platform::storage::list_local_skin_pngs();
+        let skin_browser_files = crate::app::menus::skin_browser::scan_skin_browser_entries();
         let pause_menu_rects = renderer.pause_menu_button_rects();
         let death_screen_rects = renderer.death_screen_button_rects();
 

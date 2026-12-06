@@ -171,7 +171,7 @@ pub struct RustCraftApp {
     pub settings_controls_rects: [(i32, i32, i32, i32); 12],
     pub settings_debug_rects: [(i32, i32, i32, i32); 7],
     pub settings_skins_rects: [(i32, i32, i32, i32); crate::ui::SKIN_BROWSER_RECT_COUNT],
-    pub skin_browser_files: Vec<String>,
+    pub skin_browser_files: Vec<crate::ui::SkinBrowserEntry>,
     pub skin_browser_page: usize,
     pub skin_browser_status: Option<String>,
     pub skin_preview_yaw: f32,
