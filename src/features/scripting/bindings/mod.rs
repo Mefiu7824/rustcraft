@@ -16,9 +16,9 @@ use super::lua::{ClosureId, LuaError, LuaValue, LuaVm, NativeFnId, TableId, Thre
 use super::scheduler::{ScriptScheduler, WaitCondition};
 use super::store::ScriptStore;
 
-pub use entities_f4::{build_entity_handle, build_hologram_handle};
+pub use entities_f4::build_entity_handle;
 pub use events_cmd::{apply_lua_event_mutations, event_kind_to_name, event_to_lua_table};
-pub use world_f4::{build_world_handle_by_id, parse_world_id};
+pub use world_f4::build_world_handle_by_id;
 pub use world_player::{build_player_handle, build_world_handle};
 
 /// Identyfikatory wszystkich funkcji hosta dostępnych dla skryptów Lua.

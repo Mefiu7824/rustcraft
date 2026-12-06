@@ -174,6 +174,15 @@ impl Mob {
     }
 
     #[inline]
+    pub fn set_npc_flag(&mut self, flag: u8, enabled: bool) {
+        if enabled {
+            self.npc_flags |= flag;
+        } else {
+            self.npc_flags &= !flag;
+        }
+    }
+
+    #[inline]
     pub fn has_no_ai(&self) -> bool {
         self.has_flag(MOB_FLAG_NO_AI)
     }

@@ -97,7 +97,7 @@ pub(super) fn handle_entities_f4(
             };
             let mob_id = core.entities.spawn_mob(dim, kind, pos);
             if let Some((_, mob)) = core.entities.find_mob_mut(mob_id) {
-                mob.owner_id = Some(owner.0);
+                mob.owner_id = owner.0;
                 if auto_humanoid {
                     mob.npc_flags |= MOB_FLAG_HUMANOID_NPC | MOB_FLAG_PERSISTENT;
                 }
@@ -174,7 +174,7 @@ pub(super) fn handle_entities_f4(
             };
             let ok = if let Some((_, mob)) = core.entities.find_mob_mut(mob_id) {
                 mob.pos = pos;
-                mob.vel = Vec3::zero();
+                mob.velocity = Vec3::zero();
                 if let Some(y) = yaw_opt {
                     mob.yaw = y as f32;
                 }

@@ -818,19 +818,21 @@ fn f4_world_reset_holograms_and_npc_packets_roundtrip() {
     assert_server_roundtrip(ServerPacket::MobSnapshot {
         mobs: vec![MobSyncEntry {
             id: 42,
-            dimension: 0,
             kind: 6,
             x: 10.5,
             y: 34.0,
             z: 10.5,
-            vx: 0.0,
-            vy: 0.0,
-            vz: 0.0,
             yaw: 1.25,
-            walk_phase: 0.0,
             health: 20.0,
-            hurt_timer: 0.0,
+            is_dead: false,
+            walk_phase: 0.0,
             is_baby: false,
+            wool_color: 0,
+            is_sheared: false,
+            is_puffed: false,
+            fuse: 0.0,
+            is_ignited: false,
+            dimension: 0,
             custom_name: Some("&6Shopkeeper".to_string()),
             flags: MOB_FLAG_NO_AI
                 | MOB_FLAG_INVULNERABLE

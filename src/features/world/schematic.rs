@@ -460,7 +460,7 @@ impl Schematic {
         if bytes.len() < SCHEMATIC_MAGIC.len() || &bytes[..8] != SCHEMATIC_MAGIC {
             return Err("Invalid schematic magic (expected RCSCHEM1)".to_string());
         }
-        let mut dec = ZlibDecoder::new(&bytes[8..]);
+        let dec = ZlibDecoder::new(&bytes[8..]);
         let mut raw = Vec::new();
         let mut limited = dec.take((MAX_DECOMPRESSED_BYTES + 1) as u64);
         limited

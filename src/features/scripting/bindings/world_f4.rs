@@ -94,7 +94,7 @@ pub(super) fn handle_world_f4(
             let (gen, env, seed) = parse_create_world_opts(&plugin.vm, args.get(1), core.config.level_seed);
             let wid = core
                 .worlds
-                .create_world(owner, name, env, gen, seed, WorldPersistence::MemoryOnly)
+                .create_world(owner, name, env, gen, seed, WorldPersistence::Memory)
                 .map_err(LuaError::Runtime)?;
             let h = build_world_handle_by_id(&mut plugin.vm, core, wmt, wid)?;
             Ok(HostAction::Return(vec![h]))
@@ -271,7 +271,7 @@ pub(super) fn handle_world_f4(
             let out = plugin.vm.new_table()?;
             plugin
                 .vm
-                .table_set_str(out, "blocks_placed", LuaValue::Int(res.blocks_placed as i64))?;
+                .table_set_str(out, "blocks_placed", LuaValue::Int(res.placed_blocks as i64))?;
             let markers_tbl = plugin.vm.new_table()?;
             for (mname, mpos) in res.markers {
                 let pt = plugin.vm.new_table()?;
@@ -304,7 +304,7 @@ pub(super) fn handle_world_f4(
                 })? as u32;
             let res = core.restore_snapshot(snap_id).map_err(LuaError::Runtime)?;
             Ok(HostAction::Return(vec![LuaValue::Int(
-                res.blocks_placed as i64,
+                res.placed_blocks as i64,
             )]))
         }
         HostFn::WorldSetChestSlot => {

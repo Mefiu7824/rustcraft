@@ -709,7 +709,7 @@ fn f4_multiworld_schematics_npcs_holograms_and_cleanup() {
             DimensionId::Overworld,
             WorldGeneratorType::Void,
             1234,
-            WorldPersistence::MemoryOnly,
+            WorldPersistence::Memory,
         )
         .unwrap();
     assert!(core.set_block_in_world(tpl_id, IVec3::new(0, 30, 0), BlockId::GoldBlock, 0));
@@ -732,8 +732,8 @@ fn f4_multiworld_schematics_npcs_holograms_and_cleanup() {
             false,
         )
         .unwrap();
-    assert_eq!(pasted.blocks_placed, 3);
-    assert!(pasted.markers.contains_key("spawn"));
+    assert_eq!(pasted.placed_blocks, 3);
+    assert!(pasted.markers.iter().any(|(k, _)| k == "spawn"));
 
     // Clone template via CoW and verify isolation.
     let inst_id = core
@@ -796,7 +796,7 @@ fn f4_multiworld_schematics_npcs_holograms_and_cleanup() {
         .entities
         .spawn_mob(DimensionId::Overworld, MobKind::Villager, Vec3::new(2.5, 32.0, 2.5));
     if let Some((_, m)) = core.entities.find_mob_mut(npc_id) {
-        m.owner_id = Some(owner.0);
+        m.owner_id = owner.0;
         m.custom_name = Some("Shop".to_string());
         m.npc_flags =
             MOB_FLAG_NO_AI | MOB_FLAG_INVULNERABLE | MOB_FLAG_NAME_VISIBLE | MOB_FLAG_PERSISTENT;
