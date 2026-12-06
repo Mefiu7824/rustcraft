@@ -274,10 +274,10 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
     },
     PropertySpec {
         key: "op-password-required",
-        default_value: "false",
+        default_value: "true",
         comments: &[
-            "Require per-operator password authentication (true/false; default false).",
-            "When true, operators must enter an OP Password under their nickname in the Multiplayer menu.",
+            "Require per-operator password authentication (true/false; default true).",
+            "When true, operators must enter an OP Password under their nickname in the Main Menu or Multiplayer menu.",
             "The client derives a per-server SHA-256 key and proves it with a one-time challenge nonce.",
             "Use /deop <player> to clear a forgotten OP password hash, then /op <player> again.",
         ],

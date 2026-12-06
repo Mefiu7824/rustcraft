@@ -123,6 +123,9 @@ fn run_server(
             config.spawn_pos = (safe.x, safe.y, safe.z);
         }
     }
+    if embedded {
+        config.op_password_required = false;
+    }
 
     let _crash_guard = if !embedded {
         let redacted = super::properties::redact_properties_text(&raw_props);

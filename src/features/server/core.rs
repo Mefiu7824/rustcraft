@@ -88,7 +88,7 @@ impl Default for ServerCoreConfig {
             default_gamemode: 0,
             force_gamemode: false,
             op_permission_level: PermissionLevel::Owner,
-            op_password_required: false,
+            op_password_required: true,
             allow_spawn_command: false,
             difficulty: "normal".to_string(),
             view_distance: 8,
