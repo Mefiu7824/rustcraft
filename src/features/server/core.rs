@@ -259,6 +259,7 @@ pub struct ServerCore {
     pub(super) locate_cooldowns: HashMap<u32, f64>,
     pub skin_cache: HashMap<[u8; 32], super::skins::CachedServerSkin>,
     pub api: super::api::ServerApiState,
+    pub scripts: Option<Box<crate::features::scripting::ScriptHost>>,
     pub(super) api_call_depth: u8,
     auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
@@ -290,6 +291,10 @@ impl ServerCore {
 
         let (loaded_chests, loaded_furnaces) = persistence.load_containers();
         let loaded_entities = persistence.load_entities();
+        let script_data_dir = match &persistence {
+            WorldPersistence::Directory(dir) => Some(dir.join("script_data")),
+            WorldPersistence::Memory => None,
+        };
         let world = ServerWorld::new(config.level_seed, generator_type, persistence);
         let mut sim = ServerSimulation::new(config.level_seed, weather_type, weather_timer);
         sim.chests = loaded_chests;
@@ -325,6 +330,9 @@ impl ServerCore {
             locate_cooldowns: HashMap::new(),
             skin_cache: HashMap::new(),
             api: super::api::ServerApiState::new(),
+            scripts: Some(Box::new(crate::features::scripting::ScriptHost::new(
+                script_data_dir,
+            ))),
             api_call_depth: 0,
             auto_save_accum: 0.0,
             outgoing: Vec::new(),
@@ -373,6 +381,9 @@ impl ServerCore {
             .save_containers(&self.sim.chests, &self.sim.furnaces)?;
         let saved_entities = self.entities.to_saved_entities();
         self.world.persistence.save_entities(&saved_entities)?;
+        if let Some(host) = self.scripts.as_mut() {
+            let _ = host.save_stores();
+        }
         self.world.save_dirty_async(&meta)
     }
 
@@ -391,9 +402,24 @@ impl ServerCore {
             .save_containers(&self.sim.chests, &self.sim.furnaces)?;
         let saved_entities = self.entities.to_saved_entities();
         self.world.persistence.save_entities(&saved_entities)?;
+        if let Some(host) = self.scripts.as_mut() {
+            let _ = host.save_stores();
+        }
         let saved = self.world.save_dirty(&meta)?;
         self.world.flush_pending_saves()?;
         Ok(saved)
+    }
+
+    pub fn load_script_package(
+        &mut self,
+        pkg: crate::features::scripting::ScriptPackage,
+    ) -> Result<String, String> {
+        let Some(host) = self.scripts.take() else {
+            return Err("scripting host is unavailable".to_string());
+        };
+        let (host, res) = crate::features::scripting::ScriptHost::load_package(host, self, pkg);
+        self.scripts = Some(host);
+        res
     }
 
     pub fn tick(&mut self, dt: f32) {
@@ -415,6 +441,10 @@ impl ServerCore {
             self.emit(ServerOutgoing::RequestSaveAll);
         }
         self.api.tick_counter = self.api.tick_counter.wrapping_add(1);
+        if let Some(host) = self.scripts.take() {
+            let host = crate::features::scripting::ScriptHost::tick_scripts(host, self);
+            self.scripts = Some(host);
+        }
         let mut tick_event = super::api::ServerEvent::ServerTick(super::api::ServerTickEvent {
             tick: self.api.tick_counter,
             dt,
@@ -671,6 +701,9 @@ impl ServerCore {
             }
         }
         self.api.on_player_disconnect(id);
+        if let Some(host) = self.scripts.as_mut() {
+            host.clear_player_temp(id);
+        }
         super::inventory_use::clear_player_mining_progress(self, id);
         super::skins::release_player_skin(self, id);
         self.active_locate_jobs.remove(&Some(id));

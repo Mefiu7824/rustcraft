@@ -212,7 +212,7 @@ pub fn command_required_level(
             PermissionLevel::GameMaster
         }
         "op" | "deop" | "ban" | "unban" | "pardon" | "banlist" | "save-all" | "say"
-        | "status" => PermissionLevel::Admin,
+        | "status" | "script" => PermissionLevel::Admin,
         "stop" | "exit" | "quit" => PermissionLevel::Owner,
         _ => PermissionLevel::Player,
     }

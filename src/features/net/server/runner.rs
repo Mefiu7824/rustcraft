@@ -222,6 +222,25 @@ fn run_server(
     let mut core = ServerCore::new(core_config, ops_store, persistence);
     if !embedded {
         core.bans = BanStore::load_files("banned.txt", "banned-ips.txt");
+        if config.scripts_enabled {
+            if let Some(host) = core.scripts.take() {
+                let (host, errs) = crate::features::scripting::ScriptHost::load_from_disk_dirs(
+                    host,
+                    &mut core,
+                    std::path::Path::new("plugins"),
+                    std::path::Path::new("gamemodes"),
+                    &config.gamemode_script,
+                );
+                let loaded = host.plugins.len();
+                core.scripts = Some(host);
+                if loaded > 0 {
+                    crate::server_info!("[SCRIPT] Loaded {} server script package(s).", loaded);
+                }
+                for err in errs {
+                    crate::server_warn!("[SCRIPT] Failed to load package: {}", err);
+                }
+            }
+        }
     }
     if let Some(state) = embedded_state.as_ref() {
         core.time_of_day = state.time_of_day;

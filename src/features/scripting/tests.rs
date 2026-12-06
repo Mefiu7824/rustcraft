@@ -1,0 +1,513 @@
+//! Testy jednostkowe i integracyjne fazy F2: VM Lua 5.4, sandbox, watchdog paliwa/pamięci,
+//! scheduler + korutyny, `ScriptStore`, `EventBus`, `/script` hot-reload oraz mini-tryb gry.
+
+use crate::core::math::{IVec3, Vec3};
+use crate::features::blocks::BlockId;
+use crate::features::net::protocol::ServerPacket;
+use crate::features::player::DeathCause;
+use crate::features::server::api::{
+    BlockBreakEvent, PlayerChatEvent, PlayerDamageEvent, PlayerDeathEvent, PlayerRespawnEvent,
+    ServerEvent,
+};
+use crate::features::server::{
+    OpsStore, PermissionLevel, ServerCore, ServerCoreConfig, ServerOutgoing, WorldPersistence,
+};
+use crate::features::world::DimensionId;
+
+use super::lua::{LuaError, LuaValue, LuaVm, VmStep};
+use super::{
+    parse_manifest_json, validate_relative_script_path, PluginStatus, PluginStore, ScriptKind,
+    ScriptLimits, ScriptPackage,
+};
+
+fn test_core() -> ServerCore {
+    let mut cfg = ServerCoreConfig::default();
+    cfg.spawn_protection = 0;
+    cfg.enable_weather = false;
+    cfg.spawn_mobs = false;
+    ServerCore::new(
+        cfg,
+        OpsStore::memory(PermissionLevel::Owner),
+        WorldPersistence::Memory,
+    )
+}
+
+fn run_lua_chunk(src: &str, fuel_limit: u64, mem_limit: usize) -> Result<Vec<LuaValue>, LuaError> {
+    let mut vm = LuaVm::new(mem_limit);
+    let cl = vm.load_chunk("test.lua", src)?;
+    let tid = vm.spawn_thread(cl, Vec::new())?;
+    let mut fuel = fuel_limit;
+    match vm.step(tid, &mut fuel)? {
+        VmStep::Returned(vals) => Ok(vals),
+        VmStep::OutOfFuel => Err(LuaError::OutOfFuel),
+        VmStep::Yielded(_) => Err(LuaError::Runtime("unexpected yield".to_string())),
+        VmStep::HostCall { .. } => Err(LuaError::Runtime("unexpected host call".to_string())),
+    }
+}
+
+#[test]
+fn lua_vm_closures_recursion_metatables_and_patterns() {
+    let vals = run_lua_chunk(
+        r#"
+        local function make_counter(start)
+            local n = start
+            return function(step)
+                n = n + (step or 1)
+                return n
+            end
+        end
+        local c = make_counter(10)
+        local a = c()
+        local b = c(5)
+
+        local function fact(k)
+            if k <= 1 then return 1 end
+            return k * fact(k - 1)
+        end
+
+        local Vec = {}
+        Vec.__index = Vec
+        function Vec.__add(u, v)
+            return setmetatable({ x = u.x + v.x, y = u.y + v.y }, Vec)
+        end
+        function Vec:sum()
+            return self.x + self.y
+        end
+        local v1 = setmetatable({ x = 3, y = 4 }, Vec)
+        local v2 = setmetatable({ x = 10, y = 20 }, Vec)
+        local v3 = v1 + v2
+
+        local key, num = ("score=42"):match("(%a+)=(%d+)")
+        local replaced = ("abc 123 def 456"):gsub("%d+", "#")
+        local ok, err = pcall(function() error("boom") end)
+        return a, b, fact(5), v3:sum(), key, tonumber(num), replaced, ok, type(err)
+        "#,
+        50_000,
+        2 * 1024 * 1024,
+    )
+    .expect("chunk should execute cleanly");
+
+    assert_eq!(vals[0].as_i64(), Some(11));
+    assert_eq!(vals[1].as_i64(), Some(16));
+    assert_eq!(vals[2].as_i64(), Some(120));
+    assert_eq!(vals[3].as_i64(), Some(37));
+    assert_eq!(vals[4].as_str(), Some("score"));
+    assert_eq!(vals[5].as_i64(), Some(42));
+    assert_eq!(vals[6].as_str(), Some("abc # def #"));
+    assert_eq!(vals[7].is_truthy(), false);
+    assert_eq!(vals[8].as_str(), Some("string"));
+}
+
+#[test]
+fn sandbox_blocks_dangerous_globals_and_path_traversal_require() {
+    assert!(validate_relative_script_path("../secret.lua").is_err());
+    assert!(validate_relative_script_path("/etc/passwd").is_err());
+    assert!(validate_relative_script_path("sub\\evil.lua").is_err());
+    assert_eq!(
+        validate_relative_script_path("./lib/utils.lua").unwrap(),
+        "lib/utils.lua"
+    );
+
+    let mut core = test_core();
+    let pkg = ScriptPackage::from_inline(
+        "sandbox_check",
+        ScriptKind::Plugin,
+        r#"
+        assert(io == nil, "io must be absent")
+        assert(debug == nil, "debug must be absent")
+        assert(loadfile == nil, "loadfile must be absent")
+        assert(dofile == nil, "dofile must be absent")
+        assert(os.execute == nil, "os.execute must be absent")
+        assert(os.getenv == nil, "os.getenv must be absent")
+
+        local ok_bad = pcall(function() require("../escape") end)
+        assert(not ok_bad, "path traversal require must fail")
+
+        local helper = require("lib.helper")
+        store.global:set("answer", helper.double(21))
+        "#,
+    )
+    .with_file(
+        "lib/helper.lua",
+        "local M = {} function M.double(x) return x * 2 end return M",
+    );
+
+    core.load_script_package(pkg)
+        .expect("sandbox plugin should load");
+    let stored = core
+        .scripts
+        .as_ref()
+        .unwrap()
+        .store
+        .plugin("sandbox_check")
+        .and_then(|s| s.get_global("answer"))
+        .cloned();
+    assert_eq!(stored, Some(super::StoreValue::Int(42)));
+}
+
+#[test]
+fn fuel_watchdog_aborts_infinite_loop_and_auto_suspends_plugin() {
+    let mut core = test_core();
+    let pkg = ScriptPackage::from_inline(
+        "runaway",
+        ScriptKind::Plugin,
+        r#"
+        events.on("player.chat", function(ev)
+            while true do end
+        end)
+        "#,
+    )
+    .with_limits(ScriptLimits {
+        instruction_fuel: 2_000,
+        memory_limit_bytes: 1024 * 1024,
+        max_consecutive_faults: 3,
+    });
+    core.load_script_package(pkg).expect("registration ok");
+
+    for _ in 0..3 {
+        let mut ev = ServerEvent::PlayerChat(PlayerChatEvent {
+            player_id: 1,
+            sender: "Alice".to_string(),
+            message: "hi".to_string(),
+            cancelled: false,
+        });
+        let _ = core.dispatch_event(&mut ev);
+    }
+
+    let info = core
+        .scripts
+        .as_ref()
+        .unwrap()
+        .plugin_info("runaway")
+        .expect("plugin info");
+    assert_eq!(info.status, PluginStatus::Suspended);
+    assert_eq!(info.fault_count, 3);
+    assert!(core.api.events.total_listeners() == 0);
+}
+
+#[test]
+fn memory_cap_stops_runaway_table_allocation() {
+    let res = run_lua_chunk(
+        r#"
+        local t = {}
+        for i = 1, 100000 do
+            t[i] = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        end
+        "#,
+        500_000,
+        128 * 1024,
+    );
+    assert_eq!(res, Err(LuaError::OutOfMemory));
+}
+
+#[test]
+fn scheduler_timers_and_coroutines_wait_and_wait_event() {
+    let mut core = test_core();
+    let pkg = ScriptPackage::from_inline(
+        "sched_test",
+        ScriptKind::Plugin,
+        r#"
+        local log = {}
+        local function push(tag)
+            table.insert(log, tag)
+            store.global:set("log", table.concat(log, ","))
+        end
+
+        task.after(0.2, function() push("after") end)
+        local every_id = task.every(0.15, function() push("every") end)
+        task.after(0.35, function() task.cancel(every_id) end)
+        task.after_ticks(2, function() push("ticks2") end)
+
+        task.spawn(function()
+            push("coro_start")
+            task.wait_ticks(1)
+            push("coro_tick1")
+            local ev = task.wait_event("player.chat", 5.0)
+            if ev then
+                push("coro_chat:" .. ev.message)
+            end
+        end)
+        "#,
+    );
+    core.load_script_package(pkg).expect("sched_test loaded");
+
+    // 10 ticków po 0.05s = 0.50s czasu symulacji
+    for tick in 1..=10 {
+        core.tick(0.05);
+        if tick == 4 {
+            let mut chat = ServerEvent::PlayerChat(PlayerChatEvent {
+                player_id: 1,
+                sender: "Bob".to_string(),
+                message: "ready".to_string(),
+                cancelled: false,
+            });
+            let _ = core.dispatch_event(&mut chat);
+        }
+    }
+
+    let log_str = core
+        .scripts
+        .as_ref()
+        .unwrap()
+        .store
+        .plugin("sched_test")
+        .and_then(|s| s.get_global("log"))
+        .and_then(|v| match v {
+            super::StoreValue::Str(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .unwrap_or("");
+
+    assert!(log_str.contains("coro_start"), "log={log_str}");
+    assert!(log_str.contains("coro_tick1"), "log={log_str}");
+    assert!(log_str.contains("ticks2"), "log={log_str}");
+    assert!(log_str.contains("after"), "log={log_str}");
+    assert!(log_str.contains("every"), "log={log_str}");
+    assert!(log_str.contains("coro_chat:ready"), "log={log_str}");
+    // Po anulowaniu `every_id` w 0.35s nie powinno być aktywnych timerów
+    let info = core.scripts.as_ref().unwrap().plugin_info("sched_test").unwrap();
+    assert_eq!(info.active_timers, 0);
+    assert_eq!(info.active_coros, 0);
+}
+
+#[test]
+fn lua_events_cancel_mutate_and_reentrant_custom_emit() {
+    let mut core = test_core();
+    let pkg = ScriptPackage::from_inline(
+        "ev_test",
+        ScriptKind::Plugin,
+        r#"
+        events.on("block.break", function(ev)
+            if ev.block == "bedrock" then
+                ev.cancelled = true
+            else
+                ev.drop_items = false
+            end
+        end)
+
+        events.on("player.chat", function(ev)
+            ev.message = "[VIP] " .. ev.message
+            events.emit("chat_audit", ev.sender)
+        end)
+
+        events.on("chat_audit", function(ev)
+            store.global:set("last_auditor", ev.payload)
+        end)
+
+        events.on("player.damage", function(ev)
+            ev.damage = ev.damage * 0.5
+        end)
+
+        events.on("player.death", function(ev)
+            ev.keep_inventory = true
+            ev.death_message = "Custom rip"
+        end)
+
+        events.on("player.respawn", function(ev)
+            ev.pos.x = 100.5
+            ev.pos.y = 40.0
+            ev.pos.z = -20.5
+        end)
+        "#,
+    );
+    core.load_script_package(pkg).expect("ev_test loaded");
+
+    let mut brk = ServerEvent::BlockBreak(BlockBreakEvent {
+        player_id: 1,
+        dimension: DimensionId::Overworld,
+        pos: IVec3::new(0, 0, 0),
+        block: BlockId::Bedrock,
+        drop_items: true,
+        cancelled: false,
+    });
+    assert!(!core.dispatch_event(&mut brk));
+
+    let mut chat = ServerEvent::PlayerChat(PlayerChatEvent {
+        player_id: 1,
+        sender: "Alice".to_string(),
+        message: "hello".to_string(),
+        cancelled: false,
+    });
+    assert!(core.dispatch_event(&mut chat));
+    if let ServerEvent::PlayerChat(c) = chat {
+        assert_eq!(c.message, "[VIP] hello");
+    }
+    assert_eq!(
+        core.scripts
+            .as_ref()
+            .unwrap()
+            .store
+            .plugin("ev_test")
+            .and_then(|s| s.get_global("last_auditor")),
+        Some(&super::StoreValue::Str("Alice".to_string()))
+    );
+
+    let mut dmg = ServerEvent::PlayerDamage(PlayerDamageEvent {
+        victim_id: 1,
+        attacker_id: None,
+        cause: DeathCause::Fall,
+        damage: 8.0,
+        knockback_x: 0.0,
+        knockback_z: 0.0,
+        cancelled: false,
+    });
+    assert!(core.dispatch_event(&mut dmg));
+    if let ServerEvent::PlayerDamage(d) = dmg {
+        assert!((d.damage - 4.0).abs() < 1e-4);
+    }
+
+    let mut death = ServerEvent::PlayerDeath(PlayerDeathEvent {
+        player_id: 1,
+        cause: DeathCause::Fall,
+        killer: None,
+        keep_inventory: false,
+        death_message: None,
+    });
+    core.dispatch_event(&mut death);
+    if let ServerEvent::PlayerDeath(d) = death {
+        assert!(d.keep_inventory);
+        assert_eq!(d.death_message.as_deref(), Some("Custom rip"));
+    }
+
+    let mut resp = ServerEvent::PlayerRespawn(PlayerRespawnEvent {
+        player_id: 1,
+        dimension: DimensionId::Overworld,
+        pos: Vec3::new(0.0, 20.0, 0.0),
+    });
+    core.dispatch_event(&mut resp);
+    if let ServerEvent::PlayerRespawn(r) = resp {
+        assert!((r.pos.x - 100.5).abs() < 1e-4);
+        assert!((r.pos.z - (-20.5)).abs() < 1e-4);
+    }
+}
+
+#[test]
+fn script_command_hot_reload_preserves_store_and_prevents_leaks() {
+    let mut core = test_core();
+    core.add_player(1, "Admin".to_string(), Some(0), true, (8.5, 40.0, 8.5), 0);
+
+    let pkg = ScriptPackage::from_inline(
+        "counter_plugin",
+        ScriptKind::Plugin,
+        r#"
+        local boot = (store.global:get("boots") or 0) + 1
+        store.global:set("boots", boot)
+
+        events.on("player.chat", function(ev) end)
+        task.every(1.0, function() end)
+
+        commands.register("boots", {
+            description = "Shows boot count",
+            handler = function(ctx)
+                local b = store.global:get("boots") or 0
+                if ctx.player then
+                    ctx.player:send_message("BOOTS=" .. tostring(b))
+                end
+            end
+        })
+        "#,
+    );
+    core.load_script_package(pkg).expect("load ok");
+    assert_eq!(core.api.events.total_listeners(), 1);
+    assert_eq!(core.api.commands.len(), 1);
+
+    // Hot-reload via `/script reload counter_plugin`
+    core.execute_command(Some(1), "/script reload counter_plugin");
+    assert_eq!(core.api.events.total_listeners(), 1);
+    assert_eq!(core.api.commands.len(), 1);
+    let info = core
+        .scripts
+        .as_ref()
+        .unwrap()
+        .plugin_info("counter_plugin")
+        .unwrap();
+    assert_eq!(info.active_timers, 1);
+
+    let _ = core.drain_outgoing();
+    core.execute_command(Some(1), "/boots");
+    let msgs: Vec<String> = core
+        .drain_outgoing()
+        .into_iter()
+        .filter_map(|o| match o {
+            ServerOutgoing::ToPlayer(1, ServerPacket::ChatMessage { text, .. }) => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(msgs.iter().any(|m| m.contains("BOOTS=2")), "msgs={msgs:?}");
+
+    // Wyłączenie usuwa wszystkie zasoby
+    core.execute_command(Some(1), "/script disable counter_plugin");
+    assert_eq!(core.api.events.total_listeners(), 0);
+    assert_eq!(core.api.commands.len(), 0);
+
+    // Weryfikacja serializacji JSON `PluginStore`
+    let json = core
+        .scripts
+        .as_ref()
+        .unwrap()
+        .store
+        .plugin("counter_plugin")
+        .unwrap()
+        .to_json();
+    let restored = PluginStore::from_json(&json).expect("valid store json");
+    assert_eq!(restored.get_global("boots"), Some(&super::StoreValue::Int(2)));
+}
+
+#[test]
+fn mini_gamemode_parkour_island_with_world_regions_and_player_api() {
+    let manifest_json = r#"{
+        "id": "mini_parkour",
+        "name": "Mini Parkour",
+        "version": "1.0.0",
+        "author": "RustCraft",
+        "entry": "init.lua",
+        "limits": { "instruction_fuel": 150000, "memory_mb": 8 }
+    }"#;
+    let manifest = parse_manifest_json(manifest_json, ScriptKind::Gamemode).expect("manifest");
+    assert_eq!(manifest.id, "mini_parkour");
+
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "Runner".to_string(), Some(0), false, (2.5, 22.0, 2.5), 0);
+
+    let mut pkg = ScriptPackage::from_inline(
+        "mini_parkour",
+        ScriptKind::Gamemode,
+        r#"
+        worlds.fill("overworld", 2, 20, 2, 4, 20, 4, "gold_block")
+        regions.define_box("finish", "overworld", {x=2, y=20, z=2}, {x=4, y=24, z=4}, { pvp = false, build = false })
+
+        commands.register("kit", {
+            description = "Gives parkour kit",
+            handler = function(ctx)
+                if ctx.player then
+                    ctx.player:give("stone", 16)
+                    ctx.player:teleport(3.5, 22.0, 3.5)
+                    store.player(ctx.player):set("started", true)
+                end
+            end
+        })
+        "#,
+    );
+    pkg.manifest = manifest;
+    core.load_script_package(pkg).expect("gamemode loaded");
+
+    assert_eq!(
+        core.world.get_block(DimensionId::Overworld, IVec3::new(3, 20, 3)),
+        BlockId::GoldBlock
+    );
+
+    core.execute_command(Some(1), "/kit");
+    let p = core.players.get(&1).unwrap();
+    assert!((p.x - 3.5).abs() < 1e-4);
+    assert_eq!(p.inventory.count_item(BlockId::Stone), 16);
+    assert_eq!(
+        core.scripts
+            .as_ref()
+            .unwrap()
+            .store
+            .plugin("mini_parkour")
+            .and_then(|s| s.get_player("runner", "started")),
+        Some(&super::StoreValue::Bool(true))
+    );
+}

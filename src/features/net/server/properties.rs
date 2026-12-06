@@ -397,6 +397,18 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         is_secret: false,
     },
     PropertySpec {
+        key: "scripts-enabled",
+        default_value: "true",
+        comments: &["Enable server-side Lua scripts from plugins/ and gamemodes/ (true/false)."],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "gamemode-script",
+        default_value: "",
+        comments: &["Optional active gamemode folder name under gamemodes/ (empty = vanilla survival)."],
+        is_secret: false,
+    },
+    PropertySpec {
         key: "skeleton-arrows-pickup",
         default_value: "true",
         comments: &["Allow players to pick up arrows fired by skeletons (true/false)."],
@@ -782,6 +794,16 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                     val, defaults.hide_ping_logs
                 )),
             },
+            "scripts-enabled" => match parse_bool_strict(val) {
+                Some(b) => cfg.scripts_enabled = b,
+                None => warnings.push(format!(
+                    "Invalid scripts-enabled='{}'; using default {}",
+                    val, defaults.scripts_enabled
+                )),
+            },
+            "gamemode-script" => {
+                cfg.gamemode_script = val.trim().to_string();
+            }
             _ => {}
         }
     }

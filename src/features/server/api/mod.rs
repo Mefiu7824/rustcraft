@@ -67,7 +67,12 @@ impl ServerCore {
     /// Zwraca `true`, jeśli zdarzenie NIE zostało anulowane; `false` gdy `event.is_cancelled() == true`.
     pub fn dispatch_event(&mut self, event: &mut ServerEvent) -> bool {
         let kind = event.kind();
-        if !self.api.events.has_listeners(kind) {
+        let has_listeners = self.api.events.has_listeners(kind);
+        let has_waiters = self
+            .scripts
+            .as_ref()
+            .is_some_and(|host| host.has_event_waiters());
+        if !has_listeners && !has_waiters {
             return !event.is_cancelled();
         }
         if self.api_call_depth >= MAX_SCRIPT_DEPTH {
@@ -79,25 +84,41 @@ impl ServerCore {
             return !event.is_cancelled();
         }
 
-        let snapshot = self.api.events.snapshot_for_dispatch(kind);
-        self.api_call_depth += 1;
-        for entry in snapshot {
-            if entry.ignore_cancelled && event.is_cancelled() {
-                continue;
+        if has_listeners {
+            let snapshot = self.api.events.snapshot_for_dispatch(kind);
+            self.api_call_depth += 1;
+            for entry in snapshot {
+                if entry.ignore_cancelled && event.is_cancelled() {
+                    continue;
+                }
+                if entry.once {
+                    self.api.events.off(entry.handle);
+                }
+                if entry.priority == EventPriority::Monitor {
+                    // DLACZEGO: Priority `Monitor` jest z definicji tylko do odczytu — przekazujemy
+                    // klon zdarzenia, aby żaden monitorujący plugin nie mógł zmienić wyniku ani anulowania.
+                    let mut readonly_copy = event.clone();
+                    (entry.callback)(self, &mut readonly_copy);
+                } else {
+                    (entry.callback)(self, event);
+                }
             }
-            if entry.once {
-                self.api.events.off(entry.handle);
-            }
-            if entry.priority == EventPriority::Monitor {
-                // DLACZEGO: Priority `Monitor` jest z definicji tylko do odczytu — przekazujemy
-                // klon zdarzenia, aby żaden monitorujący plugin nie mógł zmienić wyniku ani anulowania.
-                let mut readonly_copy = event.clone();
-                (entry.callback)(self, &mut readonly_copy);
-            } else {
-                (entry.callback)(self, event);
+            self.api_call_depth = self.api_call_depth.saturating_sub(1);
+        }
+
+        if self
+            .scripts
+            .as_ref()
+            .is_some_and(|host| host.has_event_waiters())
+        {
+            if let Some(host) = self.scripts.take() {
+                self.api_call_depth += 1;
+                let host =
+                    crate::features::scripting::ScriptHost::notify_event_waiters(host, self, event);
+                self.api_call_depth = self.api_call_depth.saturating_sub(1);
+                self.scripts = Some(host);
             }
         }
-        self.api_call_depth = self.api_call_depth.saturating_sub(1);
         !event.is_cancelled()
     }
 

@@ -254,6 +254,7 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
                 core.send_system(sender_id, "Saved player and world state.");
             }
         }
+        "script" => cmd_script(core, sender_id, args),
         "stop" | "exit" | "quit" => {
             core.send_system(sender_id, "Initiating server shutdown...");
             core.emit(ServerOutgoing::RequestShutdown);
@@ -340,4 +341,136 @@ fn cmd_weather(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
         text: format!("Weather set to {label} ({timer:.0}s)"),
         is_system: true,
     }));
+}
+
+fn cmd_script(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str]) {
+    let sub = args.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+    match sub.as_str() {
+        "list" | "" => {
+            let summaries = core
+                .scripts
+                .as_ref()
+                .map(|h| h.list_summaries())
+                .unwrap_or_default();
+            if summaries.is_empty() {
+                core.send_system(sender_id, "Loaded scripts (0): none.");
+                return;
+            }
+            core.send_system(sender_id, format!("Loaded scripts ({}):", summaries.len()));
+            for s in summaries {
+                core.send_system(
+                    sender_id,
+                    format!(
+                        "  - {} v{} [{} | {}] mem={}KB timers={} coros={} faults={}",
+                        s.id,
+                        s.version,
+                        s.kind.label(),
+                        s.status.label(),
+                        s.memory_bytes / 1024,
+                        s.active_timers,
+                        s.active_coros,
+                        s.fault_count
+                    ),
+                );
+            }
+        }
+        "info" => {
+            let Some(&id) = args.get(1) else {
+                core.send_system(sender_id, "Usage: /script info <id>");
+                return;
+            };
+            let info = core.scripts.as_ref().and_then(|h| h.plugin_info(id));
+            let Some(s) = info else {
+                core.send_system(sender_id, format!("Script '{}' not found.", id));
+                return;
+            };
+            core.send_system(
+                sender_id,
+                format!(
+                    "{} ({}) v{} [{} | {}]",
+                    s.name,
+                    s.id,
+                    s.version,
+                    s.kind.label(),
+                    s.status.label()
+                ),
+            );
+            if !s.description.is_empty() {
+                core.send_system(sender_id, format!("Description: {}", s.description));
+            }
+            core.send_system(
+                sender_id,
+                format!(
+                    "Memory: {}KB / {}KB | Timers: {} | Coroutines: {} | Faults: {}",
+                    s.memory_bytes / 1024,
+                    s.memory_limit / 1024,
+                    s.active_timers,
+                    s.active_coros,
+                    s.fault_count
+                ),
+            );
+            if let Some(err) = s.last_error {
+                core.send_system(sender_id, format!("Last error: {}", err));
+            }
+        }
+        "reload" => {
+            let Some(host) = core.scripts.take() else {
+                core.send_system(sender_id, "Scripting host is unavailable.");
+                return;
+            };
+            if let Some(&id) = args.get(1) {
+                let (host, res) =
+                    crate::features::scripting::ScriptHost::reload_plugin(host, core, id);
+                core.scripts = Some(host);
+                match res {
+                    Ok(reloaded) => {
+                        core.send_system(sender_id, format!("Reloaded script '{}'.", reloaded));
+                    }
+                    Err(e) => {
+                        core.send_system(sender_id, format!("Failed to reload '{}': {}", id, e));
+                    }
+                }
+            } else {
+                let (host, count, errors) =
+                    crate::features::scripting::ScriptHost::reload_all(host, core);
+                core.scripts = Some(host);
+                core.send_system(
+                    sender_id,
+                    format!("Reloaded {} script(s) ({} error(s)).", count, errors.len()),
+                );
+                for e in errors {
+                    core.send_system(sender_id, format!("  error: {}", e));
+                }
+            }
+        }
+        "enable" | "disable" => {
+            let Some(&id) = args.get(1) else {
+                core.send_system(sender_id, format!("Usage: /script {sub} <id>"));
+                return;
+            };
+            let enable = sub == "enable";
+            let Some(host) = core.scripts.take() else {
+                core.send_system(sender_id, "Scripting host is unavailable.");
+                return;
+            };
+            let (host, res) =
+                crate::features::scripting::ScriptHost::set_enabled(host, core, id, enable);
+            core.scripts = Some(host);
+            match res {
+                Ok(()) => core.send_system(
+                    sender_id,
+                    format!(
+                        "Script '{}' {}.",
+                        id,
+                        if enable { "enabled" } else { "disabled" }
+                    ),
+                ),
+                Err(e) => core.send_system(sender_id, format!("Failed: {}", e)),
+            }
+        }
+        _ => core.send_system(
+            sender_id,
+            "Usage: /script <list|info <id>|reload [id]|enable <id>|disable <id>>",
+        ),
+    }
 }

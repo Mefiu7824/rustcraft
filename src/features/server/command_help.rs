@@ -65,6 +65,7 @@ pub const BUILTIN_COMMANDS: &[CommandHelpEntry] = &[
     cmd_entry!("say", &[], PermissionLevel::Admin),
     cmd_entry!("status", &[], PermissionLevel::Admin),
     cmd_entry!("save-all", &[], PermissionLevel::Admin),
+    cmd_entry!("script", &[], PermissionLevel::Admin),
     cmd_entry!("stop", &["exit", "quit"], PermissionLevel::Owner),
 ];
 
@@ -117,7 +118,8 @@ pub fn format_help_summary(level: PermissionLevel, allow_spawn: bool) -> Vec<Str
     }
     if level >= PermissionLevel::Admin {
         lines.push(
-            "Admin (3+): /op, /deop, /ban, /unban, /banlist, /say, /status, /save-all".to_string(),
+            "Admin (3+): /op, /deop, /ban, /unban, /banlist, /say, /status, /save-all, /script"
+                .to_string(),
         );
     }
     if level >= PermissionLevel::Owner {

@@ -142,6 +142,8 @@ pub struct ServerConfig {
     pub platform_filter_mode: super::properties::PlatformFilterMode,
     pub platform_filter_list: Vec<String>,
     pub hide_ping_logs: bool,
+    pub scripts_enabled: bool,
+    pub gamemode_script: String,
 }
 
 impl Default for ServerConfig {
@@ -188,6 +190,8 @@ impl Default for ServerConfig {
             platform_filter_mode: super::properties::PlatformFilterMode::None,
             platform_filter_list: Vec::new(),
             hide_ping_logs: false,
+            scripts_enabled: true,
+            gamemode_script: String::new(),
         }
     }
 }
