@@ -63,6 +63,7 @@ impl Mob {
         }
 
         let in_water = self.apply_environment_hazards(world, rng);
+        self.in_water = in_water;
 
         if self.kind.is_aquatic() {
             if in_water {

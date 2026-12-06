@@ -13,6 +13,19 @@ use crate::world::DimensionId;
 
 use super::super::{AppOutput, GameState, RumbleRequest, RustCraftApp};
 
+/// Returns `(horizontal_scale, vertical_scale)` for knockback based on medium:
+/// full impulse in air, reduced by ground friction on solid ground, and strongly damped in water.
+#[inline]
+pub(crate) fn knockback_medium_scales(on_ground: bool, in_water: bool) -> (f32, f32) {
+    if in_water {
+        (0.25, 0.22)
+    } else if on_ground {
+        (0.60, 0.68)
+    } else {
+        (1.0, 1.0)
+    }
+}
+
 impl RustCraftApp {
     pub(crate) fn apply_item_sync(&mut self, items: Vec<crate::net::protocol::WorldItemEntry>) {
         let dim = self.world.active_dimension.to_u8();
@@ -391,9 +404,33 @@ impl RustCraftApp {
                     self.damage_tilt_timer = 0.4;
                     self.damage_tilt_dir = if knockback_x > 0.0 { -1.0 } else { 1.0 };
                     if has_knockback {
-                        self.horiz_velocity.x += knockback_x * 8.0;
-                        self.horiz_velocity.z += knockback_z * 8.0;
-                        self.vertical_velocity = 3.5;
+                        let eye_offset = if !self.fly_mode && self.crouch_toggled {
+                            crate::features::physics::CROUCH_EYE_OFFSET
+                        } else {
+                            crate::features::physics::STANDING_EYE_OFFSET
+                        };
+                        let feet_blk = self.world.get_block(
+                            (self.camera.position - Vec3::new(0.0, eye_offset - 0.1, 0.0))
+                                .floor_to_ivec(),
+                        );
+                        let eye_blk = self.world.get_block(self.camera.position.floor_to_ivec());
+                        let in_water = matches!(
+                            feet_blk,
+                            BlockId::Water | BlockId::Kelp | BlockId::Seagrass
+                        ) || matches!(
+                            eye_blk,
+                            BlockId::Water | BlockId::Kelp | BlockId::Seagrass
+                        );
+                        let (horiz_scale, vert_scale) =
+                            knockback_medium_scales(self.on_ground, in_water);
+                        self.horiz_velocity.x += knockback_x * 8.0 * horiz_scale;
+                        self.horiz_velocity.z += knockback_z * 8.0 * horiz_scale;
+                        let vert_kb = 3.5 * vert_scale;
+                        if in_water {
+                            self.vertical_velocity = self.vertical_velocity.max(vert_kb);
+                        } else {
+                            self.vertical_velocity = vert_kb;
+                        }
                         self.particles.spawn_mob_hit(self.camera.position);
                     }
                     self.audio.play_sound(crate::audio::SoundId::PlayerHurt, 0.9, 1.0);

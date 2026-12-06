@@ -36,6 +36,7 @@ pub struct Mob {
     pub is_dead: bool,
     pub walk_phase: f32,
     pub on_ground: bool,
+    pub in_water: bool,
     pub ai_timer: f32,
     pub ai_state_is_moving: bool,
     pub target_yaw: f32,
@@ -129,6 +130,7 @@ impl Mob {
             is_dead: false,
             walk_phase: 0.0,
             on_ground: false,
+            in_water: false,
             ai_timer: 1.0,
             ai_state_is_moving: false,
             target_yaw: 0.0,
@@ -347,11 +349,19 @@ impl Mob {
             } else {
                 (0.0, 1.0)
             };
-            let (kb_horiz, kb_vert) = if self.kind == MobKind::IronGolem {
+            let (base_horiz, base_vert) = if self.kind == MobKind::IronGolem {
                 (2.0, 2.6)
             } else {
                 (7.2, 6.2)
             };
+            let (h_scale, v_scale) = if self.in_water {
+                (0.25, 0.25)
+            } else if self.on_ground {
+                (1.0, 1.0)
+            } else {
+                (1.35, 1.15)
+            };
+            let (kb_horiz, kb_vert) = (base_horiz * h_scale, base_vert * v_scale);
             // DLACZEGO: Przy grawitacji MOB_GRAVITY = 22.0 poprzedni impuls (2.2 / 1.6) trwał ~0.14 s
             // i był natychmiast tłumiony przez AI pościgu. Zerowanie części starego pędu daje wyraźny łuk odrzutu.
             self.velocity.x = self.velocity.x * 0.25 + hx * kb_horiz;

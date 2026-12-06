@@ -8,7 +8,7 @@ mod interact;
 mod mining;
 mod movement;
 mod net_sync;
-mod net_sync_events;
+pub(crate) mod net_sync_events;
 mod projectiles;
 mod render_scene;
 mod simulation;

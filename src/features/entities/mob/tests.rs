@@ -884,6 +884,35 @@ fn test_villager_shelters_indoors_at_night_and_thunderstorm_using_doors() {
     );
 }
 
+#[test]
+fn test_knockback_scales_by_air_ground_and_water() {
+    let (air_h, air_v) = crate::app::gameplay::net_sync_events::knockback_medium_scales(false, false);
+    let (gnd_h, gnd_v) = crate::app::gameplay::net_sync_events::knockback_medium_scales(true, false);
+    let (wat_h, wat_v) = crate::app::gameplay::net_sync_events::knockback_medium_scales(false, true);
+    assert!(air_h > gnd_h && gnd_h > wat_h, "horizontal KB must decrease air > ground > water");
+    assert!(air_v > gnd_v && gnd_v > wat_v, "vertical KB must decrease air > ground > water");
+    assert!(wat_h <= 0.30, "water KB must be very small");
+
+    let mut air_mob = Mob::new(1, MobKind::Zombie, Vec3::new(0.0, 10.0, 0.0));
+    air_mob.on_ground = false;
+    air_mob.in_water = false;
+    air_mob.take_damage(2.0, Vec3::new(1.0, 0.0, 0.0));
+
+    let mut gnd_mob = Mob::new(2, MobKind::Zombie, Vec3::new(0.0, 10.0, 0.0));
+    gnd_mob.on_ground = true;
+    gnd_mob.in_water = false;
+    gnd_mob.take_damage(2.0, Vec3::new(1.0, 0.0, 0.0));
+
+    let mut wat_mob = Mob::new(3, MobKind::Zombie, Vec3::new(0.0, 10.0, 0.0));
+    wat_mob.on_ground = false;
+    wat_mob.in_water = true;
+    wat_mob.take_damage(2.0, Vec3::new(1.0, 0.0, 0.0));
+
+    assert!(air_mob.velocity.x > gnd_mob.velocity.x && gnd_mob.velocity.x > wat_mob.velocity.x);
+    assert!(air_mob.velocity.y > gnd_mob.velocity.y && gnd_mob.velocity.y > wat_mob.velocity.y);
+}
+
+
 
 
 
