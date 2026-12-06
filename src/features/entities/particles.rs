@@ -283,6 +283,131 @@ impl ParticleSystem {
         });
     }
 
+    /// Spawns a configurable particle burst initiated by server-side scripting (`ParticleBurst` packet).
+    pub fn spawn_custom_burst(
+        &mut self,
+        kind: &str,
+        pos: Vec3,
+        count: u16,
+        spread: f32,
+        color: [f32; 3],
+    ) {
+        let clamped_count = count.clamp(1, 512) as usize;
+        let clamped_spread = if spread.is_finite() {
+            spread.clamp(0.05, 8.0)
+        } else {
+            0.5
+        };
+        let mut rng = ParticleRng::from_world_pos(pos);
+        let kind_lower = kind.trim().to_ascii_lowercase();
+        for _ in 0..clamped_count {
+            let offset = Vec3::new(
+                (rng.next_f32() - 0.5) * 2.0 * clamped_spread,
+                (rng.next_f32() - 0.3) * 2.0 * clamped_spread,
+                (rng.next_f32() - 0.5) * 2.0 * clamped_spread,
+            );
+            let (vel, p_color, life, size) = match kind_lower.as_str() {
+                "flame" | "fire" => (
+                    Vec3::new(
+                        (rng.next_f32() - 0.5) * 1.4,
+                        1.2 + rng.next_f32() * 1.8,
+                        (rng.next_f32() - 0.5) * 1.4,
+                    ),
+                    [
+                        (color[0] * 0.4 + 0.6).min(1.0),
+                        (color[1] * 0.5 + 0.25 + rng.next_f32() * 0.25).min(1.0),
+                        color[2] * 0.35,
+                    ],
+                    0.45 + rng.next_f32() * 0.35,
+                    0.07 + rng.next_f32() * 0.05,
+                ),
+                "heart" | "hearts" => (
+                    Vec3::new(
+                        (rng.next_f32() - 0.5) * 0.9,
+                        1.0 + rng.next_f32() * 1.3,
+                        (rng.next_f32() - 0.5) * 0.9,
+                    ),
+                    [
+                        (color[0] * 0.5 + 0.5).min(1.0),
+                        (color[1] * 0.5 + 0.12).min(1.0),
+                        (color[2] * 0.5 + 0.22).min(1.0),
+                    ],
+                    0.7 + rng.next_f32() * 0.45,
+                    0.08 + rng.next_f32() * 0.04,
+                ),
+                "smoke" => (
+                    Vec3::new(
+                        (rng.next_f32() - 0.5) * 1.8,
+                        0.7 + rng.next_f32() * 1.5,
+                        (rng.next_f32() - 0.5) * 1.8,
+                    ),
+                    {
+                        let s = 0.25 + rng.next_f32() * 0.4;
+                        [
+                            color[0] * 0.4 + s * 0.6,
+                            color[1] * 0.4 + s * 0.6,
+                            color[2] * 0.4 + s * 0.6,
+                        ]
+                    },
+                    0.65 + rng.next_f32() * 0.45,
+                    0.11 + rng.next_f32() * 0.08,
+                ),
+                "portal" | "magic" => (
+                    Vec3::new(
+                        (rng.next_f32() - 0.5) * 2.8,
+                        0.4 + rng.next_f32() * 2.4,
+                        (rng.next_f32() - 0.5) * 2.8,
+                    ),
+                    [
+                        (color[0] * 0.65 + 0.25).clamp(0.0, 1.0),
+                        (color[1] * 0.65 + 0.1).clamp(0.0, 1.0),
+                        (color[2] * 0.65 + 0.35).clamp(0.0, 1.0),
+                    ],
+                    0.5 + rng.next_f32() * 0.45,
+                    0.06 + rng.next_f32() * 0.05,
+                ),
+                "bubble" | "bubbles" => (
+                    Vec3::new(
+                        (rng.next_f32() - 0.5) * 1.4,
+                        1.0 + rng.next_f32() * 2.0,
+                        (rng.next_f32() - 0.5) * 1.4,
+                    ),
+                    [
+                        (color[0] * 0.5 + 0.3).clamp(0.0, 1.0),
+                        (color[1] * 0.5 + 0.45).clamp(0.0, 1.0),
+                        (color[2] * 0.5 + 0.5).clamp(0.0, 1.0),
+                    ],
+                    0.5 + rng.next_f32() * 0.4,
+                    0.06 + rng.next_f32() * 0.04,
+                ),
+                _ => {
+                    let bright = 0.8 + rng.next_f32() * 0.3;
+                    (
+                        Vec3::new(
+                            (rng.next_f32() - 0.5) * 3.2 * clamped_spread.max(0.4),
+                            0.6 + rng.next_f32() * 2.6,
+                            (rng.next_f32() - 0.5) * 3.2 * clamped_spread.max(0.4),
+                        ),
+                        [
+                            (color[0] * bright).clamp(0.0, 1.0),
+                            (color[1] * bright).clamp(0.0, 1.0),
+                            (color[2] * bright).clamp(0.0, 1.0),
+                        ],
+                        0.45 + rng.next_f32() * 0.4,
+                        0.06 + rng.next_f32() * 0.05,
+                    )
+                }
+            };
+            self.particles.push(Particle {
+                pos: pos + offset,
+                vel,
+                color: p_color,
+                life,
+                size,
+            });
+        }
+    }
+
     /// Advances simulation of all active particles by `dt` seconds, applying gravity and drag.
     pub fn update(&mut self, dt: f32) {
         const GRAVITY: f32 = 8.0;

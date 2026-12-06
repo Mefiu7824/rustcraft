@@ -41,6 +41,7 @@ fn net_item(block: BlockId, count: u8) -> Option<PlayerItemStack> {
         block: block.to_u8(),
         count,
         durability: block.max_durability(),
+        meta_id: 0,
     })
 }
 
@@ -355,6 +356,7 @@ fn crafting_output_can_be_placed_on_authoritative_cursor() {
             block: BlockId::Planks.to_u8(),
             count: 4,
             durability: 0,
+            meta_id: 0,
         })
     )));
 }

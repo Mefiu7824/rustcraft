@@ -67,6 +67,7 @@ fn test_client_packets_roundtrip() {
                 block: 1,
                 count: 32,
                 durability: 12,
+                meta_id: 0,
             }); 10],
             main: [None; 27],
             armor: [None; 4],
@@ -123,6 +124,7 @@ fn test_client_packets_roundtrip() {
                 block: 3,
                 count: 5,
                 durability: 0,
+                meta_id: 0,
             }),
         },
         chest: Some(ChestSnapshot {
@@ -332,6 +334,7 @@ fn test_server_packets_roundtrip() {
                 block: 1,
                 count: 32,
                 durability: 12,
+                meta_id: 0,
             }); 10],
             main: [None; 27],
             armor: [None; 4],
@@ -607,6 +610,173 @@ fn player_skin_packets_roundtrip_and_reject_oversized_before_allocating() {
     bad_server.extend_from_slice(&((MAX_SKIN_WIRE_BYTES as u32) + 1).to_le_bytes());
     bad_server.extend_from_slice(&[0u8; 4]);
     assert!(ServerPacket::deserialize(&bad_server).is_err());
+}
+
+#[test]
+fn f3_ui_teams_items_and_fx_packets_roundtrip_and_validate_floats() {
+    assert_client_roundtrip(ClientPacket::ScriptModalAction {
+        modal_id: "sky_shop".to_string(),
+        action_kind: 0,
+        index: 12,
+        button: 1,
+    });
+    assert_client_roundtrip(ClientPacket::UseHeldItem {
+        dimension: 1,
+        target_block: Some((4, 64, -7)),
+    });
+    assert_client_roundtrip(ClientPacket::UseHeldItem {
+        dimension: 0,
+        target_block: None,
+    });
+
+    let mut hotbar = [None; 10];
+    hotbar[0] = Some(PlayerItemStack {
+        block: 14,
+        count: 3,
+        durability: 250,
+        meta_id: 77,
+    });
+    assert_client_roundtrip(ClientPacket::InventoryRearrange {
+        base_rev: 5,
+        inv: InventorySnapshot {
+            selected_hotbar_slot: 0,
+            hotbar,
+            main: [None; 27],
+            armor: [None; 4],
+            offhand: None,
+            cursor: None,
+        },
+    });
+
+    for op in [
+        HudOverlayOp::ShowTitle {
+            title: "WAVE 3".to_string(),
+            subtitle: "Boss incoming".to_string(),
+            fade_in: 0.25,
+            stay: 2.0,
+            fade_out: 0.5,
+        },
+        HudOverlayOp::ActionBar {
+            text: "+25 Coins".to_string(),
+            duration: 1.5,
+        },
+        HudOverlayOp::SetSidebar {
+            title: "BedWars".to_string(),
+            lines: vec!["Red: ALIVE".to_string(), "Blue: 2 left".to_string()],
+        },
+        HudOverlayOp::ClearSidebar,
+        HudOverlayOp::UpsertBossBar {
+            bar_id: "dragon".to_string(),
+            title: "Elder Dragon".to_string(),
+            progress: 0.65,
+            color: [220, 60, 120],
+        },
+        HudOverlayOp::RemoveBossBar {
+            bar_id: "dragon".to_string(),
+        },
+    ] {
+        assert_server_roundtrip(ServerPacket::HudOverlay { op });
+    }
+
+    assert_server_roundtrip(ServerPacket::ScriptModalOpen {
+        modal_id: "shop".to_string(),
+        title: "Merchant".to_string(),
+        kind: ScriptModalKind::Grid {
+            rows: 3,
+            items: vec![ScriptModalGridItem {
+                slot: 4,
+                item: PlayerItemStack {
+                    block: 10,
+                    count: 1,
+                    durability: 0,
+                    meta_id: 42,
+                },
+            }],
+        },
+    });
+    assert_server_roundtrip(ServerPacket::ScriptModalOpen {
+        modal_id: "elder".to_string(),
+        title: "Elder".to_string(),
+        kind: ScriptModalKind::Dialog {
+            speaker: "Elder".to_string(),
+            portrait_skin: "villager".to_string(),
+            text: "Choose your path.".to_string(),
+            choices: vec![
+                ScriptModalChoice {
+                    choice_id: "accept".to_string(),
+                    label: "Accept quest".to_string(),
+                },
+                ScriptModalChoice {
+                    choice_id: "leave".to_string(),
+                    label: "Later".to_string(),
+                },
+            ],
+        },
+    });
+    assert_server_roundtrip(ServerPacket::ScriptModalClose {
+        modal_id: "shop".to_string(),
+    });
+    assert_server_roundtrip(ServerPacket::ItemMetaSync {
+        entries: vec![ItemMetaEntry {
+            meta_id: 42,
+            name: "Dash Wand".to_string(),
+            lore: vec!["Right-click to leap".to_string()],
+            tag: "dash_wand".to_string(),
+            glint: true,
+            unbreakable: true,
+            color: Some([80, 210, 255]),
+        }],
+    });
+    assert_server_roundtrip(ServerPacket::TeamSync {
+        teams: vec![TeamEntry {
+            id: "red".to_string(),
+            prefix: "RED".to_string(),
+            color: [235, 70, 70],
+            friendly_fire: false,
+        }],
+        assignments: vec![TeamMemberEntry {
+            player_id: 7,
+            team_id: "red".to_string(),
+        }],
+    });
+    assert_server_roundtrip(ServerPacket::CustomSound {
+        sound_name: "uiclick".to_string(),
+        x: 10.0,
+        y: 64.0,
+        z: -3.5,
+        is_3d: true,
+        volume: 0.9,
+        pitch: 1.25,
+    });
+    assert_server_roundtrip(ServerPacket::ParticleBurst {
+        kind: "flame".to_string(),
+        dimension: 0,
+        x: 2.0,
+        y: 65.0,
+        z: 4.0,
+        count: 24,
+        spread: 0.6,
+        r: 255,
+        g: 140,
+        b: 30,
+    });
+    assert_server_roundtrip(ServerPacket::PlayerVelocity {
+        vx: 1.5,
+        vy: 11.0,
+        vz: -2.0,
+    });
+
+    let mut nan_bar = ServerPacket::HudOverlay {
+        op: HudOverlayOp::UpsertBossBar {
+            bar_id: "bad".to_string(),
+            title: "Bad".to_string(),
+            progress: f32::NAN,
+            color: [255, 0, 0],
+        },
+    }
+    .serialize();
+    let payload = extract_packets(&mut nan_bar).unwrap().pop().unwrap();
+    assert!(ServerPacket::deserialize(&payload).is_err());
 }
 
 

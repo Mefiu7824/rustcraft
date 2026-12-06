@@ -32,6 +32,11 @@ pub enum WaitCondition {
         event_name: String,
         deadline: Option<f64>,
     },
+    Dialog {
+        player_id: u32,
+        modal_id: String,
+        deadline: Option<f64>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -183,6 +188,51 @@ impl ScriptScheduler {
         woken
     }
 
+    pub fn has_dialog_waiters(&self) -> bool {
+        self.coros
+            .iter()
+            .any(|c| matches!(c.condition, WaitCondition::Dialog { .. }))
+    }
+
+    /// Zwraca i usuwa korutyny oczekujące na wybór w dialogu (`task.wait_dialog`) gracza.
+    pub fn take_dialog_waiters(&mut self, player_id: u32, modal_id: &str) -> Vec<(OwnerId, ThreadId)> {
+        let mut woken = Vec::new();
+        let mut i = 0;
+        while i < self.coros.len() {
+            let matches_dlg = matches!(
+                &self.coros[i].condition,
+                WaitCondition::Dialog { player_id: pid, modal_id: mid, .. }
+                    if *pid == player_id && (mid.is_empty() || modal_id.is_empty() || mid == modal_id)
+            );
+            if matches_dlg {
+                let c = self.coros.remove(i);
+                woken.push((c.owner, c.thread));
+            } else {
+                i += 1;
+            }
+        }
+        woken
+    }
+
+    /// Zwraca i usuwa wszystkie korutyny dialogowe gracza (np. przy rozłączeniu).
+    pub fn take_player_dialog_waiters(&mut self, player_id: u32) -> Vec<(OwnerId, ThreadId)> {
+        let mut woken = Vec::new();
+        let mut i = 0;
+        while i < self.coros.len() {
+            let matches_dlg = matches!(
+                &self.coros[i].condition,
+                WaitCondition::Dialog { player_id: pid, .. } if *pid == player_id
+            );
+            if matches_dlg {
+                let c = self.coros.remove(i);
+                woken.push((c.owner, c.thread));
+            } else {
+                i += 1;
+            }
+        }
+        woken
+    }
+
     /// Zbiera wszystkie timery i korutyny gotowe do wykonania w chwili `(sim_time, current_tick)`.
     pub fn collect_due(&mut self, sim_time: f64, current_tick: u64) -> Vec<DueWork> {
         let mut due = Vec::new();
@@ -237,8 +287,12 @@ impl ScriptScheduler {
                 WaitCondition::Tick(at) => (current_tick >= *at).then_some(false),
                 WaitCondition::Event {
                     deadline: Some(at), ..
+                }
+                | WaitCondition::Dialog {
+                    deadline: Some(at), ..
                 } => (sim_time >= *at).then_some(true),
-                WaitCondition::Event { deadline: None, .. } => None,
+                WaitCondition::Event { deadline: None, .. }
+                | WaitCondition::Dialog { deadline: None, .. } => None,
             };
             if let Some(timed_out) = wake {
                 let c = self.coros.remove(j);

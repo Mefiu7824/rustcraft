@@ -125,6 +125,41 @@ impl ScriptHost {
         }
     }
 
+    pub fn clear_player_waiters_and_temp(
+        mut host: Box<Self>,
+        core: &mut ServerCore,
+        player_id: u32,
+    ) -> Box<Self> {
+        host.clear_player_temp(player_id);
+        if !host.scheduler.has_dialog_waiters() {
+            return host;
+        }
+        let waiters = host.scheduler.take_player_dialog_waiters(player_id);
+        for (owner, thread) in waiters {
+            host = resume_thread_with_vals(host, core, owner, thread, vec![LuaValue::Nil]);
+        }
+        host
+    }
+
+    /// Budzi korutyny oczekujące w `task.wait_dialog` po wyborze opcji, zamknięciu lub nadpisaniu modalu.
+    pub fn wake_dialog_waiters(
+        mut host: Box<Self>,
+        core: &mut ServerCore,
+        player_id: u32,
+        modal_id: &str,
+        choice_id: Option<String>,
+    ) -> Box<Self> {
+        if !host.scheduler.has_dialog_waiters() {
+            return host;
+        }
+        let waiters = host.scheduler.take_dialog_waiters(player_id, modal_id);
+        let ret_val = choice_id.map(LuaValue::Str).unwrap_or(LuaValue::Nil);
+        for (owner, thread) in waiters {
+            host = resume_thread_with_vals(host, core, owner, thread, vec![ret_val.clone()]);
+        }
+        host
+    }
+
     pub fn save_stores(&mut self) -> Result<usize, String> {
         let Some(dir) = self.data_dir.clone() else {
             return Ok(0);
@@ -401,7 +436,10 @@ impl ScriptHost {
         if !host.scheduler.has_event_waiters() {
             return host;
         }
-        let mut names = vec![event_kind_to_name(ev.kind()).to_string()];
+        let mut names = vec![match ev {
+            ServerEvent::ScriptModalAction(e) if e.action_kind == 1 => "ui.modal_close".to_string(),
+            _ => event_kind_to_name(ev.kind()).to_string(),
+        }];
         if let ServerEvent::Custom(ce) = ev {
             names.push(ce.name.clone());
         }
@@ -415,7 +453,8 @@ impl ScriptHost {
                     continue;
                 }
                 let fuel = host.plugins[idx].manifest.limits.instruction_fuel;
-                let ev_val = match event_to_lua_table(&mut host.plugins[idx].vm, core, ev) {
+                let mts = host.plugins[idx].metatables;
+                let ev_val = match event_to_lua_table(&mut host.plugins[idx].vm, core, mts, ev) {
                     Ok(tid) => LuaValue::Table(tid),
                     Err(_) => LuaValue::Nil,
                 };
@@ -431,6 +470,31 @@ impl ScriptHost {
         }
         host
     }
+}
+
+fn resume_thread_with_vals(
+    mut host: Box<ScriptHost>,
+    core: &mut ServerCore,
+    owner: OwnerId,
+    thread: ThreadId,
+    vals: Vec<LuaValue>,
+) -> Box<ScriptHost> {
+    let Some(idx) = host.find_idx_by_owner(owner) else {
+        return host;
+    };
+    if host.plugins[idx].status != PluginStatus::Active {
+        return host;
+    }
+    let fuel = host.plugins[idx].manifest.limits.instruction_fuel;
+    if host.plugins[idx]
+        .vm
+        .resume_host_call(thread, Ok(vals))
+        .is_ok()
+    {
+        let (h2, _) = run_thread_trampoline(core, host, owner, thread, fuel);
+        host = h2;
+    }
+    host
 }
 
 /// Wywoływane przez closure zarejestrowane w `EventBus`: odpala callback Lua i przepisuje mutacje zdarzenia.
@@ -452,7 +516,8 @@ pub fn dispatch_lua_listener(
         return;
     }
 
-    let ev_tbl = match event_to_lua_table(&mut host.plugins[idx].vm, core, ev) {
+    let mts = host.plugins[idx].metatables;
+    let ev_tbl = match event_to_lua_table(&mut host.plugins[idx].vm, core, mts, ev) {
         Ok(t) => t,
         Err(err) => {
             record_fault(core, &mut host, owner, &err);
@@ -636,6 +701,20 @@ fn run_thread_trampoline(
                         let slice = fuel.min(50_000);
                         let (h2, _) = run_thread_trampoline(core, host, owner, child, slice);
                         host = h2;
+                    }
+                    Ok(HostAction::WakeDialogWaiters {
+                        player_id,
+                        modal_id,
+                        choice_id,
+                        return_val,
+                    }) => {
+                        host = ScriptHost::wake_dialog_waiters(host, core, player_id, &modal_id, choice_id);
+                        if let Some(i2) = host.find_idx_by_owner(owner) {
+                            if let Err(err) = host.plugins[i2].vm.resume_host_call(tid, Ok(return_val)) {
+                                record_fault(core, &mut host, owner, &err);
+                                return (host, Err(err));
+                            }
+                        }
                     }
                     Ok(HostAction::RunModule {
                         module_name,

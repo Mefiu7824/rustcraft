@@ -28,6 +28,8 @@ pub enum EventKind {
     EntityInteract,
     EntityDamage,
     EntityDeath,
+    ItemUse,
+    ScriptModalAction,
     Custom,
 }
 
@@ -183,6 +185,30 @@ pub struct EntityDeathEvent {
 }
 
 #[derive(Clone, Debug)]
+pub struct ItemUseEvent {
+    pub player_id: u32,
+    pub dimension: DimensionId,
+    pub block: BlockId,
+    pub meta_id: u32,
+    pub tag: Option<String>,
+    pub target_block: Option<IVec3>,
+    pub cancelled: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ScriptModalActionEvent {
+    pub player_id: u32,
+    pub modal_id: String,
+    pub action_kind: u8,
+    pub index: u16,
+    pub button: u8,
+    pub choice_id: Option<String>,
+    pub slot_block: Option<BlockId>,
+    pub slot_meta_id: u32,
+    pub cancelled: bool,
+}
+
+#[derive(Clone, Debug)]
 pub struct CustomScriptEvent {
     pub name: String,
     pub payload: String,
@@ -210,6 +236,8 @@ pub enum ServerEvent {
     EntityInteract(EntityInteractEvent),
     EntityDamage(EntityDamageEvent),
     EntityDeath(EntityDeathEvent),
+    ItemUse(ItemUseEvent),
+    ScriptModalAction(ScriptModalActionEvent),
     Custom(CustomScriptEvent),
 }
 
@@ -235,6 +263,8 @@ impl ServerEvent {
             Self::EntityInteract(_) => EventKind::EntityInteract,
             Self::EntityDamage(_) => EventKind::EntityDamage,
             Self::EntityDeath(_) => EventKind::EntityDeath,
+            Self::ItemUse(_) => EventKind::ItemUse,
+            Self::ScriptModalAction(_) => EventKind::ScriptModalAction,
             Self::Custom(_) => EventKind::Custom,
         }
     }
@@ -254,6 +284,8 @@ impl ServerEvent {
             Self::EntitySpawn(e) => e.cancelled,
             Self::EntityInteract(e) => e.cancelled,
             Self::EntityDamage(e) => e.cancelled,
+            Self::ItemUse(e) => e.cancelled,
+            Self::ScriptModalAction(e) => e.cancelled,
             Self::Custom(e) => e.cancelled,
             Self::ServerTick(_)
             | Self::PlayerJoin(_)
@@ -278,6 +310,8 @@ impl ServerEvent {
             Self::EntitySpawn(e) => e.cancelled = cancelled,
             Self::EntityInteract(e) => e.cancelled = cancelled,
             Self::EntityDamage(e) => e.cancelled = cancelled,
+            Self::ItemUse(e) => e.cancelled = cancelled,
+            Self::ScriptModalAction(e) => e.cancelled = cancelled,
             Self::Custom(e) => e.cancelled = cancelled,
             Self::ServerTick(_)
             | Self::PlayerJoin(_)

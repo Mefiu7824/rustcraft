@@ -211,6 +211,16 @@ pub(super) fn apply_player_damage(
             Vec3::new(victim.x, victim.y, victim.z),
         )
     };
+    if attacker_id != 0
+        && matches!(
+            cause,
+            crate::features::player::DeathCause::Player
+                | crate::features::player::DeathCause::Projectile
+        )
+        && core.api.teams.are_allies_no_ff(attacker_id, victim_id)
+    {
+        return false;
+    }
     let region_flags = core.api.regions.effective_flags_at_point(victim_dim, victim_pos);
     if cause == crate::features::player::DeathCause::Player && region_flags.pvp == Some(false) {
         return false;
@@ -325,6 +335,9 @@ pub(super) fn handle_attack_player(
     target_id: u32,
 ) -> bool {
     if !core.config.pvp || attacker_id == target_id {
+        return false;
+    }
+    if core.api.teams.are_allies_no_ff(attacker_id, target_id) {
         return false;
     }
     let Some(attacker) = core.players.get(&attacker_id) else {

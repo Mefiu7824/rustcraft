@@ -17,6 +17,7 @@ pub mod nickname_ui;
 pub mod player_list_ui;
 pub mod quests_ui;
 pub mod save_select;
+pub mod script_modal;
 pub mod settings_ui;
 pub mod splashes;
 pub mod widgets;
@@ -44,17 +45,18 @@ pub use draw::{
     unpack_color,
 };
 pub use hud::{
-    ArmorIconState, BubbleState, HeartIconState, HungerIconState, apply_biome_color_filter,
+    ArmorIconState, BubbleState, HeartIconState, HungerIconState, ScriptActionBar, ScriptBossBar,
+    ScriptHudState, ScriptSidebar, ScriptTitleBanner, apply_biome_color_filter,
     death_screen_button_rects, draw_advanced_debug_overlay, draw_armor_icon, draw_break_progress,
     draw_bubble, draw_burning_fire_overlay, draw_capture_prompt, draw_crosshair, draw_damage_flash,
-    draw_death_screen, draw_debug_panel, draw_heart_icon, draw_hotbar, draw_hunger_icon,
-    draw_lava_overlay, draw_low_health_vignette, draw_multiplayer_toast, draw_pause_menu,
-    draw_pie_chart, draw_underwater_overlay, pause_menu_button_rects,
+    draw_death_screen, draw_debug_panel, draw_heart_icon, draw_hotbar, draw_hotbar_with_meta,
+    draw_hunger_icon, draw_lava_overlay, draw_low_health_vignette, draw_multiplayer_toast,
+    draw_pause_menu, draw_pie_chart, draw_underwater_overlay, pause_menu_button_rects,
 };
 pub use inventory::{
     CREATIVE_TABS, InventoryLayout, InventorySlotTarget, creative_tab_blocks, creative_tab_label,
-    draw_armor_and_offhand_slots, draw_inventory_screen, draw_item_icon,
-    draw_player_inventory_preview, draw_trash_icon, filter_creative_blocks,
+    draw_armor_and_offhand_slots, draw_inventory_screen, draw_inventory_screen_with_meta,
+    draw_item_icon, draw_player_inventory_preview, draw_trash_icon, filter_creative_blocks,
 };
 pub use menu::{draw_main_menu, draw_rustcraft_logo, main_menu_button_rects};
 pub use minimap::{
@@ -69,7 +71,7 @@ pub use multiplayer_menu::{
     MAX_LAN_SERVERS_DISPLAY, MULTIPLAYER_RECT_COUNT, draw_multiplayer_menu, multiplayer_menu_rects,
 };
 pub use nickname_ui::{draw_nickname_dialog, nickname_dialog_rects};
-pub use player_list_ui::draw_player_list_tab;
+pub use player_list_ui::{draw_player_list_tab, draw_player_list_tab_with_teams};
 pub use quests_ui::{
     QUESTBOOK_VISIBLE_CARDS, draw_quest_toast, draw_questbook, questbook_card_at,
     questbook_claim_hit, questbook_close_hit, questbook_tab_at,
@@ -77,6 +79,10 @@ pub use quests_ui::{
 pub use save_select::{
     MAX_SAVE_SLOTS, VISIBLE_SAVE_ROWS, draw_save_select_menu, save_bottom_button_rects,
     save_card_rects,
+};
+pub use script_modal::{
+    ModalUiAction, ScriptDialogLayout, ScriptGridLayout, ScriptModalState, draw_script_modal,
+    handle_script_modal_input,
 };
 pub use settings_ui::{
     draw_settings_menu, settings_audio_rects, settings_controls_rects, settings_debug_rects,

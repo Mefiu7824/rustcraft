@@ -28,7 +28,7 @@ impl_struct_codec! {
     PlayerInfo { id, nickname, ping_ms },
     PlayerPosUpdate { id, x, y, z, yaw, pitch, is_sneaking, is_sprinting, dimension, is_dead },
     MobSyncEntry { id, kind, x, y, z, yaw, health, is_dead, walk_phase, is_baby, wool_color, is_sheared, is_puffed, fuse, is_ignited, dimension },
-    PlayerItemStack { block, count, durability },
+    PlayerItemStack { block, count, durability, meta_id },
     InventorySnapshot { selected_hotbar_slot, hotbar, main, armor, offhand, cursor },
     PlayerData { x, y, z, health, max_health, hunger, max_hunger, saturation, exhaustion, air, selected_hotbar_slot, hotbar, main, armor, offhand, spawn_point, dimension, gamemode },
     WorldItemEntry { id, dimension, x, y, z, velocity_x, velocity_y, velocity_z, block, count, pickup_delay, age },
@@ -39,6 +39,10 @@ impl_struct_codec! {
     LightningEntry { x, y, z, timer, max_duration, seed },
     PortalFrameEntry { dimension, origin_x, origin_y, origin_z, width, height, axis },
     PortalLinkEntry { id, overworld, rether },
+    ScriptModalGridItem { slot, item },
+    ScriptModalChoice { choice_id, label },
+    TeamEntry { id, prefix, color, friendly_fire },
+    TeamMemberEntry { player_id, team_id },
 }
 
 fn read_vec_u16_capped<T: WireCodec>(
@@ -217,6 +221,190 @@ impl WireCodec for Vec<ModSyncEntry> {
     }
 }
 
+impl WireCodec for [u8; 3] {
+    fn encode(&self, pw: &mut PacketWriter) {
+        pw.buf.extend_from_slice(self);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        Ok([pr.read_u8()?, pr.read_u8()?, pr.read_u8()?])
+    }
+}
+
+impl WireCodec for Vec<String> {
+    fn encode(&self, pw: &mut PacketWriter) {
+        write_vec_u16(pw, self, 64);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        read_vec_u16_checked(pr, 64, "String list exceeds maximum length")
+    }
+}
+
+impl WireCodec for HudOverlayOp {
+    fn encode(&self, pw: &mut PacketWriter) {
+        match self {
+            Self::ShowTitle { title, subtitle, fade_in, stay, fade_out } => {
+                pw.write_u8(0);
+                title.encode(pw);
+                subtitle.encode(pw);
+                fade_in.encode(pw);
+                stay.encode(pw);
+                fade_out.encode(pw);
+            }
+            Self::ActionBar { text, duration } => {
+                pw.write_u8(1);
+                text.encode(pw);
+                duration.encode(pw);
+            }
+            Self::SetSidebar { title, lines } => {
+                pw.write_u8(2);
+                title.encode(pw);
+                lines.encode(pw);
+            }
+            Self::ClearSidebar => pw.write_u8(3),
+            Self::UpsertBossBar { bar_id, title, progress, color } => {
+                pw.write_u8(4);
+                bar_id.encode(pw);
+                title.encode(pw);
+                progress.encode(pw);
+                color.encode(pw);
+            }
+            Self::RemoveBossBar { bar_id } => {
+                pw.write_u8(5);
+                bar_id.encode(pw);
+            }
+        }
+    }
+
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        match pr.read_u8()? {
+            0 => {
+                let title = String::decode(pr)?;
+                let subtitle = String::decode(pr)?;
+                let fade_in = f32::decode(pr)?;
+                let stay = f32::decode(pr)?;
+                let fade_out = f32::decode(pr)?;
+                if !fade_in.is_finite() || !stay.is_finite() || !fade_out.is_finite() {
+                    return Err("ShowTitle contains non-finite timing");
+                }
+                Ok(Self::ShowTitle { title, subtitle, fade_in, stay, fade_out })
+            }
+            1 => {
+                let text = String::decode(pr)?;
+                let duration = f32::decode(pr)?;
+                if !duration.is_finite() {
+                    return Err("ActionBar contains non-finite duration");
+                }
+                Ok(Self::ActionBar { text, duration })
+            }
+            2 => Ok(Self::SetSidebar {
+                title: String::decode(pr)?,
+                lines: Vec::<String>::decode(pr)?,
+            }),
+            3 => Ok(Self::ClearSidebar),
+            4 => {
+                let bar_id = String::decode(pr)?;
+                let title = String::decode(pr)?;
+                let progress = f32::decode(pr)?;
+                let color = <[u8; 3]>::decode(pr)?;
+                if !progress.is_finite() {
+                    return Err("BossBar contains non-finite progress");
+                }
+                Ok(Self::UpsertBossBar { bar_id, title, progress, color })
+            }
+            5 => Ok(Self::RemoveBossBar {
+                bar_id: String::decode(pr)?,
+            }),
+            _ => Err("Unknown HudOverlayOp tag"),
+        }
+    }
+}
+
+impl WireCodec for ScriptModalKind {
+    fn encode(&self, pw: &mut PacketWriter) {
+        match self {
+            Self::Grid { rows, items } => {
+                pw.write_u8(0);
+                rows.encode(pw);
+                write_vec_u16(pw, items, 54);
+            }
+            Self::Dialog { speaker, portrait_skin, text, choices } => {
+                pw.write_u8(1);
+                speaker.encode(pw);
+                portrait_skin.encode(pw);
+                text.encode(pw);
+                write_vec_u16(pw, choices, 16);
+            }
+        }
+    }
+
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        match pr.read_u8()? {
+            0 => Ok(Self::Grid {
+                rows: u8::decode(pr)?.clamp(1, 6),
+                items: read_vec_u16_checked(pr, 54, "Grid modal exceeds 54 items")?,
+            }),
+            1 => Ok(Self::Dialog {
+                speaker: String::decode(pr)?,
+                portrait_skin: String::decode(pr)?,
+                text: String::decode(pr)?,
+                choices: read_vec_u16_checked(pr, 16, "Dialog modal exceeds 16 choices")?,
+            }),
+            _ => Err("Unknown ScriptModalKind tag"),
+        }
+    }
+}
+
+impl WireCodec for ItemMetaEntry {
+    fn encode(&self, pw: &mut PacketWriter) {
+        self.meta_id.encode(pw);
+        self.name.encode(pw);
+        self.lore.encode(pw);
+        self.tag.encode(pw);
+        self.glint.encode(pw);
+        self.unbreakable.encode(pw);
+        self.color.encode(pw);
+    }
+
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        Ok(Self {
+            meta_id: u32::decode(pr)?,
+            name: String::decode(pr)?,
+            lore: Vec::<String>::decode(pr)?,
+            tag: String::decode(pr)?,
+            glint: bool::decode(pr)?,
+            unbreakable: bool::decode(pr)?,
+            color: Option::<[u8; 3]>::decode(pr)?,
+        })
+    }
+}
+
+impl WireCodec for Vec<ItemMetaEntry> {
+    fn encode(&self, pw: &mut PacketWriter) {
+        write_vec_u16(pw, self, 4096);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        read_vec_u16_checked(pr, 4096, "ItemMetaSync exceeds maximum entry count")
+    }
+}
+
+impl WireCodec for Vec<TeamEntry> {
+    fn encode(&self, pw: &mut PacketWriter) {
+        write_vec_u16(pw, self, 256);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        read_vec_u16_checked(pr, 256, "TeamSync exceeds maximum team count")
+    }
+}
+
+impl WireCodec for Vec<TeamMemberEntry> {
+    fn encode(&self, pw: &mut PacketWriter) {
+        write_vec_u16(pw, self, 1024);
+    }
+    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
+        read_vec_u16_checked(pr, 1024, "TeamSync exceeds maximum assignment count")
+    }
+}
+
 macro_rules! impl_packet_codec {
     ($enum_ty:ident, $unknown_err:literal, $( $opcode:literal => $variant:ident $( { $($field:ident),+ } )? ),* $(,)?) => {
         impl $enum_ty {
@@ -282,6 +470,8 @@ impl_packet_codec! {
     0x22 => WorldMapTileRequest { dimension, zoom, tiles },
     0x23 => StopMining,
     0x24 => PlayerSkin { variant, png_data },
+    0x25 => ScriptModalAction { modal_id, action_kind, index, button },
+    0x26 => UseHeldItem { dimension, target_block },
 }
 
 impl_packet_codec! {
@@ -326,6 +516,14 @@ impl_packet_codec! {
     0xAB => AchievementProgressSync { data },
     0xAC => BlockBreakProgress { breaker_id, dimension, x, y, z, stage },
     0xAD => PlayerSkinSync { player_id, skin_data },
+    0xAE => HudOverlay { op },
+    0xAF => ScriptModalOpen { modal_id, title, kind },
+    0xB0 => ScriptModalClose { modal_id },
+    0xB1 => ItemMetaSync { entries },
+    0xB2 => TeamSync { teams, assignments },
+    0xB3 => CustomSound { sound_name, x, y, z, is_3d, volume, pitch },
+    0xB4 => ParticleBurst { kind, dimension, x, y, z, count, spread, r, g, b },
+    0xB5 => PlayerVelocity { vx, vy, vz },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

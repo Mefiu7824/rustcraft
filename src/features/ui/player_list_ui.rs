@@ -1,7 +1,9 @@
 //! Player list overlay interface displayed when holding the TAB key.
 //! Zero platform `#[cfg]`.
 
-use crate::net::protocol::PlayerInfo;
+use std::collections::HashMap;
+
+use crate::features::net::protocol::{PlayerInfo, TeamEntry};
 
 use super::draw::{fill_rect, pack_color};
 use super::widgets::{Rect, UiCanvas};
@@ -14,6 +16,31 @@ pub fn draw_player_list_tab(
     players: &[PlayerInfo],
     local_nickname: &str,
     is_multiplayer: bool,
+) {
+    let empty_teams = HashMap::new();
+    let empty_members = HashMap::new();
+    draw_player_list_tab_with_teams(
+        buffer,
+        width,
+        height,
+        players,
+        local_nickname,
+        is_multiplayer,
+        &empty_teams,
+        &empty_members,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw_player_list_tab_with_teams(
+    buffer: &mut [u32],
+    width: usize,
+    height: usize,
+    players: &[PlayerInfo],
+    local_nickname: &str,
+    is_multiplayer: bool,
+    teams: &HashMap<String, TeamEntry>,
+    player_teams: &HashMap<u32, String>,
 ) {
     if players.is_empty() && !is_multiplayer {
         return;
@@ -58,14 +85,24 @@ pub fn draw_player_list_tab(
     if !is_multiplayer || players.is_empty() {
         let row_y = items_start_y;
         draw_player_avatar(ui.buffer, ui.width, ui.height, start_x + 14, row_y + 4);
-        ui.text(
-            local_nickname,
-            start_x + 30,
-            row_y + 5,
-            1,
-            1,
-            pack_color(1.0, 0.95, 0.3),
+        let team = player_teams
+            .get(&1)
+            .and_then(|tid| teams.get(tid));
+        let display_nick = match team {
+            Some(t) if !t.prefix.is_empty() => format!("{} {}", t.prefix, local_nickname),
+            _ => local_nickname.to_string(),
+        };
+        let nick_color = team.map_or_else(
+            || pack_color(1.0, 0.95, 0.3),
+            |t| {
+                pack_color(
+                    t.color[0] as f32 / 255.0,
+                    t.color[1] as f32 / 255.0,
+                    t.color[2] as f32 / 255.0,
+                )
+            },
         );
+        ui.text(&display_nick, start_x + 30, row_y + 5, 1, 1, nick_color);
         ui.text_right(
             "0ms",
             start_x + table_width - 16,
@@ -89,12 +126,25 @@ pub fn draw_player_list_tab(
 
             draw_player_avatar(ui.buffer, ui.width, ui.height, start_x + 14, row_y + 4);
 
-            let nick_color = if is_local {
+            let team = player_teams
+                .get(&p.id)
+                .and_then(|tid| teams.get(tid));
+            let display_nick = match team {
+                Some(t) if !t.prefix.is_empty() => format!("{} {}", t.prefix, p.nickname),
+                _ => p.nickname.clone(),
+            };
+            let nick_color = if let Some(t) = team {
+                pack_color(
+                    t.color[0] as f32 / 255.0,
+                    t.color[1] as f32 / 255.0,
+                    t.color[2] as f32 / 255.0,
+                )
+            } else if is_local {
                 pack_color(1.0, 0.92, 0.35)
             } else {
                 pack_color(0.92, 0.94, 0.98)
             };
-            ui.text(&p.nickname, start_x + 30, row_y + 5, 1, 1, nick_color);
+            ui.text(&display_nick, start_x + 30, row_y + 5, 1, 1, nick_color);
 
             let ping_color = if p.ping_ms < 50 {
                 pack_color(0.35, 0.95, 0.45)

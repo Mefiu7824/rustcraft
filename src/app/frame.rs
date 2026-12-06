@@ -163,6 +163,9 @@ impl RustCraftApp {
         let showing_logo = self.update_and_render_dev_logo(dt, input);
         let mut ticked_mp_menu = false;
         if !showing_logo {
+            if self.uses_live_3d_scene() {
+                self.script_hud.update(dt);
+            }
             if self.is_live_multiplayer_menu_state() {
                 self.tick_multiplayer_in_menu(dt, &mut out);
                 ticked_mp_menu = true;
@@ -228,6 +231,9 @@ impl RustCraftApp {
                 GameState::WorldMap => {
                     self.update_and_render_worldmap(dt, input, mouse_moved, &mut out)
                 }
+                GameState::ScriptModal => {
+                    self.update_and_render_script_modal(input, &mut out)
+                }
             }
         }
 
@@ -246,6 +252,7 @@ impl RustCraftApp {
                 | GameState::Chest { .. }
                 | GameState::Furnace { .. }
                 | GameState::VillagerTrade { .. }
+                | GameState::ScriptModal
         ) {
             if let Some(session) = &mut self.local_session {
                 let events = session.tick(dt);
@@ -296,7 +303,8 @@ impl RustCraftApp {
             | GameState::Furnace { .. }
             | GameState::VillagerTrade { .. }
             | GameState::DeathScreen
-            | GameState::WorldMap => match self.player.gamemode {
+            | GameState::WorldMap
+            | GameState::ScriptModal => match self.player.gamemode {
                 GameMode::Creative | GameMode::Spectator => SoundtrackCategory::Creative,
                 GameMode::Survival | GameMode::Adventure => SoundtrackCategory::Survival,
             },
@@ -315,6 +323,7 @@ impl RustCraftApp {
                 | GameState::VillagerTrade { .. }
                 | GameState::DeathScreen
                 | GameState::WorldMap
+                | GameState::ScriptModal
         ) && self.world.active_dimension == crate::world::DimensionId::Overworld
         {
             let p = self.camera.position.floor_to_ivec();
@@ -418,6 +427,7 @@ impl RustCraftApp {
                     | GameState::Furnace { .. }
                     | GameState::VillagerTrade { .. }
                     | GameState::DeathScreen
+                    | GameState::ScriptModal
                     | GameState::Settings(super::PreviousMenu::Paused)
             )
     }
@@ -455,6 +465,7 @@ impl RustCraftApp {
             GameState::VillagerTrade { .. } => "Villager Trade",
             GameState::DeathScreen => "Death Screen",
             GameState::WorldMap => "World Map",
+            GameState::ScriptModal => "Script Modal",
             GameState::MultiplayerMenu => "Multiplayer Menu",
             GameState::MultiplayerConnecting { .. } => "Multiplayer Connecting",
         };

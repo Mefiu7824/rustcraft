@@ -21,6 +21,7 @@ pub(super) fn stack_to_net(stack: Option<ItemStack>) -> Option<PlayerItemStack> 
         block: s.block.to_u8(),
         count: s.count,
         durability: s.durability,
+        meta_id: s.meta_id,
     })
 }
 
@@ -36,7 +37,7 @@ pub(super) fn stack_from_net(stack: Option<PlayerItemStack>) -> Option<ItemStack
         } else {
             (s.count.min(64), 0)
         };
-        Some(ItemStack::with_durability(block, count, durability))
+        Some(ItemStack::with_meta(block, count, durability, s.meta_id))
     })
 }
 
@@ -55,12 +56,23 @@ pub(super) fn emit_inventory_sync(core: &mut ServerCore, id: u32) {
     core.mark_player_dirty(id, super::replication::PlayerDirty::INVENTORY);
 }
 
-/// Dodaje przedmioty do serwerowego ekwipunku z poszanowaniem limitu 1/slot dla narzędzi/zbroi.
+/// Dodaje przedmioty do serwerowego ekwipunku z poszanowaniem limitu 1/slot dla narzędzi/zbroi i `meta_id`.
 pub(super) fn add_server_item(
+    inv: &mut Inventory,
+    block: BlockId,
+    count: u8,
+    durability: u16,
+) -> u8 {
+    add_server_item_meta(inv, block, count, durability, 0)
+}
+
+/// Dodaje przedmioty z opcjonalnym `meta_id` (nie scala przedmiotów o różnym `meta_id`).
+pub(super) fn add_server_item_meta(
     inv: &mut Inventory,
     block: BlockId,
     mut count: u8,
     durability: u16,
+    meta_id: u32,
 ) -> u8 {
     if block == BlockId::Air || count == 0 {
         return count;
@@ -72,14 +84,14 @@ pub(super) fn add_server_item(
             let Some(empty) = inv.hotbar.iter_mut().chain(inv.main.iter_mut()).find(|s| s.is_none()) else {
                 break;
             };
-            *empty = Some(ItemStack::with_durability(block, 1, dur));
+            *empty = Some(ItemStack::with_meta(block, 1, dur, meta_id));
             count -= 1;
         }
         return count;
     }
     for slot in inv.hotbar.iter_mut().chain(inv.main.iter_mut()) {
         if let Some(st) = slot {
-            if st.block == block && st.count < 64 {
+            if st.block == block && st.meta_id == meta_id && st.count < 64 {
                 let space = 64 - st.count;
                 if count <= space {
                     st.count += count;
@@ -93,7 +105,7 @@ pub(super) fn add_server_item(
     for slot in inv.hotbar.iter_mut().chain(inv.main.iter_mut()) {
         if slot.is_none() {
             let put = count.min(64);
-            *slot = Some(ItemStack::new(block, put));
+            *slot = Some(ItemStack::with_meta(block, put, 0, meta_id));
             count -= put;
             if count == 0 {
                 return 0;
@@ -146,17 +158,19 @@ pub(super) fn consume_prefer_selected(core: &mut ServerCore, id: u32, block: Blo
 
 pub(super) fn multiset_signature<'a>(
     items: impl Iterator<Item = &'a Option<ItemStack>>,
-) -> (HashMap<BlockId, u32>, HashMap<(BlockId, u16), u32>) {
-    let mut stackables: HashMap<BlockId, u32> = HashMap::new();
-    let mut damageables: HashMap<(BlockId, u16), u32> = HashMap::new();
+) -> (HashMap<(BlockId, u32), u32>, HashMap<(BlockId, u16, u32), u32>) {
+    let mut stackables: HashMap<(BlockId, u32), u32> = HashMap::new();
+    let mut damageables: HashMap<(BlockId, u16, u32), u32> = HashMap::new();
     for st in items.flatten() {
         if st.block == BlockId::Air || st.count == 0 {
             continue;
         }
         if st.block.max_durability() > 0 {
-            *damageables.entry((st.block, st.durability)).or_insert(0) += st.count as u32;
+            *damageables
+                .entry((st.block, st.durability, st.meta_id))
+                .or_insert(0) += st.count as u32;
         } else {
-            *stackables.entry(st.block).or_insert(0) += st.count as u32;
+            *stackables.entry((st.block, st.meta_id)).or_insert(0) += st.count as u32;
         }
     }
     (stackables, damageables)

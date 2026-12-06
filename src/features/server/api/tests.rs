@@ -573,3 +573,116 @@ fn reentrancy_guard_caps_nested_dispatch_at_max_script_depth() {
     assert_eq!(calls.load(Ordering::SeqCst), MAX_SCRIPT_DEPTH as usize);
     assert_eq!(core.api_call_depth, 0);
 }
+
+#[test]
+fn f3_teams_item_meta_ui_state_and_velocity_knockback_grace() {
+    use crate::features::net::protocol::{HudOverlayOp, ItemMetaEntry};
+
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    for x in 0..16 {
+        for z in 0..16 {
+            for y in 38..60 {
+                core.world
+                    .set_block(DimensionId::Overworld, IVec3::new(x, y, z), BlockId::Air);
+            }
+        }
+    }
+    core.add_player(1, "Alpha".to_string(), Some(0), false, (8.5, 41.0, 8.5), 0);
+    core.add_player(2, "Bravo".to_string(), Some(0), false, (9.5, 41.0, 8.5), 0);
+
+    let owner = OwnerId(77);
+    core.api
+        .teams
+        .create(owner, "red", "RED", [230, 60, 60], false);
+    assert!(core.api.teams.assign_player(1, Some("red")));
+    assert!(core.api.teams.assign_player(2, Some("red")));
+    assert!(core.api.teams.are_allies_no_ff(1, 2));
+    assert!(!core.apply_player_damage(2, 1, 5.0, 0.2, 0.0, DeathCause::Player, None));
+    assert_eq!(core.players[&2].health, 20.0);
+
+    core.api
+        .teams
+        .create(owner, "ffa", "FFA", [80, 200, 120], true);
+    assert!(core.api.teams.assign_player(1, Some("ffa")));
+    assert!(core.api.teams.assign_player(2, Some("ffa")));
+    assert!(!core.api.teams.are_allies_no_ff(1, 2));
+    assert!(core.apply_player_damage(2, 1, 5.0, 0.2, 0.0, DeathCause::Player, None));
+    assert_eq!(core.players[&2].health, 15.0);
+
+    let meta_def = ItemMetaEntry {
+        meta_id: 0,
+        name: "Wind Feather".to_string(),
+        lore: vec!["Boosts upward".to_string()],
+        tag: "wind_feather".to_string(),
+        glint: true,
+        unbreakable: false,
+        color: Some([120, 220, 255]),
+    };
+    let id_a = core.api.item_meta.register(owner, meta_def.clone());
+    let id_b = core.api.item_meta.register(owner, meta_def);
+    assert_eq!(id_a, id_b);
+    assert_ne!(id_a, 0);
+    assert_eq!(core.api.item_meta.take_dirty_entries().len(), 1);
+    assert!(core.api.item_meta.take_dirty_entries().is_empty());
+
+    // Scripted velocity grants knockback grace so a high-velocity jump is accepted without rubber-banding.
+    core.drain_outgoing();
+    core.set_player_velocity(1, 0.0, 11.0, 6.0);
+    assert!(core.players[&1].knockback_grace_until > core.sim_time);
+    assert!(core.drain_outgoing().iter().any(|o| matches!(
+        o,
+        ServerOutgoing::ToPlayer(1, ServerPacket::PlayerVelocity { vy, vz, .. })
+            if (*vy - 11.0).abs() < 1e-4 && (*vz - 6.0).abs() < 1e-4
+    )));
+    core.players.get_mut(&1).unwrap().last_move_sim_time = core.sim_time - 0.1;
+    let _ = core.handle_client_packet(
+        1,
+        ClientPacket::PlayerMove {
+            x: 8.5,
+            y: 47.0,
+            z: 14.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            is_sneaking: false,
+            is_sprinting: false,
+            is_blocking: false,
+            dimension: 0,
+            last_teleport_id: 0,
+        },
+        None,
+        true,
+    );
+    assert!((core.players[&1].y - 47.0).abs() < 0.01);
+
+    // Owner cleanup closes tracked UI, clears teams/item_meta, and emits close/clear/remove packets.
+    core.api.ui.set_modal(
+        1,
+        ActivePlayerModal {
+            owner,
+            modal_id: "shop".to_string(),
+            kind: OpenModalKind::Dialog {
+                choice_ids: vec!["ok".to_string()],
+            },
+        },
+    );
+    core.api.ui.set_sidebar_owner(1, owner);
+    core.api.ui.upsert_bossbar(owner, "boss", [1u32]);
+    core.drain_outgoing();
+    let _ = core.api_remove_owner(owner);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::ToPlayer(1, ServerPacket::ScriptModalClose { modal_id }) if modal_id == "shop"
+    )));
+    assert!(out.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::ToPlayer(1, ServerPacket::HudOverlay { op: HudOverlayOp::ClearSidebar })
+    )));
+    assert!(out.iter().any(|o| matches!(
+        o,
+        ServerOutgoing::ToPlayer(1, ServerPacket::HudOverlay { op: HudOverlayOp::RemoveBossBar { bar_id } }) if bar_id == "boss"
+    )));
+    assert!(core.api.item_meta.is_empty());
+    assert!(!core.api.teams.has_any_state());
+}

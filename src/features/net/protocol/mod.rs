@@ -11,9 +11,11 @@ mod wire;
 pub use codec::{decode_player_data_record, encode_player_data_record, extract_packets};
 pub use snapshot_codec::decode_legacy_v4_player_data;
 pub use entries::{
-    ArrowEntry, ChestSnapshot, FurnaceSnapshot, InventorySnapshot, LightningEntry, MobSyncEntry,
-    ModSyncEntry, PlayerData, PlayerInfo, PlayerItemStack, PlayerPosUpdate, PortalFrameEntry,
-    PortalLinkEntry, PrimedTntEntry, WeatherSnapshot, WorldItemEntry, WorldSnapshot,
+    ArrowEntry, ChestSnapshot, FurnaceSnapshot, HudOverlayOp, InventorySnapshot, ItemMetaEntry,
+    LightningEntry, MobSyncEntry, ModSyncEntry, PlayerData, PlayerInfo, PlayerItemStack,
+    PlayerPosUpdate, PortalFrameEntry, PortalLinkEntry, PrimedTntEntry, ScriptModalChoice,
+    ScriptModalGridItem, ScriptModalKind, TeamEntry, TeamMemberEntry, WeatherSnapshot,
+    WorldItemEntry, WorldSnapshot,
 };
 pub use types::{
     ClientPacket, ServerPacket, SkinPayload, DEFAULT_SERVER_PORT, MAX_COMPRESSED_CHUNK_BYTES,

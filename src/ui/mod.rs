@@ -9,6 +9,7 @@ pub mod multiplayer_menu;
 pub mod nickname_ui;
 pub mod player_list_ui;
 pub mod save_select;
+pub mod script_modal;
 pub mod settings_ui;
 pub mod minimap;
 pub mod controls_ui;
@@ -23,7 +24,7 @@ pub use widgets::{Button, ButtonVariant, Grid, HStack, Rect, TextInput, Toast, U
 pub use clipboard::{get_clipboard, set_clipboard};
 pub use multiplayer_menu::{draw_multiplayer_menu, multiplayer_menu_rects, MAX_LAN_SERVERS_DISPLAY, MULTIPLAYER_RECT_COUNT};
 pub use nickname_ui::{draw_nickname_dialog, nickname_dialog_rects};
-pub use player_list_ui::draw_player_list_tab;
+pub use player_list_ui::{draw_player_list_tab, draw_player_list_tab_with_teams};
 pub use container_ui::{draw_chest_ui, draw_furnace_ui, draw_villager_trade_ui, ChestLayout, ChestSlotTarget, FurnaceLayout, FurnaceSlotTarget, VillagerTradeLayout, VillagerTradeSlotTarget};
 pub use create_world::{create_world_rects, draw_create_world_menu};
 pub use draw::{
@@ -33,12 +34,17 @@ pub use draw::{
 pub use hud::{
     apply_biome_color_filter, death_screen_button_rects, draw_advanced_debug_overlay, draw_break_progress, draw_bubble,
     draw_capture_prompt, draw_crosshair, draw_damage_flash, draw_death_screen, draw_debug_panel,
-    draw_armor_icon, draw_heart_icon, draw_hotbar, draw_hunger_icon, draw_lava_overlay, draw_burning_fire_overlay, draw_low_health_vignette, draw_pause_menu, draw_multiplayer_toast,
+    draw_armor_icon, draw_heart_icon, draw_hotbar, draw_hotbar_with_meta, draw_hunger_icon, draw_lava_overlay, draw_burning_fire_overlay, draw_low_health_vignette, draw_pause_menu, draw_multiplayer_toast,
     draw_pie_chart, draw_underwater_overlay, pause_menu_button_rects, ArmorIconState, BubbleState, HeartIconState, HungerIconState,
+    ScriptActionBar, ScriptBossBar, ScriptHudState, ScriptSidebar, ScriptTitleBanner,
 };
 pub use inventory_ui::{
-    creative_tab_label, draw_inventory_screen, draw_item_icon, filter_creative_blocks,
-    CREATIVE_TABS, InventoryLayout, InventorySlotTarget,
+    creative_tab_label, draw_inventory_screen, draw_inventory_screen_with_meta, draw_item_icon,
+    filter_creative_blocks, CREATIVE_TABS, InventoryLayout, InventorySlotTarget,
+};
+pub use script_modal::{
+    ModalUiAction, ScriptDialogLayout, ScriptGridLayout, ScriptModalState, draw_script_modal,
+    handle_script_modal_input,
 };
 pub use menu::{draw_main_menu, draw_rustcraft_logo, main_menu_button_rects};
 pub use save_select::{draw_save_select_menu, save_bottom_button_rects, save_card_rects, MAX_SAVE_SLOTS, VISIBLE_SAVE_ROWS};

@@ -115,6 +115,27 @@ impl Renderer {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_player_list_tab_with_teams(
+        &mut self,
+        players: &[crate::net::PlayerInfo],
+        local_nickname: &str,
+        is_multiplayer: bool,
+        teams: &std::collections::HashMap<String, crate::features::net::protocol::TeamEntry>,
+        player_teams: &std::collections::HashMap<u32, String>,
+    ) {
+        crate::ui::draw_player_list_tab_with_teams(
+            &mut self.color_buffer,
+            self.width,
+            self.height,
+            players,
+            local_nickname,
+            is_multiplayer,
+            teams,
+            player_teams,
+        );
+    }
+
     #[inline(always)]
     pub fn save_card_rects(&self) -> [(i32, i32, i32, i32); crate::ui::VISIBLE_SAVE_ROWS] {
         crate::ui::save_card_rects(self.width)
@@ -271,6 +292,42 @@ impl Renderer {
         crate::ui::draw_hotbar(&mut self.color_buffer, self.width, self.height, player);
     }
 
+    pub fn draw_hotbar_with_meta(
+        &mut self,
+        player: &crate::features::player::Player,
+        item_metas: &std::collections::HashMap<u32, crate::features::net::protocol::ItemMetaEntry>,
+    ) {
+        crate::ui::draw_hotbar_with_meta(
+            &mut self.color_buffer,
+            self.width,
+            self.height,
+            player,
+            item_metas,
+        );
+    }
+
+    pub fn draw_script_hud(&mut self, script_hud: &crate::ui::ScriptHudState) {
+        script_hud.draw(&mut self.color_buffer, self.width, self.height);
+    }
+
+    pub fn draw_script_modal(
+        &mut self,
+        modal: &crate::ui::ScriptModalState,
+        item_metas: &std::collections::HashMap<u32, crate::features::net::protocol::ItemMetaEntry>,
+        mouse_pos: Option<(f32, f32)>,
+        draw_cursor: bool,
+    ) {
+        crate::ui::draw_script_modal(
+            &mut self.color_buffer,
+            self.width,
+            self.height,
+            modal,
+            item_metas,
+            mouse_pos,
+            draw_cursor,
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn draw_inventory(
         &mut self,
@@ -303,6 +360,43 @@ impl Renderer {
             creative_search_focused,
             mouse_pos,
             is_gamepad_active,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_inventory_with_meta(
+        &mut self,
+        player: &crate::features::player::Player,
+        hovered_slot: Option<crate::ui::InventorySlotTarget>,
+        crafting_table_open: bool,
+        recipes: &crate::features::player::RecipeBook,
+        unlocked_recipe_indices: &[usize],
+        recipe_book_open: bool,
+        recipe_book_scroll: usize,
+        recipe_book_status: Option<&str>,
+        creative_search: &str,
+        creative_search_focused: bool,
+        mouse_pos: Option<(f32, f32)>,
+        is_gamepad_active: bool,
+        item_metas: &std::collections::HashMap<u32, crate::features::net::protocol::ItemMetaEntry>,
+    ) {
+        crate::ui::draw_inventory_screen_with_meta(
+            &mut self.color_buffer,
+            self.width,
+            self.height,
+            player,
+            hovered_slot,
+            crafting_table_open,
+            recipes,
+            unlocked_recipe_indices,
+            recipe_book_open,
+            recipe_book_scroll,
+            recipe_book_status,
+            creative_search,
+            creative_search_focused,
+            mouse_pos,
+            is_gamepad_active,
+            item_metas,
         );
     }
 

@@ -45,7 +45,28 @@ pub fn build_player_handle(
     vm.table_set_str(t, "is_dead", LuaValue::Bool(p.is_dead))?;
     vm.table_set_str(t, "allow_fly", LuaValue::Bool(p.allow_fly))?;
     vm.table_set_str(t, "god_mode", LuaValue::Bool(p.god_mode))?;
+    if let Some(team_id) = core.api.teams.player_team(player_id) {
+        vm.table_set_str(t, "team", LuaValue::Str(team_id.to_string()))?;
+    }
     vm.set_metatable(t, Some(player_mt))?;
+    Ok(LuaValue::Table(t))
+}
+
+/// Tworzy lekki uchwyt wymiaru świata (`ev.world:spawn_particles(...)`, `ev.world:set_block(...)`).
+pub fn build_world_handle(
+    vm: &mut LuaVm,
+    world_mt: TableId,
+    dim: DimensionId,
+) -> Result<LuaValue, LuaError> {
+    let t = vm.new_table()?;
+    vm.table_set_str(t, "dimension", LuaValue::Int(dim.to_u8() as i64))?;
+    let name = if dim == DimensionId::Rether {
+        "rether"
+    } else {
+        "overworld"
+    };
+    vm.table_set_str(t, "name", LuaValue::Str(name.to_string()))?;
+    vm.set_metatable(t, Some(world_mt))?;
     Ok(LuaValue::Table(t))
 }
 
@@ -97,7 +118,7 @@ pub(super) fn handle_world_player_region_entity(
             let z = args.get(3).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             let dim = args
                 .get(4)
-                .map(|v| parse_dimension(Some(v)).to_u8())
+                .map(|v| parse_dimension(&plugin.vm, Some(v)).to_u8())
                 .unwrap_or_else(|| core.players.get(&pid).map(|p| p.dimension).unwrap_or(0));
             if let Some(p) = core.players.get_mut(&pid) {
                 p.x = x;
@@ -153,25 +174,47 @@ pub(super) fn handle_world_player_region_entity(
         }
         HostFn::PlayerGive => {
             let pid = extract_player_id(&plugin.vm, args.first())?;
-            let block = parse_block_value(args.get(1))
+            let (block, base_count, meta_id) = extract_item_spec(&plugin.vm, args.get(1))
                 .ok_or_else(|| LuaError::InvalidApi("player:give unknown block/item".to_string()))?;
-            let count = args.get(2).and_then(|v| v.as_i64()).unwrap_or(1).clamp(1, 64) as u8;
+            let dur_override = args
+                .get(1)
+                .and_then(|v| v.as_table())
+                .and_then(|tid| plugin.vm.get_table(tid))
+                .and_then(|t| t.get_str("durability").as_i64())
+                .map(|d| d.max(0) as u16);
+            let count = args
+                .get(2)
+                .and_then(|v| v.as_i64())
+                .map(|c| c.clamp(1, 64) as u8)
+                .unwrap_or(base_count);
+            let max_dur = block.max_durability();
+            let dur = if max_dur > 0 {
+                dur_override.unwrap_or(max_dur).clamp(1, max_dur)
+            } else {
+                0
+            };
+            let stack = crate::features::player::ItemStack::with_meta(block, count, dur, meta_id);
             let mut rem = count;
             if let Some(p) = core.players.get_mut(&pid) {
-                rem = p.inventory.add_item(block, count);
+                rem = p.inventory.add_stack(stack);
                 p.dirty.mark(PlayerDirty::INVENTORY);
             }
             Ok(HostAction::Return(vec![LuaValue::Int((count - rem) as i64)]))
         }
         HostFn::PlayerTake => {
             let pid = extract_player_id(&plugin.vm, args.first())?;
-            let block = parse_block_value(args.get(1))
+            let (block, base_count, meta_id) = extract_item_spec(&plugin.vm, args.get(1))
                 .ok_or_else(|| LuaError::InvalidApi("player:take unknown block/item".to_string()))?;
-            let count = args.get(2).and_then(|v| v.as_i64()).unwrap_or(1).clamp(1, 255) as u32;
+            let count = args
+                .get(2)
+                .and_then(|v| v.as_i64())
+                .map(|c| c.clamp(1, 255) as u32)
+                .unwrap_or(base_count as u32);
+            let meta_filter = (meta_id > 0).then_some(meta_id);
             let mut taken = 0u32;
             if let Some(p) = core.players.get_mut(&pid) {
                 for _ in 0..count {
-                    if p.inventory.consume_item(block) {
+                    if p.inventory.consume_item_meta(block, meta_filter) {
                         taken += 1;
                     } else {
                         break;
@@ -185,12 +228,13 @@ pub(super) fn handle_world_player_region_entity(
         }
         HostFn::PlayerCountItem => {
             let pid = extract_player_id(&plugin.vm, args.first())?;
-            let block = parse_block_value(args.get(1))
+            let (block, _, meta_id) = extract_item_spec(&plugin.vm, args.get(1))
                 .ok_or_else(|| LuaError::InvalidApi("player:count_item unknown block/item".to_string()))?;
+            let meta_filter = (meta_id > 0).then_some(meta_id);
             let n = core
                 .players
                 .get(&pid)
-                .map(|p| p.inventory.count_item(block))
+                .map(|p| p.inventory.count_item_meta(block, meta_filter))
                 .unwrap_or(0);
             Ok(HostAction::Return(vec![LuaValue::Int(n as i64)]))
         }
@@ -265,7 +309,7 @@ pub(super) fn handle_world_player_region_entity(
             Ok(HostAction::Return(Vec::new()))
         }
         HostFn::WorldsGetBlock => {
-            let dim = parse_dimension(args.first());
+            let dim = parse_dimension(&plugin.vm, args.first());
             let x = args.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let y = args.get(2).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let z = args.get(3).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
@@ -276,7 +320,7 @@ pub(super) fn handle_world_player_region_entity(
             ]))
         }
         HostFn::WorldsSetBlock => {
-            let dim = parse_dimension(args.first());
+            let dim = parse_dimension(&plugin.vm, args.first());
             let x = args.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let y = args.get(2).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let z = args.get(3).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
@@ -290,7 +334,7 @@ pub(super) fn handle_world_player_region_entity(
             Ok(HostAction::Return(vec![LuaValue::Bool(changed)]))
         }
         HostFn::WorldsFill => {
-            let dim = parse_dimension(args.first());
+            let dim = parse_dimension(&plugin.vm, args.first());
             let x1 = args.get(1).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let y1 = args.get(2).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let z1 = args.get(3).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
@@ -331,7 +375,7 @@ pub(super) fn handle_world_player_region_entity(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| LuaError::InvalidApi("regions.define_box expects id".to_string()))?
                 .to_string();
-            let dim = parse_dimension(args.get(1));
+            let dim = parse_dimension(&plugin.vm, args.get(1));
             let a = parse_ivec3(&plugin.vm, args.get(2))?;
             let b = parse_ivec3(&plugin.vm, args.get(3))?;
             let flags = parse_region_flags(&plugin.vm, args.get(4));
@@ -344,7 +388,7 @@ pub(super) fn handle_world_player_region_entity(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| LuaError::InvalidApi("regions.define_sphere expects id".to_string()))?
                 .to_string();
-            let dim = parse_dimension(args.get(1));
+            let dim = parse_dimension(&plugin.vm, args.get(1));
             let center = parse_vec3(&plugin.vm, args.get(2))?;
             let radius = args.get(3).and_then(|v| v.as_f64()).unwrap_or(5.0) as f32;
             let flags = parse_region_flags(&plugin.vm, args.get(4));
@@ -357,7 +401,7 @@ pub(super) fn handle_world_player_region_entity(
             Ok(HostAction::Return(vec![LuaValue::Bool(removed)]))
         }
         HostFn::RegionsAt => {
-            let dim = parse_dimension(args.first());
+            let dim = parse_dimension(&plugin.vm, args.first());
             let x = args.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             let y = args.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             let z = args.get(3).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
@@ -391,7 +435,7 @@ pub(super) fn handle_world_player_region_entity(
             Ok(HostAction::Return(vec![LuaValue::Table(tbl)]))
         }
         HostFn::EntitiesSpawnMob => {
-            let dim = parse_dimension(args.first());
+            let dim = parse_dimension(&plugin.vm, args.first());
             let kind_name = args
                 .get(1)
                 .and_then(|v| v.as_str())
@@ -405,7 +449,7 @@ pub(super) fn handle_world_player_region_entity(
             Ok(HostAction::Return(vec![LuaValue::Int(mob_id as i64)]))
         }
         HostFn::EntitiesSpawnItem => {
-            let dim = parse_dimension(args.first());
+            let dim = parse_dimension(&plugin.vm, args.first());
             let block = parse_block_value(args.get(1))
                 .ok_or_else(|| LuaError::InvalidApi("entities.spawn_item unknown item".to_string()))?;
             let count = args.get(2).and_then(|v| v.as_i64()).unwrap_or(1).clamp(1, 64) as u8;
@@ -422,14 +466,14 @@ pub(super) fn handle_world_player_region_entity(
             Ok(HostAction::Return(vec![LuaValue::Int(item_id as i64)]))
         }
         HostFn::EntitiesClearMobs => {
-            let dim = parse_dimension(args.first());
+            let dim = parse_dimension(&plugin.vm, args.first());
             let mgr = core.entities.mob_manager_mut(dim);
             let cleared = mgr.mobs.len();
             mgr.mobs.clear();
             Ok(HostAction::Return(vec![LuaValue::Int(cleared as i64)]))
         }
         HostFn::EntitiesCountMobs => {
-            let dim = parse_dimension(args.first());
+            let dim = parse_dimension(&plugin.vm, args.first());
             let count = core.entities.mob_manager(dim).mobs.len();
             Ok(HostAction::Return(vec![LuaValue::Int(count as i64)]))
         }
@@ -437,7 +481,7 @@ pub(super) fn handle_world_player_region_entity(
     }
 }
 
-fn extract_player_id(vm: &LuaVm, arg: Option<&LuaValue>) -> Result<u32, LuaError> {
+pub(super) fn extract_player_id(vm: &LuaVm, arg: Option<&LuaValue>) -> Result<u32, LuaError> {
     match arg {
         Some(LuaValue::Table(tid)) => vm
             .table_get_str(*tid, "id")
@@ -449,14 +493,87 @@ fn extract_player_id(vm: &LuaVm, arg: Option<&LuaValue>) -> Result<u32, LuaError
     }
 }
 
-fn parse_dimension(val: Option<&LuaValue>) -> DimensionId {
+pub(super) fn parse_dimension(vm: &LuaVm, val: Option<&LuaValue>) -> DimensionId {
     match val {
         Some(LuaValue::Int(n)) => DimensionId::from_u8(*n as u8),
         Some(LuaValue::Str(s)) => match s.trim().to_ascii_lowercase().as_str() {
             "rether" | "nether" | "1" => DimensionId::Rether,
             _ => DimensionId::Overworld,
         },
+        Some(LuaValue::Table(tid)) => {
+            let dv = vm.table_get_str(*tid, "dimension");
+            parse_dimension(vm, Some(&dv))
+        }
         _ => DimensionId::Overworld,
+    }
+}
+
+pub(super) fn extract_item_spec(vm: &LuaVm, val: Option<&LuaValue>) -> Option<(BlockId, u8, u32)> {
+    match val? {
+        LuaValue::Table(tid) => {
+            let tbl = vm.get_table(*tid)?;
+            let bv = tbl.get_str("block");
+            let bid = tbl.get_str("block_id");
+            let block = parse_block_value(if matches!(bv, LuaValue::Nil) {
+                Some(&bid)
+            } else {
+                Some(&bv)
+            })?;
+            let count = tbl.get_str("count").as_i64().unwrap_or(1).clamp(1, 64) as u8;
+            let meta_id = tbl.get_str("meta_id").as_i64().unwrap_or(0).max(0) as u32;
+            Some((block, count, meta_id))
+        }
+        other => parse_block_value(Some(other)).map(|b| (b, 1, 0)),
+    }
+}
+
+pub(super) fn parse_rgb_color(vm: &LuaVm, val: Option<&LuaValue>) -> Option<[u8; 3]> {
+    match val? {
+        LuaValue::Table(tid) => {
+            let tbl = vm.get_table(*tid)?;
+            let r = tbl
+                .get_str("r")
+                .as_i64()
+                .or_else(|| tbl.get(&LuaValue::Int(1)).as_i64())
+                .unwrap_or(255)
+                .clamp(0, 255) as u8;
+            let g = tbl
+                .get_str("g")
+                .as_i64()
+                .or_else(|| tbl.get(&LuaValue::Int(2)).as_i64())
+                .unwrap_or(255)
+                .clamp(0, 255) as u8;
+            let b = tbl
+                .get_str("b")
+                .as_i64()
+                .or_else(|| tbl.get(&LuaValue::Int(3)).as_i64())
+                .unwrap_or(255)
+                .clamp(0, 255) as u8;
+            Some([r, g, b])
+        }
+        LuaValue::Str(s) => {
+            let s = s.trim();
+            if let Some(hex) = s.strip_prefix('#') {
+                if hex.len() == 6 {
+                    let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+                    let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+                    let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+                    return Some([r, g, b]);
+                }
+            }
+            match s.to_ascii_lowercase().as_str() {
+                "red" => Some([235, 75, 75]),
+                "blue" => Some([75, 145, 245]),
+                "green" => Some([80, 210, 95]),
+                "yellow" | "gold" => Some([245, 200, 65]),
+                "purple" | "pink" => Some([195, 90, 235]),
+                "aqua" | "cyan" => Some([75, 225, 235]),
+                "white" => Some([255, 255, 255]),
+                "orange" => Some([245, 145, 55]),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 

@@ -72,6 +72,7 @@ fn local_session_runs_commands_mobs_and_syncs_back_for_save() {
         block: BlockId::CowSpawnEgg.to_u8(),
         count: 1,
         durability: 0,
+        meta_id: 0,
     });
     let (mut session, mut thin_world) =
         LocalServerSession::from_world(1, world, pos, "Single".into(), 2, inv);

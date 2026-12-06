@@ -1,9 +1,9 @@
-//! Definicje typów i pakietów protokołu binarnego v10 (`ClientPacket`, `ServerPacket`).
+//! Definicje typów i pakietów protokołu binarnego v11 (`ClientPacket`, `ServerPacket`).
 
 use super::entries::*;
 use crate::features::player::DeathCause;
 
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 pub const DEFAULT_SERVER_PORT: u16 = 26656;
 pub const MAX_PACKET_SIZE: usize = 16 * 1024 * 1024;
 pub const MAX_QUEUED_BYTES: usize = 32 * 1024 * 1024;
@@ -192,6 +192,18 @@ pub enum ClientPacket {
     PlayerSkin {
         variant: u8,
         png_data: SkinPayload,
+    },
+    /// Server-driven script modal interaction (0 = click grid slot or dialog choice, 1 = close modal).
+    ScriptModalAction {
+        modal_id: String,
+        action_kind: u8,
+        index: u16,
+        button: u8,
+    },
+    /// Right-click activation of the held item for server-side scripting (`item.use`).
+    UseHeldItem {
+        dimension: u8,
+        target_block: Option<(i32, i32, i32)>,
     },
 }
 
@@ -413,5 +425,57 @@ pub enum ServerPacket {
     PlayerSkinSync {
         player_id: u32,
         skin_data: SkinPayload,
+    },
+    /// Server-driven HUD overlay update (Title/Subtitle, ActionBar, Sidebar scoreboard, BossBar).
+    HudOverlay {
+        op: HudOverlayOp,
+    },
+    /// Opens or updates a server-driven grid shop or NPC dialog modal on the client.
+    ScriptModalOpen {
+        modal_id: String,
+        title: String,
+        kind: ScriptModalKind,
+    },
+    /// Closes an active script modal if `modal_id` matches (or any active modal when empty).
+    ScriptModalClose {
+        modal_id: String,
+    },
+    /// Synchronizes server-registered custom `ItemMetaEntry` definitions (`meta_id -> name/lore/tag/glint/color`).
+    ItemMetaSync {
+        entries: Vec<ItemMetaEntry>,
+    },
+    /// Synchronizes server-registered teams and player->team assignments.
+    TeamSync {
+        teams: Vec<TeamEntry>,
+        assignments: Vec<TeamMemberEntry>,
+    },
+    /// Plays a built-in sound ID on the client (global 2D or 3D positional).
+    CustomSound {
+        sound_name: String,
+        x: f32,
+        y: f32,
+        z: f32,
+        is_3d: bool,
+        volume: f32,
+        pitch: f32,
+    },
+    /// Spawns a particle burst at `(x, y, z)` on clients in `dimension`.
+    ParticleBurst {
+        kind: String,
+        dimension: u8,
+        x: f32,
+        y: f32,
+        z: f32,
+        count: u16,
+        spread: f32,
+        r: u8,
+        g: u8,
+        b: u8,
+    },
+    /// Authoritative velocity impulse sent to a player (anti-cheat bypass via knockback credit).
+    PlayerVelocity {
+        vx: f32,
+        vy: f32,
+        vz: f32,
     },
 }

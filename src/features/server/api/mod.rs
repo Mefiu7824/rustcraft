@@ -4,32 +4,39 @@
 mod commands_script;
 mod event_bus;
 mod events;
+mod item_meta;
 mod regions;
+mod teams;
 #[cfg(test)]
 mod tests;
 mod types;
+mod ui_state;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::core::math::{IVec3, Vec3};
+use crate::features::net::protocol::{HudOverlayOp, ServerPacket};
 use crate::features::world::DimensionId;
 
-use super::core::ServerCore;
+use super::core::{ServerCore, ServerOutgoing};
 
 pub use commands_script::{ScriptCommandContext, ScriptCommandDef, ScriptCommandHandler, ScriptCommandRegistry};
 pub use event_bus::{EventBus, EventCallback};
 pub use events::{
     BlockBreakEvent, BlockInteractEvent, BlockPlaceEvent, CustomScriptEvent, EntityDamageEvent,
-    EntityDeathEvent, EntityInteractEvent, EntitySpawnEvent, EventKind, PlayerChatEvent,
-    PlayerCommandEvent, PlayerDamageEvent, PlayerDeathEvent, PlayerJoinEvent,
-    PlayerMoveBlockEvent, PlayerQuitEvent, PlayerRegionEvent, PlayerRespawnEvent, ServerEvent,
-    ServerTickEvent,
+    EntityDeathEvent, EntityInteractEvent, EntitySpawnEvent, EventKind, ItemUseEvent,
+    PlayerChatEvent, PlayerCommandEvent, PlayerDamageEvent, PlayerDeathEvent, PlayerJoinEvent,
+    PlayerMoveBlockEvent, PlayerQuitEvent, PlayerRegionEvent, PlayerRespawnEvent,
+    ScriptModalActionEvent, ServerEvent, ServerTickEvent,
 };
+pub use item_meta::ItemMetaStore;
 pub use regions::{Region, RegionManager};
+pub use teams::{TeamDef, TeamManager};
 pub use types::{
     EventPriority, ListenerHandle, OwnerId, RegionFlags, RegionShape, MAX_SCRIPT_DEPTH,
 };
+pub use ui_state::{ActivePlayerModal, OpenModalKind, UiStateManager};
 
 /// Zbiorczy stan natywnego API serwera osadzony bezpośrednio w `ServerCore`.
 #[derive(Default)]
@@ -37,6 +44,9 @@ pub struct ServerApiState {
     pub events: EventBus,
     pub regions: RegionManager,
     pub commands: ScriptCommandRegistry,
+    pub item_meta: ItemMetaStore,
+    pub teams: TeamManager,
+    pub ui: UiStateManager,
     pub tick_counter: u64,
     pub(super) player_last_block: HashMap<u32, (DimensionId, IVec3)>,
 }
@@ -46,19 +56,23 @@ impl ServerApiState {
         Self::default()
     }
 
-    /// Usuwa wszystkie zasoby (listenery, regiony, komendy) przypisane do danego `OwnerId`.
+    /// Usuwa wszystkie zasoby (listenery, regiony, komendy, drużyny, item_meta) przypisane do danego `OwnerId`.
     /// Zwraca krotkę `(listeners_removed, regions_removed, commands_removed)`.
     pub fn remove_owner(&mut self, owner: OwnerId) -> (usize, usize, usize) {
         let listeners = self.events.remove_by_owner(owner);
         let regions = self.regions.remove_by_owner(owner);
         let commands = self.commands.remove_by_owner(owner);
+        let _ = self.teams.remove_by_owner(owner);
+        let _ = self.item_meta.remove_by_owner(owner);
         (listeners, regions, commands)
     }
 
-    /// Czyści stan śledzenia gracza (ostatni blok oraz aktywne regiony) po rozłączeniu.
+    /// Czyści stan śledzenia gracza (ostatni blok, regiony, drużyna, otwarte UI) po rozłączeniu.
     pub fn on_player_disconnect(&mut self, player_id: u32) {
         self.player_last_block.remove(&player_id);
         self.regions.clear_player(player_id);
+        self.teams.clear_player(player_id);
+        self.ui.clear_player(player_id);
     }
 }
 
@@ -194,9 +208,70 @@ impl ServerCore {
             .define_sphere(owner, id, dimension, center, radius, flags);
     }
 
-    /// Usuwa wszystkie listenery, regiony i komendy przypisane do danego `OwnerId`.
+    /// Usuwa wszystkie listenery, regiony, komendy, drużyny oraz UI przypisane do danego `OwnerId`.
     pub fn api_remove_owner(&mut self, owner: OwnerId) -> (usize, usize, usize) {
-        self.api.remove_owner(owner)
+        let (modals, sidebars, bossbars) = self.api.ui.remove_by_owner(owner);
+        for (pid, modal_id) in modals {
+            self.emit(ServerOutgoing::ToPlayer(
+                pid,
+                ServerPacket::ScriptModalClose { modal_id },
+            ));
+        }
+        for pid in sidebars {
+            self.emit(ServerOutgoing::ToPlayer(
+                pid,
+                ServerPacket::HudOverlay {
+                    op: HudOverlayOp::ClearSidebar,
+                },
+            ));
+        }
+        for (pid, bar_id) in bossbars {
+            self.emit(ServerOutgoing::ToPlayer(
+                pid,
+                ServerPacket::HudOverlay {
+                    op: HudOverlayOp::RemoveBossBar { bar_id },
+                },
+            ));
+        }
+        let counts = self.api.remove_owner(owner);
+        self.flush_api_sync();
+        counts
+    }
+
+    /// Nadaje graczowi impuls prędkości z kredytem anty-cheat (knockback grace).
+    pub fn set_player_velocity(&mut self, player_id: u32, vx: f32, vy: f32, vz: f32) {
+        if ![vx, vy, vz].iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let vx = vx.clamp(-64.0, 64.0);
+        let vy = vy.clamp(-64.0, 64.0);
+        let vz = vz.clamp(-64.0, 64.0);
+        let horiz = (vx * vx + vz * vz).sqrt().clamp(2.0, 12.0);
+        let vert = vy.abs().clamp(2.0, 8.0);
+        self.grant_knockback_credit(player_id, horiz, vert);
+        let extended_grace = self.sim_time + 1.5;
+        if let Some(p) = self.players.get_mut(&player_id) {
+            p.knockback_grace_until = p.knockback_grace_until.max(extended_grace);
+        }
+        self.emit(ServerOutgoing::ToPlayer(
+            player_id,
+            ServerPacket::PlayerVelocity { vx, vy, vz },
+        ));
+    }
+
+    /// Wysyła oczekujące delty metadanych przedmiotów i drużyn do podłączonych graczy.
+    pub fn flush_api_sync(&mut self) {
+        let dirty_metas = self.api.item_meta.take_dirty_entries();
+        if !dirty_metas.is_empty() {
+            self.emit(ServerOutgoing::Broadcast(ServerPacket::ItemMetaSync {
+                entries: dirty_metas,
+            }));
+        }
+        if self.api.teams.is_dirty() {
+            self.api.teams.clear_dirty();
+            let pkt = self.api.teams.to_sync_packet();
+            self.emit(ServerOutgoing::Broadcast(pkt));
+        }
     }
 
     /// Emituje własne zdarzenie skryptowe `ServerEvent::Custom`. Zwraca `true` jeśli nie anulowane.

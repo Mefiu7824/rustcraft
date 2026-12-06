@@ -65,13 +65,15 @@ mod world_workers;
 mod worldmap_stream;
 
 pub use api::{
-    BlockBreakEvent, BlockInteractEvent, BlockPlaceEvent, CustomScriptEvent, EntityDamageEvent,
-    EntityDeathEvent, EntityInteractEvent, EntitySpawnEvent, EventBus, EventCallback, EventKind,
-    EventPriority, ListenerHandle, OwnerId, PlayerChatEvent, PlayerCommandEvent,
-    PlayerDamageEvent, PlayerDeathEvent, PlayerJoinEvent, PlayerMoveBlockEvent, PlayerQuitEvent,
-    PlayerRegionEvent, PlayerRespawnEvent, Region, RegionFlags, RegionManager, RegionShape,
-    ScriptCommandContext, ScriptCommandDef, ScriptCommandHandler, ScriptCommandRegistry,
-    ServerApiState, ServerEvent, ServerTickEvent, MAX_SCRIPT_DEPTH,
+    ActivePlayerModal, BlockBreakEvent, BlockInteractEvent, BlockPlaceEvent, CustomScriptEvent,
+    EntityDamageEvent, EntityDeathEvent, EntityInteractEvent, EntitySpawnEvent, EventBus,
+    EventCallback, EventKind, EventPriority, ItemMetaStore, ItemUseEvent, ListenerHandle,
+    OpenModalKind, OwnerId, PlayerChatEvent, PlayerCommandEvent, PlayerDamageEvent,
+    PlayerDeathEvent, PlayerJoinEvent, PlayerMoveBlockEvent, PlayerQuitEvent, PlayerRegionEvent,
+    PlayerRespawnEvent, Region, RegionFlags, RegionManager, RegionShape, ScriptCommandContext,
+    ScriptCommandDef, ScriptCommandHandler, ScriptCommandRegistry, ScriptModalActionEvent,
+    ServerApiState, ServerEvent, ServerTickEvent, TeamDef, TeamManager, UiStateManager,
+    MAX_SCRIPT_DEPTH,
 };
 pub use bans::{ensure_default_player_list_files, BanStore};
 pub use command_help::{

@@ -358,8 +358,24 @@ impl LuaVm {
             );
             Ok(())
         } else {
+            let loc = self
+                .threads
+                .get(tid.0 as usize)
+                .and_then(|t| t.as_ref())
+                .and_then(|th| th.frames.last())
+                .and_then(|f| {
+                    let cl = self.closures.get(f.closure.0 as usize)?.as_ref()?;
+                    let pc = f.pc.saturating_sub(1);
+                    let line = cl.proto.lines.get(pc).copied().unwrap_or(0);
+                    Some(if line > 0 {
+                        format!("{}:{}: ", cl.proto.name, line)
+                    } else {
+                        format!("{}: ", cl.proto.name)
+                    })
+                })
+                .unwrap_or_default();
             self.kill_thread(tid);
-            Err(LuaError::Runtime(msg))
+            Err(LuaError::Runtime(format!("{}{}", loc, msg)))
         }
     }
 
@@ -1060,8 +1076,6 @@ impl LuaVm {
 
     fn const_to_value(&self, cid: ClosureId, idx: u16) -> LuaValue {
         match &self.closures[cid.0 as usize].as_ref().expect("closure").proto.constants[idx as usize] {
-            ConstVal::Nil => LuaValue::Nil,
-            ConstVal::Bool(b) => LuaValue::Bool(*b),
             ConstVal::Int(i) => LuaValue::Int(*i),
             ConstVal::Float(f) => LuaValue::Float(*f),
             ConstVal::Str(s) => LuaValue::Str(s.clone()),

@@ -460,6 +460,28 @@ impl LocalServerSession {
         self.dispatch_local_packet(ClientPacket::PlayerRespawn);
     }
 
+    pub fn send_script_modal_action(
+        &mut self,
+        modal_id: String,
+        action_kind: u8,
+        index: u16,
+        button: u8,
+    ) {
+        self.dispatch_local_packet(ClientPacket::ScriptModalAction {
+            modal_id,
+            action_kind,
+            index,
+            button,
+        });
+    }
+
+    pub fn send_use_held_item(&mut self, dimension: u8, target_block: Option<(i32, i32, i32)>) {
+        self.dispatch_local_packet(ClientPacket::UseHeldItem {
+            dimension,
+            target_block,
+        });
+    }
+
     fn allow_pickup(&mut self, kind: u8, id: u32) -> bool {
         let now = self.core.sim_time;
         self.pickup_cooldowns.retain(|_, ts| now - *ts < 1.0);

@@ -70,7 +70,9 @@ impl RustCraftApp {
                 }
             }
 
-            self.renderer.draw_hotbar(&self.player);
+            self.renderer
+                .draw_hotbar_with_meta(&self.player, &self.item_metas);
+            self.renderer.draw_script_hud(&self.script_hud);
             if self.server_enable_minimap {
                 crate::ui::minimap::draw_world_waypoint_markers(
                     &mut self.renderer.color_buffer,
@@ -150,10 +152,12 @@ impl RustCraftApp {
             } else {
                 &[]
             };
-            self.renderer.draw_player_list_tab(
+            self.renderer.draw_player_list_tab_with_teams(
                 p_list,
                 &self.settings.nickname,
                 self.net_client.is_some(),
+                &self.teams,
+                &self.player_teams,
             );
         }
         if let Some(u_start) = render_ui_start {

@@ -269,6 +269,7 @@ impl RustCraftApp {
                     }
                     let _ = self.save_world_progress();
                     self.local_session = None;
+                    self.reset_script_client_state();
                     crate::ui::minimap::save_waypoints(
                         self.save_slot,
                         self.world.seed,
@@ -349,6 +350,7 @@ impl RustCraftApp {
             }
             let _ = self.save_world_progress();
             self.local_session = None;
+            self.reset_script_client_state();
             crate::ui::minimap::save_waypoints(
                 self.save_slot,
                 self.world.seed,

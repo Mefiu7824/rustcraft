@@ -91,6 +91,8 @@ pub enum GameState {
     },
     /// Interactive fullscreen WorldMap viewer.
     WorldMap,
+    /// Server-driven script modal overlay (grid shop or NPC dialog).
+    ScriptModal,
 }
 
 /// Camera perspective modes matching Minecraft F5 cycling.

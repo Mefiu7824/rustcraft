@@ -1,6 +1,9 @@
 //! HUD hotbar, off-hand slot, survival status bars (health, armor, hunger, air bubbles), and held item popup.
 //! Zero platform `#[cfg]`.
 
+use std::collections::HashMap;
+
+use crate::features::net::protocol::ItemMetaEntry;
 use crate::features::player::Player;
 use crate::features::rendering::font;
 
@@ -12,6 +15,17 @@ use super::icons::{
 };
 
 pub fn draw_hotbar(buffer: &mut [u32], width: usize, height: usize, player: &Player) {
+    let empty_meta = HashMap::new();
+    draw_hotbar_with_meta(buffer, width, height, player, &empty_meta);
+}
+
+pub fn draw_hotbar_with_meta(
+    buffer: &mut [u32],
+    width: usize,
+    height: usize,
+    player: &Player,
+    item_metas: &HashMap<u32, ItemMetaEntry>,
+) {
     let slot_size = 28i32;
     let margin = 3i32;
     let total_slots = 10usize;
@@ -30,17 +44,27 @@ pub fn draw_hotbar(buffer: &mut [u32], width: usize, height: usize, player: &Pla
 
     for i in 0..total_slots {
         let is_selected = i == player.selected_hotbar_slot as usize;
+        let slot_rect = hotbar_grid.slot(i);
         let border_color = if is_selected {
             pack_color(1.0, 1.0, 0.2)
         } else {
             pack_color(0.20, 0.20, 0.20)
         };
         ui.hotbar_slot(
-            hotbar_grid.slot(i),
+            slot_rect,
             player.inventory.hotbar[i].as_ref(),
             border_color,
             pack_color(0.3, 0.3, 0.3),
         );
+        if let Some(stack) = &player.inventory.hotbar[i] {
+            if stack.meta_id != 0 {
+                if let Some(meta) = item_metas.get(&stack.meta_id) {
+                    if meta.glint {
+                        ui.draw_glint_accent(slot_rect, meta.color);
+                    }
+                }
+            }
+        }
     }
 
     let offhand_x = start_x - slot_size - 10;
@@ -52,7 +76,15 @@ pub fn draw_hotbar(buffer: &mut [u32], width: usize, height: usize, player: &Pla
         pack_color(0.25, 0.25, 0.25),
         pack_color(0.28, 0.28, 0.28),
     );
-    if player.inventory.offhand.is_none() {
+    if let Some(stack) = &player.inventory.offhand {
+        if stack.meta_id != 0 {
+            if let Some(meta) = item_metas.get(&stack.meta_id) {
+                if meta.glint {
+                    ui.draw_glint_accent(offhand_rect, meta.color);
+                }
+            }
+        }
+    } else {
         let sx = offhand_x + 8;
         let sy = y + 7;
         let sil = pack_color(0.38, 0.38, 0.38);
@@ -173,7 +205,11 @@ pub fn draw_hotbar(buffer: &mut [u32], width: usize, height: usize, player: &Pla
 
     if player.held_item_name_timer > 0.0 {
         if let Some(stack) = &player.inventory.hotbar[player.selected_hotbar_slot as usize] {
-            let item_name = stack.block.display_name();
+            let meta_opt = (stack.meta_id != 0).then(|| item_metas.get(&stack.meta_id)).flatten();
+            let item_name = meta_opt
+                .filter(|m| !m.name.is_empty())
+                .map(|m| m.name.as_str())
+                .unwrap_or_else(|| stack.block.display_name());
             let scale = 1;
             let tw = font::measure_text(item_name, scale, 1);
             let tx = (width as i32 - tw) / 2;
@@ -198,7 +234,19 @@ pub fn draw_hotbar(buffer: &mut [u32], width: usize, height: usize, player: &Pla
                 pack_color(0.0, 0.0, 0.0),
                 0.60 * alpha,
             );
-            ui.text_white(item_name, tx, ty, scale, 1);
+            let color = meta_opt
+                .and_then(|m| m.color)
+                .map_or_else(
+                    || pack_color(alpha, alpha, alpha),
+                    |c| {
+                        pack_color(
+                            (c[0] as f32 / 255.0) * alpha,
+                            (c[1] as f32 / 255.0) * alpha,
+                            (c[2] as f32 / 255.0) * alpha,
+                        )
+                    },
+                );
+            ui.text(item_name, tx, ty, scale, 1, color);
         }
     }
 }

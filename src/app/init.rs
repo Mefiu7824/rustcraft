@@ -453,6 +453,11 @@ impl RustCraftApp {
             local_skin,
             local_skin_png,
             remote_player_skins: std::collections::HashMap::new(),
+            script_hud: crate::ui::ScriptHudState::default(),
+            script_modal: None,
+            item_metas: std::collections::HashMap::new(),
+            teams: std::collections::HashMap::new(),
+            player_teams: std::collections::HashMap::new(),
         };
         if autotest_enabled {
             let autotest_world = World::new_with_seed(seed);

@@ -505,6 +505,7 @@ fn survival_guest_cannot_use_gamemode_fly_or_forged_playerdata() {
                 block: BlockId::Diamond.to_u8(),
                 count: 64,
                 durability: 0,
+                meta_id: 0,
             }), None, None, None, None, None, None, None, None, None],
             main: [None; 27],
             armor: [None; 4],

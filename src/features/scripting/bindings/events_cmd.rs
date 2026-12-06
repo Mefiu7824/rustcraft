@@ -15,7 +15,7 @@ use super::super::host::{dispatch_lua_command, dispatch_lua_listener, ScriptPlug
 use super::super::lua::{LuaError, LuaValue, LuaVm, TableId};
 use super::super::scheduler::{ScriptScheduler, TaskHandle, WaitCondition};
 use super::super::store::{lua_to_store, store_to_lua, ScriptStore};
-use super::{make_store_bucket, HostAction, HostFn};
+use super::{build_player_handle, build_world_handle, make_store_bucket, HostAction, HostFn, HostMetatables};
 
 /// Mapuje czytelną nazwę zdarzenia Lua (`"block.break"`, `"player.chat"`) na `EventKind`.
 pub fn event_name_to_kind(name: &str) -> Option<EventKind> {
@@ -38,6 +38,8 @@ pub fn event_name_to_kind(name: &str) -> Option<EventKind> {
         "entity.interact" => Some(EventKind::EntityInteract),
         "entity.damage" => Some(EventKind::EntityDamage),
         "entity.death" => Some(EventKind::EntityDeath),
+        "item.use" => Some(EventKind::ItemUse),
+        "ui.modal_click" | "ui.modal_close" => Some(EventKind::ScriptModalAction),
         "custom" => Some(EventKind::Custom),
         _ => None,
     }
@@ -64,6 +66,8 @@ pub fn event_kind_to_name(kind: EventKind) -> &'static str {
         EventKind::EntityInteract => "entity.interact",
         EventKind::EntityDamage => "entity.damage",
         EventKind::EntityDeath => "entity.death",
+        EventKind::ItemUse => "item.use",
+        EventKind::ScriptModalAction => "ui.modal_click",
         EventKind::Custom => "custom",
     }
 }
@@ -71,11 +75,16 @@ pub fn event_kind_to_name(kind: EventKind) -> &'static str {
 /// Buduje tabelę Lua reprezentującą `ServerEvent` (gotową do odczytu i mutacji w listenerze).
 pub fn event_to_lua_table(
     vm: &mut LuaVm,
-    _core: &ServerCore,
+    core: &ServerCore,
+    mts: HostMetatables,
     ev: &ServerEvent,
 ) -> Result<TableId, LuaError> {
     let t = vm.new_table()?;
-    vm.table_set_str(t, "kind", LuaValue::Str(event_kind_to_name(ev.kind()).to_string()))?;
+    let kind_name = match ev {
+        ServerEvent::ScriptModalAction(e) if e.action_kind == 1 => "ui.modal_close",
+        _ => event_kind_to_name(ev.kind()),
+    };
+    vm.table_set_str(t, "kind", LuaValue::Str(kind_name.to_string()))?;
     vm.table_set_str(t, "cancelled", LuaValue::Bool(ev.is_cancelled()))?;
 
     match ev {
@@ -213,10 +222,96 @@ pub fn event_to_lua_table(
             vm.table_set_str(t, "dimension", LuaValue::Int(e.dimension.to_u8() as i64))?;
             set_vec3(vm, t, "pos", e.pos)?;
         }
+        ServerEvent::ItemUse(e) => {
+            vm.table_set_str(t, "player_id", LuaValue::Int(e.player_id as i64))?;
+            vm.table_set_str(t, "dimension", LuaValue::Int(e.dimension.to_u8() as i64))?;
+            vm.table_set_str(
+                t,
+                "block",
+                LuaValue::Str(e.block.variant_name().to_ascii_lowercase()),
+            )?;
+            vm.table_set_str(t, "block_id", LuaValue::Int(e.block.to_u8() as i64))?;
+            vm.table_set_str(t, "meta_id", LuaValue::Int(e.meta_id as i64))?;
+            if let Some(tag) = &e.tag {
+                vm.table_set_str(t, "tag", LuaValue::Str(tag.clone()))?;
+            }
+            if let Some(tb) = e.target_block {
+                set_ivec3(vm, t, "target_block", tb.x, tb.y, tb.z)?;
+            }
+        }
+        ServerEvent::ScriptModalAction(e) => {
+            vm.table_set_str(t, "player_id", LuaValue::Int(e.player_id as i64))?;
+            vm.table_set_str(t, "modal_id", LuaValue::Str(e.modal_id.clone()))?;
+            vm.table_set_str(
+                t,
+                "action",
+                LuaValue::Str(if e.action_kind == 1 { "close" } else { "click" }.to_string()),
+            )?;
+            vm.table_set_str(t, "index", LuaValue::Int(e.index as i64))?;
+            vm.table_set_str(t, "slot", LuaValue::Int(e.index as i64))?;
+            vm.table_set_str(t, "button", LuaValue::Int(e.button as i64))?;
+            if let Some(cid) = &e.choice_id {
+                vm.table_set_str(t, "choice", LuaValue::Str(cid.clone()))?;
+            }
+            if let Some(blk) = e.slot_block {
+                vm.table_set_str(
+                    t,
+                    "block",
+                    LuaValue::Str(blk.variant_name().to_ascii_lowercase()),
+                )?;
+                vm.table_set_str(t, "block_id", LuaValue::Int(blk.to_u8() as i64))?;
+            }
+            vm.table_set_str(t, "meta_id", LuaValue::Int(e.slot_meta_id as i64))?;
+        }
         ServerEvent::Custom(e) => {
             vm.table_set_str(t, "name", LuaValue::Str(e.name.clone()))?;
             vm.table_set_str(t, "payload", LuaValue::Str(e.payload.clone()))?;
         }
+    }
+    let attach_player_id = match ev {
+        ServerEvent::PlayerJoin(e) => Some(e.player_id),
+        ServerEvent::PlayerQuit(e) => Some(e.player_id),
+        ServerEvent::PlayerChat(e) => Some(e.player_id),
+        ServerEvent::PlayerCommand(e) => e.sender_id,
+        ServerEvent::PlayerMoveBlock(e) => Some(e.player_id),
+        ServerEvent::PlayerRegionEnter(e) | ServerEvent::PlayerRegionLeave(e) => Some(e.player_id),
+        ServerEvent::PlayerDamage(e) => Some(e.victim_id),
+        ServerEvent::PlayerDeath(e) => Some(e.player_id),
+        ServerEvent::PlayerRespawn(e) => Some(e.player_id),
+        ServerEvent::BlockBreak(e) => Some(e.player_id),
+        ServerEvent::BlockPlace(e) => Some(e.player_id),
+        ServerEvent::BlockInteract(e) => Some(e.player_id),
+        ServerEvent::EntitySpawn(e) => e.spawner_player_id,
+        ServerEvent::EntityInteract(e) => Some(e.player_id),
+        ServerEvent::EntityDamage(e) => e.attacker_player_id,
+        ServerEvent::EntityDeath(e) => e.killer_player_id,
+        ServerEvent::ItemUse(e) => Some(e.player_id),
+        ServerEvent::ScriptModalAction(e) => Some(e.player_id),
+        ServerEvent::ServerTick(_) | ServerEvent::Custom(_) => None,
+    };
+    if let Some(pid) = attach_player_id {
+        let ph = build_player_handle(vm, core, mts.player_mt, pid)?;
+        if !matches!(ph, LuaValue::Nil) {
+            vm.table_set_str(t, "player", ph)?;
+        }
+    }
+    let attach_dim = match ev {
+        ServerEvent::PlayerMoveBlock(e) => Some(e.dimension),
+        ServerEvent::PlayerRegionEnter(e) | ServerEvent::PlayerRegionLeave(e) => Some(e.dimension),
+        ServerEvent::PlayerRespawn(e) => Some(e.dimension),
+        ServerEvent::BlockBreak(e) => Some(e.dimension),
+        ServerEvent::BlockPlace(e) => Some(e.dimension),
+        ServerEvent::BlockInteract(e) => Some(e.dimension),
+        ServerEvent::EntitySpawn(e) => Some(e.dimension),
+        ServerEvent::EntityInteract(e) => Some(e.dimension),
+        ServerEvent::EntityDamage(e) => Some(e.dimension),
+        ServerEvent::EntityDeath(e) => Some(e.dimension),
+        ServerEvent::ItemUse(e) => Some(e.dimension),
+        _ => None,
+    };
+    if let Some(dim) = attach_dim {
+        let wh = build_world_handle(vm, mts.world_mt, dim)?;
+        vm.table_set_str(t, "world", wh)?;
     }
     Ok(t)
 }
@@ -427,11 +522,23 @@ pub(super) fn handle_events_cmd_task(
             let (priority, ignore_cancelled) = parse_listener_opts(&plugin.vm, args.get(2));
             let pin_id = plugin.vm.pin_value(callback);
             let is_once = matches!(func, HostFn::EventsOnce);
+            let modal_action_filter = match ev_name.trim().to_ascii_lowercase().as_str() {
+                "ui.modal_click" => Some(0u8),
+                "ui.modal_close" => Some(1u8),
+                _ => None,
+            };
             let handle = if is_once {
                 core.api_once(owner, kind, priority, ignore_cancelled, move |c, ev| {
                     if let Some(ref wanted) = custom_filter {
                         if let ServerEvent::Custom(ce) = ev {
                             if &ce.name != wanted {
+                                return;
+                            }
+                        }
+                    }
+                    if let Some(wanted_ak) = modal_action_filter {
+                        if let ServerEvent::ScriptModalAction(me) = ev {
+                            if me.action_kind != wanted_ak {
                                 return;
                             }
                         }
@@ -443,6 +550,13 @@ pub(super) fn handle_events_cmd_task(
                     if let Some(ref wanted) = custom_filter {
                         if let ServerEvent::Custom(ce) = ev {
                             if &ce.name != wanted {
+                                return;
+                            }
+                        }
+                    }
+                    if let Some(wanted_ak) = modal_action_filter {
+                        if let ServerEvent::ScriptModalAction(me) = ev {
+                            if me.action_kind != wanted_ak {
                                 return;
                             }
                         }

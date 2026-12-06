@@ -13,6 +13,7 @@ pub struct ItemStack {
     pub block: BlockId,
     pub count: u8,
     pub durability: u16,
+    pub meta_id: u32,
 }
 
 impl ItemStack {
@@ -22,12 +23,28 @@ impl ItemStack {
             block,
             count,
             durability: block.max_durability(),
+            meta_id: 0,
         }
     }
 
     #[inline(always)]
     pub const fn with_durability(block: BlockId, count: u8, durability: u16) -> Self {
-        Self { block, count, durability }
+        Self {
+            block,
+            count,
+            durability,
+            meta_id: 0,
+        }
+    }
+
+    #[inline(always)]
+    pub const fn with_meta(block: BlockId, count: u8, durability: u16, meta_id: u32) -> Self {
+        Self {
+            block,
+            count,
+            durability,
+            meta_id,
+        }
     }
 
     /// Reduces durability by `amount`. Returns `true` if destroyed (reached 0).

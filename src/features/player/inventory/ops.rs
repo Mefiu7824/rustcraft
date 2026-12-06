@@ -24,7 +24,12 @@ impl Inventory {
         for stack in to_return {
             let rem = self.add_stack(stack);
             if rem > 0 {
-                self.held_item = Some(ItemStack::with_durability(stack.block, rem, stack.durability));
+                self.held_item = Some(ItemStack::with_meta(
+                    stack.block,
+                    rem,
+                    stack.durability,
+                    stack.meta_id,
+                ));
             }
         }
     }
@@ -61,14 +66,14 @@ impl Inventory {
         Self::try_auto_equip_slot(&mut self.main[idx], &mut self.armor, &mut self.offhand)
     }
 
-    /// Attempts to consume 1 item of the specified type from offhand, hotbar, or main inventory.
-    pub fn consume_item(&mut self, block: BlockId) -> bool {
+    /// Attempts to consume 1 item of the specified type (and optional `meta_id`) from offhand, hotbar, or main inventory.
+    pub fn consume_item_meta(&mut self, block: BlockId, meta_id: Option<u32>) -> bool {
         for slot in std::iter::once(&mut self.offhand)
             .chain(self.hotbar.iter_mut())
             .chain(self.main.iter_mut())
         {
             if let Some(stack) = slot {
-                if stack.block == block {
+                if stack.block == block && meta_id.is_none_or(|m| stack.meta_id == m) {
                     if stack.count > 1 {
                         stack.count -= 1;
                     } else {
@@ -81,15 +86,24 @@ impl Inventory {
         false
     }
 
-    pub fn count_item(&self, block: BlockId) -> u16 {
+    /// Attempts to consume 1 item of the specified type from offhand, hotbar, or main inventory.
+    pub fn consume_item(&mut self, block: BlockId) -> bool {
+        self.consume_item_meta(block, None)
+    }
+
+    pub fn count_item_meta(&self, block: BlockId, meta_id: Option<u32>) -> u16 {
         self.hotbar
             .iter()
             .chain(self.main.iter())
             .chain(std::iter::once(&self.offhand))
             .filter_map(|slot| *slot)
-            .filter(|stack| stack.block == block)
+            .filter(|stack| stack.block == block && meta_id.is_none_or(|m| stack.meta_id == m))
             .map(|stack| stack.count as u16)
             .sum()
+    }
+
+    pub fn count_item(&self, block: BlockId) -> u16 {
+        self.count_item_meta(block, None)
     }
 
     pub fn handle_slot_left_click(slot: &mut Option<ItemStack>, held: &mut Option<ItemStack>) {
@@ -98,7 +112,7 @@ impl Inventory {
             (Some(_), None) => *held = slot.take(),
             (None, Some(_)) => *slot = held.take(),
             (Some(s), Some(h)) => {
-                if s.block == h.block && s.block.max_durability() == 0 {
+                if s.block == h.block && s.meta_id == h.meta_id && s.block.max_durability() == 0 {
                     let space = 64 - s.count;
                     if h.count <= space {
                         s.count += h.count;
@@ -120,7 +134,7 @@ impl Inventory {
             (Some(s), None) => {
                 let take = (s.count + 1) / 2;
                 let keep = s.count - take;
-                *held = Some(ItemStack::with_durability(s.block, take, s.durability));
+                *held = Some(ItemStack::with_meta(s.block, take, s.durability, s.meta_id));
                 if keep == 0 {
                     *slot = None;
                 } else {
@@ -128,7 +142,7 @@ impl Inventory {
                 }
             }
             (None, Some(h)) => {
-                *slot = Some(ItemStack::with_durability(h.block, 1, h.durability));
+                *slot = Some(ItemStack::with_meta(h.block, 1, h.durability, h.meta_id));
                 if h.count > 1 {
                     h.count -= 1;
                 } else {
@@ -136,14 +150,21 @@ impl Inventory {
                 }
             }
             (Some(s), Some(h)) => {
-                if s.block == h.block && s.block.max_durability() == 0 && s.count < 64 {
+                if s.block == h.block
+                    && s.meta_id == h.meta_id
+                    && s.block.max_durability() == 0
+                    && s.count < 64
+                {
                     s.count += 1;
                     if h.count > 1 {
                         h.count -= 1;
                     } else {
                         *held = None;
                     }
-                } else if s.block != h.block || s.block.max_durability() > 0 {
+                } else if s.block != h.block
+                    || s.meta_id != h.meta_id
+                    || s.block.max_durability() > 0
+                {
                     std::mem::swap(slot, held);
                 }
             }
@@ -155,14 +176,19 @@ impl Inventory {
             if h.count > 0 {
                 match slot.as_mut() {
                     None => {
-                        *slot = Some(ItemStack::with_durability(h.block, 1, h.durability));
+                        *slot = Some(ItemStack::with_meta(h.block, 1, h.durability, h.meta_id));
                         if h.count > 1 {
                             h.count -= 1;
                         } else {
                             *held = None;
                         }
                     }
-                    Some(s) if s.block == h.block && s.block.max_durability() == 0 && s.count < 64 => {
+                    Some(s)
+                        if s.block == h.block
+                            && s.meta_id == h.meta_id
+                            && s.block.max_durability() == 0
+                            && s.count < 64 =>
+                    {
                         s.count += 1;
                         if h.count > 1 {
                             h.count -= 1;
@@ -176,7 +202,7 @@ impl Inventory {
         }
     }
 
-    /// Adds an `ItemStack` to inventory, splitting damageable items (`max_durability > 0`) into 1-count slots with preserved durability.
+    /// Adds an `ItemStack` to inventory, splitting damageable items (`max_durability > 0`) into 1-count slots with preserved durability and `meta_id`.
     pub fn add_stack(&mut self, stack: ItemStack) -> u8 {
         if stack.block == BlockId::Air || stack.count == 0 {
             return 0;
@@ -187,7 +213,7 @@ impl Inventory {
             let dur = stack.durability.clamp(1, max_dur);
             for slot in self.hotbar.iter_mut().chain(self.main.iter_mut()) {
                 if slot.is_none() {
-                    *slot = Some(ItemStack::with_durability(stack.block, 1, dur));
+                    *slot = Some(ItemStack::with_meta(stack.block, 1, dur, stack.meta_id));
                     rem -= 1;
                     if rem == 0 {
                         return 0;
@@ -196,35 +222,37 @@ impl Inventory {
             }
             return rem;
         }
-        self.add_item(stack.block, stack.count)
-    }
-
-    pub fn add_item(&mut self, block: BlockId, mut count: u8) -> u8 {
-        if block == BlockId::Air || count == 0 {
-            return 0;
-        }
-        if block.max_durability() > 0 {
-            return self.add_stack(ItemStack::new(block, count));
-        }
+        let mut count = stack.count;
         for slot in self.hotbar.iter_mut().chain(self.main.iter_mut()) {
-            if let Some(stack) = slot {
-                if stack.block == block && stack.count < 64 {
-                    let space = 64 - stack.count;
+            if let Some(existing) = slot {
+                if existing.block == stack.block
+                    && existing.meta_id == stack.meta_id
+                    && existing.count < 64
+                {
+                    let space = 64 - existing.count;
                     if count <= space {
-                        stack.count += count;
+                        existing.count += count;
                         return 0;
                     }
-                    stack.count = 64;
+                    existing.count = 64;
                     count -= space;
                 }
             }
         }
         for slot in self.hotbar.iter_mut().chain(self.main.iter_mut()) {
             if slot.is_none() {
-                *slot = Some(ItemStack::new(block, count));
-                return 0;
+                let put = count.min(64);
+                *slot = Some(ItemStack::with_meta(stack.block, put, 0, stack.meta_id));
+                count -= put;
+                if count == 0 {
+                    return 0;
+                }
             }
         }
         count
+    }
+
+    pub fn add_item(&mut self, block: BlockId, count: u8) -> u8 {
+        self.add_stack(ItemStack::new(block, count))
     }
 }

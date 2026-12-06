@@ -450,6 +450,7 @@ impl ServerCore {
             dt,
         });
         let _ = self.dispatch_event(&mut tick_event);
+        self.flush_api_sync();
         flush_replication(self);
     }
 
@@ -701,9 +702,13 @@ impl ServerCore {
             }
         }
         self.api.on_player_disconnect(id);
-        if let Some(host) = self.scripts.as_mut() {
-            host.clear_player_temp(id);
+        if let Some(host) = self.scripts.take() {
+            let host = crate::features::scripting::ScriptHost::clear_player_waiters_and_temp(
+                host, self, id,
+            );
+            self.scripts = Some(host);
         }
+        self.flush_api_sync();
         super::inventory_use::clear_player_mining_progress(self, id);
         super::skins::release_player_skin(self, id);
         self.active_locate_jobs.remove(&Some(id));

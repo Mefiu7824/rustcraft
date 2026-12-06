@@ -378,7 +378,7 @@ impl RustCraftApp {
         }
 
         self.render_menu_world_backdrop();
-        self.renderer.draw_inventory(
+        self.renderer.draw_inventory_with_meta(
             &self.player,
             inv_hovered_target,
             self.crafting_table_open,
@@ -391,6 +391,7 @@ impl RustCraftApp {
             self.creative_search_focused,
             mouse_pos,
             self.is_gamepad_active,
+            &self.item_metas,
         );
     }
 
@@ -477,7 +478,7 @@ impl RustCraftApp {
                             let rem = Self::transfer_to_slots(&mut self.player.inventory.main, st);
                             if rem > 0 {
                                 self.player.inventory.hotbar[idx] =
-                                    Some(ItemStack::with_durability(st.block, rem, st.durability));
+                                    Some(ItemStack::with_meta(st.block, rem, st.durability, st.meta_id));
                             }
                         }
                     } else {
@@ -499,7 +500,7 @@ impl RustCraftApp {
                                 Self::transfer_to_slots(&mut self.player.inventory.hotbar, st);
                             if rem > 0 {
                                 self.player.inventory.main[idx] =
-                                    Some(ItemStack::with_durability(st.block, rem, st.durability));
+                                    Some(ItemStack::with_meta(st.block, rem, st.durability, st.meta_id));
                             }
                         }
                     } else {
@@ -514,10 +515,10 @@ impl RustCraftApp {
                 if click_left {
                     if shift_held {
                         if let Some(st) = self.player.inventory.crafting_2x2[idx].take() {
-                            let rem = self.player.inventory.add_item(st.block, st.count);
+                            let rem = Self::transfer_to_slots(&mut self.player.inventory.main, st);
                             if rem > 0 {
                                 self.player.inventory.crafting_2x2[idx] =
-                                    Some(ItemStack::with_durability(st.block, rem, st.durability));
+                                    Some(ItemStack::with_meta(st.block, rem, st.durability, st.meta_id));
                             }
                         }
                     } else {
@@ -532,10 +533,10 @@ impl RustCraftApp {
                 if click_left {
                     if shift_held {
                         if let Some(st) = self.player.inventory.crafting_3x3[idx].take() {
-                            let rem = self.player.inventory.add_item(st.block, st.count);
+                            let rem = Self::transfer_to_slots(&mut self.player.inventory.main, st);
                             if rem > 0 {
                                 self.player.inventory.crafting_3x3[idx] =
-                                    Some(ItemStack::with_durability(st.block, rem, st.durability));
+                                    Some(ItemStack::with_meta(st.block, rem, st.durability, st.meta_id));
                             }
                         }
                     } else {
@@ -550,10 +551,10 @@ impl RustCraftApp {
                 let slot = &mut self.player.inventory.armor[armor_idx];
                 if shift_held {
                     if let Some(st) = slot.take() {
-                        let rem = self.player.inventory.add_item(st.block, st.count);
+                        let rem = self.player.inventory.add_stack(st);
                         if rem > 0 {
                             self.player.inventory.armor[armor_idx] =
-                                Some(ItemStack::with_durability(st.block, rem, st.durability));
+                                Some(ItemStack::with_meta(st.block, rem, st.durability, st.meta_id));
                         } else {
                             self.audio
                                 .play_sound(crate::audio::SoundId::ArmorEquip, 0.85, 1.0);
@@ -594,6 +595,7 @@ impl RustCraftApp {
                 if let Some(existing) = slot {
                     if existing.block == stack.block
                         && existing.durability == stack.durability
+                        && existing.meta_id == stack.meta_id
                         && existing.count < max_stack
                     {
                         let add = rem.min(max_stack - existing.count);
@@ -609,10 +611,11 @@ impl RustCraftApp {
         for slot in dest.iter_mut() {
             if slot.is_none() {
                 let add = rem.min(max_stack);
-                *slot = Some(ItemStack::with_durability(
+                *slot = Some(ItemStack::with_meta(
                     stack.block,
                     add,
                     stack.durability,
+                    stack.meta_id,
                 ));
                 rem -= add;
                 if rem == 0 {

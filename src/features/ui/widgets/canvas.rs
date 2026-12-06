@@ -351,6 +351,40 @@ impl<'a> UiCanvas<'a> {
         self.text(text, tx, ty, 1, 1, text_color);
     }
 
+    pub fn tooltip_lines(&mut self, lines: &[(String, u32)], mouse_pos: Option<(f32, f32)>) {
+        let Some((mx, my)) = mouse_pos else {
+            return;
+        };
+        if lines.is_empty() {
+            return;
+        }
+        let max_w = lines
+            .iter()
+            .map(|(line, _)| font::measure_text(line, 1, 1))
+            .max()
+            .unwrap_or(16);
+        let line_h = 12;
+        let box_w = (max_w + 14).max(32);
+        let box_h = lines.len() as i32 * line_h + 10;
+        let tx = (mx as i32 + 14).min(self.width as i32 - box_w - 4).max(4);
+        let ty = (my as i32 - box_h - 6).max(6);
+        let box_rect = Rect::new(tx - 5, ty - 5, box_w, box_h);
+        self.fill_alpha(box_rect, pack_color(0.05, 0.04, 0.09), 0.94);
+        self.border(box_rect, 1, pack_color(0.45, 0.32, 0.70));
+        for (i, (line, color)) in lines.iter().enumerate() {
+            self.text(line, tx + 2, ty + i as i32 * line_h, 1, 1, *color);
+        }
+    }
+
+    pub fn draw_glint_accent(&mut self, rect: impl Into<Rect>, tint: Option<[u8; 3]>) {
+        let r = rect.into();
+        let accent = match tint {
+            Some(c) => pack_color(c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0),
+            None => pack_color(0.75, 0.42, 1.0),
+        };
+        self.border(r.inset(2), 1, accent);
+    }
+
     #[inline]
     pub fn text(&mut self, text: &str, x: i32, y: i32, scale: i32, spacing: i32, color: u32) {
         draw_text_colored_shadowed(

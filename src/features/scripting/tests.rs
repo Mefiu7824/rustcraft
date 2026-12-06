@@ -511,3 +511,189 @@ fn mini_gamemode_parkour_island_with_world_regions_and_player_api() {
         Some(&super::StoreValue::Bool(true))
     );
 }
+
+#[test]
+fn f3_lua_ui_teams_items_dialog_and_fx_end_to_end() {
+    use crate::features::net::protocol::{ClientPacket, HudOverlayOp, ScriptModalKind};
+
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "Hero".to_string(), Some(0), false, (8.5, 40.0, 8.5), 0);
+    core.add_player(2, "Ally".to_string(), Some(0), false, (9.5, 40.0, 8.5), 0);
+
+    let pkg = ScriptPackage::from_inline(
+        "f3_e2e",
+        ScriptKind::Plugin,
+        r#"
+        local p1 = players.get(1)
+        local p2 = players.get(2)
+
+        local wand = items.create({
+            block = "gold_ingot",
+            count = 1,
+            name = "Leap Wand",
+            lore = {"Right-click to leap"},
+            tag = "leap_wand",
+            glint = true,
+            color = "gold",
+        })
+        p1:give(wand, 1)
+        p1:give("gold_ingot", 3)
+        store.global:set("wand_cnt", p1:count_item(wand))
+        store.global:set("total_gold", p1:count_item("gold_ingot"))
+
+        teams.create("blue", { prefix = "BLU", color = "blue", friendly_fire = false })
+        teams.add("blue", p1)
+        p2:set_team("blue")
+        store.global:set("team_members", #teams.members("blue"))
+        store.global:set("team_prefix", teams.get("blue").prefix)
+
+        p1:send_title("ARENA", "Fight!", 0.2, 2.0, 0.4)
+        p1:send_actionbar("Ready", 1.5)
+        ui.sidebar_set(p1, "Score", { "Kills: 0", "Coins: 10" })
+        ui.bossbar_show(p1, "dragon", "Dragon", 0.8, { 220, 60, 120 })
+        ui.bossbar_update("dragon", 0.5, "Dragon Enraged")
+
+        events.on("item.use", function(ev)
+            store.global:set("used_tag", ev.tag or "")
+            if ev.tag == "leap_wand" and ev.player then
+                ev.player:set_velocity(0, 10.0, 3.0)
+                ev.player:play_sound("uiclick", 0.9, 1.2)
+                ev.world:spawn_particles("flame", 8.5, 41.0, 8.5, 16, 0.5, { 255, 120, 20 })
+            end
+        end)
+
+        events.on("ui.modal_click", function(ev)
+            if ev.modal_id == "shop" then
+                store.global:set("shop_slot", ev.slot)
+                store.global:set("shop_btn", ev.button)
+                store.global:set("shop_meta", ev.meta_id)
+                ui.close_modal(ev.player, "shop")
+            end
+        end)
+
+        ui.open_grid(p1, "shop", "SkyShop", 1, {
+            { slot = 0, item = wand },
+        })
+
+        task.spawn(function()
+            task.wait_ticks(1)
+            ui.open_dialog(p1, "elder", "Elder", "Accept trial?", {
+                { id = "yes", label = "Accept" },
+                { id = "no", label = "Decline" },
+            })
+            local picked = task.wait_dialog(p1, "elder", 5.0)
+            store.global:set("dialog_pick", picked or "none")
+        end)
+        "#,
+    );
+
+    core.load_script_package(pkg).expect("f3_e2e loaded");
+    core.flush_api_sync();
+
+    let init_out = core.drain_outgoing();
+    assert!(init_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::Broadcast(ServerPacket::ItemMetaSync { entries }) if !entries.is_empty())));
+    assert!(init_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::Broadcast(ServerPacket::TeamSync { teams, assignments }) if teams.len() == 1 && assignments.len() == 2)));
+    assert!(init_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::HudOverlay { op: HudOverlayOp::ShowTitle { .. } }))));
+    assert!(init_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::HudOverlay { op: HudOverlayOp::SetSidebar { .. } }))));
+    assert!(init_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::HudOverlay { op: HudOverlayOp::UpsertBossBar { progress, .. } }) if (*progress - 0.5).abs() < 1e-4)));
+    assert!(init_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::ScriptModalOpen { modal_id, kind: ScriptModalKind::Grid { rows: 1, items }, .. }) if modal_id == "shop" && items.len() == 1 && items[0].item.meta_id != 0)));
+
+    // Use wand in hotbar slot 0
+    let _ = core.handle_client_packet(
+        1,
+        ClientPacket::UseHeldItem {
+            dimension: 0,
+            target_block: Some((8, 39, 8)),
+        },
+        None,
+        true,
+    );
+    let use_out = core.drain_outgoing();
+    assert!(use_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::PlayerVelocity { vy, .. }) if (*vy - 10.0).abs() < 1e-4)));
+    assert!(use_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::CustomSound { sound_name, .. }) if sound_name == "uiclick")));
+    assert!(use_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::ParticleBurst { kind, count: 16, .. }) if kind == "flame")));
+
+    // Click grid shop slot 0 (right-click -> button 1), then let task.wait_ticks(1) open NPC dialog
+    let _ = core.handle_client_packet(
+        1,
+        ClientPacket::ScriptModalAction {
+            modal_id: "shop".to_string(),
+            action_kind: 0,
+            index: 0,
+            button: 1,
+        },
+        None,
+        true,
+    );
+    core.tick(0.05);
+    let mid_out = core.drain_outgoing();
+    assert!(mid_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::ScriptModalClose { modal_id }) if modal_id == "shop")));
+    assert!(mid_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::ScriptModalOpen { modal_id, kind: ScriptModalKind::Dialog { choices, .. }, .. }) if modal_id == "elder" && choices.len() == 2)));
+
+    // Choose option 0 ("yes") in NPC dialog and wake coroutine
+    let _ = core.handle_client_packet(
+        1,
+        ClientPacket::ScriptModalAction {
+            modal_id: "elder".to_string(),
+            action_kind: 0,
+            index: 0,
+            button: 0,
+        },
+        None,
+        true,
+    );
+    let dlg_out = core.drain_outgoing();
+    assert!(dlg_out
+        .iter()
+        .any(|o| matches!(o, ServerOutgoing::ToPlayer(1, ServerPacket::ScriptModalClose { modal_id }) if modal_id == "elder")));
+
+    let ps = core
+        .scripts
+        .as_ref()
+        .unwrap()
+        .store
+        .plugin("f3_e2e")
+        .unwrap();
+    assert_eq!(ps.get_global("wand_cnt"), Some(&super::StoreValue::Int(1)));
+    assert_eq!(ps.get_global("total_gold"), Some(&super::StoreValue::Int(4)));
+    assert_eq!(ps.get_global("team_members"), Some(&super::StoreValue::Int(2)));
+    assert_eq!(
+        ps.get_global("team_prefix"),
+        Some(&super::StoreValue::Str("BLU".to_string()))
+    );
+    assert_eq!(
+        ps.get_global("used_tag"),
+        Some(&super::StoreValue::Str("leap_wand".to_string()))
+    );
+    assert_eq!(ps.get_global("shop_slot"), Some(&super::StoreValue::Int(0)));
+    assert_eq!(ps.get_global("shop_btn"), Some(&super::StoreValue::Int(1)));
+    assert!(matches!(ps.get_global("shop_meta"), Some(super::StoreValue::Int(m)) if *m > 0));
+    assert_eq!(
+        ps.get_global("dialog_pick"),
+        Some(&super::StoreValue::Str("yes".to_string()))
+    );
+}
+

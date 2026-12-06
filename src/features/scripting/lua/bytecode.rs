@@ -4,8 +4,6 @@
 /// Stała w puli stałych prototypu funkcji Lua.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConstVal {
-    Nil,
-    Bool(bool),
     Int(i64),
     Float(f64),
     Str(String),

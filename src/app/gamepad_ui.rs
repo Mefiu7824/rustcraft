@@ -177,6 +177,7 @@ impl RustCraftApp {
                 | GameState::WorldMap
                 | GameState::MultiplayerMenu
                 | GameState::ControlsRebind(_)
+                | GameState::ScriptModal
         )
     }
 
@@ -263,6 +264,11 @@ impl RustCraftApp {
                     for &(x, y, w, h) in &[k_btn, gp_btn, rst_btn] {
                         targets.push((x as f32 + w as f32 * 0.5, y as f32 + h as f32 * 0.5));
                     }
+                }
+            }
+            GameState::ScriptModal => {
+                if let Some(ref modal) = self.script_modal {
+                    targets.extend(modal.snap_targets(self.width, self.height));
                 }
             }
             _ => return,

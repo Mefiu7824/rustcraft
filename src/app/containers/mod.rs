@@ -40,7 +40,7 @@ impl RustCraftApp {
                         .chain(self.player.inventory.crafting_3x3.iter_mut())
                         .find(|s| s.is_none());
                     if let Some(slot) = target {
-                        *slot = Some(ItemStack::with_durability(st.block, rem, st.durability));
+                        *slot = Some(ItemStack::with_meta(st.block, rem, st.durability, st.meta_id));
                     }
                 }
             }
@@ -49,10 +49,11 @@ impl RustCraftApp {
 
         let drop_count = if drop_all { held.count } else { 1 };
         if held.count > drop_count {
-            self.player.inventory.held_item = Some(ItemStack::with_durability(
+            self.player.inventory.held_item = Some(ItemStack::with_meta(
                 held.block,
                 held.count - drop_count,
                 held.durability,
+                held.meta_id,
             ));
         } else {
             self.player.inventory.held_item = None;

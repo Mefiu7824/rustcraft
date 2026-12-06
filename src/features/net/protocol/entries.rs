@@ -46,6 +46,7 @@ pub struct PlayerItemStack {
     pub block: u8,
     pub count: u8,
     pub durability: u16,
+    pub meta_id: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,4 +223,84 @@ pub struct PortalLinkEntry {
     pub id: u32,
     pub overworld: PortalFrameEntry,
     pub rether: PortalFrameEntry,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum HudOverlayOp {
+    ShowTitle {
+        title: String,
+        subtitle: String,
+        fade_in: f32,
+        stay: f32,
+        fade_out: f32,
+    },
+    ActionBar {
+        text: String,
+        duration: f32,
+    },
+    SetSidebar {
+        title: String,
+        lines: Vec<String>,
+    },
+    ClearSidebar,
+    UpsertBossBar {
+        bar_id: String,
+        title: String,
+        progress: f32,
+        color: [u8; 3],
+    },
+    RemoveBossBar {
+        bar_id: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScriptModalGridItem {
+    pub slot: u16,
+    pub item: PlayerItemStack,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptModalChoice {
+    pub choice_id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScriptModalKind {
+    Grid {
+        rows: u8,
+        items: Vec<ScriptModalGridItem>,
+    },
+    Dialog {
+        speaker: String,
+        portrait_skin: String,
+        text: String,
+        choices: Vec<ScriptModalChoice>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ItemMetaEntry {
+    pub meta_id: u32,
+    pub name: String,
+    pub lore: Vec<String>,
+    pub tag: String,
+    pub glint: bool,
+    pub unbreakable: bool,
+    pub color: Option<[u8; 3]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TeamEntry {
+    pub id: String,
+    pub prefix: String,
+    pub color: [u8; 3],
+    pub friendly_fire: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TeamMemberEntry {
+    pub player_id: u32,
+    pub team_id: String,
 }

@@ -41,6 +41,7 @@ impl RustCraftApp {
                 block: s.block.to_u8(),
                 count: s.count,
                 durability: s.durability,
+                meta_id: s.meta_id,
             })
         };
         InventorySnapshot {
@@ -58,7 +59,7 @@ impl RustCraftApp {
             item.and_then(|s| {
                 let bid = BlockId::from_u8(s.block);
                 (bid != BlockId::Air && s.count > 0)
-                    .then_some(ItemStack::with_durability(bid, s.count, s.durability))
+                    .then_some(ItemStack::with_meta(bid, s.count, s.durability, s.meta_id))
             })
         };
         self.player.selected_hotbar_slot = inv.selected_hotbar_slot.min(9);
@@ -108,9 +109,19 @@ impl RustCraftApp {
         self.items.clear();
         self.arrows.clear();
         self.remote_break_progress.clear();
+        self.reset_script_client_state();
         self.local_session = Some(Box::new(session));
         let mut init_out = AppOutput::default();
         self.apply_local_session_events(initial_events, &mut init_out);
+    }
+
+    /// Czyści serwerowy stan HUD/okien skryptowych, metadanych przedmiotów oraz drużyn przy zmianie lub końcu sesji.
+    pub(crate) fn reset_script_client_state(&mut self) {
+        self.script_hud.clear();
+        self.script_modal = None;
+        self.item_metas.clear();
+        self.teams.clear();
+        self.player_teams.clear();
     }
 
     /// Initializes a fast superflat `LocalServerSession` and transitions into `GameState::Playing`.
@@ -452,6 +463,28 @@ impl RustCraftApp {
             c.send_worldmap_tile_request(dimension, zoom, tiles);
         } else if let Some(s) = &mut self.local_session {
             s.send_worldmap_tile_request(dimension, zoom, tiles);
+        }
+    }
+
+    pub fn send_session_script_modal_action(
+        &mut self,
+        modal_id: String,
+        action_kind: u8,
+        index: u16,
+        button: u8,
+    ) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_script_modal_action(modal_id, action_kind, index, button);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_script_modal_action(modal_id, action_kind, index, button);
+        }
+    }
+
+    pub fn send_session_use_held_item(&mut self, dimension: u8, target_block: Option<(i32, i32, i32)>) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_use_held_item(dimension, target_block);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_use_held_item(dimension, target_block);
         }
     }
 }

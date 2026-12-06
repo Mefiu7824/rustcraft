@@ -48,6 +48,7 @@ impl RustCraftApp {
                     | crate::app::GameState::VillagerTrade { .. }
                     | crate::app::GameState::WorldMap
                     | crate::app::GameState::DeathScreen
+                    | crate::app::GameState::ScriptModal
             )
     }
 
@@ -418,6 +419,68 @@ impl RustCraftApp {
                     player_id,
                     skin_data: crate::features::net::protocol::SkinPayload(skin_data),
                 }),
+                NetworkEvent::HudOverlay { op } => Some(ServerPacket::HudOverlay { op }),
+                NetworkEvent::ScriptModalOpen {
+                    modal_id,
+                    title,
+                    kind,
+                } => Some(ServerPacket::ScriptModalOpen {
+                    modal_id,
+                    title,
+                    kind,
+                }),
+                NetworkEvent::ScriptModalClose { modal_id } => {
+                    Some(ServerPacket::ScriptModalClose { modal_id })
+                }
+                NetworkEvent::ItemMetaSync { entries } => {
+                    Some(ServerPacket::ItemMetaSync { entries })
+                }
+                NetworkEvent::TeamSync { teams, assignments } => {
+                    Some(ServerPacket::TeamSync { teams, assignments })
+                }
+                NetworkEvent::CustomSound {
+                    sound_name,
+                    x,
+                    y,
+                    z,
+                    is_3d,
+                    volume,
+                    pitch,
+                } => Some(ServerPacket::CustomSound {
+                    sound_name,
+                    x,
+                    y,
+                    z,
+                    is_3d,
+                    volume,
+                    pitch,
+                }),
+                NetworkEvent::ParticleBurst {
+                    kind,
+                    dimension,
+                    x,
+                    y,
+                    z,
+                    count,
+                    spread,
+                    r,
+                    g,
+                    b,
+                } => Some(ServerPacket::ParticleBurst {
+                    kind,
+                    dimension,
+                    x,
+                    y,
+                    z,
+                    count,
+                    spread,
+                    r,
+                    g,
+                    b,
+                }),
+                NetworkEvent::PlayerVelocity { vx, vy, vz } => {
+                    Some(ServerPacket::PlayerVelocity { vx, vy, vz })
+                }
                 NetworkEvent::Connected { .. } | NetworkEvent::PlayerState { .. } => None,
             };
             if let Some(pkt) = pkt {

@@ -328,8 +328,8 @@ fn read_loop_drains_multiple_coalesced_packets_in_one_tick() {
     client.nickname = "Alice".to_string();
     let sample_inv = InventorySnapshot {
         selected_hotbar_slot: 0,
-        hotbar: std::array::from_fn(|_| Some(PlayerItemStack { block: 1, count: 1, durability: 0 })),
-        main: std::array::from_fn(|_| Some(PlayerItemStack { block: 2, count: 1, durability: 0 })),
+        hotbar: std::array::from_fn(|_| Some(PlayerItemStack { block: 1, count: 1, durability: 0, meta_id: 0 })),
+        main: std::array::from_fn(|_| Some(PlayerItemStack { block: 2, count: 1, durability: 0, meta_id: 0 })),
         armor: std::array::from_fn(|_| None), offhand: None, cursor: None,
     };
     let mut wire = Vec::new();

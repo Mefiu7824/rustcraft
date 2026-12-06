@@ -274,4 +274,9 @@ pub struct RustCraftApp {
     pub local_skin: Option<crate::features::player::RustcraftSkin>,
     pub local_skin_png: Option<Vec<u8>>,
     pub remote_player_skins: std::collections::HashMap<u32, crate::features::player::RustcraftSkin>,
+    pub script_hud: crate::ui::ScriptHudState,
+    pub script_modal: Option<crate::ui::ScriptModalState>,
+    pub item_metas: std::collections::HashMap<u32, crate::features::net::protocol::ItemMetaEntry>,
+    pub teams: std::collections::HashMap<String, crate::features::net::protocol::TeamEntry>,
+    pub player_teams: std::collections::HashMap<u32, String>,
 }

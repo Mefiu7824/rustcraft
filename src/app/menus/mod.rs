@@ -4,6 +4,7 @@ pub mod main_menu;
 pub mod overlays;
 pub mod pause;
 pub mod saves;
+pub mod script_modal;
 pub mod settings;
 pub mod worldmap;
 

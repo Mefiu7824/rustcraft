@@ -144,6 +144,17 @@ impl ServerCore {
             let motd = self.config.motd.clone();
             self.send_system(Some(id), motd);
         }
+        let all_metas = self.api.item_meta.all_entries();
+        if !all_metas.is_empty() {
+            self.emit(ServerOutgoing::ToPlayer(
+                id,
+                ServerPacket::ItemMetaSync { entries: all_metas },
+            ));
+        }
+        if self.api.teams.has_any_state() {
+            let teams_pkt = self.api.teams.to_sync_packet();
+            self.emit(ServerOutgoing::ToPlayer(id, teams_pkt));
+        }
         let join_dim = DimensionId::from_u8(sp.dimension);
         let join_pos = crate::core::math::Vec3::new(sp.x, sp.y, sp.z);
         self.api
@@ -156,6 +167,7 @@ impl ServerCore {
             join_message: (!is_local).then(|| format!("{nickname} joined the game")),
         });
         let _ = self.dispatch_event(&mut join_event);
+        self.flush_api_sync();
         if !is_local {
             super::skins::send_existing_skins_to_joiner(self, id);
             self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerJoined {
@@ -343,13 +355,163 @@ impl ServerCore {
                 );
                 self.log_action_result(player_id, "PlayerSkin", res);
             }
+            ClientPacket::ScriptModalAction {
+                modal_id,
+                action_kind,
+                index,
+                button,
+            } => {
+                self.handle_script_modal_action(player_id, modal_id, action_kind, index, button);
+            }
+            ClientPacket::UseHeldItem {
+                dimension,
+                target_block,
+            } => {
+                self.handle_use_held_item(player_id, dimension, target_block);
+            }
             ClientPacket::Handshake { .. }
             | ClientPacket::StatusRequest
             | ClientPacket::Ping { .. }
             | ClientPacket::Pong { .. }
             | ClientPacket::Disconnect { .. } => {}
         }
+        self.flush_api_sync();
         Ok(())
+    }
+
+    fn handle_script_modal_action(
+        &mut self,
+        player_id: u32,
+        modal_id: String,
+        action_kind: u8,
+        index: u16,
+        button: u8,
+    ) {
+        if !self.players.contains_key(&player_id) {
+            return;
+        }
+        if action_kind == 1 {
+            if let Some(closed) = self.api.ui.take_modal_matching(player_id, &modal_id) {
+                let mut ev = super::api::ServerEvent::ScriptModalAction(
+                    super::api::ScriptModalActionEvent {
+                        player_id,
+                        modal_id: closed.modal_id.clone(),
+                        action_kind: 1,
+                        index,
+                        button,
+                        choice_id: None,
+                        slot_block: None,
+                        slot_meta_id: 0,
+                        cancelled: false,
+                    },
+                );
+                let _ = self.dispatch_event(&mut ev);
+                if let Some(host) = self.scripts.take() {
+                    let host = crate::features::scripting::ScriptHost::wake_dialog_waiters(
+                        host,
+                        self,
+                        player_id,
+                        &closed.modal_id,
+                        None,
+                    );
+                    self.scripts = Some(host);
+                }
+            }
+            return;
+        }
+
+        let Some(active) = self.api.ui.get_modal(player_id).cloned() else {
+            return;
+        };
+        if !modal_id.is_empty() && active.modal_id != modal_id {
+            return;
+        }
+        let (choice_id, slot_block, slot_meta_id, is_dialog) = match &active.kind {
+            super::api::OpenModalKind::Grid { slots, .. } => {
+                let st = slots.get(&index);
+                (
+                    None,
+                    st.map(|s| BlockId::from_u8(s.block)),
+                    st.map_or(0, |s| s.meta_id),
+                    false,
+                )
+            }
+            super::api::OpenModalKind::Dialog { choice_ids } => {
+                (choice_ids.get(index as usize).cloned(), None, 0, true)
+            }
+        };
+        if is_dialog && choice_id.is_some() {
+            let _ = self.api.ui.take_modal_matching(player_id, &active.modal_id);
+            self.emit(ServerOutgoing::ToPlayer(
+                player_id,
+                ServerPacket::ScriptModalClose {
+                    modal_id: active.modal_id.clone(),
+                },
+            ));
+        }
+        let mut ev = super::api::ServerEvent::ScriptModalAction(
+            super::api::ScriptModalActionEvent {
+                player_id,
+                modal_id: active.modal_id.clone(),
+                action_kind: 0,
+                index,
+                button,
+                choice_id: choice_id.clone(),
+                slot_block,
+                slot_meta_id,
+                cancelled: false,
+            },
+        );
+        let _ = self.dispatch_event(&mut ev);
+        if is_dialog {
+            if let Some(cid) = choice_id {
+                if let Some(host) = self.scripts.take() {
+                    let host = crate::features::scripting::ScriptHost::wake_dialog_waiters(
+                        host,
+                        self,
+                        player_id,
+                        &active.modal_id,
+                        Some(cid),
+                    );
+                    self.scripts = Some(host);
+                }
+            }
+        }
+    }
+
+    fn handle_use_held_item(
+        &mut self,
+        player_id: u32,
+        dimension: u8,
+        target_block: Option<(i32, i32, i32)>,
+    ) {
+        let Some(held) = self.players.get(&player_id).and_then(|p| {
+            if p.is_dead || p.dimension != dimension {
+                return None;
+            }
+            let slot = (p.selected_hotbar_slot as usize).min(9);
+            p.inventory.hotbar[slot]
+        }) else {
+            return;
+        };
+        let tag = (held.meta_id > 0)
+            .then(|| {
+                self.api
+                    .item_meta
+                    .get(held.meta_id)
+                    .and_then(|m| (!m.tag.is_empty()).then(|| m.tag.clone()))
+            })
+            .flatten();
+        let mut ev = super::api::ServerEvent::ItemUse(super::api::ItemUseEvent {
+            player_id,
+            dimension: DimensionId::from_u8(dimension),
+            block: held.block,
+            meta_id: held.meta_id,
+            tag,
+            target_block: target_block.map(|(x, y, z)| IVec3::new(x, y, z)),
+            cancelled: false,
+        });
+        let _ = self.dispatch_event(&mut ev);
     }
 
     fn log_action_result<T>(&self, player_id: u32, action: &str, res: Result<T, &str>) {

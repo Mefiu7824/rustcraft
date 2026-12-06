@@ -22,10 +22,11 @@ impl RustCraftApp {
     pub(crate) fn apply_multiplayer_player_data(&mut self, data: PlayerData) {
         let from_network_item = |item: Option<PlayerItemStack>| {
             item.map(|item| {
-                ItemStack::with_durability(
+                ItemStack::with_meta(
                     BlockId::from_u8(item.block),
                     item.count,
                     item.durability,
+                    item.meta_id,
                 )
             })
         };
@@ -117,6 +118,7 @@ impl RustCraftApp {
         self.worldmap.tile_cache.clear();
         self.remote_break_progress.clear();
         self.remote_player_skins.clear();
+        self.reset_script_client_state();
         self.net_client = None;
         self.stop_host_multiplayer();
         self.state = GameState::MainMenu;

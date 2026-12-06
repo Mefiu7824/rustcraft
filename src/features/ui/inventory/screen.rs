@@ -1,7 +1,10 @@
 //! Renderowanie ekranu ekwipunku w trybach Creative i Survival, księgi receptur oraz podpowiedzi.
 
+use std::collections::HashMap;
+
 use crate::core::i18n::{current_language, Language};
 use crate::features::blocks::BlockId;
+use crate::features::net::protocol::ItemMetaEntry;
 use crate::features::player::{GameMode, ItemStack, Player, RecipeBook};
 use crate::features::ui::draw::{draw_cursor_pointer, fill_rect, pack_color};
 use crate::features::ui::widgets::{Grid, Rect, UiCanvas};
@@ -359,6 +362,46 @@ pub fn draw_inventory_screen(
     mouse_pos: Option<(f32, f32)>,
     is_gamepad_active: bool,
 ) {
+    let empty_meta = HashMap::new();
+    draw_inventory_screen_with_meta(
+        buffer,
+        width,
+        height,
+        player,
+        hovered_slot,
+        crafting_table_open,
+        recipes,
+        unlocked_recipe_indices,
+        recipe_book_open,
+        recipe_book_scroll,
+        recipe_book_status,
+        creative_search,
+        creative_search_focused,
+        mouse_pos,
+        is_gamepad_active,
+        &empty_meta,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw_inventory_screen_with_meta(
+    buffer: &mut [u32],
+    width: usize,
+    height: usize,
+    player: &Player,
+    hovered_slot: Option<InventorySlotTarget>,
+    crafting_table_open: bool,
+    recipes: &RecipeBook,
+    unlocked_recipe_indices: &[usize],
+    recipe_book_open: bool,
+    recipe_book_scroll: usize,
+    recipe_book_status: Option<&str>,
+    creative_search: &str,
+    creative_search_focused: bool,
+    mouse_pos: Option<(f32, f32)>,
+    is_gamepad_active: bool,
+    item_metas: &HashMap<u32, ItemMetaEntry>,
+) {
     let mut ui = UiCanvas::new(buffer, width, height);
     ui.backdrop(None, pack_color(0.0, 0.0, 0.0), 0.55);
 
@@ -497,42 +540,127 @@ pub fn draw_inventory_screen(
         draw_hotbar_slots(&mut ui, layout.hotbar_grid(295), player, hovered_slot, pack_color(0.4, 0.7, 1.0));
     }
 
-    let hovered_item_name = hovered_slot.and_then(|target| match target {
-        InventorySlotTarget::Hotbar(i) => player.inventory.hotbar[i].map(|s| (s.block.display_name().to_string(), s.count)),
-        InventorySlotTarget::Main(i) => player.inventory.main[i].map(|s| (s.block.display_name().to_string(), s.count)),
-        InventorySlotTarget::Crafting2x2(i) => player.inventory.crafting_2x2[i].map(|s| (s.block.display_name().to_string(), s.count)),
-        InventorySlotTarget::Crafting3x3(i) => player.inventory.crafting_3x3[i].map(|s| (s.block.display_name().to_string(), s.count)),
-        InventorySlotTarget::Armor(i) => player.inventory.armor[i].map(|s| (s.block.display_name().to_string(), s.count)),
-        InventorySlotTarget::Offhand => player.inventory.offhand.map(|s| (s.block.display_name().to_string(), s.count)),
+    if !item_metas.is_empty() {
+        let hotbar_y = if player.gamemode == GameMode::Creative {
+            if player.creative_tab < CREATIVE_TABS.len() - 1 {
+                242
+            } else {
+                276
+            }
+        } else {
+            295
+        };
+        let hb_grid = layout.hotbar_grid(hotbar_y);
+        for i in 0..10 {
+            if let Some(st) = player.inventory.hotbar[i] {
+                if st.meta_id != 0 {
+                    if let Some(meta) = item_metas.get(&st.meta_id) {
+                        if meta.glint {
+                            ui.draw_glint_accent(hb_grid.slot(i), meta.color);
+                        }
+                    }
+                }
+            }
+        }
+        let show_main_grid =
+            player.gamemode != GameMode::Creative || player.creative_tab >= CREATIVE_TABS.len() - 1;
+        if show_main_grid {
+            let main_y = if player.gamemode == GameMode::Creative { 144 } else { 160 };
+            let m_grid = layout.main_grid(main_y);
+            for i in 0..27 {
+                if let Some(st) = player.inventory.main[i] {
+                    if st.meta_id != 0 {
+                        if let Some(meta) = item_metas.get(&st.meta_id) {
+                            if meta.glint {
+                                ui.draw_glint_accent(m_grid.slot(i), meta.color);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    enum HoveredTip {
+        Stack(ItemStack),
+        Plain(String, u8),
+    }
+
+    let hovered_tip = hovered_slot.and_then(|target| match target {
+        InventorySlotTarget::Hotbar(i) => player.inventory.hotbar[i].map(HoveredTip::Stack),
+        InventorySlotTarget::Main(i) => player.inventory.main[i].map(HoveredTip::Stack),
+        InventorySlotTarget::Crafting2x2(i) => player.inventory.crafting_2x2[i].map(HoveredTip::Stack),
+        InventorySlotTarget::Crafting3x3(i) => player.inventory.crafting_3x3[i].map(HoveredTip::Stack),
+        InventorySlotTarget::Armor(i) => player.inventory.armor[i].map(HoveredTip::Stack),
+        InventorySlotTarget::Offhand => player.inventory.offhand.map(HoveredTip::Stack),
         InventorySlotTarget::CraftingOutput => {
             let res = if crafting_table_open {
                 recipes.match_grid(&player.inventory.crafting_3x3, 3, 3)
             } else {
                 recipes.match_grid(&player.inventory.crafting_2x2, 2, 2)
             };
-            res.map(|s| (s.block.display_name().to_string(), s.count))
+            res.map(HoveredTip::Stack)
         }
-        InventorySlotTarget::Creative(id) => Some((BlockId::from_u8(id).display_name().to_string(), 64)),
-        InventorySlotTarget::CreativeTab(idx) => (idx < CREATIVE_TABS.len()).then(|| (format!("Category: {}", creative_tab_label(idx)), 1)),
-        InventorySlotTarget::CreativeSearchBox => Some(("Click to search blocks & items".to_string(), 1)),
-        InventorySlotTarget::CreativeSearchClear => Some(("Clear search".to_string(), 1)),
-        InventorySlotTarget::CreativeScrollUp => Some(("Scroll Up (Mouse Wheel Up)".to_string(), 1)),
-        InventorySlotTarget::CreativeScrollDown => Some(("Scroll Down (Mouse Wheel Down)".to_string(), 1)),
-        InventorySlotTarget::RecipeBookToggle => Some(("Open recipe book".to_string(), 1)),
-        InventorySlotTarget::RecipeEntry(index) => recipes.recipes().get(index).map(|r| (r.result.block.display_name().to_string(), r.result.count)),
+        InventorySlotTarget::Creative(id) => Some(HoveredTip::Plain(BlockId::from_u8(id).display_name().to_string(), 64)),
+        InventorySlotTarget::CreativeTab(idx) => (idx < CREATIVE_TABS.len()).then(|| HoveredTip::Plain(format!("Category: {}", creative_tab_label(idx)), 1)),
+        InventorySlotTarget::CreativeSearchBox => Some(HoveredTip::Plain("Click to search blocks & items".to_string(), 1)),
+        InventorySlotTarget::CreativeSearchClear => Some(HoveredTip::Plain("Clear search".to_string(), 1)),
+        InventorySlotTarget::CreativeScrollUp => Some(HoveredTip::Plain("Scroll Up (Mouse Wheel Up)".to_string(), 1)),
+        InventorySlotTarget::CreativeScrollDown => Some(HoveredTip::Plain("Scroll Down (Mouse Wheel Down)".to_string(), 1)),
+        InventorySlotTarget::RecipeBookToggle => Some(HoveredTip::Plain("Open recipe book".to_string(), 1)),
+        InventorySlotTarget::RecipeEntry(index) => recipes.recipes().get(index).map(|r| HoveredTip::Plain(r.result.block.display_name().to_string(), r.result.count)),
         InventorySlotTarget::Trash => {
             let tip = if is_gamepad_active {
                 "TRASH ([A]: Delete held item | [X]: Clear hotbar)"
             } else {
                 "TRASH (LMB: Delete held item | Shift+LMB: Clear hotbar)"
             };
-            Some((tip.to_string(), 1))
+            Some(HoveredTip::Plain(tip.to_string(), 1))
         }
     });
 
-    if let Some((name, count)) = hovered_item_name {
-        let text = if count > 1 { format!("{} (x{})", name.to_uppercase(), count) } else { name.to_uppercase() };
-        ui.tooltip(&text, mouse_pos, pack_color(1.0, 0.95, 0.4));
+    match hovered_tip {
+        Some(HoveredTip::Stack(stack)) => {
+            let custom_meta = (stack.meta_id != 0).then(|| item_metas.get(&stack.meta_id)).flatten();
+            if let Some(meta) = custom_meta {
+                let mut lines: Vec<(String, u32)> = Vec::new();
+                let title_base = if meta.name.is_empty() {
+                    stack.block.display_name()
+                } else {
+                    meta.name.as_str()
+                };
+                let title = if stack.count > 1 {
+                    format!("{} (x{})", title_base, stack.count)
+                } else {
+                    title_base.to_string()
+                };
+                let name_color = meta.color.map_or_else(
+                    || pack_color(1.0, 0.88, 0.35),
+                    |c| pack_color(c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0),
+                );
+                lines.push((title, name_color));
+                for l in &meta.lore {
+                    lines.push((l.clone(), pack_color(0.76, 0.78, 0.86)));
+                }
+                if meta.unbreakable {
+                    lines.push(("Unbreakable".to_string(), pack_color(0.45, 0.72, 1.0)));
+                }
+                ui.tooltip_lines(&lines, mouse_pos);
+            } else {
+                let name = stack.block.display_name();
+                let text = if stack.count > 1 {
+                    format!("{} (x{})", name.to_uppercase(), stack.count)
+                } else {
+                    name.to_uppercase()
+                };
+                ui.tooltip(&text, mouse_pos, pack_color(1.0, 0.95, 0.4));
+            }
+        }
+        Some(HoveredTip::Plain(name, count)) => {
+            let text = if count > 1 { format!("{} (x{})", name.to_uppercase(), count) } else { name.to_uppercase() };
+            ui.tooltip(&text, mouse_pos, pack_color(1.0, 0.95, 0.4));
+        }
+        None => {}
     }
 
     if let Some(held) = player.inventory.held_item {

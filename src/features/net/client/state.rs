@@ -213,6 +213,50 @@ pub enum NetworkEvent {
         player_id: u32,
         skin_data: Vec<u8>,
     },
+    HudOverlay {
+        op: HudOverlayOp,
+    },
+    ScriptModalOpen {
+        modal_id: String,
+        title: String,
+        kind: ScriptModalKind,
+    },
+    ScriptModalClose {
+        modal_id: String,
+    },
+    ItemMetaSync {
+        entries: Vec<ItemMetaEntry>,
+    },
+    TeamSync {
+        teams: Vec<TeamEntry>,
+        assignments: Vec<TeamMemberEntry>,
+    },
+    CustomSound {
+        sound_name: String,
+        x: f32,
+        y: f32,
+        z: f32,
+        is_3d: bool,
+        volume: f32,
+        pitch: f32,
+    },
+    ParticleBurst {
+        kind: String,
+        dimension: u8,
+        x: f32,
+        y: f32,
+        z: f32,
+        count: u16,
+        spread: f32,
+        r: u8,
+        g: u8,
+        b: u8,
+    },
+    PlayerVelocity {
+        vx: f32,
+        vy: f32,
+        vz: f32,
+    },
 }
 
 pub struct NetworkClient {
@@ -613,6 +657,34 @@ impl NetworkClient {
             dimension,
             zoom,
             tiles,
+        });
+    }
+
+    pub fn send_script_modal_action(
+        &mut self,
+        modal_id: String,
+        action_kind: u8,
+        index: u16,
+        button: u8,
+    ) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::ScriptModalAction {
+            modal_id,
+            action_kind,
+            index,
+            button,
+        });
+    }
+
+    pub fn send_use_held_item(&mut self, dimension: u8, target_block: Option<(i32, i32, i32)>) {
+        if !self.is_connected {
+            return;
+        }
+        let _ = self.send_packet(&ClientPacket::UseHeldItem {
+            dimension,
+            target_block,
         });
     }
 

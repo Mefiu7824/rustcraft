@@ -3,6 +3,7 @@
 //! wywołań z bezstosowej trampoliny `LuaVm`.
 
 pub mod events_cmd;
+pub mod ui_items;
 pub mod world_player;
 
 use crate::features::server::api::OwnerId;
@@ -14,7 +15,7 @@ use super::scheduler::{ScriptScheduler, WaitCondition};
 use super::store::ScriptStore;
 
 pub use events_cmd::{apply_lua_event_mutations, event_kind_to_name, event_to_lua_table};
-pub use world_player::build_player_handle;
+pub use world_player::{build_player_handle, build_world_handle};
 
 /// Identyfikatory wszystkich funkcji hosta dostępnych dla skryptów Lua.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +55,7 @@ pub enum HostFn {
     TaskWait = 55,
     TaskWaitTicks = 56,
     TaskWaitEvent = 57,
+    TaskWaitDialog = 58,
 
     // players.* & metody obiektu gracza
     PlayersAll = 60,
@@ -74,11 +76,27 @@ pub enum HostFn {
     PlayerKick = 75,
     PlayerGetTemp = 76,
     PlayerSetTemp = 77,
+    PlayerSetTeam = 78,
+    PlayerSetVelocity = 79,
+
+    // ui.*
+    UiSendTitle = 80,
+    UiSendActionBar = 81,
+    UiSidebarSet = 82,
+    UiSidebarClear = 83,
+    UiBossbarShow = 84,
+    UiBossbarUpdate = 85,
+    UiBossbarHide = 86,
+    UiOpenGrid = 87,
+    UiOpenDialog = 88,
+    UiCloseModal = 89,
 
     // worlds.*
     WorldsGetBlock = 90,
     WorldsSetBlock = 91,
     WorldsFill = 92,
+    WorldsSpawnParticles = 93,
+    WorldsPlaySound = 94,
 
     // regions.*
     RegionsDefineBox = 100,
@@ -99,6 +117,22 @@ pub enum HostFn {
     StoreGet = 122,
     StoreSet = 123,
     StoreDelete = 124,
+
+    // dodatkowe metody p:*
+    PlayerSendTitle = 130,
+    PlayerSendActionbar = 131,
+    PlayerPlaySound = 132,
+
+    // teams.*
+    TeamsCreate = 140,
+    TeamsDelete = 141,
+    TeamsAdd = 142,
+    TeamsRemove = 143,
+    TeamsMembers = 144,
+    TeamsGet = 145,
+
+    // items.*
+    ItemsCreate = 150,
 }
 
 impl HostFn {
@@ -130,6 +164,7 @@ impl HostFn {
             55 => Self::TaskWait,
             56 => Self::TaskWaitTicks,
             57 => Self::TaskWaitEvent,
+            58 => Self::TaskWaitDialog,
             60 => Self::PlayersAll,
             61 => Self::PlayersGet,
             62 => Self::PlayersByName,
@@ -148,9 +183,23 @@ impl HostFn {
             75 => Self::PlayerKick,
             76 => Self::PlayerGetTemp,
             77 => Self::PlayerSetTemp,
+            78 => Self::PlayerSetTeam,
+            79 => Self::PlayerSetVelocity,
+            80 => Self::UiSendTitle,
+            81 => Self::UiSendActionBar,
+            82 => Self::UiSidebarSet,
+            83 => Self::UiSidebarClear,
+            84 => Self::UiBossbarShow,
+            85 => Self::UiBossbarUpdate,
+            86 => Self::UiBossbarHide,
+            87 => Self::UiOpenGrid,
+            88 => Self::UiOpenDialog,
+            89 => Self::UiCloseModal,
             90 => Self::WorldsGetBlock,
             91 => Self::WorldsSetBlock,
             92 => Self::WorldsFill,
+            93 => Self::WorldsSpawnParticles,
+            94 => Self::WorldsPlaySound,
             100 => Self::RegionsDefineBox,
             101 => Self::RegionsDefineSphere,
             102 => Self::RegionsRemove,
@@ -165,6 +214,16 @@ impl HostFn {
             122 => Self::StoreGet,
             123 => Self::StoreSet,
             124 => Self::StoreDelete,
+            130 => Self::PlayerSendTitle,
+            131 => Self::PlayerSendActionbar,
+            132 => Self::PlayerPlaySound,
+            140 => Self::TeamsCreate,
+            141 => Self::TeamsDelete,
+            142 => Self::TeamsAdd,
+            143 => Self::TeamsRemove,
+            144 => Self::TeamsMembers,
+            145 => Self::TeamsGet,
+            150 => Self::ItemsCreate,
             _ => return None,
         };
         Some(f)
@@ -177,6 +236,12 @@ pub enum HostAction {
     ParkThread(WaitCondition),
     SpawnThread {
         child: ThreadId,
+        return_val: Vec<LuaValue>,
+    },
+    WakeDialogWaiters {
+        player_id: u32,
+        modal_id: String,
+        choice_id: Option<String>,
         return_val: Vec<LuaValue>,
     },
     RunModule {
@@ -200,11 +265,12 @@ pub enum HostAction {
     },
 }
 
-/// Zachowane metatabele dla uchwytów obiektowych (`player:*` i `store:*`).
+/// Zachowane metatabele dla uchwytów obiektowych (`player:*`, `store:*`, `world:*`).
 #[derive(Clone, Copy, Debug)]
 pub struct HostMetatables {
     pub player_mt: TableId,
     pub store_mt: TableId,
+    pub world_mt: TableId,
 }
 
 fn host_val(f: HostFn) -> LuaValue {
@@ -233,6 +299,11 @@ pub fn install_host_api(vm: &mut LuaVm) -> Result<HostMetatables, LuaError> {
         ("kick", HostFn::PlayerKick),
         ("get_temp", HostFn::PlayerGetTemp),
         ("set_temp", HostFn::PlayerSetTemp),
+        ("set_team", HostFn::PlayerSetTeam),
+        ("set_velocity", HostFn::PlayerSetVelocity),
+        ("send_title", HostFn::PlayerSendTitle),
+        ("send_actionbar", HostFn::PlayerSendActionbar),
+        ("play_sound", HostFn::PlayerPlaySound),
     ] {
         vm.table_set_str(player_methods, name, host_val(f))?;
     }
@@ -297,6 +368,7 @@ pub fn install_host_api(vm: &mut LuaVm) -> Result<HostMetatables, LuaError> {
             ("wait", HostFn::TaskWait),
             ("wait_ticks", HostFn::TaskWaitTicks),
             ("wait_event", HostFn::TaskWaitEvent),
+            ("wait_dialog", HostFn::TaskWaitDialog),
         ],
     )?;
 
@@ -316,8 +388,42 @@ pub fn install_host_api(vm: &mut LuaVm) -> Result<HostMetatables, LuaError> {
             ("get_block", HostFn::WorldsGetBlock),
             ("set_block", HostFn::WorldsSetBlock),
             ("fill", HostFn::WorldsFill),
+            ("spawn_particles", HostFn::WorldsSpawnParticles),
+            ("play_sound", HostFn::WorldsPlaySound),
         ],
     )?;
+    let world_mt = vm.new_table()?;
+    vm.table_set_str(world_mt, "__index", LuaValue::Table(worlds_tbl))?;
+
+    let ui_tbl = build_module(
+        vm,
+        &[
+            ("send_title", HostFn::UiSendTitle),
+            ("send_actionbar", HostFn::UiSendActionBar),
+            ("sidebar_set", HostFn::UiSidebarSet),
+            ("sidebar_clear", HostFn::UiSidebarClear),
+            ("bossbar_show", HostFn::UiBossbarShow),
+            ("bossbar_update", HostFn::UiBossbarUpdate),
+            ("bossbar_hide", HostFn::UiBossbarHide),
+            ("open_grid", HostFn::UiOpenGrid),
+            ("open_dialog", HostFn::UiOpenDialog),
+            ("close_modal", HostFn::UiCloseModal),
+        ],
+    )?;
+
+    let teams_tbl = build_module(
+        vm,
+        &[
+            ("create", HostFn::TeamsCreate),
+            ("delete", HostFn::TeamsDelete),
+            ("add", HostFn::TeamsAdd),
+            ("remove", HostFn::TeamsRemove),
+            ("members", HostFn::TeamsMembers),
+            ("get", HostFn::TeamsGet),
+        ],
+    )?;
+
+    let items_tbl = build_module(vm, &[("create", HostFn::ItemsCreate)])?;
 
     let regions_tbl = build_module(
         vm,
@@ -359,6 +465,9 @@ pub fn install_host_api(vm: &mut LuaVm) -> Result<HostMetatables, LuaError> {
         ("task", task_tbl),
         ("players", players_tbl),
         ("worlds", worlds_tbl),
+        ("ui", ui_tbl),
+        ("teams", teams_tbl),
+        ("items", items_tbl),
         ("regions", regions_tbl),
         ("entities", entities_tbl),
         ("store", store_tbl),
@@ -371,6 +480,7 @@ pub fn install_host_api(vm: &mut LuaVm) -> Result<HostMetatables, LuaError> {
     Ok(HostMetatables {
         player_mt,
         store_mt,
+        world_mt,
     })
 }
 
@@ -440,6 +550,33 @@ pub fn dispatch_host_call(
         | HostFn::StoreSet
         | HostFn::StoreDelete => {
             events_cmd::handle_events_cmd_task(core, plugin, scheduler, store, owner, func, args)
+        }
+        HostFn::UiSendTitle
+        | HostFn::UiSendActionBar
+        | HostFn::UiSidebarSet
+        | HostFn::UiSidebarClear
+        | HostFn::UiBossbarShow
+        | HostFn::UiBossbarUpdate
+        | HostFn::UiBossbarHide
+        | HostFn::UiOpenGrid
+        | HostFn::UiOpenDialog
+        | HostFn::UiCloseModal
+        | HostFn::TaskWaitDialog
+        | HostFn::TeamsCreate
+        | HostFn::TeamsDelete
+        | HostFn::TeamsAdd
+        | HostFn::TeamsRemove
+        | HostFn::TeamsMembers
+        | HostFn::TeamsGet
+        | HostFn::ItemsCreate
+        | HostFn::PlayerSetTeam
+        | HostFn::PlayerSetVelocity
+        | HostFn::PlayerSendTitle
+        | HostFn::PlayerSendActionbar
+        | HostFn::PlayerPlaySound
+        | HostFn::WorldsSpawnParticles
+        | HostFn::WorldsPlaySound => {
+            ui_items::handle_ui_teams_items(core, plugin, owner, func, args)
         }
         _ => world_player::handle_world_player_region_entity(core, plugin, owner, func, args),
     }

@@ -84,7 +84,7 @@ impl StoreValue {
         }
     }
 
-    pub fn from_json_node(node: &JsonNode) -> Self {
+    pub(crate) fn from_json_node(node: &JsonNode) -> Self {
         match node {
             JsonNode::Null => StoreValue::Null,
             JsonNode::Bool(b) => StoreValue::Bool(*b),

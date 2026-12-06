@@ -107,16 +107,36 @@ impl RustCraftApp {
         }
 
         let mut handled = false;
+        let held_slot = self.player.selected_hotbar_slot as usize;
+        if let Some(stack) = self.player.inventory.hotbar[held_slot] {
+            let target_block = self
+                .world
+                .raycast(self.camera.position, self.camera.forward(), 8.0)
+                .map(|hit| (hit.block_pos.x, hit.block_pos.y, hit.block_pos.z));
+            let dim = self.world.active_dimension.to_u8();
+            self.send_session_use_held_item(dim, target_block);
+            if stack.meta_id != 0
+                && self
+                    .item_metas
+                    .get(&stack.meta_id)
+                    .is_some_and(|m| !m.tag.is_empty())
+            {
+                self.hand_animation = 0.6;
+                handled = true;
+            }
+        }
 
-        if let Some(item) = held_item {
-            if item.is_armor() || item.is_shield() {
-                let curr_slot = self.player.selected_hotbar_slot as usize;
-                if self.player.inventory.try_auto_equip_hotbar(curr_slot) {
-                    self.send_session_inventory_layout();
-                    self.audio
-                        .play_sound(crate::audio::SoundId::ArmorEquip, 0.85, 1.0);
-                    self.hand_animation = 0.5;
-                    handled = true;
+        if !handled {
+            if let Some(item) = held_item {
+                if item.is_armor() || item.is_shield() {
+                    let curr_slot = self.player.selected_hotbar_slot as usize;
+                    if self.player.inventory.try_auto_equip_hotbar(curr_slot) {
+                        self.send_session_inventory_layout();
+                        self.audio
+                            .play_sound(crate::audio::SoundId::ArmorEquip, 0.85, 1.0);
+                        self.hand_animation = 0.5;
+                        handled = true;
+                    }
                 }
             }
         }

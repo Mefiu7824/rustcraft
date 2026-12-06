@@ -504,6 +504,76 @@ impl NetworkClient {
                     });
                 }
                 Ok(ServerPacket::StatusResponse { .. }) => {}
+                Ok(ServerPacket::HudOverlay { op }) => {
+                    events.push(NetworkEvent::HudOverlay { op });
+                }
+                Ok(ServerPacket::ScriptModalOpen {
+                    modal_id,
+                    title,
+                    kind,
+                }) => {
+                    events.push(NetworkEvent::ScriptModalOpen {
+                        modal_id,
+                        title,
+                        kind,
+                    });
+                }
+                Ok(ServerPacket::ScriptModalClose { modal_id }) => {
+                    events.push(NetworkEvent::ScriptModalClose { modal_id });
+                }
+                Ok(ServerPacket::ItemMetaSync { entries }) => {
+                    events.push(NetworkEvent::ItemMetaSync { entries });
+                }
+                Ok(ServerPacket::TeamSync { teams, assignments }) => {
+                    events.push(NetworkEvent::TeamSync { teams, assignments });
+                }
+                Ok(ServerPacket::CustomSound {
+                    sound_name,
+                    x,
+                    y,
+                    z,
+                    is_3d,
+                    volume,
+                    pitch,
+                }) => {
+                    events.push(NetworkEvent::CustomSound {
+                        sound_name,
+                        x,
+                        y,
+                        z,
+                        is_3d,
+                        volume,
+                        pitch,
+                    });
+                }
+                Ok(ServerPacket::ParticleBurst {
+                    kind,
+                    dimension,
+                    x,
+                    y,
+                    z,
+                    count,
+                    spread,
+                    r,
+                    g,
+                    b,
+                }) => {
+                    events.push(NetworkEvent::ParticleBurst {
+                        kind,
+                        dimension,
+                        x,
+                        y,
+                        z,
+                        count,
+                        spread,
+                        r,
+                        g,
+                        b,
+                    });
+                }
+                Ok(ServerPacket::PlayerVelocity { vx, vy, vz }) => {
+                    events.push(NetworkEvent::PlayerVelocity { vx, vy, vz });
+                }
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);

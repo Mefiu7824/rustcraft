@@ -537,6 +537,7 @@ impl RustCraftApp {
                 block: s.block.to_u8(),
                 count: s.count,
                 durability: s.durability,
+                meta_id: s.meta_id,
             })
         };
         let (chest, furnace) = match kind {

@@ -87,6 +87,7 @@ impl RustCraftApp {
                     block: bid,
                     count: s.count,
                     durability: s.durability,
+                    meta_id: s.meta_id,
                 })
             })
         };
@@ -313,8 +314,30 @@ impl RustCraftApp {
             ServerPacket::ChatMessage { sender, text, is_system } => {
                 if is_system {
                     self.chat.add_info(format!("[{sender}] {text}"));
+                } else if let Some((prefix, color)) = self
+                    .resolve_player_id_by_name(&sender)
+                    .and_then(|pid| self.player_teams.get(&pid))
+                    .and_then(|tid| self.teams.get(tid))
+                    .map(|team| {
+                        let color = crate::ui::pack_color(
+                            team.color[0] as f32 / 255.0,
+                            team.color[1] as f32 / 255.0,
+                            team.color[2] as f32 / 255.0,
+                        );
+                        (team.prefix.clone(), color)
+                    })
+                {
+                    let line = if prefix.is_empty() {
+                        format!("<{sender}> {text}")
+                    } else {
+                        format!("[{prefix}] <{sender}> {text}")
+                    };
+                    self.chat.add_message(line, color);
                 } else {
-                    self.chat.add_message(format!("<{sender}> {text}"), crate::ui::pack_color(1.0, 1.0, 1.0));
+                    self.chat.add_message(
+                        format!("<{sender}> {text}"),
+                        crate::ui::pack_color(1.0, 1.0, 1.0),
+                    );
                 }
             }
             ServerPacket::TimeSync { time_of_day } => self.world.time_of_day = time_of_day,
@@ -631,8 +654,123 @@ impl RustCraftApp {
                     }
                 }
             }
+            ServerPacket::HudOverlay { op } => {
+                self.script_hud.apply_op(op);
+            }
+            ServerPacket::ScriptModalOpen {
+                modal_id,
+                title,
+                kind,
+            } => {
+                let was_open = matches!(self.state, GameState::ScriptModal);
+                let modal = crate::ui::ScriptModalState::new(modal_id, title, kind);
+                if !was_open && self.is_gamepad_active {
+                    if let Some(pt) = modal.snap_targets(self.width, self.height).into_iter().next() {
+                        self.gp_cursor_pos = pt;
+                    }
+                }
+                self.script_modal = Some(modal);
+                self.state = GameState::ScriptModal;
+                out.request_release_mouse = true;
+                self.clear_held_gameplay_inputs();
+            }
+            ServerPacket::ScriptModalClose { modal_id } => {
+                let should_close = self
+                    .script_modal
+                    .as_ref()
+                    .is_some_and(|m| modal_id.is_empty() || m.modal_id == modal_id);
+                if should_close {
+                    self.script_modal = None;
+                    if matches!(self.state, GameState::ScriptModal) {
+                        self.state = GameState::Playing;
+                        out.request_capture_mouse = true;
+                    }
+                }
+            }
+            ServerPacket::ItemMetaSync { entries } => {
+                for entry in entries {
+                    if entry.meta_id != 0 {
+                        self.item_metas.insert(entry.meta_id, entry);
+                    }
+                }
+            }
+            ServerPacket::TeamSync { teams, assignments } => {
+                self.teams.clear();
+                for team in teams {
+                    self.teams.insert(team.id.clone(), team);
+                }
+                self.player_teams.clear();
+                for entry in assignments {
+                    self.player_teams.insert(entry.player_id, entry.team_id);
+                }
+            }
+            ServerPacket::CustomSound {
+                sound_name,
+                x,
+                y,
+                z,
+                is_3d,
+                volume,
+                pitch,
+            } => {
+                let sid = crate::audio::SoundId::from_script_name(&sound_name);
+                let vol = if volume.is_finite() { volume.clamp(0.0, 2.0) } else { 1.0 };
+                let pit = if pitch.is_finite() { pitch.clamp(0.25, 4.0) } else { 1.0 };
+                if is_3d && x.is_finite() && y.is_finite() && z.is_finite() {
+                    self.play_world_sound(sid, Vec3::new(x, y, z), vol, pit);
+                } else {
+                    self.audio.play_sound(sid, vol, pit);
+                }
+            }
+            ServerPacket::ParticleBurst {
+                kind,
+                dimension,
+                x,
+                y,
+                z,
+                count,
+                spread,
+                r,
+                g,
+                b,
+            } => {
+                if dimension == current_dim && x.is_finite() && y.is_finite() && z.is_finite() {
+                    let color = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0];
+                    let spr = if spread.is_finite() { spread } else { 0.4 };
+                    self.particles
+                        .spawn_custom_burst(&kind, Vec3::new(x, y, z), count, spr, color);
+                }
+            }
+            ServerPacket::PlayerVelocity { vx, vy, vz } => {
+                if vx.is_finite() && vy.is_finite() && vz.is_finite() {
+                    self.horiz_velocity = Vec3::new(vx, 0.0, vz);
+                    self.vertical_velocity = vy;
+                    if vy > 0.05 {
+                        self.on_ground = false;
+                    }
+                }
+            }
             _ => {}
         }
+    }
+
+    fn resolve_player_id_by_name(&self, name: &str) -> Option<u32> {
+        if let Some(client) = &self.net_client {
+            if let Some(p) = client.player_list.iter().find(|p| p.nickname == name) {
+                return Some(p.id);
+            }
+        }
+        if let Some(sess) = &self.local_session {
+            if sess
+                .core
+                .players
+                .get(&sess.local_player_id)
+                .is_some_and(|p| p.nickname == name)
+            {
+                return Some(sess.local_player_id);
+            }
+        }
+        None
     }
 
     pub(crate) fn apply_command_effect(&mut self, effect: u8, amplifier: u8, duration: f32) {

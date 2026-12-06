@@ -405,6 +405,7 @@ impl RustCraftApp {
             );
         }
         self.local_session = None;
+        self.reset_script_client_state();
         self.state = GameState::MainMenu;
         out.request_release_mouse = true;
     }
