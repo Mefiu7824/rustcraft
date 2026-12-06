@@ -213,7 +213,7 @@ where
     // 4. Right arm
     let arm_swing_angle = if swing_progress > 0.0 {
         let swing = (swing_progress * std::f32::consts::PI).sin() * 1.3;
-        leg_swing * 0.3 - swing
+        leg_swing * 0.3 + swing
     } else {
         leg_swing
     };
