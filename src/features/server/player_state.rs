@@ -495,6 +495,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             player.heal_timer = 0.0;
             player.drowning_timer = 0.0;
             player.lava_timer = 0.0;
+            player.cactus_timer = 0.0;
             player.fire_timer = 0.0;
             player.fire_damage_timer = 0.0;
             player.void_timer = 0.0;
@@ -576,6 +577,7 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
             player.fire_timer = 0.0;
             player.fire_damage_timer = 0.0;
             player.lava_timer = 0.0;
+            player.cactus_timer = 0.0;
             player.starvation_timer = 0.0;
         } else {
             if matches!(eye_block, BlockId::Water | BlockId::Kelp | BlockId::Seagrass) {
@@ -642,6 +644,41 @@ pub(super) fn tick_player_vitals(core: &mut ServerCore, dt: f32) {
                 }
             } else {
                 player.fire_damage_timer = 0.0;
+            }
+
+            // Cactus contact damage: check slightly expanded player AABB so brushing sides or standing on top hurts.
+            let contact_r = crate::features::physics::PLAYER_HALF_WIDTH + 0.08;
+            let min_bx = (player.x - contact_r).floor() as i32;
+            let max_bx = (player.x + contact_r).floor() as i32;
+            let min_by = (feet_now - 0.08).floor() as i32;
+            let max_by = (feet_now + height + 0.04).floor() as i32;
+            let min_bz = (player.z - contact_r).floor() as i32;
+            let max_bz = (player.z + contact_r).floor() as i32;
+            let mut touching_cactus = false;
+            'cactus_scan: for bx in min_bx..=max_bx {
+                for by in min_by..=max_by {
+                    for bz in min_bz..=max_bz {
+                        if storage.get_block(dimension, IVec3::new(bx, by, bz)) == BlockId::Cactus {
+                            touching_cactus = true;
+                            break 'cactus_scan;
+                        }
+                    }
+                }
+            }
+            if touching_cactus {
+                if player.cactus_timer <= 0.0 {
+                    player.cactus_timer = 0.5;
+                    damage_events.push((
+                        player.id,
+                        1.0,
+                        crate::features::player::DeathCause::Cactus,
+                        None,
+                    ));
+                } else {
+                    player.cactus_timer = (player.cactus_timer - dt).max(0.0);
+                }
+            } else {
+                player.cactus_timer = (player.cactus_timer - dt).max(0.0);
             }
         }
 
@@ -800,6 +837,7 @@ pub(super) fn handle_player_respawn(
         p.heal_timer = 0.0;
         p.drowning_timer = 0.0;
         p.lava_timer = 0.0;
+        p.cactus_timer = 0.0;
         p.fire_timer = 0.0;
         p.fire_damage_timer = 0.0;
         p.void_timer = 0.0;

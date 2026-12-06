@@ -186,6 +186,7 @@
   "death.msg.projectile_named": "{} was shot by {}",
   "death.msg.fall_fighting": "{} fell from a high place while fighting {}",
   "death.msg.knocked_into_void": "{} fell out of the world while fighting {}",
+  "death.msg.cactus": "{} was pricked to death",
 
   "hud.block": "BLOCK",
   "hud.target": "TARGET",

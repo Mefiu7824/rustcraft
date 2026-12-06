@@ -18,6 +18,7 @@ pub enum DeathCause {
     Poison = 10,
     Lightning = 11,
     Projectile = 12,
+    Cactus = 13,
 }
 
 impl DeathCause {
@@ -35,6 +36,7 @@ impl DeathCause {
             10 => Self::Poison,
             11 => Self::Lightning,
             12 => Self::Projectile,
+            13 => Self::Cactus,
             _ => Self::Unknown,
         }
     }
@@ -65,6 +67,7 @@ impl DeathCause {
             (Self::Poison, _) => t_fmt("death.msg.poison", &[nickname]),
             (Self::Lightning, _) => t_fmt("death.msg.lightning", &[nickname]),
             (Self::Projectile, None) => t_fmt("death.msg.projectile", &[nickname]),
+            (Self::Cactus, _) => t_fmt("death.msg.cactus", &[nickname]),
         }
     }
 }

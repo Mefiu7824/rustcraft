@@ -205,6 +205,7 @@ pub(super) fn cmd_god(core: &mut ServerCore, sender_id: Option<u32>, args: &[&st
             p.air = p.max_air;
             p.drowning_timer = 0.0;
             p.lava_timer = 0.0;
+            p.cactus_timer = 0.0;
         }
         (p.god_mode, p.nickname.clone())
     };

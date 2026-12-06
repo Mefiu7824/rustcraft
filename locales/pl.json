@@ -180,6 +180,7 @@
   "death.msg.projectile_named": "{} zostal zastrzelony przez {}",
   "death.msg.fall_fighting": "{} spadl z wysokosci walczac z {}",
   "death.msg.knocked_into_void": "{} wypadl poza swiat walczac z {}",
+  "death.msg.cactus": "{} zostal ukluty na smierc przez kaktus",
   "hud.block": "BLOK",
   "hud.target": "CEL",
   "hud.flying": "LOT",

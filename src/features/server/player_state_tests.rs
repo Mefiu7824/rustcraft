@@ -643,5 +643,48 @@ fn spawn_protection_pvp_toggles_pvp_inside_spawn_area() {
     assert!(core.players[&2].health < prev_hp);
 }
 
+#[test]
+fn cactus_contact_deals_damage_and_sets_death_cause() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    // Build a flat floor at y=39 and a cactus block at (8, 40, 8)
+    for x in 6..=10 {
+        for z in 6..=10 {
+            core.world.set_block(DimensionId::Overworld, IVec3::new(x, 39, z), BlockId::Sand);
+            core.world.set_block(DimensionId::Overworld, IVec3::new(x, 40, z), BlockId::Air);
+            core.world.set_block(DimensionId::Overworld, IVec3::new(x, 41, z), BlockId::Air);
+        }
+    }
+    core.world.set_block(DimensionId::Overworld, IVec3::new(8, 40, 8), BlockId::Cactus);
+
+    // Place survival player touching the -X face of the cactus (x = 8.0 - 0.32 = 7.68)
+    core.add_player(1, "CactusTester".to_string(), Some(0), false, (7.68, 40.0 + STANDING_EYE_OFFSET, 8.5), 0);
+    core.players.get_mut(&1).unwrap().invulnerability_timer = 0.0;
+
+    // First tick deals immediate 1.0 contact damage
+    core.tick(0.05);
+    assert_eq!(core.players[&1].health, 19.0);
+
+    // Stepping away stops cactus damage
+    core.players.get_mut(&1).unwrap().x = 6.5;
+    core.tick(0.6);
+    assert_eq!(core.players[&1].health, 19.0);
+
+    // Standing directly on top of the cactus kills a 1 HP player with DeathCause::Cactus
+    {
+        let p = core.players.get_mut(&1).unwrap();
+        p.x = 8.5;
+        p.y = 41.0 + STANDING_EYE_OFFSET;
+        p.z = 8.5;
+        p.health = 1.0;
+        p.invulnerability_timer = 0.0;
+        p.cactus_timer = 0.0;
+    }
+    core.tick(0.05);
+    assert!(core.players[&1].is_dead);
+    assert_eq!(core.players[&1].death_cause, crate::features::player::DeathCause::Cactus);
+}
+
+
 
 
