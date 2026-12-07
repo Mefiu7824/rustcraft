@@ -834,6 +834,92 @@ fn player_join_broadcasts_exact_saved_position_for_observers() {
     )));
 }
 
+#[test]
+fn equipment_syncs_on_join_and_change_only() {
+    use crate::features::net::protocol::ClientPacket;
+
+    let mut core = test_core();
+    core.on_player_join(1, "Alice".into(), None, false, false, false, &[]);
+    if let Some(alice) = core.players.get_mut(&1) {
+        alice.inventory.hotbar[0] = Some(ItemStack::new(BlockId::DiamondSword, 1));
+        alice.inventory.hotbar[1] = Some(ItemStack::new(BlockId::Torch, 8));
+        alice.inventory.main[0] = Some(ItemStack::new(BlockId::IronChestplate, 1));
+        alice.inventory.offhand = Some(ItemStack::new(BlockId::Shield, 1));
+        alice.inventory.armor[0] = Some(ItemStack::new(BlockId::DiamondHelmet, 1));
+    }
+    let _ = core.drain_outgoing();
+
+    // Joining player Bob receives Alice's current equipment on join.
+    core.on_player_join(2, "Bob".into(), None, false, false, false, &[]);
+    let join_out = core.drain_outgoing();
+    assert!(join_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            2,
+            ServerPacket::PlayerEquipmentSync {
+                player_id: 1,
+                main_hand,
+                offhand,
+                armor,
+            }
+        ) if *main_hand == BlockId::DiamondSword.to_u8()
+            && *offhand == BlockId::Shield.to_u8()
+            && armor[0] == BlockId::DiamondHelmet.to_u8()
+    )));
+
+    // Swapping Alice's active hotbar slot emits PlayerEquipmentSync once.
+    core.handle_client_packet(1, ClientPacket::SelectHotbarSlot { slot: 1 }, None, false)
+        .unwrap();
+    let swap_out = core.drain_outgoing();
+    let syncs: Vec<_> = swap_out
+        .iter()
+        .filter(|ev| matches!(ev, ServerOutgoing::Broadcast(ServerPacket::PlayerEquipmentSync { player_id: 1, .. })))
+        .collect();
+    assert_eq!(syncs.len(), 1);
+    assert!(matches!(
+        syncs[0],
+        ServerOutgoing::Broadcast(ServerPacket::PlayerEquipmentSync {
+            player_id: 1,
+            main_hand,
+            ..
+        }) if *main_hand == BlockId::Torch.to_u8()
+    ));
+
+    // Moving chestplate from main[0] to armor[1] via InventoryRearrange broadcasts the updated armor slot.
+    let mut inv = core.player_inventory_snapshot(1).unwrap();
+    inv.armor[1] = inv.main[0].take();
+    core.handle_client_packet(
+        1,
+        ClientPacket::InventoryRearrange {
+            base_rev: 0,
+            inv,
+        },
+        None,
+        false,
+    )
+    .unwrap();
+    let armor_out = core.drain_outgoing();
+    assert!(armor_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::Broadcast(ServerPacket::PlayerEquipmentSync {
+            player_id: 1,
+            armor,
+            ..
+        }) if armor[1] == BlockId::IronChestplate.to_u8()
+    )));
+
+    // Subsequent server ticks without equipment changes emit zero PlayerEquipmentSync packets.
+    core.tick(0.05);
+    core.tick(0.05);
+    let idle_out = core.drain_outgoing();
+    assert!(
+        !idle_out
+            .iter()
+            .any(|ev| matches!(ev, ServerOutgoing::Broadcast(ServerPacket::PlayerEquipmentSync { .. }))),
+        "unchanged ticks must not re-broadcast PlayerEquipmentSync"
+    );
+}
+
 
 
 

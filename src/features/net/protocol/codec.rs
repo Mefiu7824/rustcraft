@@ -221,15 +221,6 @@ impl WireCodec for Vec<ModSyncEntry> {
     }
 }
 
-impl WireCodec for [u8; 3] {
-    fn encode(&self, pw: &mut PacketWriter) {
-        pw.buf.extend_from_slice(self);
-    }
-    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
-        Ok([pr.read_u8()?, pr.read_u8()?, pr.read_u8()?])
-    }
-}
-
 impl WireCodec for Vec<String> {
     fn encode(&self, pw: &mut PacketWriter) {
         write_vec_u16(pw, self, 64);
@@ -596,6 +587,7 @@ impl_packet_codec! {
     0xB7 => HologramSync { ops },
     0xB8 => NpcSkinSync { skin_hash, skin_data },
     0xB9 => OpAuthChallenge { server_id, nonce, register },
+    0xBA => PlayerEquipmentSync { player_id, main_hand, offhand, armor },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::features::blocks::BlockId;
 use crate::features::entities::MobKind;
 
 fn assert_client_roundtrip(packet: ClientPacket) {
@@ -857,4 +858,16 @@ fn f4_world_reset_holograms_and_npc_packets_roundtrip() {
     .serialize();
     let payload = extract_packets(&mut bad_holo).unwrap().pop().unwrap();
     assert!(ServerPacket::deserialize(&payload).is_err());
+
+    assert_server_roundtrip(ServerPacket::PlayerEquipmentSync {
+        player_id: 9,
+        main_hand: BlockId::DiamondSword.to_u8(),
+        offhand: BlockId::Torch.to_u8(),
+        armor: [
+            BlockId::DiamondHelmet.to_u8(),
+            BlockId::IronChestplate.to_u8(),
+            BlockId::GoldLeggings.to_u8(),
+            BlockId::LeatherBoots.to_u8(),
+        ],
+    });
 }

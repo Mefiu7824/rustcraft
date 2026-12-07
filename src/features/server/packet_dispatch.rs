@@ -185,6 +185,7 @@ impl ServerCore {
         self.flush_api_sync();
         if !is_local {
             super::skins::send_existing_skins_to_joiner(self, id);
+            self.sync_equipment_on_join(id);
             self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerJoined {
                 id,
                 nickname: nickname.clone(),
@@ -443,6 +444,7 @@ impl ServerCore {
             | ClientPacket::OpAuthResponse { .. } => {}
         }
         self.flush_api_sync();
+        self.broadcast_changed_equipment();
         Ok(())
     }
 

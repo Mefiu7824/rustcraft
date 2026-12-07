@@ -229,6 +229,7 @@ pub struct ServerPlayer {
     pub op_key: Option<[u8; 32]>,
     pub skin_hash: Option<[u8; 32]>,
     pub last_skin_upload_time: f64,
+    pub last_replicated_equipment: [u8; 6],
     pub action_window_start: f64,
     pub action_burst_count: u16,
     pub flood_strikes: u8,
@@ -243,6 +244,24 @@ impl ServerPlayer {
             .copied()
             .flatten()
             .map(|s| s.block)
+    }
+
+    /// Returns compact wire IDs `[main_hand, offhand, helmet, chest, legs, boots]`.
+    pub fn visible_equipment(&self) -> [u8; 6] {
+        let encode = |stack: Option<ItemStack>| -> u8 {
+            stack
+                .filter(|s| s.count > 0 && s.block != BlockId::Air)
+                .map_or(0, |s| s.block.to_u8())
+        };
+        let slot = (self.selected_hotbar_slot as usize).min(9);
+        [
+            encode(self.inventory.hotbar[slot]),
+            encode(self.inventory.offhand),
+            encode(self.inventory.armor[0]),
+            encode(self.inventory.armor[1]),
+            encode(self.inventory.armor[2]),
+            encode(self.inventory.armor[3]),
+        ]
     }
 }
 
@@ -493,6 +512,7 @@ impl ServerCore {
         });
         let _ = self.dispatch_event(&mut tick_event);
         self.flush_api_sync();
+        self.broadcast_changed_equipment();
         flush_replication(self);
     }
 
@@ -601,6 +621,7 @@ impl ServerCore {
             op_key: None,
             skin_hash: None,
             last_skin_upload_time: -100.0,
+            last_replicated_equipment: [0; 6],
             action_window_start: self.sim_time,
             action_burst_count: 0,
             flood_strikes: 0,

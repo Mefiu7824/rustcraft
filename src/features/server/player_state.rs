@@ -10,6 +10,16 @@ use crate::features::world::DimensionId;
 
 use super::core::{ServerCore, ServerOutgoing};
 
+#[inline]
+fn equipment_packet(player_id: u32, eq: [u8; 6]) -> ServerPacket {
+    ServerPacket::PlayerEquipmentSync {
+        player_id,
+        main_hand: eq[0],
+        offhand: eq[1],
+        armor: [eq[2], eq[3], eq[4], eq[5]],
+    }
+}
+
 impl ServerCore {
     pub fn set_player_held_item(&mut self, id: u32, block: Option<u8>) {
         if let Some(p) = self.players.get_mut(&id) {
@@ -24,6 +34,47 @@ impl ServerCore {
     pub fn set_player_local(&mut self, id: u32, is_local: bool) {
         if let Some(p) = self.players.get_mut(&id) {
             p.is_local = is_local;
+        }
+    }
+
+    pub(super) fn sync_equipment_on_join(&mut self, joiner_id: u32) {
+        let existing: Vec<(u32, [u8; 6])> = self
+            .players
+            .iter()
+            .filter(|(&pid, _)| pid != joiner_id)
+            .map(|(&pid, p)| (pid, p.visible_equipment()))
+            .collect();
+        for (pid, eq) in existing {
+            if eq != [0; 6] {
+                self.emit(ServerOutgoing::ToPlayer(
+                    joiner_id,
+                    equipment_packet(pid, eq),
+                ));
+            }
+        }
+        if let Some(joiner) = self.players.get_mut(&joiner_id) {
+            let eq = joiner.visible_equipment();
+            joiner.last_replicated_equipment = eq;
+            if eq != [0; 6] {
+                self.emit(ServerOutgoing::Broadcast(equipment_packet(joiner_id, eq)));
+            }
+        }
+    }
+
+    pub(crate) fn broadcast_changed_equipment(&mut self) {
+        let has_remote_observer = self.players.values().any(|p| !p.is_local);
+        let mut updates = Vec::new();
+        for p in self.players.values_mut() {
+            let eq = p.visible_equipment();
+            if eq != p.last_replicated_equipment {
+                p.last_replicated_equipment = eq;
+                if has_remote_observer {
+                    updates.push((p.id, eq));
+                }
+            }
+        }
+        for (pid, eq) in updates {
+            self.emit(ServerOutgoing::Broadcast(equipment_packet(pid, eq)));
         }
     }
 

@@ -256,32 +256,17 @@ impl WireCodec for (i32, i32, i32, u8) {
     }
 }
 
-impl WireCodec for [u8; 16] {
+impl<const N: usize> WireCodec for [u8; N] {
     fn encode(&self, pw: &mut PacketWriter) {
         pw.buf.extend_from_slice(self);
     }
     fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
-        if pr.remaining() < 16 {
-            return Err("Unexpected EOF reading [u8; 16]");
+        if pr.remaining() < N {
+            return Err("Unexpected EOF reading fixed byte array");
         }
-        let mut arr = [0u8; 16];
-        arr.copy_from_slice(&pr.data[pr.cursor..pr.cursor + 16]);
-        pr.cursor += 16;
-        Ok(arr)
-    }
-}
-
-impl WireCodec for [u8; 32] {
-    fn encode(&self, pw: &mut PacketWriter) {
-        pw.buf.extend_from_slice(self);
-    }
-    fn decode(pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
-        if pr.remaining() < 32 {
-            return Err("Unexpected EOF reading [u8; 32]");
-        }
-        let mut arr = [0u8; 32];
-        arr.copy_from_slice(&pr.data[pr.cursor..pr.cursor + 32]);
-        pr.cursor += 32;
+        let mut arr = [0u8; N];
+        arr.copy_from_slice(&pr.data[pr.cursor..pr.cursor + N]);
+        pr.cursor += N;
         Ok(arr)
     }
 }

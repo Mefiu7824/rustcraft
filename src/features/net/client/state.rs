@@ -27,6 +27,9 @@ pub struct RemotePlayer {
     pub dimension: u8,
     pub is_dead: bool,
     pub has_initial_pos: bool,
+    pub held_item: Option<BlockId>,
+    pub offhand_item: Option<BlockId>,
+    pub armor: [Option<crate::features::player::ItemStack>; 4],
 }
 
 #[derive(Clone, Debug)]
@@ -292,6 +295,7 @@ pub struct NetworkClient {
     pub last_sent_view_distance: u8,
     pub last_sent_hotbar_slot: u8,
     pub last_acknowledged_teleport_id: u32,
+    pub(super) pending_equipment: HashMap<u32, [u8; 6]>,
     pub(super) pickup_cooldowns: HashMap<(u8, u32), f64>,
     pub(crate) last_sent_mining_target: Option<(u8, i32, i32, i32)>,
     pub(crate) pending_mining_state: Option<Option<(u8, i32, i32, i32)>>,
@@ -329,6 +333,7 @@ impl NetworkClient {
             last_sent_view_distance: 0,
             last_sent_hotbar_slot: 255,
             last_acknowledged_teleport_id: 0,
+            pending_equipment: HashMap::new(),
             pickup_cooldowns: HashMap::new(),
             last_sent_mining_target: None,
             pending_mining_state: None,

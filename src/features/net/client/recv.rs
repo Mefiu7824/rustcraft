@@ -3,6 +3,7 @@
 use std::io::Read;
 
 use crate::core::math::Vec3;
+use crate::features::blocks::BlockId;
 use crate::features::net::protocol::{extract_packets, ClientPacket, ServerPacket};
 
 use super::state::{NetworkClient, NetworkEvent, RemotePlayer};
@@ -149,6 +150,8 @@ impl NetworkClient {
                     }
                     self.remote_players
                         .retain(|id, _| players.iter().any(|p| p.id == *id));
+                    self.pending_equipment
+                        .retain(|id, _| players.iter().any(|p| p.id == *id));
                     self.player_list = players;
                 }
                 Ok(ServerPacket::PlayerJoined { id, nickname }) => {
@@ -164,6 +167,8 @@ impl NetworkClient {
                             nickname: nickname.clone(),
                             ping_ms: 0,
                         });
+                        let eq = self.pending_equipment.remove(&id).unwrap_or([0; 6]);
+                        let (held_item, offhand_item, armor) = decode_remote_equipment(eq);
                         self.remote_players.insert(
                             id,
                             RemotePlayer {
@@ -182,12 +187,16 @@ impl NetworkClient {
                                 dimension: 0,
                                 is_dead: false,
                                 has_initial_pos: false,
+                                held_item,
+                                offhand_item,
+                                armor,
                             },
                         );
                     }
                 }
                 Ok(ServerPacket::PlayerLeft { id, .. }) => {
                     self.remote_players.remove(&id);
+                    self.pending_equipment.remove(&id);
                     self.player_list.retain(|p| p.id != id);
                     events.push(NetworkEvent::PlayerLeft { id });
                 }
@@ -221,6 +230,8 @@ impl NetworkClient {
                                 .find(|p| p.id == u.id)
                                 .map(|p| p.nickname.clone())
                                 .unwrap_or_else(|| format!("Player{}", u.id));
+                            let eq = self.pending_equipment.remove(&u.id).unwrap_or([0; 6]);
+                            let (held_item, offhand_item, armor) = decode_remote_equipment(eq);
                             self.remote_players.insert(
                                 u.id,
                                 RemotePlayer {
@@ -239,6 +250,9 @@ impl NetworkClient {
                                     dimension: u.dimension,
                                     is_dead: u.is_dead,
                                     has_initial_pos: true,
+                                    held_item,
+                                    offhand_item,
+                                    armor,
                                 },
                             );
                         }
@@ -653,6 +667,25 @@ impl NetworkClient {
                         skin_data: skin_data.0,
                     });
                 }
+                Ok(ServerPacket::PlayerEquipmentSync {
+                    player_id,
+                    main_hand,
+                    offhand,
+                    armor,
+                }) => {
+                    if Some(player_id) != self.local_id {
+                        let raw = [main_hand, offhand, armor[0], armor[1], armor[2], armor[3]];
+                        if let Some(rp) = self.remote_players.get_mut(&player_id) {
+                            let (held_item, offhand_item, decoded_armor) =
+                                decode_remote_equipment(raw);
+                            rp.held_item = held_item;
+                            rp.offhand_item = offhand_item;
+                            rp.armor = decoded_armor;
+                        } else {
+                            self.pending_equipment.insert(player_id, raw);
+                        }
+                    }
+                }
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);
@@ -672,6 +705,29 @@ impl NetworkClient {
         }
         events
     }
+}
+
+fn decode_remote_equipment(
+    raw: [u8; 6],
+) -> (
+    Option<BlockId>,
+    Option<BlockId>,
+    [Option<crate::features::player::ItemStack>; 4],
+) {
+    let to_block = |id: u8| {
+        (id != 0)
+            .then(|| BlockId::from_u8(id))
+            .filter(|&b| b != BlockId::Air)
+    };
+    let held_item = to_block(raw[0]);
+    let offhand_item = to_block(raw[1]);
+    let armor = [
+        to_block(raw[2]).map(|b| crate::features::player::ItemStack::new(b, 1)),
+        to_block(raw[3]).map(|b| crate::features::player::ItemStack::new(b, 1)),
+        to_block(raw[4]).map(|b| crate::features::player::ItemStack::new(b, 1)),
+        to_block(raw[5]).map(|b| crate::features::player::ItemStack::new(b, 1)),
+    ];
+    (held_item, offhand_item, armor)
 }
 
 fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {

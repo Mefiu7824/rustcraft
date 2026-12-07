@@ -508,4 +508,11 @@ pub enum ServerPacket {
         nonce: [u8; 16],
         register: bool,
     },
+    /// Synchronizes another player's visible equipment (main hand, offhand, 4 armor slots) on join/change.
+    PlayerEquipmentSync {
+        player_id: u32,
+        main_hand: u8,
+        offhand: u8,
+        armor: [u8; 4],
+    },
 }
