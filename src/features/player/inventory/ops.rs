@@ -5,7 +5,7 @@ use crate::features::blocks::BlockId;
 use super::{Inventory, ItemStack};
 
 impl Inventory {
-    pub fn return_crafting_items(&mut self) {
+    pub fn return_crafting_items(&mut self) -> Vec<ItemStack> {
         let mut to_return = Vec::new();
         for slot in &mut self.crafting_2x2 {
             if let Some(stack) = slot.take() {
@@ -21,10 +21,11 @@ impl Inventory {
             to_return.push(stack);
         }
 
+        let mut overflow = Vec::new();
         for stack in to_return {
             let rem = self.add_stack(stack);
             if rem > 0 {
-                self.held_item = Some(ItemStack::with_meta(
+                overflow.push(ItemStack::with_meta(
                     stack.block,
                     rem,
                     stack.durability,
@@ -32,6 +33,7 @@ impl Inventory {
                 ));
             }
         }
+        overflow
     }
 
     fn try_auto_equip_slot(
@@ -58,12 +60,56 @@ impl Inventory {
         }
     }
 
+    fn try_equip_slot_if_empty(
+        slot: &mut Option<ItemStack>,
+        armor: &mut [Option<ItemStack>; 4],
+        offhand: &mut Option<ItemStack>,
+    ) -> bool {
+        let Some(stack) = *slot else {
+            return false;
+        };
+        if let Some(armor_slot) = stack.block.armor_slot() {
+            let aidx = armor_slot as usize;
+            if armor[aidx].is_none() {
+                armor[aidx] = slot.take();
+                return true;
+            }
+        } else if stack.block.is_shield() && offhand.is_none() {
+            *offhand = slot.take();
+            return true;
+        }
+        false
+    }
+
     pub fn try_auto_equip_hotbar(&mut self, idx: usize) -> bool {
         Self::try_auto_equip_slot(&mut self.hotbar[idx], &mut self.armor, &mut self.offhand)
     }
 
     pub fn try_auto_equip_main(&mut self, idx: usize) -> bool {
         Self::try_auto_equip_slot(&mut self.main[idx], &mut self.armor, &mut self.offhand)
+    }
+
+    pub fn try_equip_hotbar_if_empty(&mut self, idx: usize) -> bool {
+        Self::try_equip_slot_if_empty(&mut self.hotbar[idx], &mut self.armor, &mut self.offhand)
+    }
+
+    pub fn try_equip_main_if_empty(&mut self, idx: usize) -> bool {
+        Self::try_equip_slot_if_empty(&mut self.main[idx], &mut self.armor, &mut self.offhand)
+    }
+
+    /// Clones a stack at full stack size (64 for stackables, 1 with max durability for tools/armor).
+    pub fn clone_full_stack(stack: ItemStack) -> ItemStack {
+        let max_dur = stack.block.max_durability();
+        if max_dur > 0 {
+            ItemStack::with_meta(
+                stack.block,
+                1,
+                if stack.durability == 0 { max_dur } else { stack.durability },
+                stack.meta_id,
+            )
+        } else {
+            ItemStack::with_meta(stack.block, 64, 0, stack.meta_id)
+        }
     }
 
     /// Attempts to consume 1 item of the specified type (and optional `meta_id`) from offhand, hotbar, or main inventory.

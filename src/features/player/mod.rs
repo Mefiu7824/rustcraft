@@ -20,7 +20,10 @@ mod tests_state;
 pub use achievements::{AchievementId, AchievementProgress};
 pub use camera::Camera;
 pub use death_cause::DeathCause;
-pub use inventory::{Inventory, ItemStack};
+pub use inventory::{
+    gather_matching_into_held, DoubleClickTracker, DragKind, Inventory, ItemStack, SlotDragState,
+    DOUBLE_CLICK_WINDOW_SECS,
+};
 pub use quests::{
     quests_in_category, QuestCategory, QuestDef, QuestObjective, QuestProgress, QUESTS,
     QUEST_COUNT,

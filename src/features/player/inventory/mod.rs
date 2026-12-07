@@ -1,10 +1,16 @@
 //! Player inventory domain (`ItemStack`, `Inventory`, slot interactions, stacking, auto-equip).
 //! Strictly isolated from UI layout and platform `#[cfg]`.
 
+mod gestures;
 mod ops;
 
 #[cfg(test)]
 mod tests;
+
+pub use gestures::{
+    gather_matching_into_held, DoubleClickTracker, DragKind, SlotDragState,
+    DOUBLE_CLICK_WINDOW_SECS,
+};
 
 use crate::features::blocks::BlockId;
 
