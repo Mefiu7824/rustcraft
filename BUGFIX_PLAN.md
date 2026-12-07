@@ -168,7 +168,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#33 Diamonds generate too high**
   - Target: diamond ore generates around the constant lava level and below (use the generator's lava-level constant as the upper bound; most veins just below it, none in the upper half of the world). Other ores unchanged. Existing worlds are not retroactively changed.
 
-- [ ] **#34 Spawn-protected area overlay on the map is hidden by default**
+- [x] **#34 Spawn-protected area overlay on the map is hidden by default**
   - Target: the map/minimap overlay of the spawn protected area defaults to **visible**. Explicitly saved settings are kept; only the default changes.
 
 - [ ] **#35 `C` key → OptiFine-style zoom instead of sneak**

@@ -254,7 +254,7 @@ impl Default for GameSettings {
             show_music_toast: true,
             worldmap_tile_mode: true,
             worldmap_chunk_grid: true,
-            minimap_spawn_protection: false,
+            minimap_spawn_protection: true,
             skin_file: String::new(),
             skin_slim: false,
             entity_lighting: true,

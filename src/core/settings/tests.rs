@@ -153,7 +153,14 @@ fn test_cycle_render_distance_reaches_128_on_desktop() {
 #[test]
 fn test_minimap_spawn_protection_persistence_roundtrip() {
     let mut settings = GameSettings::default();
+    assert!(settings.minimap_spawn_protection, "spawn protection overlay must default to visible");
+
+    settings.toggle_minimap_spawn_protection();
     assert!(!settings.minimap_spawn_protection);
+    let encoded_off = settings.encode_bytes();
+    let decoded_off =
+        GameSettings::decode_bytes(&encoded_off).expect("valid RCST with explicitly disabled overlay");
+    assert!(!decoded_off.minimap_spawn_protection);
 
     settings.toggle_minimap_spawn_protection();
     assert!(settings.minimap_spawn_protection);
@@ -169,11 +176,11 @@ fn test_minimap_spawn_protection_persistence_roundtrip() {
     assert_eq!(decoded_with_skin.skin_file, "custom_skin.png");
     assert!(decoded_with_skin.minimap_spawn_protection);
 
-    // Truncating the trailing bytes simulates an older settings file and must default to false.
+    // Truncating the trailing bytes simulates an older settings file and must default to true.
     let legacy_bytes = &encoded_with_skin[..encoded_with_skin.len() - 4];
     let decoded_legacy = GameSettings::decode_bytes(legacy_bytes).expect("legacy RCST bytes");
     assert_eq!(decoded_legacy.skin_file, "custom_skin.png");
-    assert!(!decoded_legacy.minimap_spawn_protection);
+    assert!(decoded_legacy.minimap_spawn_protection);
     assert!(decoded_legacy.op_password.is_empty());
     assert!(!decoded_legacy.invert_scroll);
 }

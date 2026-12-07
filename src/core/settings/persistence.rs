@@ -186,7 +186,7 @@ impl GameSettings {
                     (String::new(), bytes.len())
                 };
                 let minimap_spawn_protection =
-                    bytes.get(next_offset).copied().unwrap_or(0) != 0;
+                    bytes.get(next_offset).copied().unwrap_or(1) != 0;
                 let op_pw_offset = next_offset + 1;
                 let (op_password, invert_scroll_offset) = if op_pw_offset < bytes.len() {
                     let len = (bytes[op_pw_offset] as usize).min(64);
