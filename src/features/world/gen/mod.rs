@@ -15,6 +15,9 @@ pub use locate::{
 };
 pub use terrain::{get_biome_at, get_height_at, hash_coords};
 
+/// Constant Overworld cave lava level (`y <= 7`), also used as the upper bound for diamond ore.
+pub const OVERWORLD_LAVA_LEVEL: i32 = 7;
+
 use crate::core::noise::{fractal_noise2, fractal_noise3};
 use crate::features::blocks::BlockId;
 
@@ -265,7 +268,13 @@ impl Chunk {
                         else if ore_h % 127 == 0 && y < 20 { BlockId::GoldOre }
                         else if ore_h % 79 == 0 && y < 24 { BlockId::RustStoneOre }
                         else if ore_h % 151 == 0 && y < 14 { BlockId::Obsidian }
-                        else if ore_h % 199 == 0 && y < 14 { BlockId::DiamondOre }
+                        else if y >= 1
+                            && y <= OVERWORLD_LAVA_LEVEL
+                            && ((y >= 2 && y < OVERWORLD_LAVA_LEVEL && ore_h % 137 == 0)
+                                || ((y == 1 || y == OVERWORLD_LAVA_LEVEL) && ore_h % 211 == 0))
+                        {
+                            BlockId::DiamondOre
+                        }
                         else if is_mountain && ore_h % 149 == 0 && (10..=60).contains(&y) { BlockId::EmeraldOre }
                         else { BlockId::Stone }
                     };
@@ -287,7 +296,11 @@ impl Chunk {
                         }
                     }
                     if is_cave {
-                        blocks[Chunk::index(lx, y, lz)] = if y <= 7 { BlockId::Lava.to_u8() } else { BlockId::Air.to_u8() };
+                        blocks[Chunk::index(lx, y, lz)] = if y <= OVERWORLD_LAVA_LEVEL {
+                            BlockId::Lava.to_u8()
+                        } else {
+                            BlockId::Air.to_u8()
+                        };
                     }
                 }
 
@@ -451,6 +464,43 @@ impl Chunk {
             DimensionId::Overworld => Self::generate_with_type(cx, cz, seed, generator_type),
             DimensionId::Rether => Self::generate_rether(cx, cz, seed),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diamond_ore_generates_only_at_or_below_lava_level() {
+        let mut total = 0usize;
+        let mut just_below_lava = 0usize;
+        for cx in 0..4 {
+            for cz in 0..4 {
+                let chunk = Chunk::generate(cx, cz, 133742);
+                for x in 0..CHUNK_SIZE_X {
+                    for z in 0..CHUNK_SIZE_Z {
+                        for y in 0..CHUNK_SIZE_Y {
+                            if chunk.get_local(x, y, z) == BlockId::DiamondOre {
+                                assert!(
+                                    y >= 1 && y <= OVERWORLD_LAVA_LEVEL,
+                                    "DiamondOre generated at y={y} above lava level {OVERWORLD_LAVA_LEVEL}"
+                                );
+                                total += 1;
+                                if (2..OVERWORLD_LAVA_LEVEL).contains(&y) {
+                                    just_below_lava += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(total > 0, "expected DiamondOre across 16 generated chunks");
+        assert!(
+            just_below_lava * 2 > total,
+            "expected majority of diamonds just below lava level ({just_below_lava}/{total})"
+        );
     }
 }
 

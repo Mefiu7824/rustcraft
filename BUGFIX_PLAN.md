@@ -165,7 +165,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 
 ## F. Content & minor features
 
-- [ ] **#33 Diamonds generate too high**
+- [x] **#33 Diamonds generate too high**
   - Target: diamond ore generates around the constant lava level and below (use the generator's lava-level constant as the upper bound; most veins just below it, none in the upper half of the world). Other ores unchanged. Existing worlds are not retroactively changed.
 
 - [ ] **#34 Spawn-protected area overlay on the map is hidden by default**
