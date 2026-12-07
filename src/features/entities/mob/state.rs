@@ -278,52 +278,139 @@ impl Mob {
         world: &W,
         desired_yaw: f32,
     ) -> Option<f32> {
-        let half_width = self.kind.half_width() * if self.is_baby { 0.5 } else { 1.0 };
-        let height = self.kind.height() * if self.is_baby { 0.5 } else { 1.0 };
+        use crate::features::blocks::BlockId;
+
+        let scale = if self.is_baby { 0.5 } else { 1.0 };
+        let half_width = self.kind.half_width() * scale;
+        let height = self.kind.height() * scale;
         let look_ahead = (half_width + 0.55).max(0.9);
         let offsets = [0.0, 0.55, -0.55, 1.1, -1.1, 1.65, -1.65, 2.2, -2.2, PI];
+        let inset = 0.05_f32.min(half_width * 0.4);
+        let support_y = (self.pos.y - 0.1).floor() as i32;
+        let foot_y = self.pos.y.floor() as i32;
         let mut best: Option<(f32, f32)> = None;
 
         for offset in offsets {
             let yaw = desired_yaw + offset;
             let next_x = self.pos.x + yaw.sin() * look_ahead;
             let next_z = self.pos.z + yaw.cos() * look_ahead;
+            let support = [
+                (next_x - half_width + inset, next_z - half_width + inset),
+                (next_x + half_width - inset, next_z - half_width + inset),
+                (next_x - half_width + inset, next_z + half_width - inset),
+                (next_x + half_width - inset, next_z + half_width - inset),
+            ];
             let min = Vec3::new(next_x - half_width, self.pos.y, next_z - half_width);
             let max = Vec3::new(
                 next_x + half_width,
                 self.pos.y + height,
                 next_z + half_width,
             );
-            if world.box_collides(min, max) {
-                // Villagers can open closed wooden doors in their path, so treat closed doors as passable
-                // during steering rather than steering away from the house entrance.
+
+            let vertical_penalty = if world.box_collides(min, max) {
+                // Villagers can pass through closed or open wooden doors along their doorway.
                 let door_ahead = self.kind == MobKind::Villager
-                    && world.get_block(IVec3::new(
-                        next_x.floor() as i32,
-                        self.pos.y.floor() as i32,
-                        next_z.floor() as i32,
-                    )) == crate::features::blocks::BlockId::Door;
-                if !door_ahead {
-                    continue;
+                    && matches!(
+                        world.get_block(IVec3::new(
+                            next_x.floor() as i32,
+                            foot_y,
+                            next_z.floor() as i32,
+                        )),
+                        BlockId::Door | BlockId::DoorOpen
+                    );
+                if door_ahead {
+                    0.0
+                } else {
+                    // Check walkable 1-block step-up matching `apply_movement`'s `step_height = 1.05`.
+                    let cur_head_min = Vec3::new(
+                        self.pos.x - half_width,
+                        self.pos.y + 1.05,
+                        self.pos.z - half_width,
+                    );
+                    let cur_head_max = Vec3::new(
+                        self.pos.x + half_width,
+                        self.pos.y + 1.05 + height,
+                        self.pos.z + half_width,
+                    );
+                    let step_min =
+                        Vec3::new(next_x - half_width, self.pos.y + 1.05, next_z - half_width);
+                    let step_max = Vec3::new(
+                        next_x + half_width,
+                        self.pos.y + 1.05 + height,
+                        next_z + half_width,
+                    );
+                    let step_hazard = support.iter().any(|&(x, z)| {
+                        matches!(
+                            world.get_block(IVec3::new(
+                                x.floor() as i32,
+                                support_y + 2,
+                                z.floor() as i32,
+                            )),
+                            BlockId::Lava | BlockId::Cactus
+                        )
+                    });
+                    let step_support_ok = !step_hazard
+                        && support.iter().any(|&(x, z)| {
+                            let b = world.get_block(IVec3::new(
+                                x.floor() as i32,
+                                support_y + 1,
+                                z.floor() as i32,
+                            ));
+                            b.is_solid() && !matches!(b, BlockId::Lava | BlockId::Cactus)
+                        });
+                    if !step_support_ok
+                        || world.box_collides(cur_head_min, cur_head_max)
+                        || world.box_collides(step_min, step_max)
+                    {
+                        continue;
+                    }
+                    0.08
                 }
-            }
+            } else {
+                // Allow flat ground (dy = 0) and safe 1..=2 block step-downs while rejecting tall cliffs/lava.
+                let mut found_drop: Option<i32> = None;
+                for dy_drop in 0..=2 {
+                    let sy = support_y - dy_drop;
+                    if sy < 0 {
+                        break;
+                    }
+                    let air_hazard = support.iter().any(|&(x, z)| {
+                        matches!(
+                            world.get_block(IVec3::new(
+                                x.floor() as i32,
+                                sy + 1,
+                                z.floor() as i32,
+                            )),
+                            BlockId::Lava | BlockId::Cactus
+                        )
+                    });
+                    let floor_hazard = support.iter().any(|&(x, z)| {
+                        let (ix, iz) = (x.floor() as i32, z.floor() as i32);
+                        let blk = world.get_block(IVec3::new(ix, sy, iz));
+                        matches!(blk, BlockId::Lava | BlockId::Cactus)
+                            || (!blk.is_solid()
+                                && sy > 0
+                                && world.get_block(IVec3::new(ix, sy - 1, iz)) == BlockId::Lava)
+                    });
+                    if air_hazard || floor_hazard {
+                        break;
+                    }
+                    if support.iter().any(|&(x, z)| {
+                        world
+                            .get_block(IVec3::new(x.floor() as i32, sy, z.floor() as i32))
+                            .is_solid()
+                    }) {
+                        found_drop = Some(dy_drop);
+                        break;
+                    }
+                }
+                let Some(dy_drop) = found_drop else {
+                    continue;
+                };
+                0.08 * (dy_drop as f32)
+            };
 
-            let support_y = (self.pos.y - 0.1).floor() as i32;
-            let support = [
-                (next_x - half_width + 0.05, next_z - half_width + 0.05),
-                (next_x + half_width - 0.05, next_z - half_width + 0.05),
-                (next_x - half_width + 0.05, next_z + half_width - 0.05),
-                (next_x + half_width - 0.05, next_z + half_width - 0.05),
-            ];
-            if !support.iter().any(|&(x, z)| {
-                world
-                    .get_block(IVec3::new(x.floor() as i32, support_y, z.floor() as i32))
-                    .is_solid()
-            }) {
-                continue;
-            }
-
-            let score = offset.cos();
+            let score = offset.cos() - vertical_penalty;
             if best.map_or(true, |(best_score, _)| score > best_score) {
                 best = Some((score, yaw));
             }
@@ -387,8 +474,9 @@ impl Mob {
     }
 
     pub(super) fn apply_movement<W: MobWorldView + ?Sized>(&mut self, dt: f32, world: &W) -> bool {
-        let hw = self.kind.half_width();
-        let h = self.kind.height();
+        let scale = if self.is_baby { 0.5 } else { 1.0 };
+        let hw = self.kind.half_width() * scale;
+        let h = self.kind.height() * scale;
         let aabb_at = |p: Vec3| -> (Vec3, Vec3) {
             (
                 Vec3::new(p.x - hw, p.y, p.z - hw),

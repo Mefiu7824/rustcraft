@@ -405,16 +405,20 @@ impl Mob {
         fleeing_sun: bool,
     ) {
         let mut navigation_blocked = false;
+        let mut steer_yaw = self.target_yaw;
         if self.on_ground && self.ai_state_is_moving && self.eat_grass_timer <= 0.0 {
             if let Some(yaw) = self.navigation_yaw(world, self.target_yaw) {
-                self.target_yaw = yaw;
+                steer_yaw = yaw;
             } else {
                 navigation_blocked = true;
+                if !pursuing_player {
+                    self.ai_timer = 0.0;
+                }
             }
         }
 
         let turn_speed = if self.panic_timer > 0.0 || pursuing_player { 10.0 } else { 4.0 };
-        self.yaw += wrap_angle_delta(self.target_yaw - self.yaw) * (turn_speed * dt).min(1.0);
+        self.yaw += wrap_angle_delta(steer_yaw - self.yaw) * (turn_speed * dt).min(1.0);
 
         let move_speed = if navigation_blocked || self.eat_grass_timer > 0.0 {
             0.0
@@ -457,7 +461,16 @@ impl Mob {
             }
         }
 
-        if self.on_ground && (self.ai_state_is_moving || self.panic_timer > 0.0 || pursuing_player) {
+        let was_on_ground = self.on_ground;
+        let hit_wall = self.apply_movement(dt, world);
+        if self.kind == MobKind::Spider && hit_wall && !self.is_dead {
+            self.velocity.y = 3.8;
+            self.on_ground = false;
+        } else if hit_wall
+            && (was_on_ground || in_water)
+            && !self.is_dead
+            && (self.ai_state_is_moving || self.panic_timer > 0.0 || pursuing_player)
+        {
             let forward = Vec3::new(self.yaw.sin(), 0.0, self.yaw.cos());
             let check_dist = self.kind.half_width() + 0.35;
             let check_pos = Vec3::new(
@@ -465,20 +478,12 @@ impl Mob {
                 self.pos.y + 0.4,
                 self.pos.z + forward.z * check_dist,
             );
-            if world.get_block(check_pos.floor_to_ivec()).is_solid() {
-                let above_pos =
-                    Vec3::new(check_pos.x, self.pos.y + self.kind.height() + 0.8, check_pos.z);
-                if !world.get_block(above_pos.floor_to_ivec()).is_solid() {
-                    self.velocity.y = 6.8;
-                    self.on_ground = false;
-                }
+            let above_pos =
+                Vec3::new(check_pos.x, self.pos.y + self.kind.height() + 0.8, check_pos.z);
+            if !world.get_block(above_pos.floor_to_ivec()).is_solid() {
+                self.velocity.y = 6.8;
+                self.on_ground = false;
             }
-        }
-
-        let hit_wall = self.apply_movement(dt, world);
-        if self.kind == MobKind::Spider && hit_wall && !self.is_dead {
-            self.velocity.y = 3.8;
-            self.on_ground = false;
         }
 
         let horizontal_speed = self.velocity.x.hypot(self.velocity.z);

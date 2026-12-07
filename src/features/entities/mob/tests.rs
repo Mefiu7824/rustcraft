@@ -1108,6 +1108,131 @@ fn test_spider_seeks_and_stays_in_dark_places() {
     );
 }
 
+fn flat_chunk_world(seed: u32, ground_y: i32, block: BlockId) -> World {
+    let mut world = World::new_with_seed(seed);
+    world.chunks.clear();
+    world.chunks.insert(
+        (0, 0),
+        Chunk::new(
+            0,
+            0,
+            vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize],
+            false,
+        ),
+    );
+    for x in 0..CHUNK_SIZE_X {
+        for z in 0..CHUNK_SIZE_Z {
+            world.set_block(IVec3::new(x, ground_y, z), block);
+        }
+    }
+    world
+}
+
+#[test]
+fn test_mob_steps_down_off_one_block_pillar_without_spinning() {
+    let mut world = flat_chunk_world(31, 10, BlockId::Grass);
+    // 1x1 elevated block at (8, 11, 8) -> standing y = 12.0, surrounding ground y = 11.0
+    world.set_block(IVec3::new(8, 11, 8), BlockId::Grass);
+
+    let mut pig = Mob::new(1, MobKind::Pig, Vec3::new(8.5, 12.0, 8.5));
+    pig.on_ground = true;
+    pig.ai_state_is_moving = true;
+    pig.target_yaw = 0.0;
+    pig.ai_timer = 10.0;
+
+    let mut rng = 54321;
+    for _ in 0..40 {
+        pig.ai_state_is_moving = true;
+        pig.target_yaw = 0.0;
+        pig.ai_timer = 10.0;
+        pig.update(0.05, &world, &mut rng, None, None, None);
+    }
+
+    let horiz = (pig.pos.x - 8.5).hypot(pig.pos.z - 8.5);
+    assert!(
+        pig.pos.y <= 11.05 && horiz > 1.2,
+        "Mob should walk off 1-block elevated pillar without spinning (pos={:?}, horiz={:.2})",
+        pig.pos,
+        horiz
+    );
+}
+
+#[test]
+fn test_mob_steps_up_out_of_one_block_pit_without_spinning() {
+    let mut world = flat_chunk_world(32, 11, BlockId::Grass);
+    // Carve a 1x1x1 pit at (8, 11, 8) with floor at y=10 -> standing y=11.0, rim y=12.0
+    world.set_block(IVec3::new(8, 11, 8), BlockId::Air);
+    world.set_block(IVec3::new(8, 10, 8), BlockId::Grass);
+
+    let mut pig = Mob::new(2, MobKind::Pig, Vec3::new(8.5, 11.0, 8.5));
+    pig.on_ground = true;
+    pig.ai_state_is_moving = true;
+    pig.target_yaw = 0.0;
+    pig.ai_timer = 10.0;
+
+    let mut rng = 65432;
+    for _ in 0..40 {
+        pig.ai_state_is_moving = true;
+        pig.target_yaw = 0.0;
+        pig.ai_timer = 10.0;
+        pig.update(0.05, &world, &mut rng, None, None, None);
+    }
+
+    let horiz = (pig.pos.x - 8.5).hypot(pig.pos.z - 8.5);
+    assert!(
+        pig.pos.y >= 11.95 && horiz > 1.2,
+        "Mob should step up out of a 1-block pit without spinning (pos={:?}, horiz={:.2})",
+        pig.pos,
+        horiz
+    );
+}
+
+#[test]
+fn test_mob_still_avoids_tall_cliffs_and_lava() {
+    // 1. 4-block drop ahead (+Z) must be rejected in favor of flat ground
+    let mut cliff_world = World::new_with_seed(33);
+    cliff_world.chunks.clear();
+    cliff_world.chunks.insert(
+        (0, 0),
+        Chunk::new(
+            0,
+            0,
+            vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize],
+            false,
+        ),
+    );
+    for x in 0..CHUNK_SIZE_X {
+        for z in 0..9 {
+            cliff_world.set_block(IVec3::new(x, 20, z), BlockId::Grass);
+        }
+        for z in 9..CHUNK_SIZE_Z {
+            cliff_world.set_block(IVec3::new(x, 16, z), BlockId::Grass);
+        }
+    }
+    let mob = Mob::new(3, MobKind::Cow, Vec3::new(8.5, 21.0, 8.6));
+    let safe_yaw = mob
+        .navigation_yaw(&cliff_world, 0.0)
+        .expect("sideways flat ground should remain available");
+    assert!(
+        safe_yaw.abs() > 0.5,
+        "Mob must steer away from 4-block cliff ahead (yaw={safe_yaw})"
+    );
+
+    // 2. 1-block drop into Lava ahead (+Z) must be rejected
+    let mut lava_world = flat_chunk_world(34, 20, BlockId::Grass);
+    for x in 6..=10 {
+        lava_world.set_block(IVec3::new(x, 20, 9), BlockId::Air);
+        lava_world.set_block(IVec3::new(x, 19, 9), BlockId::Lava);
+    }
+    let lava_yaw = mob
+        .navigation_yaw(&lava_world, 0.0)
+        .expect("safe ground away from lava should remain available");
+    assert!(
+        lava_yaw.abs() > 0.5,
+        "Mob must steer away from 1-block drop into lava (yaw={lava_yaw})"
+    );
+}
+
 
 
 
