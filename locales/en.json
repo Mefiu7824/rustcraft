@@ -563,6 +563,8 @@
   "worldmap.controls": "[DRAG/WASD/STICK] PAN | [SCROLL/+/-] ZOOM | [T] MODE | [N] WAYPOINT | [C] CENTER | [M/ESC] CLOSE",
   "worldmap.disabled": "WORLD MAP DISABLED BY SERVER",
   "minimap.mode_worldmap": "TILES",
-  "sleep.monsters_nearby": "You may not rest now, there are monsters nearby."
+  "sleep.monsters_nearby": "You may not rest now, there are monsters nearby.",
+  "sleep.progress": "{}/{} players sleeping ({} needed to skip the night).",
+  "sleep.skipped": "Sleeping through the night ({}/{} players sleeping)."
 }
 

@@ -497,6 +497,14 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         comments: &["Maximum world-action packets per client per second (10-1000; default 80)."],
         is_secret: false,
     },
+    PropertySpec {
+        key: "sleep-percentage",
+        default_value: "50",
+        comments: &[
+            "Percentage of Overworld players required to sleep to skip the night (0-100; default 50, 100 = everyone).",
+        ],
+        is_secret: false,
+    },
 ];
 
 pub fn render_default_properties() -> String {
@@ -932,6 +940,13 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                 _ => warnings.push(format!(
                     "Invalid anticheat-max-world-actions-per-second='{}' (expected 10-1000); using default {}",
                     val, defaults.anticheat.max_world_actions_per_second
+                )),
+            },
+            "sleep-percentage" => match val.parse::<u8>() {
+                Ok(v) if v <= 100 => cfg.sleep_percentage = v,
+                _ => warnings.push(format!(
+                    "Invalid sleep-percentage='{}' (expected 0-100); using default {}",
+                    val, defaults.sleep_percentage
                 )),
             },
             _ => {}

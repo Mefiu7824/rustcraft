@@ -4,7 +4,8 @@ use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::entities::MobKind;
 use crate::features::net::protocol::{
-    ChestSnapshot, FurnaceSnapshot, ServerPacket, WORLD_EVENT_CLICK, WORLD_EVENT_DOOR_TOGGLE,
+    ChestSnapshot, FurnaceSnapshot, HudOverlayOp, ServerPacket, WORLD_EVENT_CLICK,
+    WORLD_EVENT_DOOR_TOGGLE,
 };
 use crate::features::world::{
     ChestData, DimensionId, FurnaceData, WeatherType, CARDINAL_OFFSETS, CROP_MAX_STAGE,
@@ -167,6 +168,123 @@ fn has_nearby_hostile_mob(
     })
 }
 
+/// Computes the required number of sleeping Overworld players for `sleep_percentage` (0..=100).
+#[inline]
+pub(crate) fn required_sleepers(total_overworld: usize, sleep_percentage: u8) -> usize {
+    if total_overworld == 0 {
+        return 0;
+    }
+    if sleep_percentage == 0 {
+        return 1;
+    }
+    ((total_overworld * (sleep_percentage.min(100) as usize)) + 99) / 100
+}
+
+fn broadcast_sleep_status_to_overworld(core: &mut ServerCore, msg: String) {
+    let recipients: Vec<u32> = core
+        .players
+        .iter()
+        .filter(|(_, p)| p.dimension == DimensionId::Overworld.to_u8())
+        .map(|(&pid, _)| pid)
+        .collect();
+    for pid in recipients {
+        core.emit(ServerOutgoing::ToPlayer(
+            pid,
+            ServerPacket::ChatMessage {
+                sender: "Server".into(),
+                text: msg.clone(),
+                is_system: true,
+            },
+        ));
+        core.emit(ServerOutgoing::ToPlayer(
+            pid,
+            ServerPacket::HudOverlay {
+                op: HudOverlayOp::ActionBar {
+                    text: msg.clone(),
+                    duration: 3.0,
+                },
+            },
+        ));
+    }
+}
+
+pub(crate) fn evaluate_sleep_threshold(core: &mut ServerCore, trigger_player: Option<u32>) {
+    let is_night = core.time_of_day > 260.0 || core.time_of_day < 90.0;
+    let is_storm = core.sim.weather.is_raining();
+    if !is_night && !is_storm {
+        for p in core.players.values_mut() {
+            p.is_sleeping = false;
+            p.sleep_bed_pos = None;
+        }
+        return;
+    }
+
+    let overworld_u8 = DimensionId::Overworld.to_u8();
+    let mut total_overworld = 0usize;
+    let mut sleeping = 0usize;
+    for p in core.players.values() {
+        if p.dimension == overworld_u8 && !p.is_dead && p.gamemode != 3 {
+            total_overworld += 1;
+            if p.is_sleeping {
+                sleeping += 1;
+            }
+        }
+    }
+    if sleeping == 0 {
+        return;
+    }
+
+    let needed = required_sleepers(total_overworld, core.config.sleep_percentage);
+    if sleeping >= needed {
+        core.time_of_day = 120.0;
+        core.sim.weather.set_weather(WeatherType::Clear, None);
+        core.weather_type = 0;
+        core.weather_timer = core.sim.weather.timer;
+        core.replication
+            .mark_world(super::replication::WorldDirty::TIME);
+        core.replication
+            .mark_world(super::replication::WorldDirty::WEATHER);
+
+        let mut healed_ids = Vec::new();
+        let mut sleeper_ids = Vec::new();
+        for p in core.players.values_mut() {
+            if p.is_sleeping {
+                sleeper_ids.push(p.id);
+                let health = (p.health + 4.0).min(p.max_health);
+                if health > p.health {
+                    p.health = health;
+                    healed_ids.push(p.id);
+                }
+            }
+            p.is_sleeping = false;
+            p.sleep_bed_pos = None;
+        }
+        for pid in healed_ids {
+            core.send_vitals(pid);
+        }
+        for pid in sleeper_ids {
+            core.send_system(Some(pid), "You slept. Your respawn point is set.");
+        }
+        if total_overworld > 1 {
+            let msg = crate::core::i18n::t_fmt(
+                "sleep.skipped",
+                &[&sleeping.to_string(), &total_overworld.to_string()],
+            );
+            broadcast_sleep_status_to_overworld(core, msg);
+        }
+    } else if trigger_player.is_some() {
+        let msg = crate::core::i18n::t_fmt(
+            "sleep.progress",
+            &[
+                &sleeping.to_string(),
+                &total_overworld.to_string(),
+                &needed.to_string(),
+            ],
+        );
+        broadcast_sleep_status_to_overworld(core, msg);
+    }
+}
+
 pub(super) fn handle_interact_block(
     core: &mut ServerCore,
     player_id: u32,
@@ -327,6 +445,13 @@ pub(super) fn handle_interact_block(
             ));
         }
         BlockId::Bed => {
+            if dim != DimensionId::Overworld {
+                core.send_system(
+                    Some(player_id),
+                    "You can only sleep in the Overworld.",
+                );
+                return Ok(());
+            }
             core.set_player_spawn_point(player_id, Some((x, y, z)));
             let is_night = core.time_of_day > 260.0 || core.time_of_day < 90.0;
             let is_storm = core.sim.weather.is_raining();
@@ -339,26 +464,11 @@ pub(super) fn handle_interact_block(
                     );
                     return Ok(());
                 }
-                core.time_of_day = 120.0;
-                core.sim.weather.set_weather(WeatherType::Clear, None);
-                core.weather_type = 0;
-                core.weather_timer = core.sim.weather.timer;
-                core.replication
-                    .mark_world(super::replication::WorldDirty::TIME);
-                core.replication
-                    .mark_world(super::replication::WorldDirty::WEATHER);
-                let healed = if let Some(player) = core.players.get_mut(&player_id) {
-                    let health = (player.health + 4.0).min(player.max_health);
-                    let healed = health > player.health;
-                    player.health = health;
-                    healed
-                } else {
-                    false
-                };
-                if healed {
-                    core.send_vitals(player_id);
+                if let Some(p) = core.players.get_mut(&player_id) {
+                    p.is_sleeping = true;
+                    p.sleep_bed_pos = Some(pos);
                 }
-                core.send_system(Some(player_id), "You slept. Your respawn point is set.");
+                evaluate_sleep_threshold(core, Some(player_id));
             } else {
                 core.send_system(
                     Some(player_id),

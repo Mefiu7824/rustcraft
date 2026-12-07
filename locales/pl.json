@@ -554,6 +554,8 @@
   "worldmap.controls": "[PRZECIAGNIJ/WASD/GALEK] PRZESUN | [ROLKA/+/-] ZOOM | [T] TRYB | [N] PUNKT | [C] CENTRUJ | [M/ESC] ZAMKNIJ",
   "worldmap.disabled": "MAPA SWIATA WYLACZONA PRZEZ SERWER",
   "minimap.mode_worldmap": "KAFELKI",
-  "sleep.monsters_nearby": "Nie możesz teraz odpocząć, w pobliżu są potwory."
+  "sleep.monsters_nearby": "Nie możesz teraz odpocząć, w pobliżu są potwory.",
+  "sleep.progress": "{}/{} graczy śpi (potrzeba {}, aby pominąć noc).",
+  "sleep.skipped": "Przesypianie nocy ({}/{} graczy śpi)."
 }
 

@@ -131,6 +131,12 @@ pub(super) fn is_night_time(time_of_day: f32) -> bool {
 
 pub(super) fn tick_simulation(core: &mut ServerCore, dt: f32) {
     let prev_time = core.time_of_day;
+    if !is_night_time(core.time_of_day) && !core.sim.weather.is_raining() {
+        for p in core.players.values_mut() {
+            p.is_sleeping = false;
+            p.sleep_bed_pos = None;
+        }
+    }
     if is_night_time(prev_time) {
         for p in core.players.values_mut() {
             if !p.is_dead && !p.died_during_night {

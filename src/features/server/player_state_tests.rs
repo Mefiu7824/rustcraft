@@ -996,6 +996,108 @@ fn portal_blocks_melee_attack_and_filters_cross_dimension_positions() {
     );
 }
 
+#[test]
+fn sleep_percentage_counts_overworld_survival_players_and_skips_when_met() {
+    use crate::features::net::protocol::HudOverlayOp;
+
+    assert_eq!(super::sim_interact::required_sleepers(0, 50), 0);
+    assert_eq!(super::sim_interact::required_sleepers(4, 0), 1);
+    assert_eq!(super::sim_interact::required_sleepers(3, 50), 2);
+    assert_eq!(super::sim_interact::required_sleepers(3, 100), 3);
+
+    let mut core = test_core();
+    core.config.sleep_percentage = 50;
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    for x in 0..16 {
+        for z in 0..16 {
+            core.world
+                .set_block(DimensionId::Overworld, IVec3::new(x, 49, z), BlockId::Stone);
+        }
+    }
+    let bed1 = IVec3::new(9, 50, 8);
+    let bed2 = IVec3::new(11, 50, 8);
+    core.world.set_block(DimensionId::Overworld, bed1, BlockId::Bed);
+    core.world.set_block(DimensionId::Overworld, bed2, BlockId::Bed);
+
+    // 3 Overworld players (needs ceil(3*50/100) = 2), plus 1 Rether player & 1 Spectator (ignored).
+    let eye_y = 50.0 + STANDING_EYE_OFFSET;
+    core.add_player(1, "A".into(), Some(0), false, (8.5, eye_y, 8.5), 0);
+    core.add_player(2, "B".into(), Some(0), false, (10.5, eye_y, 8.5), 0);
+    core.add_player(3, "C".into(), Some(0), false, (12.5, eye_y, 8.5), 0);
+    core.add_player(4, "Rether".into(), Some(0), false, (8.5, eye_y, 8.5), 1);
+    core.add_player(5, "Spec".into(), Some(3), false, (8.5, eye_y, 8.5), 0);
+    core.players.get_mut(&1).unwrap().health = 14.0;
+    core.players.get_mut(&2).unwrap().health = 15.0;
+    core.time_of_day = 300.0;
+    let _ = core.drain_outgoing();
+
+    // First sleeper -> night is NOT skipped yet; Overworld gets chat & actionbar "1/3" progress.
+    core.handle_interact_block(1, 0, bed1.x, bed1.y, bed1.z).unwrap();
+    assert_eq!(core.time_of_day, 300.0);
+    assert!(core.players[&1].is_sleeping);
+    let p1_out = core.drain_outgoing();
+    assert!(p1_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(3, ServerPacket::ChatMessage { text, is_system: true, .. })
+            if text.contains("1/3")
+    )));
+    assert!(p1_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            3,
+            ServerPacket::HudOverlay {
+                op: HudOverlayOp::ActionBar { text, .. }
+            }
+        ) if text.contains("1/3")
+    )));
+
+    // Walking away (> 3.5 blocks from bed) clears is_sleeping.
+    for z in [10.5, 12.5] {
+        core.sim_time += 0.5;
+        core.handle_client_packet(
+            1,
+            crate::features::net::protocol::ClientPacket::PlayerMove {
+                x: 8.5,
+                y: eye_y,
+                z,
+                yaw: 0.0,
+                pitch: 0.0,
+                is_sneaking: false,
+                is_sprinting: false,
+                is_blocking: false,
+                dimension: 0,
+                last_teleport_id: 0,
+            },
+            None,
+            false,
+        )
+        .unwrap();
+    }
+    assert!(!core.players[&1].is_sleeping);
+
+    // Walk back next to bed1 -> reach 2/3 >= 50%, skip night, heal both, clear sleep flags.
+    core.sim_time += 0.5;
+    core.players.get_mut(&1).unwrap().x = 8.5;
+    core.players.get_mut(&1).unwrap().z = 8.5;
+    core.handle_interact_block(1, 0, bed1.x, bed1.y, bed1.z).unwrap();
+    core.handle_interact_block(2, 0, bed2.x, bed2.y, bed2.z).unwrap();
+    assert_eq!(core.time_of_day, 120.0);
+    assert!(!core.players[&1].is_sleeping);
+    assert!(!core.players[&2].is_sleeping);
+    assert_eq!(core.players[&1].health, 18.0);
+    assert_eq!(core.players[&2].health, 19.0);
+
+    // With 100%, 3 Overworld players: 2 sleep, then player 3 disconnects -> 2/2 skips night!
+    core.config.sleep_percentage = 100;
+    core.time_of_day = 300.0;
+    let _ = core.drain_outgoing();
+    core.handle_interact_block(1, 0, bed1.x, bed1.y, bed1.z).unwrap();
+    core.handle_interact_block(2, 0, bed2.x, bed2.y, bed2.z).unwrap();
+    assert_eq!(core.time_of_day, 300.0, "with 3 Overworld and 100%, 2/3 must wait");
+    core.remove_player(3);
+    assert_eq!(core.time_of_day, 120.0, "removing non-sleeper should trigger 2/2 skip");
+}
+
 
 
 

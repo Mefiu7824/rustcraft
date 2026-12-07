@@ -97,6 +97,7 @@ pub struct ServerCoreConfig {
     pub worldmap_max_tiles_per_sec: u16,
     pub worldmap_max_bandwidth_kbps: u32,
     pub enable_death_messages: bool,
+    pub sleep_percentage: u8,
     pub anticheat: AnticheatConfig,
 }
 
@@ -138,6 +139,7 @@ impl Default for ServerCoreConfig {
             worldmap_max_tiles_per_sec: 16,
             worldmap_max_bandwidth_kbps: 128,
             enable_death_messages: true,
+            sleep_percentage: 50,
             anticheat: AnticheatConfig::default(),
         }
     }
@@ -192,6 +194,8 @@ pub struct ServerPlayer {
     pub is_local: bool,
     pub view_distance: u8,
     pub spawn_point: Option<(i32, i32, i32)>,
+    pub is_sleeping: bool,
+    pub sleep_bed_pos: Option<IVec3>,
     pub inventory: Inventory,
     pub quest_progress: QuestProgress,
     pub achievement_progress: AchievementProgress,
@@ -585,6 +589,8 @@ impl ServerCore {
             is_local: false,
             view_distance: self.config.view_distance,
             spawn_point: None,
+            is_sleeping: false,
+            sleep_bed_pos: None,
             inventory: Inventory::new(),
             quest_progress: QuestProgress::default(),
             achievement_progress: AchievementProgress::default(),
@@ -783,7 +789,11 @@ impl ServerCore {
         super::skins::release_player_skin(self, id);
         self.active_locate_jobs.remove(&Some(id));
         self.locate_cooldowns.remove(&id);
-        self.players.remove(&id)
+        let removed = self.players.remove(&id);
+        if removed.as_ref().is_some_and(|p| p.dimension == DimensionId::Overworld.to_u8()) {
+            super::sim_interact::evaluate_sleep_threshold(self, None);
+        }
+        removed
     }
 
     pub fn handle_block_change(

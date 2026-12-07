@@ -430,6 +430,18 @@ pub(super) fn validate_player_move(
         p.airborne_violations = next_airborne_violations;
         p.fall_distance = next_fall_distance;
         p.last_tick_y = feet;
+        if p.is_sleeping {
+            let moved_far = p.sleep_bed_pos.is_some_and(|bed| {
+                let dx = x - (bed.x as f32 + 0.5);
+                let dy = feet - bed.y as f32;
+                let dz = z - (bed.z as f32 + 0.5);
+                dx * dx + dy * dy + dz * dz > 3.5 * 3.5
+            });
+            if dimension != DimensionId::Overworld.to_u8() || moved_far {
+                p.is_sleeping = false;
+                p.sleep_bed_pos = None;
+            }
+        }
     }
     if let Some(dmg) = pending_fall_damage {
         core.apply_player_damage(

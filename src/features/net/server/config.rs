@@ -155,6 +155,7 @@ pub struct ServerConfig {
     pub hide_ping_logs: bool,
     pub scripts_enabled: bool,
     pub gamemode_script: String,
+    pub sleep_percentage: u8,
     pub anticheat: crate::features::server::AnticheatConfig,
 }
 
@@ -206,6 +207,7 @@ impl Default for ServerConfig {
             hide_ping_logs: false,
             scripts_enabled: true,
             gamemode_script: String::new(),
+            sleep_percentage: 50,
             anticheat: crate::features::server::AnticheatConfig::default(),
         }
     }
@@ -311,6 +313,7 @@ impl ServerConfig {
             worldmap_max_tiles_per_sec: self.worldmap_max_tiles_per_sec.clamp(1, 64),
             worldmap_max_bandwidth_kbps: self.worldmap_max_bandwidth_kbps.clamp(16, 2048),
             enable_death_messages: self.enable_death_messages,
+            sleep_percentage: self.sleep_percentage,
             anticheat: self.anticheat,
         }
     }

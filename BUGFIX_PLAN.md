@@ -118,7 +118,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 
 ## D. server.properties features
 
-- [ ] **#20 Sleep percentage — not everyone must be in bed** — Depends on: #14
+- [x] **#20 Sleep percentage — not everyone must be in bed** — Depends on: #14
   - Target: option `sleep-percentage` (integer 0–100), default **50**. Count only overworld players (ignore spectators/AFK if those exist). When the threshold is met, skip the night with the existing sleep transition and show progress in chat/actionbar ("X/Y players sleeping"). `100` = everyone.
 
 - [ ] **#21 World border option**

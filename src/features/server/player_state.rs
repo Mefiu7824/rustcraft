@@ -200,6 +200,8 @@ pub(super) fn handle_player_death(
             return false;
         }
         p.is_dead = true;
+        p.is_sleeping = false;
+        p.sleep_bed_pos = None;
         p.health = 0.0;
         p.death_cause = cause;
         let killer = if p.last_attacker_timer > 0.0 {
@@ -289,6 +291,9 @@ pub(super) fn handle_player_death(
         }));
     }
     core.send_vitals(player_id);
+    if dim == DimensionId::Overworld.to_u8() {
+        super::sim_interact::evaluate_sleep_threshold(core, None);
+    }
     true
 }
 

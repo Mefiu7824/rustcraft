@@ -915,3 +915,24 @@ anticheat-max-world-actions-per-second=99999
     assert_eq!(cfg_bad.anticheat.max_packets_per_second, 240);
     assert_eq!(cfg_bad.anticheat.max_world_actions_per_second, 80);
 }
+
+#[test]
+fn sleep_percentage_property_parses_and_falls_back_on_invalid() {
+    use super::properties::parse_and_migrate_properties;
+
+    let (defaults, _, warnings) = parse_and_migrate_properties("motd=hi\n");
+    assert!(warnings.is_empty());
+    assert_eq!(defaults.sleep_percentage, 50);
+
+    for val in [0u8, 25, 100] {
+        let (cfg, _, w) = parse_and_migrate_properties(&format!("sleep-percentage={val}\n"));
+        assert!(w.is_empty());
+        assert_eq!(cfg.sleep_percentage, val);
+    }
+
+    for bad in ["150", "-5", "half"] {
+        let (cfg, _, w) = parse_and_migrate_properties(&format!("sleep-percentage={bad}\n"));
+        assert_eq!(w.len(), 1);
+        assert_eq!(cfg.sleep_percentage, 50);
+    }
+}
