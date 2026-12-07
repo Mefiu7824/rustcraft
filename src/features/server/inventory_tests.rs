@@ -816,3 +816,48 @@ fn chained_crafting_without_reopening_ui_uses_cursor_items_and_stashes_previous_
     assert_eq!(core.players[&1].inventory.count_item(BlockId::Planks), 2);
 }
 
+#[test]
+fn furnace_progress_syncs_live_while_smelting() {
+    let mut core = test_core();
+    core.config.spawn_protection = 0;
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let pos = IVec3::new(10, 50, 8);
+    core.world.set_block(DimensionId::Overworld, pos, BlockId::Furnace);
+    core.add_player(1, "Smelter".into(), Some(0), true, (8.5, 50.0, 8.5), 0);
+    core.set_player_view_distance(1, 4);
+    core.players
+        .get_mut(&1)
+        .unwrap()
+        .loaded_chunks
+        .insert((DimensionId::Overworld, 0, 0));
+
+    let mut furnace = crate::features::world::FurnaceData::new();
+    furnace.input = Some(ItemStack::new(BlockId::IronOre, 2));
+    furnace.fuel = Some(ItemStack::new(BlockId::CoalOre, 1));
+    core.sim.furnaces.insert((DimensionId::Overworld, pos), furnace);
+
+    // First tick ignites furnace (toggled=true); drain initial syncs
+    core.tick(0.05);
+    let _ = core.drain_outgoing();
+
+    // Subsequent ticks within 0.25s (before item finishes) must emit live ContainerSync with cook_progress > 0
+    for _ in 0..5 {
+        core.tick(0.05);
+    }
+    let out = core.drain_outgoing();
+    assert!(
+        out.iter().any(|ev| matches!(
+            ev,
+            ServerOutgoing::ToPlayer(1, ServerPacket::ContainerSync {
+                kind: 2,
+                x: 10,
+                y: 50,
+                z: 8,
+                furnace: Some(f),
+                ..
+            }) if f.cook_progress > 0.0 && f.burn_time_remaining > 0.0
+        )),
+        "active furnace must periodically sync live burn/cook progress to nearby viewers"
+    );
+}
+

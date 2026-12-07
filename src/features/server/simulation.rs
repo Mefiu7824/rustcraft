@@ -32,6 +32,7 @@ pub struct ServerSimulation {
     material_timer: f32,
     time_sync_timer: f32,
     weather_sync_timer: f32,
+    furnace_progress_sync_accum: f32,
     pub(super) sim_tick: u64,
     had_tnts: bool,
 }
@@ -59,6 +60,7 @@ impl ServerSimulation {
             material_timer: 0.0,
             time_sync_timer: 0.0,
             weather_sync_timer: 0.0,
+            furnace_progress_sync_accum: 0.0,
             sim_tick: 0,
             had_tnts: false,
         }
@@ -436,24 +438,34 @@ fn tick_primed_tnts(core: &mut ServerCore, dt: f32) {
 }
 
 fn tick_furnaces(core: &mut ServerCore, dt: f32) {
+    core.sim.furnace_progress_sync_accum += dt;
+    let progress_tick = core.sim.furnace_progress_sync_accum >= 0.2;
+    if progress_tick {
+        core.sim.furnace_progress_sync_accum = 0.0;
+    }
     let mut changed = Vec::new();
     let mut sync_needed = Vec::new();
+    let mut progress_sync = Vec::new();
     for (&(dim, pos), f) in &mut core.sim.furnaces {
         let before = (
             f.input.as_ref().map(|s| (s.block, s.count)),
             f.fuel.as_ref().map(|s| (s.block, s.count)),
             f.output.as_ref().map(|s| (s.block, s.count)),
         );
+        let progress_before = (f.burn_time_remaining, f.cook_progress);
         let toggled = f.tick(dt);
         let after = (
             f.input.as_ref().map(|s| (s.block, s.count)),
             f.fuel.as_ref().map(|s| (s.block, s.count)),
             f.output.as_ref().map(|s| (s.block, s.count)),
         );
+        let progress_after = (f.burn_time_remaining, f.cook_progress);
         if toggled {
             changed.push((dim, pos, f.is_burning()));
         } else if before != after {
             sync_needed.push((dim, pos));
+        } else if progress_tick && progress_before != progress_after {
+            progress_sync.push((dim, pos));
         }
     }
     for (dim, pos, lit) in changed {
@@ -468,6 +480,9 @@ fn tick_furnaces(core: &mut ServerCore, dt: f32) {
     }
     for (dim, pos) in sync_needed {
         core.sim.bump_container_rev(dim, pos);
+        core.mark_container_dirty(dim, pos);
+    }
+    for (dim, pos) in progress_sync {
         core.mark_container_dirty(dim, pos);
     }
 }

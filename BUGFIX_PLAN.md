@@ -68,7 +68,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#8 Crafting sometimes only works after reopening the crafting UI**
   - Target: the crafting result is recomputed on every change to the grid (place, remove, shift-click, drag, taking the result) in both the 2×2 inventory grid and the 3×3 crafting table, in singleplayer and multiplayer. No stale result state.
 
-- [ ] **#9 Furnace progress does not update live**
+- [x] **#9 Furnace progress does not update live**
   - Problem: with the furnace UI open, burn/smelt progress doesn't refresh; you must close and reopen it or wait for a whole item to finish.
   - Target: the open furnace screen reads live state every frame (singleplayer) and receives periodic state updates from the server while open (multiplayer; sent only to viewers, throttled, only when values change). Slot changes also appear live.
 

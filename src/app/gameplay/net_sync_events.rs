@@ -491,6 +491,16 @@ impl RustCraftApp {
                     self.waiting_initial_container_sync = None;
                     self.pending_container_edits = 0;
                 } else if self.pending_container_edits > 0 {
+                    if kind == 2 && rev == self.container_rev && rev != 0 {
+                        if let Some(f) = furnace {
+                            if let Some(existing) = self.world.furnaces.get_mut(&pos) {
+                                existing.burn_time_remaining = f.burn_time_remaining;
+                                existing.burn_time_total = f.burn_time_total;
+                                existing.cook_progress = f.cook_progress;
+                            }
+                        }
+                        return;
+                    }
                     self.pending_container_edits -= 1;
                     if rev != 0 && self.container_rev != 0 && rev < self.container_rev {
                         return;
