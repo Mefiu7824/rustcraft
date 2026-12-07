@@ -6,6 +6,7 @@ use std::f32::consts::PI;
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 
+use super::ai_environment::is_dark_spider_spot;
 use super::MobWorldView;
 
 use super::constants::{
@@ -21,12 +22,23 @@ fn next_rng_f32(state: &mut u32) -> f32 {
 }
 
 #[inline]
-fn pick_hostile_kind(roll: f32) -> MobKind {
-    if roll < 0.35 {
+fn pick_open_surface_hostile_kind(roll: f32) -> MobKind {
+    if roll < 0.44 {
         MobKind::Zombie
-    } else if roll < 0.60 {
+    } else if roll < 0.75 {
         MobKind::Skeleton
-    } else if roll < 0.80 {
+    } else {
+        MobKind::Reaper
+    }
+}
+
+#[inline]
+fn pick_cave_hostile_kind(roll: f32) -> MobKind {
+    if roll < 0.28 {
+        MobKind::Zombie
+    } else if roll < 0.50 {
+        MobKind::Skeleton
+    } else if roll < 0.68 {
         MobKind::Reaper
     } else {
         MobKind::Spider
@@ -94,7 +106,13 @@ impl MobManager {
 
             if is_night {
                 if let Some(sy) = find_night_surface_y(world, target_x, target_z) {
-                    let kind = pick_hostile_kind(next_rng_f32(rng));
+                    let dark_spot = is_dark_spider_spot(world, target_x, sy, target_z);
+                    let roll = next_rng_f32(rng);
+                    let kind = if dark_spot {
+                        pick_cave_hostile_kind(roll)
+                    } else {
+                        pick_open_surface_hostile_kind(roll)
+                    };
                     let spawn_pos = Vec3::new(target_x as f32 + 0.5, sy as f32, target_z as f32 + 0.5);
                     self.spawn_mob(kind, spawn_pos);
                     crate::log_info!(
@@ -110,10 +128,25 @@ impl MobManager {
             }
 
             if let Some(cy) = find_cave_spawn_y(world, target_x, target_z, player_pos.y.floor() as i32) {
-                let kind = pick_hostile_kind(next_rng_f32(rng));
+                let roll = next_rng_f32(rng);
+                let dark_spot = is_dark_spider_spot(world, target_x, cy, target_z);
+                let kind = if dark_spot {
+                    pick_cave_hostile_kind(roll)
+                } else {
+                    pick_open_surface_hostile_kind(roll)
+                };
                 let spawn_pos = Vec3::new(target_x as f32 + 0.5, cy as f32, target_z as f32 + 0.5);
                 self.spawn_mob(kind, spawn_pos);
                 return;
+            }
+
+            if let Some(ty) = find_under_tree_spawn_y(world, target_x, target_z) {
+                if is_night || next_rng_f32(rng) < 0.35 {
+                    let spawn_pos =
+                        Vec3::new(target_x as f32 + 0.5, ty as f32, target_z as f32 + 0.5);
+                    self.spawn_mob(MobKind::Spider, spawn_pos);
+                    return;
+                }
             }
 
             if let Some((bot, top)) = find_water_column(world, target_x, target_z) {
@@ -274,13 +307,39 @@ fn find_night_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> 
     for y in (1..63).rev() {
         let block = world.get_block(IVec3::new(x, y, z));
         if block.is_solid()
-            && !matches!(block, BlockId::Leaves | BlockId::SnowLeaves | BlockId::Lava | BlockId::Water)
+            && !block.is_leaves()
+            && !matches!(block, BlockId::Lava | BlockId::Water)
         {
             let above1 = world.get_block(IVec3::new(x, y + 1, z));
             let above2 = world.get_block(IVec3::new(x, y + 2, z));
             if above1 == BlockId::Air && above2 == BlockId::Air {
                 return Some(y + 1);
             }
+        }
+    }
+    None
+}
+
+fn find_under_tree_spawn_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> Option<i32> {
+    let mut saw_canopy = false;
+    for y in (1..63).rev() {
+        let block = world.get_block(IVec3::new(x, y, z));
+        if block.is_leaves() {
+            saw_canopy = true;
+            continue;
+        }
+        if !saw_canopy {
+            if block.is_solid() {
+                return None;
+            }
+            continue;
+        }
+        if block.is_solid() && !matches!(block, BlockId::Lava | BlockId::Water) {
+            let above1 = world.get_block(IVec3::new(x, y + 1, z));
+            if above1 == BlockId::Air && is_dark_spider_spot(world, x, y + 1, z) {
+                return Some(y + 1);
+            }
+            return None;
         }
     }
     None

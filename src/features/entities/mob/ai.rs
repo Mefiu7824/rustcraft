@@ -7,6 +7,7 @@ use crate::audio::SoundId;
 use crate::core::math::Vec3;
 use crate::features::blocks::BlockId;
 
+use super::ai_environment::is_dark_spider_spot;
 use super::MobWorldView;
 
 use super::constants::{
@@ -96,6 +97,7 @@ impl Mob {
         } else {
             self.update_hostile_ai(dt, player_pos, villager_pos)
         };
+        let spider_seeking_dark = self.update_spider_darkness_ai(dt, world, pursuing_player);
         let (following_player, returning_home, skittish_avoiding) = if villager_sheltering {
             (false, false, false)
         } else {
@@ -104,12 +106,24 @@ impl Mob {
 
         if !pursuing_player
             && !seeking_shade
+            && !spider_seeking_dark
             && !villager_sheltering
             && !following_player
             && !skittish_avoiding
             && !returning_home
         {
-            self.update_idle_or_panic_wander(dt, rng, player_pos);
+            if self.kind == MobKind::Spider
+                && self.ai_state_is_moving
+                && self.panic_timer <= 0.0
+                && self.is_in_dark_spot(world)
+            {
+                let ahead_x = (self.pos.x + self.target_yaw.sin() * 1.2).floor() as i32;
+                let ahead_z = (self.pos.z + self.target_yaw.cos() * 1.2).floor() as i32;
+                if !is_dark_spider_spot(world, ahead_x, self.pos.y.floor() as i32, ahead_z) {
+                    self.ai_timer = 0.0;
+                }
+            }
+            self.update_idle_or_panic_wander(dt, world, rng, player_pos);
         }
 
         self.advance_ground_locomotion(
@@ -118,6 +132,7 @@ impl Mob {
             in_water,
             pursuing_player
                 || (seeking_shade && self.ai_state_is_moving)
+                || (spider_seeking_dark && self.ai_state_is_moving)
                 || (villager_sheltering && self.ai_state_is_moving),
             skittish_avoiding,
             seeking_shade && self.ai_state_is_moving,
@@ -327,7 +342,13 @@ impl Mob {
         (following_player, returning_home, skittish_avoiding)
     }
 
-    fn update_idle_or_panic_wander(&mut self, dt: f32, rng: &mut u32, player_pos: Option<Vec3>) {
+    fn update_idle_or_panic_wander<W: MobWorldView + ?Sized>(
+        &mut self,
+        dt: f32,
+        world: &W,
+        rng: &mut u32,
+        player_pos: Option<Vec3>,
+    ) {
         self.ai_timer -= dt;
         if self.ai_timer > 0.0 {
             return;
@@ -346,8 +367,29 @@ impl Mob {
             self.ai_timer = 2.0 + next_rng_f32(rng) * 3.5;
             self.head_yaw_offset = (next_rng_f32(rng) - 0.5) * 0.8;
         } else {
-            self.ai_state_is_moving = true;
-            self.target_yaw = next_rng_f32(rng) * PI * 2.0;
+            let base_yaw = next_rng_f32(rng) * PI * 2.0;
+            if self.kind == MobKind::Spider && self.is_in_dark_spot(world) {
+                let sy = self.pos.y.floor() as i32;
+                let dark_yaw = (0..8).find_map(|step| {
+                    let yaw = base_yaw + (step as f32) * (PI * 0.25);
+                    let ax = (self.pos.x + yaw.sin() * 2.0).floor() as i32;
+                    let az = (self.pos.z + yaw.cos() * 2.0).floor() as i32;
+                    let ax_near = (self.pos.x + yaw.sin() * 1.0).floor() as i32;
+                    let az_near = (self.pos.z + yaw.cos() * 1.0).floor() as i32;
+                    (is_dark_spider_spot(world, ax_near, sy, az_near)
+                        && is_dark_spider_spot(world, ax, sy, az))
+                    .then_some(yaw)
+                });
+                if let Some(yaw) = dark_yaw {
+                    self.ai_state_is_moving = true;
+                    self.target_yaw = yaw;
+                } else {
+                    self.ai_state_is_moving = false;
+                }
+            } else {
+                self.ai_state_is_moving = true;
+                self.target_yaw = base_yaw;
+            }
             self.ai_timer = 1.5 + next_rng_f32(rng) * 3.0;
             self.head_yaw_offset = (next_rng_f32(rng) - 0.5) * 0.2;
         }

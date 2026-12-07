@@ -337,8 +337,14 @@ impl MobManager {
             }
 
             let was_exploding = mob.kind == MobKind::Reaper && mob.fuse >= REAPER_FUSE_DURATION;
-            let target_pos =
-                resolve_visible_target(mob, player_pos, player_held, is_creative, is_daytime);
+            let target_pos = resolve_visible_target(
+                mob,
+                world,
+                player_pos,
+                player_held,
+                is_creative,
+                is_daytime,
+            );
             if is_creative && mob.kind == MobKind::Reaper && mob.is_ignited {
                 mob.is_ignited = false;
                 mob.fuse = 0.0;
@@ -475,15 +481,20 @@ fn find_nearest_villager_target(
         .min_by(|a, b| a.2.total_cmp(&b.2))
 }
 
-fn resolve_visible_target(
+fn resolve_visible_target<W: MobWorldView + ?Sized>(
     mob: &Mob,
+    world: &W,
     player_pos: Vec3,
     player_held: Option<BlockId>,
     is_creative: bool,
     is_daytime: bool,
 ) -> Option<Vec3> {
     if !is_creative {
-        if mob.kind == MobKind::Spider && is_daytime && mob.player_anger_timer <= 0.0 {
+        if mob.kind == MobKind::Spider
+            && is_daytime
+            && !mob.is_in_dark_spot(world)
+            && mob.player_anger_timer <= 0.0
+        {
             return None;
         }
         return Some(player_pos);

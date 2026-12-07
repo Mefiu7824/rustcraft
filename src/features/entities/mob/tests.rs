@@ -912,6 +912,202 @@ fn test_knockback_scales_by_air_ground_and_water() {
     assert!(air_mob.velocity.y > gnd_mob.velocity.y && gnd_mob.velocity.y > wat_mob.velocity.y);
 }
 
+#[test]
+fn test_spider_does_not_spawn_on_open_night_plains_or_near_torches() {
+    let mut world = World::new_with_seed(7);
+    world.chunks.clear();
+    world.time_of_day = 0.0; // Midnight
+    for cx in -3..=2 {
+        for cz in -3..=2 {
+            let mut chunk = Chunk::new(
+                cx,
+                cz,
+                vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize],
+                false,
+            );
+            for x in 0..CHUNK_SIZE_X {
+                for z in 0..CHUNK_SIZE_Z {
+                    chunk.set_local(x, 20, z, BlockId::Grass);
+                }
+            }
+            world.chunks.insert((cx, cz), chunk);
+        }
+    }
+
+    let mut manager = MobManager::new();
+    let mut rng = 999111;
+    for _ in 0..200 {
+        manager.try_natural_spawn(&world, Vec3::new(0.0, 21.0, 0.0), &mut rng);
+    }
+    assert!(
+        !manager.mobs.iter().any(|m| m.kind == MobKind::Spider),
+        "Spiders must never spawn on open sunlit/moonlit plains"
+    );
+    assert!(
+        !manager.mobs.is_empty(),
+        "Other night surface hostiles should still spawn on open plains"
+    );
+}
+
+#[test]
+fn test_spider_spawns_in_dark_caves_and_under_trees() {
+    // 1. Under dense tree canopy (even during late afternoon/daytime/night)
+    let mut tree_world = World::new_with_seed(11);
+    tree_world.chunks.clear();
+    tree_world.time_of_day = 0.0;
+    for cx in -3..=2 {
+        for cz in -3..=2 {
+            let mut chunk = Chunk::new(
+                cx,
+                cz,
+                vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize],
+                false,
+            );
+            for x in 0..CHUNK_SIZE_X {
+                for z in 0..CHUNK_SIZE_Z {
+                    chunk.set_local(x, 20, z, BlockId::Grass);
+                    chunk.set_local(x, 24, z, BlockId::Leaves);
+                }
+            }
+            tree_world.chunks.insert((cx, cz), chunk);
+        }
+    }
+    let mut tree_mgr = MobManager::new();
+    let mut rng = 424242;
+    for _ in 0..200 {
+        tree_mgr.try_natural_spawn(&tree_world, Vec3::new(0.0, 21.0, 0.0), &mut rng);
+    }
+    assert!(
+        tree_mgr.mobs.iter().any(|m| m.kind == MobKind::Spider),
+        "Spiders should spawn under shaded tree canopies"
+    );
+
+    // 2. Dark stone cave vs torchlit cave
+    let mut cave_world = World::new_with_seed(12);
+    cave_world.chunks.clear();
+    cave_world.time_of_day = 240.0; // Noon surface, dark inside cave
+    for cx in -3..=2 {
+        for cz in -3..=2 {
+            let mut chunk = Chunk::new(
+                cx,
+                cz,
+                vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize],
+                false,
+            );
+            for x in 0..CHUNK_SIZE_X {
+                for z in 0..CHUNK_SIZE_Z {
+                    chunk.set_local(x, 10, z, BlockId::Stone);
+                    chunk.set_local(x, 15, z, BlockId::Stone);
+                }
+            }
+            cave_world.chunks.insert((cx, cz), chunk);
+        }
+    }
+    let mut cave_mgr = MobManager::new();
+    let mut rng_cave = 777123;
+    for _ in 0..200 {
+        cave_mgr.try_natural_spawn(&cave_world, Vec3::new(0.0, 11.0, 0.0), &mut rng_cave);
+    }
+    assert!(
+        cave_mgr.mobs.iter().any(|m| m.kind == MobKind::Spider),
+        "Spiders should spawn in unlit underground caves"
+    );
+
+    // Now place torches across the cave ceiling/floor every 4 blocks -> no spider spawns
+    for cx in -3..=2 {
+        for cz in -3..=2 {
+            for lx in (0..CHUNK_SIZE_X).step_by(4) {
+                for lz in (0..CHUNK_SIZE_Z).step_by(4) {
+                    cave_world.set_block(
+                        IVec3::new(cx * CHUNK_SIZE_X + lx, 11, cz * CHUNK_SIZE_Z + lz),
+                        BlockId::Torch,
+                    );
+                }
+            }
+        }
+    }
+    let mut lit_mgr = MobManager::new();
+    for _ in 0..120 {
+        lit_mgr.try_natural_spawn(&cave_world, Vec3::new(0.0, 11.0, 0.0), &mut rng_cave);
+    }
+    assert!(
+        !lit_mgr.mobs.iter().any(|m| m.kind == MobKind::Spider),
+        "Spiders must not spawn in torchlit caves"
+    );
+}
+
+#[test]
+fn test_spider_seeks_and_stays_in_dark_places() {
+    let mut world = World::new_with_seed(19);
+    world.chunks.clear();
+    world.time_of_day = 240.0; // Noon
+    world.chunks.insert(
+        (0, 0),
+        Chunk::new(
+            0,
+            0,
+            vec![0; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize],
+            false,
+        ),
+    );
+    for x in 0..CHUNK_SIZE_X {
+        for z in 0..CHUNK_SIZE_Z {
+            world.set_block(IVec3::new(x, 10, z), BlockId::Grass);
+        }
+    }
+    // Build a shaded tree/canopy grove on z = 9..=13, x = 5..=11
+    for x in 5..=11 {
+        for z in 9..=13 {
+            world.set_block(IVec3::new(x, 13, z), BlockId::Leaves);
+        }
+    }
+
+    let mut manager = MobManager::new();
+    let sid = manager.spawn_mob(MobKind::Spider, Vec3::new(8.5, 11.0, 5.5));
+    manager.mobs[0].on_ground = true;
+
+    // Daytime creative/distant player -> spider seeks nearest dark spot and stays there
+    for _ in 0..160 {
+        manager.update_for_players_with_spawning(
+            0.05,
+            &world,
+            &[MobPlayerContext {
+                position: Vec3::new(0.5, 11.0, 0.5),
+                held_item: None,
+                is_creative: true,
+            }],
+            false,
+        );
+    }
+
+    let spider = manager.mobs.iter().find(|m| m.id == sid).unwrap();
+    assert!(
+        spider.is_in_dark_spot(&world),
+        "Spider placed in bright open area should move into nearby shaded spot (pos={:?})",
+        spider.pos
+    );
+
+    // Continue wandering for 120 more ticks and confirm spider remains in dark spot
+    for _ in 0..120 {
+        manager.update_for_players_with_spawning(
+            0.05,
+            &world,
+            &[MobPlayerContext {
+                position: Vec3::new(0.5, 11.0, 0.5),
+                held_item: None,
+                is_creative: true,
+            }],
+            false,
+        );
+    }
+    let spider = manager.mobs.iter().find(|m| m.id == sid).unwrap();
+    assert!(
+        spider.is_in_dark_spot(&world),
+        "Spider should stay in dark areas while wandering (pos={:?})",
+        spider.pos
+    );
+}
+
 
 
 
