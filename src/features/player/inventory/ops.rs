@@ -302,6 +302,36 @@ impl Inventory {
         self.add_stack(ItemStack::new(block, count))
     }
 
+    /// Returns `true` if `hotbar + main` can hold the entire `stack` without any remainder.
+    pub fn can_fit_stack(&self, stack: ItemStack) -> bool {
+        if stack.block == BlockId::Air || stack.count == 0 {
+            return true;
+        }
+        let slots = self.hotbar.iter().chain(self.main.iter());
+        if stack.block.max_durability() > 0 {
+            let empty_slots = slots.filter(|s| s.is_none()).count();
+            return empty_slots >= stack.count as usize;
+        }
+        let mut capacity: u16 = 0;
+        for slot in slots {
+            match slot {
+                None => capacity += 64,
+                Some(existing)
+                    if existing.block == stack.block
+                        && existing.meta_id == stack.meta_id
+                        && existing.count < 64 =>
+                {
+                    capacity += (64 - existing.count) as u16;
+                }
+                _ => {}
+            }
+            if capacity >= stack.count as u16 {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Returns `true` if the inventory can accept at least 1 item of `block`.
     pub fn can_accept(&self, block: BlockId) -> bool {
         if block == BlockId::Air {

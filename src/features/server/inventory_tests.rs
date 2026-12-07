@@ -901,3 +901,19 @@ fn offhand_torch_placement_works_with_tool_in_main_hand() {
     );
 }
 
+#[test]
+fn batch_craft_recipe_crafts_multiple_batches_at_once() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "BatchCrafter".into(), Some(0), true, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] = Some(ItemStack::new(BlockId::Wood, 4));
+
+    let wood_pattern = [BlockId::Wood.to_u8(), 0, 0, 0];
+    core.handle_craft_recipe(1, 2, &wood_pattern, 4, false)
+        .expect("Batch Wood -> Planks x4 should succeed");
+
+    assert_eq!(core.players[&1].cursor_item, None);
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Wood), 0);
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Planks), 16);
+}
+

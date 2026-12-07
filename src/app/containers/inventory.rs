@@ -998,21 +998,38 @@ impl RustCraftApp {
         let (grid_size, pattern, result) = self.match_active_crafting_grid();
         let Some(res) = result else { return };
         if shift_held {
-            let rem = self.player.inventory.add_stack(res);
-            let added = res.count.saturating_sub(rem);
-            if added == 0 {
-                return;
-            }
-            if rem > 0 {
-                // Undo partial insertion when inventory had fewer free slots than output count
-                for _ in 0..added {
-                    let _ = self.player.inventory.consume_item(res.block);
+            let active_grid = if self.crafting_table_open {
+                &self.player.inventory.crafting_3x3[..]
+            } else {
+                &self.player.inventory.crafting_2x2[..]
+            };
+            let max_batches = active_grid
+                .iter()
+                .flatten()
+                .map(|st| st.count)
+                .min()
+                .unwrap_or(0)
+                .clamp(0, 64);
+            let mut crafted_times = 0u8;
+            for _ in 0..max_batches {
+                if !self.player.inventory.can_fit_stack(res) {
+                    break;
                 }
-                return;
+                let rem = self.player.inventory.add_stack(res);
+                debug_assert_eq!(rem, 0);
+                self.record_craft_side_effects_and_consume(res);
+                crafted_times += 1;
             }
-            crate::log_info!("CRAFTING", "Quick-crafted {}x {:?}", res.count, res.block);
-            self.record_craft_side_effects_and_consume(res);
-            self.send_session_craft_recipe(grid_size, &pattern, 1, false);
+            if crafted_times > 0 {
+                crate::log_info!(
+                    "CRAFTING",
+                    "Quick-crafted {}x {:?} ({} batches)",
+                    crafted_times as u16 * res.count as u16,
+                    res.block,
+                    crafted_times
+                );
+                self.send_session_craft_recipe(grid_size, &pattern, crafted_times, false);
+            }
             return;
         }
         let can_take = match self.player.inventory.held_item {

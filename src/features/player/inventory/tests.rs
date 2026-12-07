@@ -261,3 +261,23 @@ fn test_try_equip_if_empty_only_equips_into_empty_slot() {
     inv.hotbar[2] = Some(ItemStack::new(BlockId::Shield, 1));
     assert!(!inv.try_equip_hotbar_if_empty(2));
 }
+
+#[test]
+fn test_can_fit_stack_respects_partial_and_damageable_capacity() {
+    let mut inv = Inventory::new();
+    for s in &mut inv.hotbar {
+        *s = Some(ItemStack::new(BlockId::Stone, 64));
+    }
+    for s in &mut inv.main {
+        *s = Some(ItemStack::new(BlockId::Stone, 64));
+    }
+    // Leave 1 empty slot and 1 partial Planks slot (62 -> space 2).
+    inv.main[0] = None;
+    inv.main[1] = Some(ItemStack::new(BlockId::Planks, 62));
+
+    assert!(inv.can_fit_stack(ItemStack::new(BlockId::Planks, 64)));
+    assert!(inv.can_fit_stack(ItemStack::new(BlockId::Planks, 66))); // 2 + 64
+    assert!(!inv.can_fit_stack(ItemStack::new(BlockId::Planks, 67)));
+    assert!(inv.can_fit_stack(ItemStack::new(BlockId::IronPickaxe, 1)));
+    assert!(!inv.can_fit_stack(ItemStack::new(BlockId::IronPickaxe, 2)));
+}
