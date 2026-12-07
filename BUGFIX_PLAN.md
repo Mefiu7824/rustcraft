@@ -33,7 +33,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Target: rate limits must reflect what is legitimately possible (block-break actions per tick/second derived from tool speed, with headroom and burst allowance), not a fixed low number. Rejoining while embedded in a block must work: the server relocates the player to the nearest free space instead of flooding/kicking. Find which packets are spammed on join in that situation (likely position corrections) and stop the loop.
   - Done when: continuous mining with the fastest tool (and instantly-breakable blocks like dirt) never kicks, and a player saved inside a solid block can rejoin and is relocated.
 
-- [ ] **#3 Packet-flood kick when looking around fast while holding break**
+- [x] **#3 Packet-flood kick when looking around fast while holding break**
   - Problem: moving the view rapidly while holding the break button starts breaking many blocks in quick succession → flood of packets → kick.
   - Target: the client sends "start breaking" only when the targeted block actually changes, and coalesces/throttles rotation and break-state packets to the tick rate. The server limit must tolerate legitimate bursts (see #2).
   - Done when: spinning the camera wildly while holding LMB over many blocks never triggers a kick on a default server.

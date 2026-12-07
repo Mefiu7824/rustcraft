@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::io::Write;
 
 use crate::core::math::Vec3;
+use crate::features::blocks::BlockId;
 use crate::features::entities::MobKind;
 use crate::features::net::protocol::*;
 use crate::platform::net::NetStream;
@@ -291,6 +292,9 @@ pub struct NetworkClient {
     pub last_sent_hotbar_slot: u8,
     pub last_acknowledged_teleport_id: u32,
     pub(super) pickup_cooldowns: HashMap<(u8, u32), f64>,
+    pub(crate) last_sent_mining_target: Option<(u8, i32, i32, i32)>,
+    pub(crate) pending_mining_state: Option<Option<(u8, i32, i32, i32)>>,
+    pub(crate) last_mining_packet_sent: f64,
     pub(super) nickname: String,
     pub(super) op_password: String,
 }
@@ -325,6 +329,9 @@ impl NetworkClient {
             last_sent_hotbar_slot: 255,
             last_acknowledged_teleport_id: 0,
             pickup_cooldowns: HashMap::new(),
+            last_sent_mining_target: None,
+            pending_mining_state: None,
+            last_mining_packet_sent: now - 0.05,
             nickname: nickname.to_string(),
             op_password: op_password.to_string(),
         };
@@ -411,6 +418,9 @@ impl NetworkClient {
     ) {
         if !self.is_connected {
             return;
+        }
+        if block == BlockId::Air.to_u8() || block == BlockId::Water.to_u8() {
+            self.flush_pending_mining(true);
         }
         let _ = self.send_packet(&ClientPacket::BlockChange {
             x,
@@ -604,18 +614,58 @@ impl NetworkClient {
         let _ = self.send_packet(&ClientPacket::SelectHotbarSlot { slot });
     }
 
+    pub fn flush_pending_mining(&mut self, force: bool) {
+        const MINING_PACKET_INTERVAL_SECS: f64 = 0.05;
+        if !self.is_connected {
+            return;
+        }
+        let Some(desired) = self.pending_mining_state else {
+            return;
+        };
+        let now = monotonic_seconds();
+        if !force && (now - self.last_mining_packet_sent) < MINING_PACKET_INTERVAL_SECS {
+            return;
+        }
+        self.pending_mining_state = None;
+        if desired == self.last_sent_mining_target {
+            return;
+        }
+        let pkt = match desired {
+            Some((dimension, x, y, z)) => ClientPacket::StartMining {
+                dimension,
+                x,
+                y,
+                z,
+            },
+            None => ClientPacket::StopMining,
+        };
+        if self.send_packet(&pkt).is_ok() {
+            self.last_sent_mining_target = desired;
+            self.last_mining_packet_sent = now;
+        }
+    }
+
     pub fn send_start_mining(&mut self, dimension: u8, x: i32, y: i32, z: i32) {
         if !self.is_connected {
             return;
         }
-        let _ = self.send_packet(&ClientPacket::StartMining { dimension, x, y, z });
+        let target = (dimension, x, y, z);
+        if self.pending_mining_state.is_none() && self.last_sent_mining_target == Some(target) {
+            return;
+        }
+        self.pending_mining_state = Some(Some(target));
+        self.flush_pending_mining(false);
     }
 
     pub fn send_stop_mining(&mut self) {
         if !self.is_connected {
             return;
         }
-        let _ = self.send_packet(&ClientPacket::StopMining);
+        if self.pending_mining_state.is_none() && self.last_sent_mining_target.is_none() {
+            return;
+        }
+        self.pending_mining_state = Some(None);
+        self.flush_pending_mining(false);
     }
 
     pub fn send_player_skin(&mut self, variant: u8, png_bytes: Vec<u8>) {

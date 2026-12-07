@@ -644,3 +644,34 @@ fn full_e2e_movement_chest_persistence_and_fluid_sync() {
     let _ = std::fs::remove_dir_all(&world_dir);
     let _ = std::fs::remove_file(&player_dat);
 }
+
+#[test]
+fn rapid_start_mining_coalesces_on_client_and_never_kicks() {
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 133742,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 56.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+            ..Default::default()
+        },
+    )
+    .expect("embedded server should start");
+    let mut client = connect_and_wait_chunk(server.port, "Spinner");
+
+    for i in 0..60 {
+        client.send_start_mining(0, i, 55, 8);
+    }
+    assert_eq!(client.last_sent_mining_target, Some((0, 0, 55, 8)));
+    assert_eq!(client.pending_mining_state, Some(Some((0, 59, 55, 8))));
+
+    thread::sleep(Duration::from_millis(60));
+    let _ = client.update(0.05);
+    assert_eq!(client.last_sent_mining_target, Some((0, 59, 55, 8)));
+    assert_eq!(client.pending_mining_state, None);
+    assert!(client.is_connected, "coalesced mining bursts must never trigger disconnect");
+
+    client.disconnect();
+}

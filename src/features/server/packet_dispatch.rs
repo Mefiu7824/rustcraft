@@ -217,7 +217,6 @@ impl ServerCore {
                 | ClientPacket::PortalIgniteRequest { .. }
                 | ClientPacket::ShootArrow { .. }
                 | ClientPacket::ContainerAction { .. }
-                | ClientPacket::StartMining { .. }
                 | ClientPacket::AttackPlayer { .. }
                 | ClientPacket::AttackMob { .. }
         );

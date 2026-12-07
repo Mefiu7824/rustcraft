@@ -621,3 +621,30 @@ fn continuous_fast_mining_does_not_kick() {
         );
     }
 }
+
+#[test]
+fn rapid_start_mining_target_switches_do_not_kick() {
+    use crate::features::net::protocol::ClientPacket;
+
+    let mut core = test_core();
+    core.config.spawn_protection = 0;
+    fill_floor(&mut core, 0, 0, 39);
+    core.add_player(1, "Spinner".into(), Some(0), false, (8.5, 40.0 + STANDING_EYE_OFFSET, 8.5), 0);
+
+    for i in 0..100 {
+        let bx = 5 + (i % 7);
+        let bz = 5 + ((i / 7) % 7);
+        let res = core.handle_client_packet(
+            1,
+            ClientPacket::StartMining {
+                dimension: 0,
+                x: bx,
+                y: 41,
+                z: bz,
+            },
+            None,
+            false,
+        );
+        assert_eq!(res, Ok(()), "rapid StartMining #{i} must never kick");
+    }
+}

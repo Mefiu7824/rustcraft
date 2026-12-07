@@ -10,6 +10,7 @@ use super::state::{NetworkClient, NetworkEvent, RemotePlayer};
 impl NetworkClient {
     pub fn update(&mut self, dt: f32) -> Vec<NetworkEvent> {
         let mut events = Vec::new();
+        self.flush_pending_mining(false);
         if let Err(error) = self.flush_outgoing() {
             self.is_connected = false;
             let reason = format!("Network write failed: {error}");
