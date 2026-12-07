@@ -24,3 +24,55 @@ fn atlas_layer_roundtrip_and_counts() {
         assert_eq!(id.layer(), layer);
     }
 }
+
+#[test]
+fn furnace_border_is_darker_than_stone_and_consistent_between_lit_and_unlit() {
+    let atlas = TextureAtlas::generate();
+    let stone = &atlas.builtin[TextureId::Stone.layer() as usize];
+    let front = &atlas.builtin[TextureId::FurnaceFront.layer() as usize];
+    let front_lit = &atlas.builtin[TextureId::FurnaceFrontLit.layer() as usize];
+    let side = &atlas.builtin[TextureId::FurnaceSide.layer() as usize];
+    let top = &atlas.builtin[TextureId::FurnaceTop.layer() as usize];
+
+    let outer_luma = |tex: &super::Texture| -> f32 {
+        let mut sum = 0.0f32;
+        let mut count = 0usize;
+        for y in 0..TEX_SIZE {
+            for x in 0..TEX_SIZE {
+                if x == 0 || x == TEX_SIZE - 1 || y == 0 || y == TEX_SIZE - 1 {
+                    let p = tex.texels[y * TEX_SIZE + x];
+                    sum += 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+                    count += 1;
+                }
+            }
+        }
+        sum / count as f32
+    };
+
+    let stone_border = outer_luma(stone);
+    for (name, tex) in [
+        ("FurnaceFront", front),
+        ("FurnaceFrontLit", front_lit),
+        ("FurnaceSide", side),
+        ("FurnaceTop", top),
+    ] {
+        let luma = outer_luma(tex);
+        assert!(
+            luma < stone_border * 0.55,
+            "{name} outer border ({luma:.3}) must be distinctly darker than Stone ({stone_border:.3})"
+        );
+    }
+
+    for y in 0..TEX_SIZE {
+        for x in 0..TEX_SIZE {
+            let in_firebox = (2..=10).contains(&y) && (3..=12).contains(&x);
+            if !in_firebox {
+                assert_eq!(
+                    front.texels[y * TEX_SIZE + x],
+                    front_lit.texels[y * TEX_SIZE + x],
+                    "lit and unlit furnace must match outside firebox at ({x}, {y})"
+                );
+            }
+        }
+    }
+}

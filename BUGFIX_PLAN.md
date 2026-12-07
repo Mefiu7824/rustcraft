@@ -155,7 +155,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#30 Leather item renders as a 3D planks model**
   - Target: the `Leather` item renders as a flat item sprite with a proper leather icon in inventory, hotbar, hand and as a dropped item. Check the texture index mapping; leather armor pieces must be unaffected.
 
-- [ ] **#31 Furnace border too similar to stone**
+- [x] **#31 Furnace border too similar to stone**
   - Target: darker outline/border on the furnace texture (front and lit variant) so it is clearly distinguishable from stone. Keep lit/unlit consistent; verify in both renderers.
 
 - [ ] **#32 Eating effects (local and remote players)** — Depends on: #24

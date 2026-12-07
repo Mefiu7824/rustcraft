@@ -159,6 +159,27 @@ pub(super) fn chest_front() -> Texture {
     base
 }
 
+fn apply_furnace_border(tex: &mut Texture, seed: u32) {
+    for y in 0..TEX_SIZE {
+        for x in 0..TEX_SIZE {
+            let idx = y * TEX_SIZE + x;
+            let on_outer = x == 0 || x == TEX_SIZE - 1 || y == 0 || y == TEX_SIZE - 1;
+            let on_inner = x == 1 || x == TEX_SIZE - 2 || y == 1 || y == TEX_SIZE - 2;
+            if on_outer {
+                let n = (rand_at(x, y, seed) - 0.5) * 0.06;
+                tex.texels[idx] = [
+                    (0.21 + n).clamp(0.0, 1.0),
+                    (0.21 + n).clamp(0.0, 1.0),
+                    (0.23 + n).clamp(0.0, 1.0),
+                ];
+            } else if on_inner {
+                let p = tex.texels[idx];
+                tex.texels[idx] = [p[0] * 0.80, p[1] * 0.80, p[2] * 0.80];
+            }
+        }
+    }
+}
+
 pub(super) fn furnace_top() -> Texture {
     let mut texels = vec![[0.0; 3]; TEX_SIZE * TEX_SIZE];
     let stone_base = [0.48, 0.48, 0.48];
@@ -181,7 +202,9 @@ pub(super) fn furnace_top() -> Texture {
             texels[y * TEX_SIZE + x] = col;
         }
     }
-    Texture { texels }
+    let mut tex = Texture { texels };
+    apply_furnace_border(&mut tex, 733);
+    tex
 }
 
 pub(super) fn furnace_side() -> Texture {
@@ -198,19 +221,21 @@ pub(super) fn furnace_side() -> Texture {
             texels[y * TEX_SIZE + x] = col;
         }
     }
-    Texture { texels }
+    let mut tex = Texture { texels };
+    apply_furnace_border(&mut tex, 859);
+    tex
 }
 
 pub(super) fn furnace_front() -> Texture {
     let mut base = furnace_side();
     let dark_opening = [0.12, 0.12, 0.14];
     let dark_grate = [0.22, 0.22, 0.24];
-    let rim_light = [0.65, 0.65, 0.65];
+    let rim_dark = [0.34, 0.34, 0.36];
     for y in 2..=10 {
         for x in 3..=12 {
             let is_border = x == 3 || x == 12 || y == 2 || y == 10;
             if is_border {
-                base.texels[y * TEX_SIZE + x] = rim_light;
+                base.texels[y * TEX_SIZE + x] = rim_dark;
             } else {
                 let is_grate = (y == 5 || y == 8) || (x % 3 == 0);
                 base.texels[y * TEX_SIZE + x] = if is_grate { dark_grate } else { dark_opening };
@@ -225,7 +250,7 @@ pub(super) fn furnace_front_lit() -> Texture {
     let fire_core = [1.0, 0.95, 0.40];
     let fire_mid = [1.0, 0.60, 0.10];
     let fire_dark = [0.85, 0.25, 0.05];
-    let rim_lit = [0.80, 0.65, 0.40];
+    let rim_lit = [0.58, 0.44, 0.28];
     for y in 2..=10 {
         for x in 3..=12 {
             let is_border = x == 3 || x == 12 || y == 2 || y == 10;
