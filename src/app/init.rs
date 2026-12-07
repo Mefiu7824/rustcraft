@@ -402,7 +402,7 @@ impl RustCraftApp {
             seed,
             fps_display: 60,
             frozen_frame: None,
-            right_drag_visited: Vec::new(),
+            container_gestures: crate::app::containers::ContainerGestureState::new(),
             profiler_frame_count: 0,
             profiler_copied_timer: 0.0,
             telemetry_timer: 0.0,

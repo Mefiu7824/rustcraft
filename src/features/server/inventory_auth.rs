@@ -346,11 +346,15 @@ impl ServerCore {
                 .chain(std::iter::once(&new_cursor)),
         );
         if before == after {
+            let cursor_cleared = p.cursor_item.is_some() && new_cursor.is_none();
             p.inventory.hotbar = new_hotbar;
             p.inventory.main = new_main;
             p.inventory.armor = new_armor;
             p.inventory.offhand = new_offhand;
             p.cursor_item = new_cursor;
+            if cursor_cleared {
+                emit_inventory_sync(self, id);
+            }
             true
         } else {
             crate::server_warn!(

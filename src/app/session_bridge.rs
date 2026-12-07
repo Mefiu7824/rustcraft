@@ -35,7 +35,10 @@ impl RustCraftApp {
             || (self.is_multiplayer && self.net_client.as_ref().is_some_and(|c| c.is_connected))
     }
 
-    pub(crate) fn inventory_snapshot_from_player(&self) -> InventorySnapshot {
+    pub(crate) fn snapshot_from_inventory(
+        inventory: &crate::features::player::Inventory,
+        selected_hotbar_slot: u8,
+    ) -> InventorySnapshot {
         let to_net = |stack: Option<ItemStack>| {
             stack.map(|s| PlayerItemStack {
                 block: s.block.to_u8(),
@@ -45,13 +48,17 @@ impl RustCraftApp {
             })
         };
         InventorySnapshot {
-            selected_hotbar_slot: self.player.selected_hotbar_slot.min(9),
-            hotbar: self.player.inventory.hotbar.map(to_net),
-            main: self.player.inventory.main.map(to_net),
-            armor: self.player.inventory.armor.map(to_net),
-            offhand: to_net(self.player.inventory.offhand),
-            cursor: to_net(self.player.inventory.held_item),
+            selected_hotbar_slot: selected_hotbar_slot.min(9),
+            hotbar: inventory.hotbar.map(to_net),
+            main: inventory.main.map(to_net),
+            armor: inventory.armor.map(to_net),
+            offhand: to_net(inventory.offhand),
+            cursor: to_net(inventory.held_item),
         }
+    }
+
+    pub(crate) fn inventory_snapshot_from_player(&self) -> InventorySnapshot {
+        Self::snapshot_from_inventory(&self.player.inventory, self.player.selected_hotbar_slot)
     }
 
     pub(crate) fn apply_inventory_sync(&mut self, inv: InventorySnapshot) {
@@ -372,14 +379,18 @@ impl RustCraftApp {
         }
     }
 
-    pub fn send_session_inventory_layout(&mut self) {
-        let inv = self.inventory_snapshot_from_player();
+    pub fn send_session_inventory_snapshot(&mut self, inv: InventorySnapshot) {
         let rev = self.inventory_rev;
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_inventory_rearrange(rev, inv);
         } else if let Some(s) = &mut self.local_session {
             s.send_inventory_rearrange(rev, inv);
         }
+    }
+
+    pub fn send_session_inventory_layout(&mut self) {
+        let inv = self.inventory_snapshot_from_player();
+        self.send_session_inventory_snapshot(inv);
     }
 
     pub fn send_session_start_mining(&mut self, dim: u8, x: i32, y: i32, z: i32) {

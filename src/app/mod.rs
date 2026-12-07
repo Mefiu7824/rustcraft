@@ -37,7 +37,6 @@ use crate::features::rendering::software::Renderer;
 use crate::features::ui::chat::ChatState;
 use crate::features::ui::controls_ui::RebindSlot;
 use crate::features::ui::dev_logo::DevLogo;
-use crate::features::ui::inventory::InventorySlotTarget;
 use crate::features::ui::minimap::{MinimapState, WorldMapState};
 use crate::features::ui::{MULTIPLAYER_RECT_COUNT, VISIBLE_SAVE_ROWS};
 use crate::features::world::{SaveMetadata, World, WorldGeneratorType};
@@ -216,7 +215,7 @@ pub struct RustCraftApp {
     pub seed: u32,
     pub fps_display: u32,
     pub frozen_frame: Option<Vec<u32>>,
-    pub right_drag_visited: Vec<InventorySlotTarget>,
+    pub container_gestures: containers::ContainerGestureState,
     pub profiler_frame_count: u64,
     pub profiler_copied_timer: f32,
     pub telemetry_timer: f32,
