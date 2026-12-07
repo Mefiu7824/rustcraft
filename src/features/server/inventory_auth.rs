@@ -153,6 +153,16 @@ pub(super) fn consume_prefer_selected(core: &mut ServerCore, id: u32, block: Blo
             return true;
         }
     }
+    if let Some(st) = &mut p.inventory.offhand {
+        if st.block == block {
+            if st.count > 1 {
+                st.count -= 1;
+            } else {
+                p.inventory.offhand = None;
+            }
+            return true;
+        }
+    }
     p.inventory.consume_item(block)
 }
 

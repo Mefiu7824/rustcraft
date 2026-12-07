@@ -21,6 +21,17 @@ impl RustCraftApp {
         }
     }
 
+    pub(super) fn consume_offhand_one(&mut self) {
+        if self.player.gamemode.is_survival_like() {
+            if let Some(stack) = &mut self.player.inventory.offhand {
+                stack.count -= 1;
+                if stack.count == 0 {
+                    self.player.inventory.offhand = None;
+                }
+            }
+        }
+    }
+
     pub(super) fn handle_right_click_interactions(
         &mut self,
         dt: f32,

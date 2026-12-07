@@ -878,3 +878,26 @@ fn placing_block_in_lava_replaces_fluid_and_consumes_item() {
     assert_eq!(core.players[&1].inventory.count_item(BlockId::Cobblestone), 1);
 }
 
+#[test]
+fn offhand_torch_placement_works_with_tool_in_main_hand() {
+    let mut core = test_core();
+    core.config.spawn_protection = 0;
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let pos = IVec3::new(10, 50, 8);
+    core.world.set_block(DimensionId::Overworld, pos, BlockId::Air);
+    core.add_player(1, "Miner".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    {
+        let p = core.players.get_mut(&1).unwrap();
+        p.inventory.hotbar[0] = Some(ItemStack::new(BlockId::DiamondPickaxe, 1));
+        p.inventory.offhand = Some(ItemStack::new(BlockId::Torch, 3));
+    }
+
+    core.handle_block_change(1, 0, pos.x, pos.y, pos.z, BlockId::Torch.to_u8())
+        .expect("placing torch from offhand while holding tool in main hand must succeed");
+    assert_eq!(core.world.get_block(DimensionId::Overworld, pos), BlockId::Torch);
+    assert_eq!(
+        core.players[&1].inventory.offhand,
+        Some(ItemStack::new(BlockId::Torch, 2))
+    );
+}
+

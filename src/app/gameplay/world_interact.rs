@@ -257,9 +257,21 @@ impl RustCraftApp {
         if !self.player.gamemode.can_modify_blocks() {
             return;
         }
-        let place_id = BlockId::from_u8(selected_block_id);
+        let main_id = BlockId::from_u8(selected_block_id);
+        let (place_id, from_offhand) = if main_id != BlockId::Air && main_id.is_placeable() {
+            (main_id, false)
+        } else if let Some(off) = self
+            .player
+            .inventory
+            .offhand
+            .filter(|s| s.block != BlockId::Air && s.block.is_placeable())
+        {
+            (off.block, true)
+        } else {
+            return;
+        };
         let existing = self.world.get_block(place_pos);
-        if place_id == BlockId::Air || !place_id.is_placeable() || !can_place_block_in(existing) {
+        if !can_place_block_in(existing) {
             return;
         }
 
@@ -310,7 +322,11 @@ impl RustCraftApp {
                 );
                 self.play_world_sound_varied(crate::audio::SoundId::PlaceWood, sound_pos, 0.85);
                 self.request_rumble(0.2, 0.1, 45);
-                self.consume_selected_hotbar_one();
+                if from_offhand {
+                    self.consume_offhand_one();
+                } else {
+                    self.consume_selected_hotbar_one();
+                }
             }
         } else if place_id == BlockId::Door {
             let top_pos = place_pos + IVec3::new(0, 1, 0);
@@ -341,7 +357,11 @@ impl RustCraftApp {
                 );
                 self.play_world_sound_varied(crate::audio::SoundId::PlaceWood, sound_pos, 0.85);
                 self.request_rumble(0.2, 0.1, 45);
-                self.consume_selected_hotbar_one();
+                if from_offhand {
+                    self.consume_offhand_one();
+                } else {
+                    self.consume_selected_hotbar_one();
+                }
             }
         } else if !block_intersects_player(
             place_pos,
@@ -367,7 +387,11 @@ impl RustCraftApp {
             );
             self.play_world_sound_varied(place_sound, sound_pos, 0.85);
             self.request_rumble(0.2, 0.1, 45);
-            self.consume_selected_hotbar_one();
+            if from_offhand {
+                self.consume_offhand_one();
+            } else {
+                self.consume_selected_hotbar_one();
+            }
         }
     }
 }

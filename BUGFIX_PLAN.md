@@ -79,7 +79,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#11 Cannot place blocks in lava**
   - Target: placing blocks and other placeable items into lava (source or flowing) replaces the fluid, same as water. Verify water too, and that fluid updates and lighting recalculate afterwards.
 
-- [ ] **#12 Torch in offhand can't be placed while a tool is in the main hand**
+- [x] **#12 Torch in offhand can't be placed while a tool is in the main hand**
   - Target: right-click first tries the main hand; if the main-hand item has no use/place action on the target, fall back to the offhand item (Minecraft behavior). A tool in the main hand must never block offhand placement. Same in singleplayer and multiplayer (including server-side validation).
 
 - [ ] **#13 Saplings apparently never fully grow**
