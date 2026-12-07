@@ -117,6 +117,10 @@ pub(super) fn validate_player_move(
         false
     };
 
+    let ac_enabled = core.config.anticheat.enabled;
+    let speed_tol = core.config.anticheat.speed_tolerance.clamp(0.5, 10.0);
+    let airborne_tol = core.config.anticheat.airborne_tolerance.clamp(0.25, 10.0) as f64;
+
     let displacement = source_end - old_pos;
     let horizontal_distance =
         (displacement.x * displacement.x + displacement.z * displacement.z).sqrt();
@@ -124,39 +128,39 @@ pub(super) fn validate_player_move(
     let elapsed = if raw_dt > 0.0 { raw_dt.clamp(0.05, 0.5) } else { 0.0 };
     let is_spectator = player.gamemode == 3;
     let can_fly = player.allow_fly || matches!(player.gamemode, 1 | 3);
-    let horizontal_speed: f32 = if can_fly {
+    let horizontal_speed: f32 = (if can_fly {
         26.0
     } else if is_sprinting {
         12.0
     } else {
         6.5
-    };
+    }) * speed_tol;
     let jump_boost_bonus = player
         .jump_boost_amplifier
         .map_or(0.0, |amplifier| (amplifier.min(25) as f32 + 1.0) * 1.5);
-    let vertical_up_speed: f32 = if can_fly {
+    let vertical_up_speed: f32 = (if can_fly {
         26.0
     } else {
         10.5 + jump_boost_bonus
-    };
-    let vertical_down_speed: f32 = if can_fly { 26.0 } else { 55.0 };
+    }) * speed_tol;
+    let vertical_down_speed: f32 = (if can_fly { 26.0 } else { 55.0 }) * speed_tol;
 
     let in_kb_grace = core.sim_time <= player.knockback_grace_until;
-    let horiz_cap = if in_kb_grace {
+    let horiz_cap = (if in_kb_grace {
         12.0
     } else {
         (horizontal_speed * 0.5).max(2.5)
-    };
-    let vert_up_cap = if in_kb_grace {
+    }) * speed_tol;
+    let vert_up_cap = (if in_kb_grace {
         8.0
     } else {
         (vertical_up_speed * 0.5).max(2.5)
-    };
-    let vert_down_cap = if can_fly {
+    }) * speed_tol;
+    let vert_down_cap = (if can_fly {
         13.0
     } else {
         (vertical_down_speed * 0.5).max(3.0)
-    };
+    }) * speed_tol;
 
     let horizontal_budget =
         (player.horizontal_move_budget + horizontal_speed * elapsed).min(horiz_cap);
@@ -172,7 +176,7 @@ pub(super) fn validate_player_move(
         (downward_budget, fall, fall <= downward_budget)
     };
 
-    if horizontal_distance > horizontal_budget || !vert_ok {
+    if ac_enabled && (horizontal_distance > horizontal_budget || !vert_ok) {
         let reason = format!(
             "speed/budget exceeded: horiz={horizontal_distance:.2}/{horizontal_budget:.2}, vert={vert_distance:.2}/{active_vert_budget:.2}, fly={can_fly}"
         );
@@ -293,7 +297,7 @@ pub(super) fn validate_player_move(
     let mut next_airborne_since = player.airborne_since_sim_time;
     let mut next_airborne_start_y = player.airborne_start_y;
     let mut next_airborne_violations = player.airborne_violations;
-    if !can_fly && chunk_loaded {
+    if ac_enabled && !can_fly && chunk_loaded {
         if supported {
             next_last_safe_pos = (x, y, z);
             next_airborne_since = None;
@@ -307,7 +311,7 @@ pub(super) fn validate_player_move(
             let jump_boost_extra = player
                 .jump_boost_amplifier
                 .map_or(0.0, |a| (a.min(10) as f64 + 1.0) * 0.35);
-            let timeout = DEFAULT_AIRBORNE_TIMEOUT_SECS + jump_boost_extra;
+            let timeout = (DEFAULT_AIRBORNE_TIMEOUT_SECS + jump_boost_extra) * airborne_tol;
             if next_airborne_since.is_none() {
                 next_airborne_since = Some(now);
                 next_airborne_start_y = y;

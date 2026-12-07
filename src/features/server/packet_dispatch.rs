@@ -14,7 +14,6 @@ use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
 use super::movement_auth::validate_player_move;
 use super::replication::PlayerDirty;
 
-pub const DEFAULT_MAX_WORLD_ACTIONS_PER_SEC: u16 = 80;
 pub const DEFAULT_MAX_FLOOD_STRIKES: u8 = 5;
 
 impl ServerCore {
@@ -220,19 +219,20 @@ impl ServerCore {
                 | ClientPacket::AttackPlayer { .. }
                 | ClientPacket::AttackMob { .. }
         );
-        if is_world_action {
+        if is_world_action && self.config.anticheat.enabled {
+            let max_actions = self.config.anticheat.max_world_actions_per_second.max(1);
             let now = self.sim_time;
             if let Some(p) = self.players.get_mut(&player_id) {
                 if !p.is_local {
                     if now - p.action_window_start >= 1.0 {
-                        if p.action_burst_count <= DEFAULT_MAX_WORLD_ACTIONS_PER_SEC {
+                        if p.action_burst_count <= max_actions {
                             p.flood_strikes = p.flood_strikes.saturating_sub(1);
                         }
                         p.action_window_start = now;
                         p.action_burst_count = 0;
                     }
                     p.action_burst_count = p.action_burst_count.saturating_add(1);
-                    if p.action_burst_count > DEFAULT_MAX_WORLD_ACTIONS_PER_SEC {
+                    if p.action_burst_count > max_actions {
                         p.flood_strikes = p.flood_strikes.saturating_add(1);
                         if p.flood_strikes >= DEFAULT_MAX_FLOOD_STRIKES {
                             return Err("Action packet flood detected");

@@ -692,3 +692,53 @@ fn jump_boost_and_brief_airborne_apex_do_not_trigger_hover_while_sustained_hover
     }
     assert!(recovered, "sustained unauthorized hover must still trigger setback");
 }
+
+#[test]
+fn anticheat_disabled_skips_speed_hover_and_action_flood_enforcement() {
+    use crate::features::net::protocol::ClientPacket;
+
+    let mut core = test_core();
+    core.config.anticheat.enabled = false;
+    fill_floor(&mut core, 0, 0, 49);
+    let base_y = 50.0 + STANDING_EYE_OFFSET;
+    core.add_player(1, "FreeRunner".into(), Some(0), false, (8.5, base_y, 8.5), 0);
+
+    // High-speed movement + sustained hovering do not trigger setback when anticheat=false
+    for step in 0..70 {
+        core.sim_time += 0.05;
+        validate_player_move(
+            &mut core,
+            1,
+            8.5 + (step as f32) * 1.5,
+            base_y + 4.0,
+            8.5,
+            0.0,
+            0.0,
+            false,
+            false,
+            false,
+            0,
+            0,
+        );
+        assert!(
+            count_teleports(&mut core).is_empty(),
+            "anticheat=false must disable speed/hover setbacks (step {step})"
+        );
+    }
+
+    // Action flood also does not kick when anticheat=false
+    for _ in 0..200 {
+        let res = core.handle_client_packet(
+            1,
+            ClientPacket::InteractBlock {
+                dimension: 0,
+                x: 8,
+                y: 50,
+                z: 8,
+            },
+            None,
+            false,
+        );
+        assert_eq!(res, Ok(()));
+    }
+}

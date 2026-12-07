@@ -729,7 +729,7 @@ fn server_enforces_reach_bounds_and_action_packet_flood_protection() {
 
     // 5. Action packet flood (>80 world actions/sec + 5 strikes) triggers disconnect error.
     let mut disconnected = false;
-    for _ in 0..(super::packet_dispatch::DEFAULT_MAX_WORLD_ACTIONS_PER_SEC as usize
+    for _ in 0..(core.config.anticheat.max_world_actions_per_second as usize
         + super::packet_dispatch::DEFAULT_MAX_FLOOD_STRIKES as usize
         + 2)
     {

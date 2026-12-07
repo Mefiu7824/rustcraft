@@ -39,6 +39,27 @@ use super::simulation::{tick_simulation, ServerSimulation};
 use super::world_store::ServerWorld;
 use super::worldmap_stream::tick_worldmap_streaming;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AnticheatConfig {
+    pub enabled: bool,
+    pub airborne_tolerance: f32,
+    pub speed_tolerance: f32,
+    pub max_packets_per_second: u16,
+    pub max_world_actions_per_second: u16,
+}
+
+impl Default for AnticheatConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            airborne_tolerance: 1.0,
+            speed_tolerance: 1.0,
+            max_packets_per_second: 240,
+            max_world_actions_per_second: 80,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ServerCoreConfig {
     pub level_seed: u32,
@@ -76,6 +97,7 @@ pub struct ServerCoreConfig {
     pub worldmap_max_tiles_per_sec: u16,
     pub worldmap_max_bandwidth_kbps: u32,
     pub enable_death_messages: bool,
+    pub anticheat: AnticheatConfig,
 }
 
 impl Default for ServerCoreConfig {
@@ -116,6 +138,7 @@ impl Default for ServerCoreConfig {
             worldmap_max_tiles_per_sec: 16,
             worldmap_max_bandwidth_kbps: 128,
             enable_death_messages: true,
+            anticheat: AnticheatConfig::default(),
         }
     }
 }

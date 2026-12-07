@@ -467,6 +467,36 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         comments: &["Optional room/access code for the public TCP relay."],
         is_secret: true,
     },
+    PropertySpec {
+        key: "anticheat",
+        default_value: "true",
+        comments: &["Enable server-side movement anticheat and packet rate limiting (true/false; default true)."],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "anticheat-airborne-tolerance",
+        default_value: "1.0",
+        comments: &["Multiplier for airborne/hover anticheat timeout (0.25-10.0; default 1.0)."],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "anticheat-speed-tolerance",
+        default_value: "1.0",
+        comments: &["Multiplier for movement speed budget limits (0.5-10.0; default 1.0)."],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "anticheat-max-packets-per-second",
+        default_value: "240",
+        comments: &["Maximum total packets accepted per client per second (20-5000; default 240)."],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "anticheat-max-world-actions-per-second",
+        default_value: "80",
+        comments: &["Maximum world-action packets per client per second (10-1000; default 80)."],
+        is_secret: false,
+    },
 ];
 
 pub fn render_default_properties() -> String {
@@ -863,6 +893,47 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
             "gamemode-script" => {
                 cfg.gamemode_script = val.trim().to_string();
             }
+            "anticheat" => match parse_bool_strict(val) {
+                Some(b) => cfg.anticheat.enabled = b,
+                None => warnings.push(format!(
+                    "Invalid anticheat='{}'; using default {}",
+                    val, defaults.anticheat.enabled
+                )),
+            },
+            "anticheat-airborne-tolerance" => match val.parse::<f32>() {
+                Ok(v) if v.is_finite() && (0.25..=10.0).contains(&v) => {
+                    cfg.anticheat.airborne_tolerance = v
+                }
+                _ => warnings.push(format!(
+                    "Invalid anticheat-airborne-tolerance='{}' (expected 0.25-10.0); using default {}",
+                    val, defaults.anticheat.airborne_tolerance
+                )),
+            },
+            "anticheat-speed-tolerance" => match val.parse::<f32>() {
+                Ok(v) if v.is_finite() && (0.5..=10.0).contains(&v) => {
+                    cfg.anticheat.speed_tolerance = v
+                }
+                _ => warnings.push(format!(
+                    "Invalid anticheat-speed-tolerance='{}' (expected 0.5-10.0); using default {}",
+                    val, defaults.anticheat.speed_tolerance
+                )),
+            },
+            "anticheat-max-packets-per-second" => match val.parse::<u16>() {
+                Ok(v) if (20..=5000).contains(&v) => cfg.anticheat.max_packets_per_second = v,
+                _ => warnings.push(format!(
+                    "Invalid anticheat-max-packets-per-second='{}' (expected 20-5000); using default {}",
+                    val, defaults.anticheat.max_packets_per_second
+                )),
+            },
+            "anticheat-max-world-actions-per-second" => match val.parse::<u16>() {
+                Ok(v) if (10..=1000).contains(&v) => {
+                    cfg.anticheat.max_world_actions_per_second = v
+                }
+                _ => warnings.push(format!(
+                    "Invalid anticheat-max-world-actions-per-second='{}' (expected 10-1000); using default {}",
+                    val, defaults.anticheat.max_world_actions_per_second
+                )),
+            },
             _ => {}
         }
     }

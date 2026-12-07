@@ -880,3 +880,38 @@ fn player_password_and_deprecated_alias_parse_correctly() {
     assert!(!cfg_old.enforce_passwords);
     assert!(warnings_old.iter().any(|w| w.contains("Deprecated property 'op-password-required'")));
 }
+
+#[test]
+fn anticheat_properties_parse_valid_and_fallback_on_invalid() {
+    use super::properties::parse_and_migrate_properties;
+
+    let raw = "\
+anticheat=false
+anticheat-airborne-tolerance=2.5
+anticheat-speed-tolerance=1.75
+anticheat-max-packets-per-second=500
+anticheat-max-world-actions-per-second=150
+";
+    let (cfg, _, warnings) = parse_and_migrate_properties(raw);
+    assert!(warnings.is_empty());
+    assert!(!cfg.anticheat.enabled);
+    assert!((cfg.anticheat.airborne_tolerance - 2.5).abs() < 1e-5);
+    assert!((cfg.anticheat.speed_tolerance - 1.75).abs() < 1e-5);
+    assert_eq!(cfg.anticheat.max_packets_per_second, 500);
+    assert_eq!(cfg.anticheat.max_world_actions_per_second, 150);
+
+    let bad = "\
+anticheat=maybe
+anticheat-airborne-tolerance=0.01
+anticheat-speed-tolerance=999
+anticheat-max-packets-per-second=5
+anticheat-max-world-actions-per-second=99999
+";
+    let (cfg_bad, _, warnings_bad) = parse_and_migrate_properties(bad);
+    assert_eq!(warnings_bad.len(), 5);
+    assert!(cfg_bad.anticheat.enabled);
+    assert!((cfg_bad.anticheat.airborne_tolerance - 1.0).abs() < 1e-5);
+    assert!((cfg_bad.anticheat.speed_tolerance - 1.0).abs() < 1e-5);
+    assert_eq!(cfg_bad.anticheat.max_packets_per_second, 240);
+    assert_eq!(cfg_bad.anticheat.max_world_actions_per_second, 80);
+}

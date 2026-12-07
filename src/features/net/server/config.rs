@@ -8,8 +8,6 @@ use std::time::Instant;
 use crate::features::net::protocol::*;
 use crate::features::server::ServerCore;
 
-pub const DEFAULT_MAX_PACKETS_PER_SEC: u16 = 240;
-
 pub(super) struct PendingOpAuth {
     pub(super) nickname: String,
     pub(super) platform: String,
@@ -40,13 +38,13 @@ pub(super) struct ConnectedClient {
 }
 
 impl ConnectedClient {
-    pub(super) fn record_packet(&mut self) -> bool {
+    pub(super) fn record_packet_with_limit(&mut self, max_packets: u16) -> bool {
         if self.packet_window_started.elapsed() >= std::time::Duration::from_secs(1) {
             self.packet_window_started = Instant::now();
             self.packets_in_window = 0;
         }
         self.packets_in_window = self.packets_in_window.saturating_add(1);
-        self.packets_in_window <= DEFAULT_MAX_PACKETS_PER_SEC
+        self.packets_in_window <= max_packets.max(1)
     }
 
     pub(super) fn send_packet(&mut self, packet: &ServerPacket) -> bool {
@@ -157,6 +155,7 @@ pub struct ServerConfig {
     pub hide_ping_logs: bool,
     pub scripts_enabled: bool,
     pub gamemode_script: String,
+    pub anticheat: crate::features::server::AnticheatConfig,
 }
 
 impl Default for ServerConfig {
@@ -207,6 +206,7 @@ impl Default for ServerConfig {
             hide_ping_logs: false,
             scripts_enabled: true,
             gamemode_script: String::new(),
+            anticheat: crate::features::server::AnticheatConfig::default(),
         }
     }
 }
@@ -311,6 +311,7 @@ impl ServerConfig {
             worldmap_max_tiles_per_sec: self.worldmap_max_tiles_per_sec.clamp(1, 64),
             worldmap_max_bandwidth_kbps: self.worldmap_max_bandwidth_kbps.clamp(16, 2048),
             enable_death_messages: self.enable_death_messages,
+            anticheat: self.anticheat,
         }
     }
 }

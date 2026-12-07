@@ -52,7 +52,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Target: loosen thresholds *a little* ("just a tiny bit"): tolerate jump apex, step-ups, slabs/stairs, lag spikes, knockback, ladders, water/lava exits, Jump Boost and tick jitter. Prefer accumulating violations over a short time window instead of reacting to a single tick. Keep thresholds as named constants (they get wired to config in #6).
   - Done when: normal jumping, parkour over stairs and Jump Boost never trigger it; real flying without permission still does.
 
-- [ ] **#6 Anticheat configurable in server.properties** — Depends on: #2, #3, #5
+- [x] **#6 Anticheat configurable in server.properties** — Depends on: #2, #3, #5
   - Target: add options such as `anticheat` (master on/off), `anticheat-airborne-tolerance`, `anticheat-speed-tolerance`, `anticheat-max-packets-per-second` (and any other existing check with a threshold), plus an action policy if one already exists (kick / log / setback). Defaults = current behavior after #2, #3, #5.
   - Done when: every anticheat/rate-limit check reads its limits from one config struct filled from `server.properties`; `anticheat=false` disables enforcement.
 

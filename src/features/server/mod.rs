@@ -82,7 +82,7 @@ pub use command_help::{
     all_command_names_for_completion, format_command_help, format_help_summary,
 };
 pub use command_parse::{parse_mob_kind, parse_time_value};
-pub use core::{ServerCore, ServerCoreConfig, ServerOutgoing, ServerPlayer};
+pub use core::{AnticheatConfig, ServerCore, ServerCoreConfig, ServerOutgoing, ServerPlayer};
 pub use local_session::{LocalServerSession, LocalSessionEvent};
 pub use permissions::{gamemode_name, parse_gamemode, OpsStore, PermissionLevel};
 pub use persistence::{LevelMeta, WorldPersistence};

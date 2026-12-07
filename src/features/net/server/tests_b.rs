@@ -221,10 +221,11 @@ fn io_test_client_pair(id: u32) -> (super::config::ConnectedClient, std::net::Tc
 #[test]
 fn packet_rate_limit_allows_default_packets_and_rejects_the_next() {
     let (mut client, _s) = io_test_client_pair(1);
-    for _ in 0..super::config::DEFAULT_MAX_PACKETS_PER_SEC {
-        assert!(client.record_packet());
+    let limit = super::config::ServerConfig::default().anticheat.max_packets_per_second;
+    for _ in 0..limit {
+        assert!(client.record_packet_with_limit(limit));
     }
-    assert!(!client.record_packet());
+    assert!(!client.record_packet_with_limit(limit));
 }
 
 #[test]

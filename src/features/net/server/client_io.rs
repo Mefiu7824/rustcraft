@@ -99,7 +99,9 @@ pub(super) fn read_client_packets(
             }
         };
         for raw in raw_packets {
-            if !client.record_packet() {
+            if config.anticheat.enabled
+                && !client.record_packet_with_limit(config.anticheat.max_packets_per_second)
+            {
                 crate::server_warn!(
                     "[PLAYER] Disconnecting '{}' (ID {}, {}): packet rate limit exceeded",
                     client.nickname,
