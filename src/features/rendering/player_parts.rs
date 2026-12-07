@@ -369,3 +369,41 @@ where
 
     held_pose
 }
+
+/// Computes the 3rd-person left-hand pose for rendering an equipped offhand item.
+pub fn compute_offhand_held_pose(
+    pos: Vec3,
+    yaw: f32,
+    walk_phase: f32,
+    is_sneaking: bool,
+    offhand_block: Option<BlockId>,
+) -> Option<PlayerHeldItemPose> {
+    let blk = offhand_block.filter(|&b| b != BlockId::Air)?;
+    let player_forward = Vec3::new(yaw.cos(), 0.0, yaw.sin()).normalized();
+    let player_right = Vec3::new(-yaw.sin(), 0.0, yaw.cos()).normalized();
+    let player_up = Vec3::new(0.0, 1.0, 0.0);
+
+    let leg_swing = walk_phase.sin() * 0.65;
+    let sneak_y_drop: f32 = if is_sneaking { 0.22 } else { 0.0 };
+    let sneak_forward = if is_sneaking {
+        player_forward * 0.16
+    } else {
+        Vec3::zero()
+    };
+
+    let left_shoulder_origin =
+        pos - player_right * 0.36 + player_up * (1.36 - sneak_y_drop) + sneak_forward * 0.5;
+    let left_arm_pitch = -leg_swing;
+    let left_arm_forward =
+        (player_forward * left_arm_pitch.cos() + player_up * left_arm_pitch.sin()).normalized();
+    let left_arm_up =
+        (player_up * left_arm_pitch.cos() - player_forward * left_arm_pitch.sin()).normalized();
+
+    Some(PlayerHeldItemPose {
+        block: blk,
+        pos: left_shoulder_origin + left_arm_forward * 0.22 - left_arm_up * 0.50,
+        right: player_right,
+        up: left_arm_up,
+        forward: left_arm_forward,
+    })
+}

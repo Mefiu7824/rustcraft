@@ -8,7 +8,9 @@ use crate::features::entities::item::{
 };
 use crate::features::physics::STANDING_EYE_OFFSET;
 use crate::features::player::ItemStack;
-use crate::features::rendering::{emit_player_model_parts, PlayerBoxPart};
+use crate::features::rendering::{
+    compute_offhand_held_pose, emit_player_model_parts, PlayerBoxPart,
+};
 use crate::graphics::atlas::TextureId;
 use crate::graphics::camera::Camera;
 use crate::world::BlockId;
@@ -190,9 +192,39 @@ pub fn append_remote_player(
     let feet_pos = Vec3::new(player.pos.x, player.pos.y - STANDING_EYE_OFFSET, player.pos.z);
     let hurt_tint = if player.hurt_timer > 0.0 { 0.65 } else { 0.0 };
     append_player_model(
-        batch, feet_pos, player.yaw, player.pitch, player.walk_phase, 0.0,
-        player.is_sneaking, hurt_tint, None, &[None, None, None, None], camera_pos, daylight, brightness,
+        batch,
+        feet_pos,
+        player.yaw,
+        player.pitch,
+        player.walk_phase,
+        0.0,
+        player.is_sneaking,
+        hurt_tint,
+        player.held_item,
+        &player.armor,
+        camera_pos,
+        daylight,
+        brightness,
     );
+    if let Some(off) = compute_offhand_held_pose(
+        feet_pos,
+        player.yaw,
+        player.walk_phase,
+        player.is_sneaking,
+        player.offhand_item,
+    ) {
+        append_item_3d_oriented(
+            batch,
+            off.block,
+            off.pos,
+            off.right,
+            off.up,
+            off.forward,
+            0.75,
+            daylight,
+            brightness,
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

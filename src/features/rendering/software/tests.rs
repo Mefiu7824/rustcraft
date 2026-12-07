@@ -8,7 +8,8 @@ use crate::features::rendering::atlas::{
 };
 use crate::features::rendering::clouds::compute_cloud_color;
 use crate::features::rendering::{
-    chunk_spawn_y_offset, compute_entity_light_rgb, emit_player_model_parts,
+    chunk_spawn_y_offset, compute_entity_light_rgb, compute_offhand_held_pose,
+    emit_player_model_parts,
 };
 
 use super::clip::orient_screen_triangle;
@@ -122,4 +123,79 @@ fn shared_player_model_parts_and_held_pose() {
     );
     assert_eq!(armored_parts.len(), 15);
     assert_eq!(sword_held.map(|h| h.block), Some(BlockId::DiamondSword));
+}
+
+#[test]
+fn offhand_pose_and_remote_player_equipment_render_visible_pixels() {
+    use crate::core::math::Mat4;
+    use crate::features::net::RemotePlayer;
+    use crate::features::physics::STANDING_EYE_OFFSET;
+    use crate::features::player::Camera;
+
+    assert!(compute_offhand_held_pose(Vec3::zero(), 0.0, 0.0, false, None).is_none());
+    assert!(compute_offhand_held_pose(Vec3::zero(), 0.0, 0.0, false, Some(BlockId::Air)).is_none());
+    let pose = compute_offhand_held_pose(Vec3::zero(), 0.0, 0.0, false, Some(BlockId::Torch))
+        .expect("non-air offhand item must produce a 3rd-person held pose");
+    assert_eq!(pose.block, BlockId::Torch);
+
+    let make_remote = |held: Option<BlockId>, offhand: Option<BlockId>, armor: [Option<ItemStack>; 4]| {
+        RemotePlayer {
+            id: 2,
+            nickname: "Bob".into(),
+            pos: Vec3::new(0.0, STANDING_EYE_OFFSET, 0.0),
+            target_pos: Vec3::new(0.0, STANDING_EYE_OFFSET, 0.0),
+            yaw: std::f32::consts::FRAC_PI_2,
+            target_yaw: std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            target_pitch: 0.0,
+            is_sneaking: false,
+            is_sprinting: false,
+            walk_phase: 0.0,
+            hurt_timer: 0.0,
+            dimension: 0,
+            is_dead: false,
+            has_initial_pos: true,
+            held_item: held,
+            offhand_item: offhand,
+            armor,
+        }
+    };
+
+    let mut cam = Camera::new(Vec3::new(0.0, 1.0, 3.2));
+    cam.yaw = -std::f32::consts::FRAC_PI_2;
+    cam.pitch = 0.0;
+    let proj = Mat4::perspective(60.0f32.to_radians(), 160.0 / 120.0, 0.1, 32.0);
+    let vp = proj.mul(&cam.view_matrix());
+
+    let mut r_bare = super::Renderer::new(160, 120);
+    r_bare.depth_buffer.fill(f32::INFINITY);
+    r_bare.color_buffer.fill(0);
+    let bare = make_remote(None, None, [None; 4]);
+    r_bare.draw_remote_player(&bare, &cam, &vp);
+
+    let mut r_eq = super::Renderer::new(160, 120);
+    r_eq.depth_buffer.fill(f32::INFINITY);
+    r_eq.color_buffer.fill(0);
+    let equipped = make_remote(
+        Some(BlockId::DiamondSword),
+        Some(BlockId::Torch),
+        [
+            Some(ItemStack::new(BlockId::DiamondHelmet, 1)),
+            Some(ItemStack::new(BlockId::IronChestplate, 1)),
+            None,
+            Some(ItemStack::new(BlockId::GoldBoots, 1)),
+        ],
+    );
+    r_eq.draw_remote_player(&equipped, &cam, &vp);
+
+    let diff_pixels = r_bare
+        .color_buffer
+        .iter()
+        .zip(r_eq.color_buffer.iter())
+        .filter(|&(&a, &b)| a != b)
+        .count();
+    assert!(
+        diff_pixels > 50,
+        "remote player with main-hand, offhand, and armor must differ visually from bare player (diff={diff_pixels})"
+    );
 }

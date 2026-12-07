@@ -102,7 +102,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Problem: equipped armor renders as an opaque full-body replacement.
   - Target: armor is an overlay slightly larger than the body parts (inflated cuboids) with per-piece armor textures, covering only the right parts (helmet→head, chestplate→torso+arms, leggings→upper legs, boots→feet). The skin stays visible where no armor is worn and there is no z-fighting. Applies to the local player (third person, if present) and to remote players (#18).
 
-- [ ] **#18 Show other players' held items and armor** — Depends on: #17 *(milestone commit after the protocol part, another after rendering)*
+- [x] **#18 Show other players' held items and armor** — Depends on: #17 *(milestone commit after the protocol part, another after rendering)*
   - Problem: you can't see what other players hold in hand, nor their armor.
   - Target: replicate equipment (main hand, offhand if rendered, 4 armor slots) from server to observers on spawn and on change (not every tick). Render the held item in the right hand (and offhand if feasible) of the remote player model, and armor via #17, in both renderers.
   - Done when: two clients see each other's held items and armor and swapping/equipping updates instantly.

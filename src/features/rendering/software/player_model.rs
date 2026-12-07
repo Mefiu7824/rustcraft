@@ -6,8 +6,8 @@ use crate::features::blocks::BlockId;
 use crate::features::physics::STANDING_EYE_OFFSET;
 use crate::features::player::{Camera, ItemStack, RustcraftSkin, SkinModelVariant};
 use crate::features::rendering::{
-    armor_overlay_skin, emit_armor_overlay_parts, emit_player_model_parts,
-    emit_skinned_player_model_parts, font, SkinnedModelPart,
+    armor_overlay_skin, compute_offhand_held_pose, emit_armor_overlay_parts,
+    emit_player_model_parts, emit_skinned_player_model_parts, font, SkinnedModelPart,
 };
 
 use super::types::Renderer;
@@ -249,12 +249,29 @@ impl Renderer {
             player.is_sneaking,
             hurt_tint,
             Some(&player.nickname),
-            None,
-            &[None, None, None, None],
+            player.held_item,
+            &player.armor,
             skin,
             camera,
             view_proj,
         );
+        if let Some(off) = compute_offhand_held_pose(
+            feet_pos,
+            player.yaw,
+            player.walk_phase,
+            player.is_sneaking,
+            player.offhand_item,
+        ) {
+            self.draw_item_3d_oriented(
+                off.block,
+                off.pos,
+                off.right,
+                off.up,
+                off.forward,
+                0.75,
+                view_proj,
+            );
+        }
     }
 }
 

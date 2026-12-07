@@ -189,6 +189,23 @@ impl RustCraftApp {
                     &overlay_cam,
                     &overlay_vp,
                 );
+                if let Some(off) = crate::features::rendering::compute_offhand_held_pose(
+                    feet_pos,
+                    self.camera.yaw,
+                    self.walk_phase,
+                    self.crouch_toggled,
+                    self.player.inventory.offhand.map(|s| s.block),
+                ) {
+                    self.renderer.draw_item_3d_oriented(
+                        off.block,
+                        off.pos,
+                        off.right,
+                        off.up,
+                        off.forward,
+                        0.75,
+                        &overlay_vp,
+                    );
+                }
             }
 
             for mob in &self.mob_manager.mobs {
