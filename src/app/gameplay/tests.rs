@@ -565,3 +565,55 @@ fn paused_multiplayer_clears_held_inputs_and_simulates_gravity_and_knockback() {
     assert_eq!(app.horiz_velocity.x, 0.0);
 }
 
+#[test]
+fn paused_multiplayer_containers_stay_live_and_simulate_when_pause_does_not_stop_player() {
+    let mut app = RustCraftApp::new(160, 120, "software", 12345);
+    app.enter_superflat_local_session(12345, GameMode::Survival);
+    let server = crate::features::net::server::EmbeddedServer::start(
+        0,
+        crate::features::net::server::EmbeddedServerState {
+            seed: 12345,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 56.0, 8.5),
+            ..Default::default()
+        },
+    )
+    .expect("embedded server should start");
+    let mut client =
+        crate::features::net::client::NetworkClient::connect(&format!("127.0.0.1:{}", server.port), "ContTester")
+            .unwrap();
+    client.is_connected = true;
+    app.net_client = Some(client);
+    app.is_multiplayer = true;
+    app.server_pause_should_stop_player = false;
+    app.fly_mode = false;
+    app.on_ground = false;
+
+    for (idx, state) in [
+        GameState::Inventory,
+        GameState::Chest { pos: IVec3::new(8, 55, 8) },
+        GameState::Furnace { pos: IVec3::new(9, 55, 8) },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        app.state = state;
+        assert!(
+            app.is_live_multiplayer_menu_state(),
+            "container screen #{idx} must be a live multiplayer menu state"
+        );
+        app.camera.position = Vec3::new(8.5, 45.0, 8.5);
+        app.vertical_velocity = 0.0;
+        let mut out = crate::app::AppOutput::default();
+        app.tick_multiplayer_in_menu(0.1, &mut out);
+        assert!(
+            app.camera.position.y < 45.0,
+            "container screen #{idx} must simulate gravity when pause-should-stop-player=false"
+        );
+    }
+
+    if let Some(c) = &mut app.net_client {
+        c.disconnect();
+    }
+}
+

@@ -72,7 +72,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Problem: with the furnace UI open, burn/smelt progress doesn't refresh; you must close and reopen it or wait for a whole item to finish.
   - Target: the open furnace screen reads live state every frame (singleplayer) and receives periodic state updates from the server while open (multiplayer; sent only to viewers, throttled, only when values change). Slot changes also appear live.
 
-- [ ] **#10 Container screens pause the game even when pausing is disabled**
+- [x] **#10 Container screens pause the game even when pausing is disabled**
   - Problem: with the server option that says pause must *not* pause the game, the pause menu respects it, but container screens (inventory, chest, furnace, crafting…) still pause.
   - Target: container/inventory screens follow the same setting as the pause menu. In multiplayer none of them may freeze the simulation. Check singleplayer and hosted sessions and the semantics of the existing option.
 

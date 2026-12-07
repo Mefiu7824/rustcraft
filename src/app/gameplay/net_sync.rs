@@ -45,6 +45,9 @@ impl RustCraftApp {
                     | crate::app::GameState::ControlsRebind(crate::app::PreviousMenu::Paused)
                     | crate::app::GameState::AchievementTree
                     | crate::app::GameState::Questbook
+                    | crate::app::GameState::Inventory
+                    | crate::app::GameState::Chest { .. }
+                    | crate::app::GameState::Furnace { .. }
                     | crate::app::GameState::VillagerTrade { .. }
                     | crate::app::GameState::WorldMap
                     | crate::app::GameState::DeathScreen
@@ -67,6 +70,11 @@ impl RustCraftApp {
                     | crate::app::GameState::ControlsRebind(crate::app::PreviousMenu::Paused)
                     | crate::app::GameState::AchievementTree
                     | crate::app::GameState::Questbook
+                    | crate::app::GameState::Inventory
+                    | crate::app::GameState::Chest { .. }
+                    | crate::app::GameState::Furnace { .. }
+                    | crate::app::GameState::VillagerTrade { .. }
+                    | crate::app::GameState::ScriptModal
                     | crate::app::GameState::WorldMap
             );
         if simulate_paused_player {
