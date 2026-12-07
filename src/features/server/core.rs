@@ -197,6 +197,7 @@ pub struct ServerPlayer {
     pub last_safe_pos: (f32, f32, f32),
     pub airborne_since_sim_time: Option<f64>,
     pub airborne_start_y: f32,
+    pub airborne_violations: u8,
     pub next_teleport_id: u32,
     pub pending_teleport_id: Option<u32>,
     pub pending_teleport_since: f64,
@@ -569,6 +570,7 @@ impl ServerCore {
             last_safe_pos: pos,
             airborne_since_sim_time: None,
             airborne_start_y: pos.1,
+            airborne_violations: 0,
             next_teleport_id: 0,
             pending_teleport_id: None,
             pending_teleport_since: 0.0,
@@ -609,6 +611,7 @@ impl ServerCore {
             p.last_safe_pos = pos;
             p.airborne_since_sim_time = None;
             p.airborne_start_y = pos.1;
+            p.airborne_violations = 0;
             p.fall_distance = 0.0;
             p.last_tick_x = pos.0;
             p.last_tick_y = pos.1 - eye_offset;

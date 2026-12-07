@@ -13,6 +13,10 @@ use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
 use super::entities_tick::box_collides_server_world;
 use super::world_store::ServerWorld;
 
+pub const DEFAULT_AIRBORNE_TIMEOUT_SECS: f64 = 2.0;
+pub const DEFAULT_AIRBORNE_MIN_DROP: f32 = 0.35;
+pub const DEFAULT_AIRBORNE_VIOLATION_THRESHOLD: u8 = 3;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn validate_player_move(
     core: &mut ServerCore,
@@ -288,34 +292,47 @@ pub(super) fn validate_player_move(
     let mut next_last_safe_pos = player.last_safe_pos;
     let mut next_airborne_since = player.airborne_since_sim_time;
     let mut next_airborne_start_y = player.airborne_start_y;
+    let mut next_airborne_violations = player.airborne_violations;
     if !can_fly && chunk_loaded {
         if supported {
             next_last_safe_pos = (x, y, z);
             next_airborne_since = None;
             next_airborne_start_y = y;
-        } else if near_ground || in_safe_medium {
+            next_airborne_violations = 0;
+        } else if near_ground || in_safe_medium || in_kb_grace {
             next_airborne_since = None;
+            next_airborne_violations = 0;
         } else {
             let now = core.sim_time;
+            let jump_boost_extra = player
+                .jump_boost_amplifier
+                .map_or(0.0, |a| (a.min(10) as f64 + 1.0) * 0.35);
+            let timeout = DEFAULT_AIRBORNE_TIMEOUT_SECS + jump_boost_extra;
             if next_airborne_since.is_none() {
                 next_airborne_since = Some(now);
                 next_airborne_start_y = y;
-            } else if next_airborne_since.is_some_and(|start| now - start >= 1.5) {
-                if y >= next_airborne_start_y - 0.5 {
-                    let safe = Vec3::new(
-                        next_last_safe_pos.0,
-                        next_last_safe_pos.1,
-                        next_last_safe_pos.2,
-                    );
-                    correct_movement(core, &player, target_pos, "airborne/hover timeout", Some(safe));
-                    return;
+            } else if next_airborne_since.is_some_and(|start| now - start >= timeout) {
+                if y >= next_airborne_start_y - DEFAULT_AIRBORNE_MIN_DROP {
+                    next_airborne_violations = next_airborne_violations.saturating_add(1);
+                    if next_airborne_violations >= DEFAULT_AIRBORNE_VIOLATION_THRESHOLD {
+                        let safe = Vec3::new(
+                            next_last_safe_pos.0,
+                            next_last_safe_pos.1,
+                            next_last_safe_pos.2,
+                        );
+                        correct_movement(core, &player, target_pos, "airborne/hover timeout", Some(safe));
+                        return;
+                    }
+                } else {
+                    next_airborne_since = Some(now);
+                    next_airborne_start_y = y;
+                    next_airborne_violations = 0;
                 }
-                next_airborne_since = Some(now);
-                next_airborne_start_y = y;
             }
         }
     } else {
         next_airborne_since = None;
+        next_airborne_violations = 0;
     }
 
     let new_block = target_pos.floor_to_ivec();
@@ -406,6 +423,7 @@ pub(super) fn validate_player_move(
         p.last_safe_pos = next_last_safe_pos;
         p.airborne_since_sim_time = next_airborne_since;
         p.airborne_start_y = next_airborne_start_y;
+        p.airborne_violations = next_airborne_violations;
         p.fall_distance = next_fall_distance;
         p.last_tick_y = feet;
     }
@@ -779,6 +797,7 @@ fn correct_movement(
         p.vertical_move_budget = p.vertical_move_budget.max(1.5).min(3.0);
         p.last_safe_pos = (destination.x, destination.y, destination.z);
         p.airborne_since_sim_time = None;
+        p.airborne_violations = 0;
     }
     core.emit_teleport(
         player.id,

@@ -134,6 +134,13 @@ fn movement_rejects_noclip_and_recovers_from_hovering() {
     p.airborne_since_sim_time = Some(0.0);
     p.airborne_start_y = 60.0;
     p.last_safe_pos = (8.5, 50.0, 8.5);
+    // First 2 violation ticks accumulate without immediate false-positive setback; 3rd triggers recovery.
+    validate_player_move(&mut core, 1, 8.5, 60.0, 8.5, 0.0, 0.0, false, false, false, 0, tid);
+    assert_eq!(core.players[&1].y, 60.0);
+    core.sim_time = 2.05;
+    validate_player_move(&mut core, 1, 8.5, 60.0, 8.5, 0.0, 0.0, false, false, false, 0, tid);
+    assert_eq!(core.players[&1].y, 60.0);
+    core.sim_time = 2.10;
     validate_player_move(&mut core, 1, 8.5, 60.0, 8.5, 0.0, 0.0, false, false, false, 0, tid);
     assert_eq!(core.players[&1].y, 50.0);
 }
@@ -647,4 +654,41 @@ fn rapid_start_mining_target_switches_do_not_kick() {
         );
         assert_eq!(res, Ok(()), "rapid StartMining #{i} must never kick");
     }
+}
+
+#[test]
+fn jump_boost_and_brief_airborne_apex_do_not_trigger_hover_while_sustained_hover_does() {
+    let mut core = test_core();
+    fill_floor(&mut core, 0, 0, 49);
+    let base_y = 50.0 + STANDING_EYE_OFFSET;
+    core.add_player(1, "Leaper".into(), Some(0), false, (8.5, base_y, 8.5), 0);
+    core.players.get_mut(&1).unwrap().jump_boost_amplifier = Some(1);
+
+    // Jump Boost II stay airborne 2.2s (above old 1.5s limit, within Jump Boost headroom)
+    for step in 0..44 {
+        core.sim_time += 0.05;
+        let t = step as f32 / 43.0;
+        let arc_y = base_y + (t * std::f32::consts::PI).sin() * 2.8;
+        validate_player_move(&mut core, 1, 8.5, arc_y, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+        assert!(
+            count_teleports(&mut core).is_empty(),
+            "Jump Boost arc step {step} must not trigger hover"
+        );
+    }
+
+    // Sustained unauthorized hovering (no Jump Boost) past timeout + violation window must still recover
+    core.players.get_mut(&1).unwrap().jump_boost_amplifier = None;
+    validate_player_move(&mut core, 1, 8.5, base_y, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+    let _ = count_teleports(&mut core);
+    let hover_y = base_y + 4.0;
+    let mut recovered = false;
+    for _ in 0..60 {
+        core.sim_time += 0.05;
+        validate_player_move(&mut core, 1, 8.5, hover_y, 8.5, 0.0, 0.0, false, false, false, 0, 0);
+        if !count_teleports(&mut core).is_empty() {
+            recovered = true;
+            break;
+        }
+    }
+    assert!(recovered, "sustained unauthorized hover must still trigger setback");
 }

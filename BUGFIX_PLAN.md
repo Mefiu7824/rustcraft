@@ -47,7 +47,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Never log passwords; avoid sending them in cleartext over unencrypted direct TCP if a hashing/challenge step fits the existing protocol.
   - Done when: unit tests cover first-join binding, wrong-password rejection, the old-key alias and `enforce-passwords=false`.
 
-- [ ] **#5 Airborne anticheat is slightly too sensitive**
+- [x] **#5 Airborne anticheat is slightly too sensitive**
   - Problem: the airborne/fly check flags legitimate play (small false positives).
   - Target: loosen thresholds *a little* ("just a tiny bit"): tolerate jump apex, step-ups, slabs/stairs, lag spikes, knockback, ladders, water/lava exits, Jump Boost and tick jitter. Prefer accumulating violations over a short time window instead of reacting to a single tick. Keep thresholds as named constants (they get wired to config in #6).
   - Done when: normal jumping, parkour over stairs and Jump Boost never trigger it; real flying without permission still does.
