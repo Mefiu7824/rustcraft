@@ -122,7 +122,7 @@ impl RustCraftApp {
             self.world.update_chest_animations(dt, None);
             self.mob_manager.tick_network_interpolation(dt);
             self.portal_mob_manager.tick_network_interpolation(dt);
-            self.tick_items_arrows_and_bobber(dt, is_creative);
+            self.tick_items_arrows_and_bobber(dt, is_creative, false);
             self.world.pending_explosions.clear();
             self.particles.update(dt);
         }

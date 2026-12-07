@@ -8,26 +8,43 @@ use crate::world::block::BlockId;
 use super::super::RustCraftApp;
 
 impl RustCraftApp {
-    pub(super) fn tick_items_arrows_and_bobber(&mut self, dt: f32, is_creative: bool) {
+    pub(super) fn tick_items_arrows_and_bobber(
+        &mut self,
+        dt: f32,
+        is_creative: bool,
+        ctrl_held: bool,
+    ) {
         let active_dim = self.world.active_dimension.to_u8();
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::DropItem) {
             let slot = self.player.selected_hotbar_slot as usize;
-            let drop_block = if let Some(stack) = &mut self.player.inventory.hotbar[slot] {
+            let drop = if let Some(stack) = &mut self.player.inventory.hotbar[slot] {
                 let blk = stack.block;
-                stack.count -= 1;
+                let drop_count = if ctrl_held { stack.count } else { 1 };
+                stack.count = stack.count.saturating_sub(drop_count);
                 if stack.count == 0 {
                     self.player.inventory.hotbar[slot] = None;
                 }
-                Some(blk)
+                Some((blk, drop_count))
             } else {
                 None
             };
-            if let Some(drop_block) = drop_block {
+            if let Some((drop_block, drop_count)) = drop {
                 let drop_pos = self.camera.position + self.camera.forward() * 0.5;
                 let drop_vel = self.camera.forward() * 5.0;
-                crate::log_info!("INVENTORY", "Player dropped 1x {:?}", drop_block);
-                self.send_session_drop_item(active_dim, drop_pos, drop_vel, drop_block.to_u8(), 1);
+                crate::log_info!(
+                    "INVENTORY",
+                    "Player dropped {}x {:?}",
+                    drop_count,
+                    drop_block
+                );
+                self.send_session_drop_item(
+                    active_dim,
+                    drop_pos,
+                    drop_vel,
+                    drop_block.to_u8(),
+                    drop_count,
+                );
             }
         }
 

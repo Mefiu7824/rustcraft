@@ -189,6 +189,40 @@ impl RustCraftApp {
         }
 
         if !(in_creative_catalog && self.creative_search_focused) {
+            if self.controls.is_just_pressed(Action::DropItem) {
+                if self.player.inventory.held_item.is_some() {
+                    self.drop_held_cursor_item(input.key_ctrl, true);
+                } else if let Some(target) = inv_hovered_target {
+                    let slot_opt: Option<&mut Option<ItemStack>> = match target {
+                        InventorySlotTarget::Hotbar(idx) => {
+                            Some(&mut self.player.inventory.hotbar[idx])
+                        }
+                        InventorySlotTarget::Main(idx) => {
+                            Some(&mut self.player.inventory.main[idx])
+                        }
+                        InventorySlotTarget::Offhand => Some(&mut self.player.inventory.offhand),
+                        _ => None,
+                    };
+                    if let Some(slot) = slot_opt {
+                        if let Some(st) = slot {
+                            let take_count = if input.key_ctrl { st.count } else { 1 };
+                            let taken = ItemStack::with_meta(
+                                st.block,
+                                take_count,
+                                st.durability,
+                                st.meta_id,
+                            );
+                            if st.count > take_count {
+                                st.count -= take_count;
+                            } else {
+                                *slot = None;
+                            }
+                            self.player.inventory.held_item = Some(taken);
+                            self.drop_held_cursor_item(true, true);
+                        }
+                    }
+                }
+            }
             if (input.key_f && !self.prev_f_down) || input.gp_l3_just_pressed {
                 if let Some(target) = inv_hovered_target {
                     match target {

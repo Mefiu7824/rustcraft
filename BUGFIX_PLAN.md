@@ -88,7 +88,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#14 You can sleep while monsters are nearby**
   - Target: sleeping is refused when a hostile mob (zombie, skeleton, reaper, spider unless passive in daytime…) is within a radius of the bed (Minecraft-like, e.g. ~8 blocks horizontally / ~5 vertically; make them constants). Show a localized message ("You may not rest now, there are monsters nearby"). Server-authoritative.
 
-- [ ] **#15 `Ctrl+Q` should drop the whole stack**
+- [x] **#15 `Ctrl+Q` should drop the whole stack**
   - Target: `Q` drops one item, `Ctrl+Q` drops the entire selected stack, from the hotbar and (if `Q` already works there) while hovering an inventory slot. Rebindable; update README.
 
 - [ ] **#16 F5 (and other hard-coded keys) cannot be rebound**

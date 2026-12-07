@@ -442,15 +442,16 @@ fn server_decides_block_break_drops_from_held_tool_not_from_client() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].block, BlockId::Cobblestone.to_u8());
 
-    // Klient nie moze juz zrzucic stosu 64 sztuk diamentow: serwer tnie do 1 i pobiera z ekwipunku.
+    // Klient nie moze zduplikowac diamentow ponad stan slotu ani podmienic typu przedmiotu.
     core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
-        Some(crate::features::player::ItemStack::new(BlockId::Diamond, 64));
+        Some(crate::features::player::ItemStack::new(BlockId::Diamond, 10));
     let id = core
-        .handle_drop_item(1, 0, 8.5, 51.0, 8.5, 0.0, 0.0, 0.0, BlockId::Diamond.to_u8(), 64)
+        .handle_drop_item(1, 0, 8.5, 51.0, 8.5, 0.0, 0.0, 0.0, BlockId::Bedrock.to_u8(), 64)
         .unwrap();
     let dropped = core.item_sync_entries().into_iter().find(|i| i.id == id).unwrap();
-    assert_eq!(dropped.count, 1);
-    assert_eq!(core.players[&1].inventory.hotbar[0].unwrap().count, 63);
+    assert_eq!(dropped.block, BlockId::Diamond.to_u8());
+    assert_eq!(dropped.count, 10);
+    assert_eq!(core.players[&1].inventory.hotbar[0], None);
 }
 
 #[test]
@@ -684,4 +685,27 @@ fn full_inventory_pickup_spam_never_kicks() {
         let res = core.handle_client_packet(1, ClientPacket::PickupItem { item_id: id }, None, false);
         assert_eq!(res, Ok(()), "full-inventory pickup spam must never kick");
     }
+}
+
+#[test]
+fn hotbar_drop_item_supports_single_and_full_stack() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "Dropper".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(crate::features::player::ItemStack::new(BlockId::Cobblestone, 64));
+
+    // Single drop (Q)
+    let id1 = core
+        .handle_drop_item(1, 0, 8.5, 50.0, 8.5, 0.0, 0.0, 0.0, BlockId::Cobblestone.to_u8(), 1)
+        .expect("single hotbar drop");
+    assert_eq!(core.entities.items.iter().find(|i| i.id == id1).unwrap().count, 1);
+    assert_eq!(core.players[&1].inventory.hotbar[0].unwrap().count, 63);
+
+    // Full-stack drop (Ctrl+Q)
+    let id2 = core
+        .handle_drop_item(1, 0, 8.5, 50.0, 8.5, 0.0, 0.0, 0.0, BlockId::Cobblestone.to_u8(), 63)
+        .expect("full-stack hotbar drop");
+    assert_eq!(core.entities.items.iter().find(|i| i.id == id2).unwrap().count, 63);
+    assert_eq!(core.players[&1].inventory.hotbar[0], None);
 }

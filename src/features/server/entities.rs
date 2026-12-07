@@ -790,11 +790,23 @@ pub(super) fn handle_drop_item(
             super::inventory_auth::emit_inventory_sync(core, player_id);
             return Err("Nothing in active hotbar slot to drop");
         };
-        if !super::inventory_auth::consume_prefer_selected(core, player_id, held) {
-            return Err("Failed to consume dropped item");
-        }
+        let drop_cnt = {
+            let p = core.players.get_mut(&player_id).ok_or("Unknown player")?;
+            let slot = (p.selected_hotbar_slot as usize).min(9);
+            let Some(stack) = &mut p.inventory.hotbar[slot] else {
+                super::inventory_auth::emit_inventory_sync(core, player_id);
+                return Err("Nothing in active hotbar slot to drop");
+            };
+            let drop_cnt = count.max(1).min(stack.count);
+            if stack.count > drop_cnt {
+                stack.count -= drop_cnt;
+            } else {
+                p.inventory.hotbar[slot] = None;
+            }
+            drop_cnt
+        };
         super::inventory_auth::emit_inventory_sync(core, player_id);
-        (held, 1)
+        (held, drop_cnt)
     };
     Ok(core.entities.spawn_item(
         DimensionId::from_u8(dimension),

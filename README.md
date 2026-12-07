@@ -297,7 +297,7 @@ Once a base `RustCraft.vpk` or `RustCraft.apk` is installed on a device, RustCra
 | **Middle Click (MMB)** | Pick Block into hotbar (Creative Mode) |
 | **1 – 0 / Mouse Scroll** | Select Hotbar Slot (10 slots) |
 | **E** | Open Inventory & Crafting UI |
-| **Q** | Drop selected item |
+| **Q / Ctrl+Q** | Drop selected item / Drop entire stack |
 | **F1** | Toggle HUD Overlay |
 | **F2** | Save screenshot to `screenshots/` (posts clickable chat link) |
 | **F3** | Toggle Debug Diagnostics Overlay (`F3+A` reloads chunks) |

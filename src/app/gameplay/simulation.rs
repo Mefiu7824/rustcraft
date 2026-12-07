@@ -11,6 +11,7 @@ impl RustCraftApp {
     pub(super) fn tick_world_and_entities(
         &mut self,
         dt: f32,
+        ctrl_held: bool,
         collect_profiling: bool,
         cur_profiler: &mut FrameProfiler,
         out: &mut AppOutput,
@@ -80,7 +81,7 @@ impl RustCraftApp {
             crate::log_info!("PLAYER", "Player died! Transitioning to death screen");
         }
 
-        self.tick_items_arrows_and_bobber(dt, is_creative);
+        self.tick_items_arrows_and_bobber(dt, is_creative, ctrl_held);
         self.world.pending_explosions.clear();
         self.particles.update(dt);
 

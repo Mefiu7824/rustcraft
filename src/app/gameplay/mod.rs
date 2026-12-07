@@ -91,7 +91,13 @@ impl RustCraftApp {
             cur_profiler.tick_physics_ms = p_start.elapsed().as_secs_f32() * 1000.0;
         }
 
-        let hand_speed = self.tick_world_and_entities(dt, collect_profiling, &mut cur_profiler, out);
+        let hand_speed = self.tick_world_and_entities(
+            dt,
+            input.key_ctrl,
+            collect_profiling,
+            &mut cur_profiler,
+            out,
+        );
         let effective_camera = self.render_playing_scene(collect_profiling, &mut cur_profiler);
         self.render_playing_hud_and_debug(
             dt,
