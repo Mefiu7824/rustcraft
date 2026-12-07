@@ -379,6 +379,7 @@ impl RustCraftApp {
                         self.camera.position = tp_pos;
                         self.prev_camera_pos = tp_pos;
                         self.world.player_position = tp_pos;
+                        self.camera_step_y_offset = 0.0;
                     }
                 } else {
                     self.pending_portal_confirm = None;
@@ -390,6 +391,7 @@ impl RustCraftApp {
                     self.camera.position = tp_pos;
                     self.prev_camera_pos = self.camera.position;
                     self.world.player_position = self.camera.position;
+                    self.camera_step_y_offset = 0.0;
                     self.vertical_velocity = 0.0;
                     self.horiz_velocity = Vec3::zero();
                     self.fly_velocity = Vec3::zero();
@@ -860,6 +862,7 @@ impl RustCraftApp {
                 self.pending_portal_confirm = None;
                 self.camera.position = spawn;
                 self.prev_camera_pos = spawn;
+                self.camera_step_y_offset = 0.0;
                 self.vertical_velocity = 0.0;
                 self.horiz_velocity = Vec3::zero();
                 self.fly_velocity = Vec3::zero();

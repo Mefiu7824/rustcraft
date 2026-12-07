@@ -149,7 +149,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#28 Doors are full blocks instead of thin**
   - Target: doors have a thin collision box, hitbox (raycast/outline) and mesh (~3/16 of a block thick), on the hinge side according to facing and open/closed state, for both halves. Update mesher, physics AABB, raycasting and selection outline; keep village-generated doors and saved data working.
 
-- [ ] **#29 Slightly smoother stair step-up/down**
+- [x] **#29 Slightly smoother stair step-up/down**
   - Target: when stepping up or down a stair/slab, smooth only the *camera* height over a few frames so it's less jerky — "lightly", not floaty. Collision stays exact and server-authoritative; no extra input lag; no smoothing for real jumps/falls.
 
 - [ ] **#30 Leather item renders as a 3D planks model**

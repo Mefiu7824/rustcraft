@@ -108,6 +108,7 @@ impl RustCraftApp {
             }
         };
         effective_camera.position += shake_offset;
+        effective_camera.position.y += self.camera_step_y_offset;
         effective_camera.roll += roll;
         self.last_effective_camera = effective_camera.clone();
 

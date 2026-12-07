@@ -333,6 +333,7 @@ impl RustCraftApp {
             }
             self.vertical_velocity = 0.0;
             self.horiz_velocity = Vec3::zero();
+            self.camera_step_y_offset = 0.0;
             self.player.head_underwater = matches!(
                 self.world.get_block(self.camera.position.floor_to_ivec()),
                 BlockId::Water | BlockId::Kelp | BlockId::Seagrass
@@ -351,6 +352,7 @@ impl RustCraftApp {
         {
             self.vertical_velocity = 0.0;
             self.horiz_velocity = Vec3::zero();
+            self.camera_step_y_offset = 0.0;
             self.player.fall_distance = 0.0;
             return;
         }
@@ -506,6 +508,18 @@ impl RustCraftApp {
             is_crouching,
         );
         self.was_on_ground = self.on_ground;
+        let dy = self.camera.position.y - old_y;
+        update_stair_camera_step_offset(
+            &mut self.camera_step_y_offset,
+            dy,
+            prev_grounded,
+            self.on_ground,
+            self.player.fall_distance,
+            self.vertical_velocity,
+            self.fly_mode,
+            in_water || in_lava,
+            dt,
+        );
         if !prev_grounded && self.on_ground && self.player.fall_distance > 0.4 {
             self.audio
                 .play_sound(crate::audio::SoundId::PlayerLand, 0.85, 1.0);
@@ -670,5 +684,84 @@ impl RustCraftApp {
         }
 
         self.player.update_held_item_tracker(dt);
+    }
+}
+
+/// Applies light camera-only vertical smoothing for small grounded stair/slab steps (`<= 0.65`),
+/// clearing immediately on jumps, real falls, flight, or fluid immersion.
+pub(crate) fn update_stair_camera_step_offset(
+    offset: &mut f32,
+    dy: f32,
+    prev_grounded: bool,
+    on_ground: bool,
+    fall_distance: f32,
+    vertical_velocity: f32,
+    fly_mode: bool,
+    in_fluid: bool,
+    dt: f32,
+) {
+    if fly_mode || in_fluid {
+        *offset = 0.0;
+        return;
+    }
+    if prev_grounded && on_ground && dy.abs() > 0.05 && dy.abs() <= 0.65 {
+        *offset = (*offset - dy).clamp(-0.65, 0.65);
+    } else if !prev_grounded && on_ground && dy < -0.05 && dy >= -0.65 && fall_distance <= 0.65 {
+        *offset = (*offset - dy).clamp(-0.65, 0.65);
+    } else if (!on_ground && (vertical_velocity > 0.05 || fall_distance > 0.65))
+        || (!prev_grounded && on_ground && fall_distance > 0.65)
+    {
+        *offset = 0.0;
+        return;
+    }
+    *offset *= (-dt.clamp(0.0, 0.25) * 26.0).exp();
+    if offset.abs() < 0.001 {
+        *offset = 0.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::update_stair_camera_step_offset;
+
+    #[test]
+    fn stair_step_up_and_down_smooth_lightly_over_few_frames() {
+        let mut offset = 0.0f32;
+        let dt = 1.0 / 60.0;
+
+        update_stair_camera_step_offset(&mut offset, 0.5, true, true, 0.0, 0.0, false, false, dt);
+        assert!(offset < -0.25 && offset > -0.5, "step-up should pull camera up softly, got {offset}");
+        for _ in 0..8 {
+            update_stair_camera_step_offset(&mut offset, 0.0, true, true, 0.0, 0.0, false, false, dt);
+        }
+        assert!(offset.abs() < 0.05, "step-up smoothing must settle within ~8 frames, got {offset}");
+
+        offset = 0.0;
+        update_stair_camera_step_offset(&mut offset, -0.5, false, true, 0.5, -2.0, false, false, dt);
+        assert!(offset > 0.25 && offset < 0.5, "step-down should cushion drop softly, got {offset}");
+        for _ in 0..8 {
+            update_stair_camera_step_offset(&mut offset, 0.0, true, true, 0.0, 0.0, false, false, dt);
+        }
+        assert!(offset.abs() < 0.05, "step-down smoothing must settle within ~8 frames, got {offset}");
+    }
+
+    #[test]
+    fn real_jumps_falls_flight_and_fluid_clear_step_smoothing() {
+        let dt = 1.0 / 60.0;
+        let mut offset = -0.35;
+        update_stair_camera_step_offset(&mut offset, 0.2, true, false, 0.0, 8.0, false, false, dt);
+        assert_eq!(offset, 0.0, "jump must clear smoothing immediately");
+
+        offset = 0.3;
+        update_stair_camera_step_offset(&mut offset, -0.8, false, true, 1.4, -5.0, false, false, dt);
+        assert_eq!(offset, 0.0, "real fall landing must not smooth");
+
+        offset = -0.3;
+        update_stair_camera_step_offset(&mut offset, 0.5, true, true, 0.0, 0.0, true, false, dt);
+        assert_eq!(offset, 0.0, "flight mode must reset smoothing");
+
+        offset = -0.3;
+        update_stair_camera_step_offset(&mut offset, 0.5, true, true, 0.0, 0.0, false, true, dt);
+        assert_eq!(offset, 0.0, "fluid immersion must reset smoothing");
     }
 }
