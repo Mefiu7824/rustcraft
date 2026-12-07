@@ -117,11 +117,20 @@ impl RustCraftApp {
                     );
                     let tag_pos = feet_pos + Vec3::new(0.0, 2.22, 0.0);
                     let head_pos = feet_pos + Vec3::new(0.0, 1.65, 0.0);
-                    if !self.renderer.is_behind_portal(effective_camera.position, tag_pos)
-                        && !self.renderer.is_behind_portal(effective_camera.position, head_pos)
-                    {
-                        self.renderer
-                            .draw_floating_nametag(feet_pos, &rp.nickname, &view_proj);
+                    let blocked = self.renderer.is_behind_portal(effective_camera.position, tag_pos)
+                        || self.renderer.is_behind_portal(effective_camera.position, head_pos);
+                    if !blocked {
+                        let dist = (tag_pos - effective_camera.position).length();
+                        let alpha = crate::features::rendering::software::nametag_distance_alpha(
+                            dist,
+                            self.server_nametag_distance,
+                        );
+                        self.renderer.draw_floating_nametag_alpha(
+                            feet_pos,
+                            &rp.nickname,
+                            alpha,
+                            &view_proj,
+                        );
                     }
                 }
             }
@@ -426,13 +435,21 @@ impl RustCraftApp {
                 );
                 let tag_pos = feet_pos + Vec3::new(0.0, 2.22, 0.0);
                 let head_pos = feet_pos + Vec3::new(0.0, 1.65, 0.0);
-                let show_nametag = !self.renderer.is_behind_portal(overlay_cam.position, tag_pos)
-                    && !self.renderer.is_behind_portal(overlay_cam.position, head_pos);
+                let behind_portal = self.renderer.is_behind_portal(overlay_cam.position, tag_pos)
+                    || self.renderer.is_behind_portal(overlay_cam.position, head_pos);
+                let nametag_alpha = if behind_portal {
+                    0.0
+                } else {
+                    crate::features::rendering::software::nametag_distance_alpha(
+                        (tag_pos - overlay_cam.position).length(),
+                        self.server_nametag_distance,
+                    )
+                };
                 let skin = self.remote_player_skins.get(&id);
                 self.renderer.draw_remote_player_with_skin_and_tag(
                     rp,
                     skin,
-                    show_nametag,
+                    nametag_alpha,
                     &overlay_cam,
                     &overlay_vp,
                 );

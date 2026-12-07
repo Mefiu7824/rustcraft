@@ -51,6 +51,19 @@ pub fn fill_rect(
     }
 }
 
+#[inline(always)]
+fn blend_swar_pixel(bg: u32, src_rb: u32, src_g: u32, a_byte: u32, inv_a: u32, empty_bg_pixel: u32) -> u32 {
+    if bg == 0 {
+        return empty_bg_pixel;
+    }
+    let bg_a = bg >> 24;
+    let dst_rb = ((bg & 0x00FF00FF) * inv_a) & 0xFF00FF00;
+    let dst_g = ((bg & 0x0000FF00) * inv_a) & 0x00FF0000;
+    let rgb = (src_rb.wrapping_add(dst_rb) | src_g.wrapping_add(dst_g)) >> 8;
+    let out_a = (a_byte + ((bg_a * inv_a) >> 8)).min(255);
+    (out_a << 24) | rgb
+}
+
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub fn fill_rect_alpha(
@@ -94,18 +107,7 @@ pub fn fill_rect_alpha(
 
     for _ in min_y..max_y {
         for pixel in &mut buffer[row_start..row_start + span] {
-            let bg = *pixel;
-            if bg == 0 {
-                // Fast path for transparent GXM HUD background (zero per-pixel math)
-                *pixel = empty_bg_pixel;
-                continue;
-            }
-            let bg_a = bg >> 24;
-            let dst_rb = ((bg & 0x00FF00FF) * inv_a) & 0xFF00FF00;
-            let dst_g = ((bg & 0x0000FF00) * inv_a) & 0x00FF0000;
-            let rgb = (src_rb.wrapping_add(dst_rb) | src_g.wrapping_add(dst_g)) >> 8;
-            let out_a = (a_byte + ((bg_a * inv_a) >> 8)).min(255);
-            *pixel = (out_a << 24) | rgb;
+            *pixel = blend_swar_pixel(*pixel, src_rb, src_g, a_byte, inv_a, empty_bg_pixel);
         }
         row_start += buf_w;
     }
@@ -195,6 +197,54 @@ pub fn draw_text_colored_shadowed(
     fg_color: u32,
 ) {
     draw_text_impl(buffer, buf_w, buf_h, text, x, y, scale, spacing, fg_color, 0xFF141414, false);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw_text_colored_shadowed_alpha(
+    buffer: &mut [u32],
+    buf_w: usize,
+    buf_h: usize,
+    text: &str,
+    x: i32,
+    y: i32,
+    scale: i32,
+    spacing: i32,
+    fg_color: u32,
+    alpha: f32,
+) {
+    if alpha <= 0.01 {
+        return;
+    }
+    if alpha >= 0.99 {
+        draw_text_colored_shadowed(buffer, buf_w, buf_h, text, x, y, scale, spacing, fg_color);
+        return;
+    }
+    let a_int = (alpha.clamp(0.0, 1.0) * 256.0 + 0.5) as u32;
+    let a_byte = (alpha.clamp(0.0, 1.0) * 255.0) as u32;
+    let inv_a = 256 - a_int;
+    let w_u = buf_w as u32;
+    let h_u = buf_h as u32;
+
+    let sh_col = 0x00141414u32;
+    let sh_rb = ((sh_col & 0x00FF00FF) * a_int) & 0xFF00FF00;
+    let sh_g = ((sh_col & 0x0000FF00) * a_int) & 0x00FF0000;
+    let sh_empty = (a_byte << 24) | ((sh_rb | sh_g) >> 8);
+    font::draw_text(text, x + 1, y + 1, scale, spacing, &mut |px, py| {
+        if (px as u32) < w_u && (py as u32) < h_u {
+            let idx = (py as usize) * buf_w + (px as usize);
+            buffer[idx] = blend_swar_pixel(buffer[idx], sh_rb, sh_g, a_byte, inv_a, sh_empty);
+        }
+    });
+
+    let fg_rb = ((fg_color & 0x00FF00FF) * a_int) & 0xFF00FF00;
+    let fg_g = ((fg_color & 0x0000FF00) * a_int) & 0x00FF0000;
+    let fg_empty = (a_byte << 24) | ((fg_rb | fg_g) >> 8);
+    font::draw_text(text, x, y, scale, spacing, &mut |px, py| {
+        if (px as u32) < w_u && (py as u32) < h_u {
+            let idx = (py as usize) * buf_w + (px as usize);
+            buffer[idx] = blend_swar_pixel(buffer[idx], fg_rb, fg_g, a_byte, inv_a, fg_empty);
+        }
+    });
 }
 
 pub fn draw_text_light_shadowed(

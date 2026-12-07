@@ -199,3 +199,15 @@ fn offhand_pose_and_remote_player_equipment_render_visible_pixels() {
         "remote player with main-hand, offhand, and armor must differ visually from bare player (diff={diff_pixels})"
     );
 }
+
+#[test]
+fn nametag_distance_alpha_fades_smoothly_and_disables_at_zero() {
+    assert_eq!(super::nametag_distance_alpha(5.0, 0.0), 0.0);
+    assert_eq!(super::nametag_distance_alpha(0.0, 100.0), 1.0);
+    assert_eq!(super::nametag_distance_alpha(60.0, 100.0), 1.0);
+    let mid_near = super::nametag_distance_alpha(75.0, 100.0);
+    let mid_far = super::nametag_distance_alpha(90.0, 100.0);
+    assert!(mid_near > mid_far && mid_far > 0.0 && mid_near < 1.0);
+    assert_eq!(super::nametag_distance_alpha(100.0, 100.0), 0.0);
+    assert_eq!(super::nametag_distance_alpha(150.0, 100.0), 0.0);
+}

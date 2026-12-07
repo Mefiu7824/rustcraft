@@ -124,7 +124,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#21 World border option**
   - Target: options e.g. `world-border-size` (full width in blocks; `0`/unset = disabled, default disabled) and `world-border-center-x` / `world-border-center-z` (default spawn or 0,0). Enforce on the server: players can't move outside (set back + message), can't place/break blocks outside, mobs don't spawn/walk outside, world generation needn't go past it. Sync the border to clients so prediction doesn't rubber-band. A translucent wall near the border is optional — only if cheap in both renderers.
 
-- [ ] **#22 Configurable nametag distance with fade**
+- [x] **#22 Configurable nametag distance with fade**
   - Target: option `nametag-distance` (blocks, default **100**, `0` disables nametags). Nametags fade smoothly with distance (alpha based, like Minecraft) rather than popping. The server sends the value to clients. Respect #19 (no nametags through portals).
 
 - [ ] **#23 Toggleable health bar under player nametags** — Depends on: #22

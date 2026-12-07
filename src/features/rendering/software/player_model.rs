@@ -161,13 +161,39 @@ impl Renderer {
 
     /// Projects and draws a floating player nametag above the given feet position into `color_buffer`.
     pub fn draw_floating_nametag(&mut self, feet_pos: Vec3, nickname: &str, view_proj: &Mat4) {
+        self.draw_floating_nametag_alpha(feet_pos, nickname, 1.0, view_proj);
+    }
+
+    /// Projects and draws a floating player nametag with distance-based alpha fade `[0.0, 1.0]`.
+    pub fn draw_floating_nametag_alpha(
+        &mut self,
+        feet_pos: Vec3,
+        nickname: &str,
+        alpha: f32,
+        view_proj: &Mat4,
+    ) {
+        if alpha <= 0.01 {
+            return;
+        }
         let tag_pos = feet_pos + Vec3::new(0.0, 2.22, 0.0);
-        self.draw_floating_lines(tag_pos, &[nickname.to_string()], view_proj);
+        self.draw_floating_lines_alpha(tag_pos, &[nickname.to_string()], alpha, view_proj);
     }
 
     /// Projects and draws one or more centered floating 3D billboard text lines (supporting `&0..&f` color codes).
     pub fn draw_floating_lines(&mut self, world_pos: Vec3, lines: &[String], view_proj: &Mat4) {
-        if lines.is_empty() {
+        self.draw_floating_lines_alpha(world_pos, lines, 1.0, view_proj);
+    }
+
+    /// Projects and draws centered floating 3D billboard text lines with alpha fade `[0.0, 1.0]`.
+    pub fn draw_floating_lines_alpha(
+        &mut self,
+        world_pos: Vec3,
+        lines: &[String],
+        alpha: f32,
+        view_proj: &Mat4,
+    ) {
+        let alpha = alpha.clamp(0.0, 1.0);
+        if lines.is_empty() || alpha <= 0.01 {
             return;
         }
         let clip = view_proj.transform_point(world_pos);
@@ -202,9 +228,9 @@ impl Renderer {
                 ntw + 8,
                 13,
                 bg,
-                0.58,
+                0.58 * alpha,
             );
-            crate::ui::draw::draw_text_colored_shadowed(
+            crate::ui::draw::draw_text_colored_shadowed_alpha(
                 &mut self.color_buffer,
                 self.width,
                 self.height,
@@ -214,6 +240,7 @@ impl Renderer {
                 1,
                 1,
                 color,
+                alpha,
             );
         }
     }
@@ -234,14 +261,14 @@ impl Renderer {
         camera: &Camera,
         view_proj: &Mat4,
     ) {
-        self.draw_remote_player_with_skin_and_tag(player, skin, true, camera, view_proj);
+        self.draw_remote_player_with_skin_and_tag(player, skin, 1.0, camera, view_proj);
     }
 
     pub fn draw_remote_player_with_skin_and_tag(
         &mut self,
         player: &crate::net::RemotePlayer,
         skin: Option<&RustcraftSkin>,
-        show_nametag: bool,
+        nametag_alpha: f32,
         camera: &Camera,
         view_proj: &Mat4,
     ) {
@@ -259,13 +286,16 @@ impl Renderer {
             0.0,
             player.is_sneaking,
             hurt_tint,
-            show_nametag.then_some(player.nickname.as_str()),
+            None,
             player.held_item,
             &player.armor,
             skin,
             camera,
             view_proj,
         );
+        if nametag_alpha > 0.01 {
+            self.draw_floating_nametag_alpha(feet_pos, &player.nickname, nametag_alpha, view_proj);
+        }
         if let Some(off) = compute_offhand_held_pose(
             feet_pos,
             player.yaw,
@@ -283,6 +313,20 @@ impl Renderer {
                 view_proj,
             );
         }
+    }
+}
+
+/// Computes distance-based nametag opacity in `[0.0, 1.0]` (`max_distance <= 0.0` disables nametags).
+#[inline]
+pub fn nametag_distance_alpha(distance: f32, max_distance: f32) -> f32 {
+    if !max_distance.is_finite() || max_distance <= 0.0 || !distance.is_finite() || distance >= max_distance {
+        return 0.0;
+    }
+    let fade_start = max_distance * 0.65;
+    if distance <= fade_start {
+        1.0
+    } else {
+        ((max_distance - distance) / (max_distance - fade_start)).clamp(0.0, 1.0)
     }
 }
 

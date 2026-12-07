@@ -635,6 +635,14 @@ impl RustCraftApp {
                     };
                 }
             }
+            ServerPacket::NametagConfigSync {
+                nametag_distance,
+                show_player_health: _,
+            } => {
+                if nametag_distance.is_finite() && nametag_distance >= 0.0 {
+                    self.server_nametag_distance = nametag_distance;
+                }
+            }
             ServerPacket::WorldMapTileData {
                 dimension,
                 zoom,

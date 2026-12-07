@@ -525,6 +525,12 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         comments: &["World border center Z coordinate (default 0)."],
         is_secret: false,
     },
+    PropertySpec {
+        key: "nametag-distance",
+        default_value: "100",
+        comments: &["Maximum distance in blocks for player nametags with smooth fade (0 = disabled; default 100)."],
+        is_secret: false,
+    },
 ];
 
 pub fn render_default_properties() -> String {
@@ -994,6 +1000,15 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                 _ => warnings.push(format!(
                     "Invalid world-border-center-z='{}'; using default {}",
                     val, defaults.world_border.center_z
+                )),
+            },
+            "nametag-distance" => match val.parse::<f32>() {
+                Ok(v) if v.is_finite() && (0.0..=10_000.0).contains(&v) => {
+                    cfg.nametag_distance = v
+                }
+                _ => warnings.push(format!(
+                    "Invalid nametag-distance='{}' (expected 0-10000); using default {}",
+                    val, defaults.nametag_distance
                 )),
             },
             _ => {}

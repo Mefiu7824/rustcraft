@@ -875,4 +875,8 @@ fn f4_world_reset_holograms_and_npc_packets_roundtrip() {
         center_x: -32.5,
         center_z: 64.0,
     });
+    assert_server_roundtrip(ServerPacket::NametagConfigSync {
+        nametag_distance: 64.0,
+        show_player_health: true,
+    });
 }

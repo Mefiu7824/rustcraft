@@ -521,4 +521,9 @@ pub enum ServerPacket {
         center_x: f32,
         center_z: f32,
     },
+    /// Synchronizes server nametag distance limit and optional overhead player health bar flag.
+    NametagConfigSync {
+        nametag_distance: f32,
+        show_player_health: bool,
+    },
 }

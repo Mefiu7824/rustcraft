@@ -137,6 +137,10 @@ impl ServerCore {
                 center_x: self.config.world_border.center_x,
                 center_z: self.config.world_border.center_z,
             },
+            ServerPacket::NametagConfigSync {
+                nametag_distance: self.config.nametag_distance,
+                show_player_health: false,
+            },
         ] {
             self.emit(ServerOutgoing::ToPlayer(id, pkt));
         }

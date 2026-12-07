@@ -465,6 +465,7 @@ impl RustCraftApp {
             server_spawn_protection: 0,
             server_world_spawn_xz: (8, 8),
             server_world_border: crate::core::WorldBorder::default(),
+            server_nametag_distance: 100.0,
             local_skin,
             local_skin_png,
             remote_player_skins: std::collections::HashMap::new(),

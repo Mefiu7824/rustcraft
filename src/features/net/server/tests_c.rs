@@ -963,3 +963,24 @@ fn world_border_properties_parse_and_fallback_on_invalid() {
     assert_eq!(bad_cfg.world_border.center_x, 0.0);
     assert_eq!(bad_cfg.world_border.center_z, 0.0);
 }
+
+#[test]
+fn nametag_distance_property_parses_and_falls_back_on_invalid() {
+    use super::properties::parse_and_migrate_properties;
+
+    let (defaults, _, warnings) = parse_and_migrate_properties("motd=hi\n");
+    assert!(warnings.is_empty());
+    assert_eq!(defaults.nametag_distance, 100.0);
+
+    for val in [0.0f32, 48.0, 250.0] {
+        let (cfg, _, w) = parse_and_migrate_properties(&format!("nametag-distance={val}\n"));
+        assert!(w.is_empty());
+        assert_eq!(cfg.nametag_distance, val);
+    }
+
+    for bad in ["-5", "abc", "inf"] {
+        let (cfg, _, w) = parse_and_migrate_properties(&format!("nametag-distance={bad}\n"));
+        assert_eq!(w.len(), 1);
+        assert_eq!(cfg.nametag_distance, 100.0);
+    }
+}

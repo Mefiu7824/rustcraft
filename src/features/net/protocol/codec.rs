@@ -589,6 +589,7 @@ impl_packet_codec! {
     0xB9 => OpAuthChallenge { server_id, nonce, register },
     0xBA => PlayerEquipmentSync { player_id, main_hand, offhand, armor },
     0xBB => WorldBorderSync { size, center_x, center_z },
+    0xBC => NametagConfigSync { nametag_distance, show_player_health },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

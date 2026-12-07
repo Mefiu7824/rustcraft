@@ -157,6 +157,7 @@ pub struct ServerConfig {
     pub gamemode_script: String,
     pub sleep_percentage: u8,
     pub world_border: crate::core::WorldBorder,
+    pub nametag_distance: f32,
     pub anticheat: crate::features::server::AnticheatConfig,
 }
 
@@ -210,6 +211,7 @@ impl Default for ServerConfig {
             gamemode_script: String::new(),
             sleep_percentage: 50,
             world_border: crate::core::WorldBorder::default(),
+            nametag_distance: 100.0,
             anticheat: crate::features::server::AnticheatConfig::default(),
         }
     }
@@ -317,6 +319,7 @@ impl ServerConfig {
             enable_death_messages: self.enable_death_messages,
             sleep_percentage: self.sleep_percentage,
             world_border: self.world_border,
+            nametag_distance: self.nametag_distance,
             anticheat: self.anticheat,
         }
     }

@@ -282,6 +282,10 @@ pub enum NetworkEvent {
         center_x: f32,
         center_z: f32,
     },
+    NametagConfigSync {
+        nametag_distance: f32,
+        show_player_health: bool,
+    },
 }
 
 pub struct NetworkClient {

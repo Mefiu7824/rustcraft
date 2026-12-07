@@ -99,6 +99,7 @@ pub struct ServerCoreConfig {
     pub enable_death_messages: bool,
     pub sleep_percentage: u8,
     pub world_border: crate::core::WorldBorder,
+    pub nametag_distance: f32,
     pub anticheat: AnticheatConfig,
 }
 
@@ -142,6 +143,7 @@ impl Default for ServerCoreConfig {
             enable_death_messages: true,
             sleep_percentage: 50,
             world_border: crate::core::WorldBorder::default(),
+            nametag_distance: 100.0,
             anticheat: AnticheatConfig::default(),
         }
     }

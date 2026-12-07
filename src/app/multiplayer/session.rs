@@ -118,6 +118,7 @@ impl RustCraftApp {
         self.server_spawn_protection = 0;
         self.server_world_spawn_xz = (8, 8);
         self.server_world_border = crate::core::WorldBorder::default();
+        self.server_nametag_distance = 100.0;
         self.worldmap.max_zoom_out = 3;
         self.worldmap.full_visibility = false;
         self.worldmap.tile_cache.clear();

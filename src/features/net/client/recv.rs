@@ -703,6 +703,17 @@ impl NetworkClient {
                         });
                     }
                 }
+                Ok(ServerPacket::NametagConfigSync {
+                    nametag_distance,
+                    show_player_health,
+                }) => {
+                    if nametag_distance.is_finite() && nametag_distance >= 0.0 {
+                        events.push(NetworkEvent::NametagConfigSync {
+                            nametag_distance,
+                            show_player_health,
+                        });
+                    }
+                }
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);

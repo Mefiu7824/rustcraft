@@ -400,6 +400,13 @@ impl RustCraftApp {
                     center_x,
                     center_z,
                 }),
+                NetworkEvent::NametagConfigSync {
+                    nametag_distance,
+                    show_player_health,
+                } => Some(ServerPacket::NametagConfigSync {
+                    nametag_distance,
+                    show_player_health,
+                }),
                 NetworkEvent::AchievementProgressSync { data } => {
                     Some(ServerPacket::AchievementProgressSync { data })
                 }
