@@ -456,6 +456,14 @@ impl RustCraftApp {
         }
     }
 
+    pub fn send_session_eating_state(&mut self, food_block: u8) {
+        if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
+            c.send_eating_state(food_block);
+        } else if let Some(s) = &mut self.local_session {
+            s.send_eating_state(food_block);
+        }
+    }
+
     pub fn send_session_portal_ignite(&mut self, dim: u8, x: i32, y: i32, z: i32) {
         if let Some(c) = self.net_client.as_mut().filter(|c| self.is_multiplayer && c.is_connected) {
             c.send_portal_ignite(dim, IVec3::new(x, y, z));

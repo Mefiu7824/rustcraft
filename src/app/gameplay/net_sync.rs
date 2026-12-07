@@ -408,6 +408,7 @@ impl RustCraftApp {
                     show_player_health,
                 }),
                 NetworkEvent::PlayerHealthSync { .. } => None,
+                NetworkEvent::PlayerEatingSync { .. } => None,
                 NetworkEvent::AchievementProgressSync { data } => {
                     Some(ServerPacket::AchievementProgressSync { data })
                 }

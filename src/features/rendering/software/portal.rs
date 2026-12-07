@@ -813,6 +813,8 @@ mod tests {
             armor: [None; 4],
             health: 20.0,
             max_health: 20.0,
+            eating_food: None,
+            eating_fx_timer: 0.0,
         };
 
         let visible_rether = make_rp(1, dst_center + inward * 4.0, DimensionId::Rether.to_u8(), false);

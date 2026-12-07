@@ -143,6 +143,47 @@ impl ServerCore {
         }
     }
 
+    pub(super) fn set_player_eating(&mut self, player_id: u32, food_block: u8) {
+        let Some(p) = self.players.get_mut(&player_id) else {
+            return;
+        };
+        let validated = if food_block != 0
+            && !p.is_dead
+            && p.gamemode != 3
+            && BlockId::from_u8(food_block).is_food()
+            && p.held_block().map(|b| b.to_u8()) == Some(food_block)
+        {
+            food_block
+        } else {
+            0
+        };
+        if p.eating_food != validated {
+            p.eating_food = validated;
+            self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerEatingSync {
+                player_id,
+                food_block: validated,
+            }));
+        }
+    }
+
+    pub(super) fn sync_eating_on_join(&mut self, joiner_id: u32) {
+        let active: Vec<(u32, u8)> = self
+            .players
+            .iter()
+            .filter(|(&pid, p)| pid != joiner_id && p.eating_food != 0)
+            .map(|(&pid, p)| (pid, p.eating_food))
+            .collect();
+        for (player_id, food_block) in active {
+            self.emit(ServerOutgoing::ToPlayer(
+                joiner_id,
+                ServerPacket::PlayerEatingSync {
+                    player_id,
+                    food_block,
+                },
+            ));
+        }
+    }
+
     pub const PORTAL_PLAYER_SYNC_RADIUS: f32 = 48.0;
 
     /// Returns `true` if `origin..=target` intersects any open portal opening in `dimension`.
@@ -257,7 +298,7 @@ pub(super) fn handle_player_death(
     cause: crate::features::player::DeathCause,
 ) -> bool {
     super::inventory_use::clear_player_mining_progress(core, player_id);
-    let (dim, nickname, killer, position, gamemode) = {
+    let (dim, nickname, killer, position, gamemode, was_eating) = {
         let Some(p) = core.players.get_mut(&player_id) else {
             return false;
         };
@@ -267,6 +308,8 @@ pub(super) fn handle_player_death(
         p.is_dead = true;
         p.is_sleeping = false;
         p.sleep_bed_pos = None;
+        let was_eating = p.eating_food != 0;
+        p.eating_food = 0;
         p.health = 0.0;
         p.death_cause = cause;
         let killer = if p.last_attacker_timer > 0.0 {
@@ -288,8 +331,15 @@ pub(super) fn handle_player_death(
             killer,
             Vec3::new(p.x, p.y, p.z),
             p.gamemode,
+            was_eating,
         )
     };
+    if was_eating {
+        core.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerEatingSync {
+            player_id,
+            food_block: 0,
+        }));
+    }
 
     let world_keep_inventory = core
         .players

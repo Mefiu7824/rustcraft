@@ -173,6 +173,8 @@ impl NetworkClient {
                         let (held_item, offhand_item, armor) = decode_remote_equipment(eq);
                         let (health, max_health) =
                             self.pending_health.remove(&id).unwrap_or((20.0, 20.0));
+                        let eating_raw = self.pending_eating.remove(&id).unwrap_or(0);
+                        let eating_food = (eating_raw != 0).then(|| BlockId::from_u8(eating_raw));
                         self.remote_players.insert(
                             id,
                             RemotePlayer {
@@ -196,6 +198,8 @@ impl NetworkClient {
                                 armor,
                                 health,
                                 max_health,
+                                eating_food,
+                                eating_fx_timer: 0.0,
                             },
                         );
                     }
@@ -204,6 +208,7 @@ impl NetworkClient {
                     self.remote_players.remove(&id);
                     self.pending_equipment.remove(&id);
                     self.pending_health.remove(&id);
+                    self.pending_eating.remove(&id);
                     self.player_list.retain(|p| p.id != id);
                     events.push(NetworkEvent::PlayerLeft { id });
                 }
@@ -241,6 +246,9 @@ impl NetworkClient {
                             let (held_item, offhand_item, armor) = decode_remote_equipment(eq);
                             let (health, max_health) =
                                 self.pending_health.remove(&u.id).unwrap_or((20.0, 20.0));
+                            let eating_raw = self.pending_eating.remove(&u.id).unwrap_or(0);
+                            let eating_food =
+                                (eating_raw != 0).then(|| BlockId::from_u8(eating_raw));
                             self.remote_players.insert(
                                 u.id,
                                 RemotePlayer {
@@ -264,6 +272,8 @@ impl NetworkClient {
                                     armor,
                                     health,
                                     max_health,
+                                    eating_food,
+                                    eating_fx_timer: 0.0,
                                 },
                             );
                         }
@@ -740,6 +750,22 @@ impl NetworkClient {
                             rp.max_health = max_health;
                         } else {
                             self.pending_health.insert(player_id, (health, max_health));
+                        }
+                    }
+                }
+                Ok(ServerPacket::PlayerEatingSync {
+                    player_id,
+                    food_block,
+                }) => {
+                    if Some(player_id) != self.local_id {
+                        let food = (food_block != 0).then(|| BlockId::from_u8(food_block));
+                        if let Some(rp) = self.remote_players.get_mut(&player_id) {
+                            if rp.eating_food != food {
+                                rp.eating_food = food;
+                                rp.eating_fx_timer = 0.0;
+                            }
+                        } else {
+                            self.pending_eating.insert(player_id, food_block);
                         }
                     }
                 }

@@ -196,6 +196,7 @@ impl ServerCore {
             super::skins::send_existing_skins_to_joiner(self, id);
             self.sync_equipment_on_join(id);
             self.sync_health_on_join(id);
+            self.sync_eating_on_join(id);
             self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerJoined {
                 id,
                 nickname: nickname.clone(),
@@ -372,6 +373,12 @@ impl ServerCore {
             }
             ClientPacket::SelectHotbarSlot { slot } => {
                 self.handle_select_hotbar_slot(player_id, slot);
+                let still_matching = self.players.get(&player_id).is_some_and(|p| {
+                    p.eating_food != 0 && p.held_block().map(|b| b.to_u8()) == Some(p.eating_food)
+                });
+                if !still_matching {
+                    self.set_player_eating(player_id, 0);
+                }
             }
             ClientPacket::StartMining { dimension, x, y, z } => {
                 self.handle_start_mining(player_id, dimension, x, y, z);
@@ -399,6 +406,9 @@ impl ServerCore {
             ClientPacket::ConsumeHeldItem => {
                 let res = self.handle_consume_held_item(player_id);
                 self.log_action_result(player_id, "ConsumeHeldItem", res);
+            }
+            ClientPacket::EatingState { food_block } => {
+                self.set_player_eating(player_id, food_block);
             }
             ClientPacket::ClaimQuestReward { quest_idx } => {
                 let res = self.handle_claim_quest_reward(player_id, quest_idx);

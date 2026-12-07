@@ -420,4 +420,133 @@ impl ParticleSystem {
             p.life > 0.0
         });
     }
+
+    /// Spawns 4 small food-textured crumb particles near `mouth_pos`, drifting outward as the player chews.
+    pub fn spawn_food_crumbs(
+        &mut self,
+        mouth_pos: Vec3,
+        forward: Vec3,
+        palette: &[[f32; 3]],
+        seed: u64,
+    ) {
+        if palette.is_empty() {
+            return;
+        }
+        let mut h = DefaultHasher::new();
+        (
+            mouth_pos.x.to_bits(),
+            mouth_pos.y.to_bits(),
+            mouth_pos.z.to_bits(),
+            seed,
+        )
+            .hash(&mut h);
+        let mut rng = ParticleRng(h.finish());
+        let fwd = if forward.length_sq() > 1e-6 {
+            forward.normalized()
+        } else {
+            Vec3::new(0.0, 0.0, -1.0)
+        };
+        let mut right = fwd.cross(Vec3::new(0.0, 1.0, 0.0));
+        if right.length_sq() < 1e-6 {
+            right = Vec3::new(1.0, 0.0, 0.0);
+        } else {
+            right = right.normalized();
+        }
+        let up = right.cross(fwd).normalized();
+
+        for i in 0..4usize {
+            let base_col = palette[i % palette.len()];
+            let bright = 0.85 + rng.next_f32() * 0.30;
+            let jitter_pos = right * ((rng.next_f32() - 0.5) * 0.14)
+                + up * ((rng.next_f32() - 0.5) * 0.08)
+                + fwd * (rng.next_f32() * 0.08);
+            let vel = fwd * (0.45 + rng.next_f32() * 0.7)
+                + right * ((rng.next_f32() - 0.5) * 1.1)
+                + up * (0.5 + rng.next_f32() * 0.9);
+            self.particles.push(Particle {
+                pos: mouth_pos + jitter_pos,
+                vel,
+                color: [
+                    (base_col[0] * bright).clamp(0.0, 1.0),
+                    (base_col[1] * bright).clamp(0.0, 1.0),
+                    (base_col[2] * bright).clamp(0.0, 1.0),
+                ],
+                life: 0.28 + rng.next_f32() * 0.18,
+                size: 0.032 + rng.next_f32() * 0.023,
+            });
+        }
+    }
+}
+
+/// Samples up to 8 opaque texels from `food`'s atlas texture for chewing crumb particles.
+pub fn sample_food_crumb_palette(
+    atlas: &crate::features::rendering::atlas::TextureAtlas,
+    food: crate::features::blocks::BlockId,
+) -> [[f32; 3]; 8] {
+    use crate::features::blocks::Face;
+    use crate::features::rendering::atlas::TEX_SIZE;
+
+    let fallback = food.face_color(Face::Top);
+    let tex = atlas.get(food.texture_id(Face::Top));
+    let sample_coords = [
+        (4usize, 4usize),
+        (11, 4),
+        (6, 7),
+        (10, 8),
+        (5, 10),
+        (9, 11),
+        (8, 5),
+        (7, 12),
+    ];
+    let mut palette = [fallback; 8];
+    let mut found = 0usize;
+    for (sx, sy) in sample_coords {
+        let idx = (sy % TEX_SIZE) * TEX_SIZE + (sx % TEX_SIZE);
+        if let Some(&px) = tex.texels.get(idx) {
+            if px[0] >= 0.0 && px[1] >= 0.0 && px[2] >= 0.0 {
+                palette[found] = px;
+                found += 1;
+            }
+        }
+    }
+    if found == 0 {
+        for px in &tex.texels {
+            if px[0] >= 0.0 && px[1] >= 0.0 && px[2] >= 0.0 {
+                palette[found] = *px;
+                found += 1;
+                if found >= 8 {
+                    break;
+                }
+            }
+        }
+    } else if found < 8 {
+        for i in found..8 {
+            palette[i] = palette[i % found];
+        }
+    }
+    palette
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::blocks::BlockId;
+    use crate::features::rendering::atlas::TextureAtlas;
+
+    #[test]
+    fn food_crumb_palette_and_spawn_produce_small_mouth_particles() {
+        let atlas = TextureAtlas::generate();
+        let palette = sample_food_crumb_palette(&atlas, BlockId::Apple);
+        assert!(palette.iter().any(|c| c[0] > 0.2));
+
+        let mut sys = ParticleSystem::new();
+        let mouth = Vec3::new(10.0, 65.5, 10.0);
+        sys.spawn_food_crumbs(mouth, Vec3::new(0.0, 0.0, -1.0), &palette, 42);
+        assert_eq!(sys.particles.len(), 4);
+        for p in &sys.particles {
+            assert!((p.pos - mouth).length() < 0.3);
+            assert!(p.size >= 0.03 && p.size <= 0.06);
+            assert!(p.life > 0.2 && p.life <= 0.5);
+        }
+    }
 }

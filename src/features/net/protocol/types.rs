@@ -211,6 +211,10 @@ pub enum ClientPacket {
         has_password: bool,
         payload: [u8; 32],
     },
+    /// Signals whether the client is actively eating a food item (`0` = stopped, non-zero = `BlockId.to_u8()`).
+    EatingState {
+        food_block: u8,
+    },
 }
 
 /// Bounded byte payload (`<= MAX_SKIN_WIRE_BYTES`) for skin packets.
@@ -531,5 +535,10 @@ pub enum ServerPacket {
         player_id: u32,
         health: f32,
         max_health: f32,
+    },
+    /// Broadcasts a player's active eating food block (`0` when stopped) to observers for 3D chewing effects.
+    PlayerEatingSync {
+        player_id: u32,
+        food_block: u8,
     },
 }

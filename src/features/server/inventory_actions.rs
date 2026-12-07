@@ -293,6 +293,7 @@ impl ServerCore {
             player.hunger = (player.hunger + nutrition).min(player.max_hunger);
             player.saturation = (player.saturation + saturation).min(player.hunger);
         }
+        self.set_player_eating(id, 0);
         emit_inventory_sync(self, id);
         self.send_vitals(id);
         Ok(())

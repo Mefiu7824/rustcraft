@@ -531,6 +531,7 @@ impl_packet_codec! {
     0x25 => ScriptModalAction { modal_id, action_kind, index, button },
     0x26 => UseHeldItem { dimension, target_block },
     0x27 => OpAuthResponse { has_password, payload },
+    0x28 => EatingState { food_block },
 }
 
 impl_packet_codec! {
@@ -591,6 +592,7 @@ impl_packet_codec! {
     0xBB => WorldBorderSync { size, center_x, center_z },
     0xBC => NametagConfigSync { nametag_distance, show_player_health },
     0xBD => PlayerHealthSync { player_id, health, max_health },
+    0xBE => PlayerEatingSync { player_id, food_block },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

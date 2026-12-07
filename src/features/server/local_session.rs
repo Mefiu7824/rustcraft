@@ -460,6 +460,10 @@ impl LocalServerSession {
         self.dispatch_local_packet(ClientPacket::ConsumeHeldItem);
     }
 
+    pub fn send_eating_state(&mut self, food_block: u8) {
+        self.dispatch_local_packet(ClientPacket::EatingState { food_block });
+    }
+
     pub fn send_claim_quest_reward(&mut self, quest_idx: u8) {
         self.dispatch_local_packet(ClientPacket::ClaimQuestReward { quest_idx });
     }

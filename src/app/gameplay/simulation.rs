@@ -83,6 +83,7 @@ impl RustCraftApp {
         }
 
         self.tick_items_arrows_and_bobber(dt, is_creative, ctrl_held);
+        self.tick_remote_eating_effects(dt);
         self.world.pending_explosions.clear();
         self.particles.update(dt);
 
@@ -105,5 +106,44 @@ impl RustCraftApp {
         }
 
         hand_speed
+    }
+
+    fn tick_remote_eating_effects(&mut self, dt: f32) {
+        let Some(client) = &mut self.net_client else {
+            return;
+        };
+        let active_dim = self.world.active_dimension.to_u8();
+        let cam_pos = self.camera.position;
+        let mut triggers = Vec::new();
+        for (&pid, rp) in &mut client.remote_players {
+            if rp.is_dead || rp.dimension != active_dim {
+                continue;
+            }
+            let Some(food) = rp.eating_food else {
+                continue;
+            };
+            rp.eating_fx_timer -= dt;
+            if rp.eating_fx_timer <= 0.0 {
+                rp.eating_fx_timer = super::interact::EAT_CHEW_INTERVAL_SECS;
+                let cp = rp.pitch.cos();
+                let forward = Vec3::new(rp.yaw.cos() * cp, rp.pitch.sin(), rp.yaw.sin() * cp);
+                let mouth_pos = rp.pos + forward * 0.32 - Vec3::new(0.0, 0.14, 0.0);
+                if (mouth_pos - cam_pos).length_sq() <= 24.0 * 24.0 {
+                    triggers.push((mouth_pos, forward, food, pid as u64));
+                }
+            }
+        }
+        let seed_base = (self.total_time * 1000.0) as u64;
+        for (mouth_pos, forward, food, pid) in triggers {
+            self.play_world_sound_varied(crate::audio::SoundId::PlayerEat, mouth_pos, 0.72);
+            if self.settings.particles {
+                let palette = crate::features::entities::sample_food_crumb_palette(
+                    &self.renderer.textures,
+                    food,
+                );
+                self.particles
+                    .spawn_food_crumbs(mouth_pos, forward, &palette, seed_base ^ pid);
+            }
+        }
     }
 }

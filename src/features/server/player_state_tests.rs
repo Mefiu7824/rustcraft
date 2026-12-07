@@ -1255,6 +1255,81 @@ fn player_health_sync_respects_flag_and_emits_on_change_only() {
     );
 }
 
+#[test]
+fn eating_state_validates_replicates_on_change_and_clears_on_consume_or_slot_switch() {
+    use crate::features::net::protocol::ClientPacket;
+
+    let mut core = test_core();
+    core.on_player_join(1, "Alice".to_string(), None, false, false, false, &[]);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] = Some(ItemStack::new(BlockId::Apple, 2));
+    core.players.get_mut(&1).unwrap().inventory.hotbar[1] = Some(ItemStack::new(BlockId::Stone, 1));
+    core.players.get_mut(&1).unwrap().gamemode = 0;
+    core.players.get_mut(&1).unwrap().hunger = 10.0;
+    let _ = core.drain_outgoing();
+
+    let apple_id = BlockId::Apple.to_u8();
+    core.handle_client_packet(1, ClientPacket::EatingState { food_block: apple_id }, None, false).unwrap();
+    assert_eq!(core.players.get(&1).unwrap().eating_food, apple_id);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::Broadcast(ServerPacket::PlayerEatingSync {
+            player_id: 1,
+            food_block
+        }) if *food_block == apple_id
+    )));
+
+    // Redundant same-state update does not re-broadcast.
+    core.handle_client_packet(1, ClientPacket::EatingState { food_block: apple_id }, None, false).unwrap();
+    assert!(core.drain_outgoing().is_empty());
+
+    // Late joiner receives active eating state for Alice.
+    core.on_player_join(2, "Bob".to_string(), None, false, false, false, &[]);
+    let join_out = core.drain_outgoing();
+    assert!(join_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            2,
+            ServerPacket::PlayerEatingSync {
+                player_id: 1,
+                food_block
+            }
+        ) if *food_block == apple_id
+    )));
+
+    // Switching away from the held food clears eating_food and notifies observers.
+    core.handle_client_packet(1, ClientPacket::SelectHotbarSlot { slot: 1 }, None, false).unwrap();
+    assert_eq!(core.players.get(&1).unwrap().eating_food, 0);
+    assert!(core.drain_outgoing().iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::Broadcast(ServerPacket::PlayerEatingSync {
+            player_id: 1,
+            food_block: 0
+        })
+    )));
+
+    // Spoofing a non-held or non-food block stays at 0.
+    core.handle_client_packet(1, ClientPacket::EatingState { food_block: apple_id }, None, false).unwrap();
+    assert_eq!(core.players.get(&1).unwrap().eating_food, 0);
+    core.handle_client_packet(1, ClientPacket::EatingState { food_block: BlockId::Stone.to_u8() }, None, false).unwrap();
+    assert_eq!(core.players.get(&1).unwrap().eating_food, 0);
+
+    // Selecting apple back, starting eat, then consuming clears eating state cleanly.
+    core.handle_client_packet(1, ClientPacket::SelectHotbarSlot { slot: 0 }, None, false).unwrap();
+    let _ = core.drain_outgoing();
+    core.handle_client_packet(1, ClientPacket::EatingState { food_block: apple_id }, None, false).unwrap();
+    let _ = core.drain_outgoing();
+    core.handle_client_packet(1, ClientPacket::ConsumeHeldItem, None, false).unwrap();
+    assert_eq!(core.players.get(&1).unwrap().eating_food, 0);
+    assert!(core.drain_outgoing().iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::Broadcast(ServerPacket::PlayerEatingSync {
+            player_id: 1,
+            food_block: 0
+        })
+    )));
+}
+
 
 
 

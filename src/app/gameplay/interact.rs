@@ -4,9 +4,12 @@
 use crate::core::controls::Action;
 use crate::core::math::Vec3;
 use crate::gameplay::player::GameMode;
-use crate::world::block::{BlockId, Face};
+use crate::world::block::BlockId;
 
 use super::super::{AppOutput, GameState, RustCraftApp};
+
+pub const EAT_DURATION_SECS: f32 = 1.2;
+pub const EAT_CHEW_INTERVAL_SECS: f32 = 0.22;
 
 impl RustCraftApp {
     pub(super) fn consume_selected_hotbar_one(&mut self) {
@@ -42,6 +45,7 @@ impl RustCraftApp {
         if self.player.gamemode.is_spectator() {
             self.player.is_blocking = false;
             self.player.bow_draw_time = 0.0;
+            self.cancel_local_eating();
             return;
         }
         let held_item = self.player.inventory.hotbar[self.player.selected_hotbar_slot as usize]
@@ -101,7 +105,7 @@ impl RustCraftApp {
             self.player.bow_draw_time = 0.0;
         }
 
-        if has_shield && !has_bow && use_active {
+        if has_shield && !has_bow && use_active && self.eating_food.is_none() {
             self.player.is_blocking = true;
             self.horiz_velocity.x *= 0.55;
             self.horiz_velocity.z *= 0.55;
@@ -109,11 +113,18 @@ impl RustCraftApp {
             self.player.is_blocking = false;
         }
 
+        if self.eating_food.is_some() {
+            self.tick_local_eating(dt, use_active, has_bow, held_item);
+            self.sync_local_eating_state();
+            return;
+        }
+
         let interact_right = !self.chat.is_open
             && !has_bow
             && !self.player.is_blocking
             && self.controls.is_just_pressed(Action::UsePlace);
         if !interact_right {
+            self.sync_local_eating_state();
             return;
         }
 
@@ -168,6 +179,7 @@ impl RustCraftApp {
         if !handled {
             self.try_world_block_use_or_place(is_crouching, selected_block_id, out);
         }
+        self.sync_local_eating_state();
     }
 
     fn handle_fishing_rod_use(&mut self) {
@@ -317,30 +329,113 @@ impl RustCraftApp {
         false
     }
 
+    pub(super) fn cancel_local_eating(&mut self) {
+        self.eating_food = None;
+        self.eating_elapsed = 0.0;
+        self.eating_chew_timer = 0.0;
+        self.sync_local_eating_state();
+    }
+
+    fn sync_local_eating_state(&mut self) {
+        let desired = self.eating_food.map_or(0, |b| b.to_u8());
+        if desired != self.last_sent_eating_food {
+            self.last_sent_eating_food = desired;
+            self.send_session_eating_state(desired);
+        }
+    }
+
+    fn emit_local_chew_fx(&mut self, food_id: BlockId, pitch: f32) {
+        self.audio
+            .play_sound(crate::audio::SoundId::PlayerEat, 0.72, pitch);
+        if self.settings.particles {
+            let palette = crate::features::entities::sample_food_crumb_palette(
+                &self.renderer.textures,
+                food_id,
+            );
+            let forward = self.camera.forward();
+            let mouth_pos = self.camera.position + forward * 0.36 - Vec3::new(0.0, 0.16, 0.0);
+            let seed = (self.total_time * 1000.0) as u64 ^ (food_id.to_u8() as u64);
+            self.particles
+                .spawn_food_crumbs(mouth_pos, forward, &palette, seed);
+        }
+    }
+
+    fn tick_local_eating(
+        &mut self,
+        dt: f32,
+        use_active: bool,
+        has_bow: bool,
+        held_item: Option<BlockId>,
+    ) {
+        let Some(food_id) = self.eating_food else {
+            return;
+        };
+        if !use_active
+            || self.chat.is_open
+            || has_bow
+            || held_item != Some(food_id)
+            || !self.player.can_eat(food_id)
+        {
+            self.cancel_local_eating();
+            return;
+        }
+
+        self.horiz_velocity.x *= 0.65;
+        self.horiz_velocity.z *= 0.65;
+        self.eating_elapsed += dt;
+        self.eating_chew_timer -= dt;
+        if self.eating_chew_timer <= 0.0 {
+            self.eating_chew_timer = EAT_CHEW_INTERVAL_SECS;
+            let phase = ((self.total_time * 100.0) as u32 % 7) as f32 / 6.0;
+            let pitch = 0.92 + phase * 0.14;
+            self.emit_local_chew_fx(food_id, pitch);
+            self.hand_animation = 0.35;
+        }
+
+        if self.eating_elapsed >= EAT_DURATION_SECS {
+            if self.player.eat(food_id) {
+                self.audio
+                    .play_sound(crate::audio::SoundId::PlayerEat, 0.9, 1.28);
+                self.hand_animation = 0.8;
+                if self.settings.particles {
+                    let palette = crate::features::entities::sample_food_crumb_palette(
+                        &self.renderer.textures,
+                        food_id,
+                    );
+                    let forward = self.camera.forward();
+                    let mouth_pos =
+                        self.camera.position + forward * 0.36 - Vec3::new(0.0, 0.16, 0.0);
+                    let seed = (self.total_time * 1000.0) as u64 ^ 0x5A5A;
+                    self.particles
+                        .spawn_food_crumbs(mouth_pos, forward, &palette, seed);
+                }
+                if food_id == BlockId::Pufferfish {
+                    self.take_player_damage(3.0, crate::features::player::DeathCause::Poison);
+                    self.audio
+                        .play_sound(crate::audio::SoundId::PlayerHurt, 0.8, 1.0);
+                    self.damage_tilt_timer = 0.25;
+                }
+                self.consume_selected_hotbar_one();
+                self.send_session_consume_held_item();
+            }
+            self.cancel_local_eating();
+        }
+    }
+
     fn try_eat_held_food(&mut self, held_item: Option<BlockId>) -> bool {
         let Some(food_id) = held_item else {
             return false;
         };
-        if !self.player.can_eat(food_id) || !self.player.eat(food_id) {
+        if !self.player.can_eat(food_id) {
             return false;
         }
 
-        self.audio
-            .play_sound(crate::audio::SoundId::PlayerEat, 0.8, 1.0);
-        self.hand_animation = 1.0;
-        let color = food_id.face_color(Face::Top);
-        let mouth_pos =
-            self.camera.position + self.camera.forward() * 0.4 - Vec3::new(0.0, 0.2, 0.0);
-        self.particles
-            .spawn_block_break(mouth_pos - Vec3::new(0.5, 0.5, 0.5), color);
-        if food_id == BlockId::Pufferfish {
-            self.take_player_damage(3.0, crate::features::player::DeathCause::Poison);
-            self.audio
-                .play_sound(crate::audio::SoundId::PlayerHurt, 0.8, 1.0);
-            self.damage_tilt_timer = 0.25;
-        }
-        self.consume_selected_hotbar_one();
-        self.send_session_consume_held_item();
+        self.eating_food = Some(food_id);
+        self.eating_elapsed = 0.0;
+        self.eating_chew_timer = EAT_CHEW_INTERVAL_SECS;
+        self.hand_animation = 0.35;
+        self.emit_local_chew_fx(food_id, 0.98);
+        self.sync_local_eating_state();
         true
     }
 }

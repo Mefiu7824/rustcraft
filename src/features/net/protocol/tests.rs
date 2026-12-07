@@ -170,6 +170,7 @@ fn test_client_packets_roundtrip() {
     assert_client_roundtrip(ClientPacket::ConsumeHeldItem);
     assert_client_roundtrip(ClientPacket::ClaimQuestReward { quest_idx: 7 });
     assert_client_roundtrip(ClientPacket::StatusRequest);
+    assert_client_roundtrip(ClientPacket::EatingState { food_block: 19 });
 }
 
 #[test]
@@ -883,5 +884,9 @@ fn f4_world_reset_holograms_and_npc_packets_roundtrip() {
         player_id: 4,
         health: 12.5,
         max_health: 20.0,
+    });
+    assert_server_roundtrip(ServerPacket::PlayerEatingSync {
+        player_id: 4,
+        food_block: 19,
     });
 }

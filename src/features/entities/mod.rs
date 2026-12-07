@@ -13,4 +13,4 @@ pub use mob::{
     emit_mob_boxes, Mob, MobBox, MobDrop, MobKind, MobManager, MobPlayerContext, MobSoundCue,
     MobWorldView,
 };
-pub use particles::{Particle, ParticleSystem};
+pub use particles::{sample_food_crumb_palette, Particle, ParticleSystem};

@@ -158,7 +158,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#31 Furnace border too similar to stone**
   - Target: darker outline/border on the furnace texture (front and lit variant) so it is clearly distinguishable from stone. Keep lit/unlit consistent; verify in both renderers.
 
-- [ ] **#32 Eating effects (local and remote players)** — Depends on: #24
+- [x] **#32 Eating effects (local and remote players)** — Depends on: #24
   - Target: while eating, play a periodic chewing sound and spawn small crumb particles (textured from the food item) near the mouth; finish with an eat-complete sound if one exists. Replicate to other players (lightweight "eating" state + item type; observers produce sound and particles locally with 3D attenuation). Obey the sound rate limits from #24.
 
 ---

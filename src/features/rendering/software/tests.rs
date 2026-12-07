@@ -160,6 +160,8 @@ fn offhand_pose_and_remote_player_equipment_render_visible_pixels() {
             armor,
             health: 20.0,
             max_health: 20.0,
+            eating_food: None,
+            eating_fx_timer: 0.0,
         }
     };
 
