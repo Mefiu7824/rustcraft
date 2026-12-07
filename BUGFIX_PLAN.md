@@ -82,7 +82,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#12 Torch in offhand can't be placed while a tool is in the main hand**
   - Target: right-click first tries the main hand; if the main-hand item has no use/place action on the target, fall back to the offhand item (Minecraft behavior). A tool in the main hand must never block offhand placement. Same in singleplayer and multiplayer (including server-side validation).
 
-- [ ] **#13 Saplings apparently never fully grow**
+- [x] **#13 Saplings apparently never fully grow**
   - Target: find and fix whatever stops growth (random-tick coverage, chunk not ticked, light requirement, space check blocked by own leaves, growth state not saved, etc.). Saplings reliably become trees in reasonable time under valid conditions, also after save/load and in multiplayer. Add a test or autotest that grows a sapling.
 
 - [ ] **#14 You can sleep while monsters are nearby**

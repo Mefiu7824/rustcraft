@@ -210,28 +210,36 @@ fn tick_farming_near_player(
     center: IVec3,
     rng_state: &mut u32,
 ) {
+    const RANDOM_TICKS_PER_CHUNK: usize = 48;
     let pcx = center.x >> 4;
     let pcz = center.z >> 4;
-    for _ in 0..6 {
-        let cx = pcx + (next_farming_random(rng_state) % 5) as i32 - 2;
-        let cz = pcz + (next_farming_random(rng_state) % 5) as i32 - 2;
-        if !core.world.has_chunk(dim, cx, cz) {
-            continue;
-        }
-        for _ in 0..4 {
-            let pos = IVec3::new(
-                cx * 16 + (next_farming_random(rng_state) % 16) as i32,
-                1 + (next_farming_random(rng_state) % (CHUNK_SIZE_Y as u32 - 2)) as i32,
-                cz * 16 + (next_farming_random(rng_state) % 16) as i32,
-            );
-            tick_farming_block(core, dim, pos, &mut || next_farming_random(rng_state));
+    for cz in (pcz - 2)..=(pcz + 2) {
+        for cx in (pcx - 2)..=(pcx + 2) {
+            if !core.world.has_chunk(dim, cx, cz) {
+                continue;
+            }
+            for _ in 0..RANDOM_TICKS_PER_CHUNK {
+                let pos = IVec3::new(
+                    cx * 16 + (next_farming_random(rng_state) % 16) as i32,
+                    1 + (next_farming_random(rng_state) % (CHUNK_SIZE_Y as u32 - 2)) as i32,
+                    cz * 16 + (next_farming_random(rng_state) % 16) as i32,
+                );
+                tick_farming_block(core, dim, pos, &mut || next_farming_random(rng_state));
+            }
         }
     }
 }
 
 fn next_farming_random(state: &mut u32) -> u32 {
-    *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-    *state
+    if *state == 0 {
+        *state = 0x6D2B_79F5;
+    }
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    x ^ (x >> 16)
 }
 
 fn has_growth_light(world: &super::world_store::ServerWorld, dim: DimensionId, pos: IVec3) -> bool {
@@ -350,7 +358,7 @@ pub(super) fn tick_farming_block(
                 }
                 return;
             }
-            if has_growth_light(&core.world, dim, pos) && random() % 20 == 0 {
+            if has_growth_light(&core.world, dim, pos) && random() % 2 == 0 {
                 let _ = grow_sapling_tree(core, dim, pos);
             }
         }

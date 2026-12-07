@@ -215,3 +215,31 @@ fn crop_growth_stage_persists_through_chunk_payload_roundtrip() {
     assert_eq!(restored.crop_stage_at(4, 50, 4), 5);
 }
 
+#[test]
+fn planted_sapling_grows_into_tree_via_server_ticks() {
+    let mut core = test_core();
+    let dim = DimensionId::Overworld;
+    core.world.ensure_chunk_sync(dim, 0, 0);
+    for bx in 4..=12 {
+        for bz in 4..=12 {
+            core.world.set_block(dim, IVec3::new(bx, 49, bz), BlockId::Grass);
+            for by in 50..=62 {
+                core.world.set_block(dim, IVec3::new(bx, by, bz), BlockId::Air);
+            }
+        }
+    }
+    let sapling = IVec3::new(8, 50, 8);
+    core.world.set_block(dim, sapling, BlockId::Sapling);
+    core.add_player(1, "Forester".into(), Some(0), true, (8.5, 50.0, 10.5), 0);
+
+    let mut grew = false;
+    for _ in 0..4000 {
+        core.tick(0.25);
+        if core.world.get_block(dim, sapling) == BlockId::Wood {
+            grew = true;
+            break;
+        }
+    }
+    assert!(grew, "sapling on grass under open sky should grow into a tree via normal random ticks");
+}
+
