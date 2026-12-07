@@ -144,13 +144,10 @@ impl RustCraftApp {
         } else {
             input.scroll_delta
         };
-        let unlocked_recipe_indices = self.recipe_book.unlocked_recipe_indices(&self.achievements);
-        if self.crafting_table_open
-            && self.player.gamemode != GameMode::Creative
-            && self.recipe_book_open
-            && inv_scroll != 0.0
+        let visible_recipe_indices = self.visible_recipe_book_indices();
+        if self.player.gamemode != GameMode::Creative && self.recipe_book_open && inv_scroll != 0.0
         {
-            let max_scroll = unlocked_recipe_indices.len().saturating_sub(5);
+            let max_scroll = visible_recipe_indices.len().saturating_sub(5);
             if inv_scroll < 0.0 {
                 self.recipe_book_scroll = (self.recipe_book_scroll + 1).min(max_scroll);
             } else {
@@ -206,6 +203,7 @@ impl RustCraftApp {
             self.crafting_table_open = false;
             self.recipe_book_open = false;
             self.recipe_book_status = None;
+            self.recipe_book_ghost = None;
             self.state = GameState::Playing;
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
@@ -223,16 +221,20 @@ impl RustCraftApp {
         let mut inv_hovered_target = mouse_pos.and_then(|(mx, my)| {
             layout.find_slot_at_with_search(mx as i32, my as i32, &self.player, &self.creative_search)
         });
-        if self.crafting_table_open && self.player.gamemode != GameMode::Creative {
+        if self.player.gamemode != GameMode::Creative {
             if let Some((mx, my)) = mouse_pos {
                 if let Some(target) = layout.find_recipe_book_target_at(
                     mx as i32,
                     my as i32,
                     self.recipe_book_open,
-                    &unlocked_recipe_indices,
+                    &visible_recipe_indices,
                     self.recipe_book_scroll,
                 ) {
                     inv_hovered_target = Some(target);
+                } else if self.recipe_book_open
+                    && layout.recipe_book_panel_rect().contains_point(mx as i32, my as i32)
+                {
+                    inv_hovered_target = None;
                 }
             }
         }
@@ -614,10 +616,12 @@ impl RustCraftApp {
             inv_hovered_target,
             self.crafting_table_open,
             &self.recipe_book,
-            &unlocked_recipe_indices,
+            &visible_recipe_indices,
             self.recipe_book_open,
             self.recipe_book_scroll,
             self.recipe_book_status,
+            self.recipe_book_filter_craftable,
+            self.recipe_book_ghost,
             &self.creative_search,
             self.creative_search_focused,
             mouse_pos,
@@ -640,6 +644,14 @@ impl RustCraftApp {
         ) {
             self.creative_search_focused = false;
             self.creative_search_selected = false;
+        }
+        if matches!(
+            target,
+            InventorySlotTarget::Crafting2x2(_)
+                | InventorySlotTarget::Crafting3x3(_)
+                | InventorySlotTarget::CraftingOutput
+        ) {
+            self.recipe_book_ghost = None;
         }
         match target {
             InventorySlotTarget::CreativeSearchBox => {
@@ -670,11 +682,16 @@ impl RustCraftApp {
             InventorySlotTarget::RecipeBookToggle => {
                 self.recipe_book_open = !self.recipe_book_open;
                 self.recipe_book_status = None;
-                self.audio
-                    .play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
+                self.recipe_book_scroll = 0;
+                self.recipe_book_ghost = None;
+            }
+            InventorySlotTarget::RecipeBookFilterToggle => {
+                self.recipe_book_filter_craftable = !self.recipe_book_filter_craftable;
+                self.recipe_book_scroll = 0;
+                self.recipe_book_status = None;
             }
             InventorySlotTarget::RecipeEntry(recipe_index) => {
-                self.load_recipe_into_3x3(recipe_index);
+                self.load_recipe_into_grid(recipe_index, shift_held);
             }
             InventorySlotTarget::Creative(id) => {
                 let block = BlockId::from_u8(id);
@@ -839,7 +856,48 @@ impl RustCraftApp {
         }
     }
 
-    fn load_recipe_into_3x3(&mut self, recipe_index: usize) {
+    fn visible_recipe_book_indices(&self) -> Vec<usize> {
+        let unlocked = self.recipe_book.unlocked_recipe_indices(&self.achievements);
+        let grid_dim = if self.crafting_table_open { 3 } else { 2 };
+        let grid: &[Option<ItemStack>] = if self.crafting_table_open {
+            &self.player.inventory.crafting_3x3
+        } else {
+            &self.player.inventory.crafting_2x2
+        };
+        unlocked
+            .into_iter()
+            .filter(|&idx| {
+                let Some(r) = self.recipe_book.recipes().get(idx) else {
+                    return false;
+                };
+                if r.width == 0 || r.height == 0 || r.width > grid_dim || r.height > grid_dim {
+                    return false;
+                }
+                if !self.recipe_book_filter_craftable {
+                    return true;
+                }
+                r.pattern.iter().flatten().all(|&ing| {
+                    let req = r.pattern.iter().filter(|s| **s == Some(ing)).count() as u16;
+                    let inv_cnt = self.player.inventory.count_item(ing);
+                    let grid_cnt: u16 = grid
+                        .iter()
+                        .flatten()
+                        .filter(|s| s.block == ing)
+                        .map(|s| s.count as u16)
+                        .sum();
+                    let held_cnt = self
+                        .player
+                        .inventory
+                        .held_item
+                        .filter(|s| s.block == ing)
+                        .map_or(0, |s| s.count as u16);
+                    inv_cnt + grid_cnt + held_cnt >= req
+                })
+            })
+            .collect()
+    }
+
+    fn load_recipe_into_grid(&mut self, recipe_index: usize, fill_max: bool) {
         self.recipe_book_status = None;
         let Some(recipe) = self.recipe_book.recipes().get(recipe_index).cloned() else {
             crate::log_error!(
@@ -850,56 +908,148 @@ impl RustCraftApp {
             self.recipe_book_status = Some("Recipe unavailable");
             return;
         };
-        let grid_is_empty = self.player.inventory.crafting_3x3.iter().all(Option::is_none)
-            && self.player.inventory.held_item.is_none();
-        if !grid_is_empty {
-            self.recipe_book_status = Some("Clear grid and hand first");
-            return;
-        }
+        let grid_dim = if self.crafting_table_open { 3 } else { 2 };
         if recipe.width == 0
             || recipe.height == 0
-            || recipe.width > 3
-            || recipe.height > 3
+            || recipe.width > grid_dim
+            || recipe.height > grid_dim
             || recipe.pattern.len() != recipe.width * recipe.height
         {
-            crate::log_error!(
-                "CRAFTING",
-                "Recipe {} does not fit the 3x3 table",
-                recipe_index
-            );
             self.recipe_book_status = Some("Recipe does not fit");
             return;
         }
-        let ingredients_available = recipe.pattern.iter().flatten().all(|&ingredient| {
-            let required = recipe
-                .pattern
-                .iter()
-                .filter(|slot| **slot == Some(ingredient))
-                .count() as u16;
-            self.player.inventory.count_item(ingredient) >= required
-        });
-        if !ingredients_available {
-            self.recipe_book_status = Some("Missing ingredients");
-            return;
-        }
-        for ingredient in recipe.pattern.iter().flatten() {
-            if !self.player.inventory.consume_item(*ingredient) {
-                crate::log_error!(
-                    "CRAFTING",
-                    "Could not consume verified recipe ingredient {:?}",
-                    ingredient
-                );
-                self.recipe_book_status = Some("Could not load recipe");
-                return;
-            }
-        }
-        for (index, ingredient) in recipe.pattern.iter().enumerate() {
+
+        let mut expected = [None; 9];
+        for (index, &ingredient) in recipe.pattern.iter().enumerate() {
             let row = index / recipe.width;
             let col = index % recipe.width;
-            self.player.inventory.crafting_3x3[row * 3 + col] =
-                ingredient.map(|block| ItemStack::new(block, 1));
+            expected[row * grid_dim + col] = ingredient;
         }
-        self.recipe_book_open = false;
+
+        let grid_len = grid_dim * grid_dim;
+        let active_matches = {
+            let grid: &[Option<ItemStack>] = if self.crafting_table_open {
+                &self.player.inventory.crafting_3x3
+            } else {
+                &self.player.inventory.crafting_2x2
+            };
+            self.player.inventory.held_item.is_none()
+                && grid.iter().take(grid_len).enumerate().all(|(i, slot)| match (slot, expected[i]) {
+                    (None, _) => true,
+                    (Some(st), Some(exp)) => st.block == exp,
+                    (Some(_), None) => false,
+                })
+        };
+
+        if !active_matches {
+            // Automatycznie odkładamy poprzednie przedmioty z siatki i kursora do plecaka.
+            let mut staged = self.player.inventory.clone();
+            let mut to_return = Vec::new();
+            let grid_mut = if self.crafting_table_open {
+                &mut staged.crafting_3x3[..]
+            } else {
+                &mut staged.crafting_2x2[..]
+            };
+            for slot in grid_mut.iter_mut() {
+                if let Some(st) = slot.take() {
+                    to_return.push(st);
+                }
+            }
+            if let Some(st) = staged.held_item.take() {
+                to_return.push(st);
+            }
+            let mut fits = true;
+            for st in to_return {
+                let mut rem = insert_stack_into_slice(&mut staged.main, st);
+                if rem > 0 {
+                    rem = insert_stack_into_slice(
+                        &mut staged.hotbar,
+                        ItemStack::with_meta(st.block, rem, st.durability, st.meta_id),
+                    );
+                }
+                if rem > 0 {
+                    fits = false;
+                    break;
+                }
+            }
+            if !fits {
+                self.recipe_book_status = Some("Inventory full");
+                return;
+            }
+            self.player.inventory = staged;
+        }
+
+        let desired_sets: u16 = if fill_max { 64 } else { 1 };
+        let mut avail_sets: u16 = desired_sets;
+        for &ingredient in recipe.pattern.iter().flatten() {
+            let req = recipe
+                .pattern
+                .iter()
+                .filter(|s| **s == Some(ingredient))
+                .count() as u16;
+            avail_sets = avail_sets.min(self.player.inventory.count_item(ingredient) / req);
+        }
+
+        let slot_space_sets: u16 = {
+            let grid: &[Option<ItemStack>] = if self.crafting_table_open {
+                &self.player.inventory.crafting_3x3
+            } else {
+                &self.player.inventory.crafting_2x2
+            };
+            expected
+                .iter()
+                .take(grid_len)
+                .enumerate()
+                .filter_map(|(idx, exp)| exp.map(|b| (grid[idx], b)))
+                .map(|(cur, b)| {
+                    if b.is_damageable() {
+                        u16::from(cur.is_none())
+                    } else {
+                        cur.map_or(64u16, |s| 64u16.saturating_sub(s.count as u16))
+                    }
+                })
+                .min()
+                .unwrap_or(0)
+        };
+
+        let load_sets = desired_sets.min(avail_sets).min(slot_space_sets) as u8;
+        if load_sets == 0 {
+            let grid: &[Option<ItemStack>] = if self.crafting_table_open {
+                &self.player.inventory.crafting_3x3
+            } else {
+                &self.player.inventory.crafting_2x2
+            };
+            if self
+                .recipe_book
+                .match_grid(grid, grid_dim, grid_dim)
+                .is_none()
+            {
+                self.recipe_book_ghost = Some(recipe_index);
+                self.recipe_book_status = Some("Missing ingredients");
+            }
+            return;
+        }
+
+        for &ingredient in recipe.pattern.iter().flatten() {
+            for _ in 0..load_sets {
+                let _ = self.player.inventory.consume_item(ingredient);
+            }
+        }
+        let grid_mut = if self.crafting_table_open {
+            &mut self.player.inventory.crafting_3x3[..]
+        } else {
+            &mut self.player.inventory.crafting_2x2[..]
+        };
+        for (idx, exp) in expected.iter().take(grid_len).enumerate() {
+            if let Some(block) = *exp {
+                if let Some(existing) = &mut grid_mut[idx] {
+                    existing.count += load_sets;
+                } else {
+                    grid_mut[idx] = Some(ItemStack::new(block, load_sets));
+                }
+            }
+        }
+        self.recipe_book_ghost = None;
     }
 
     fn match_active_crafting_grid(&self) -> (u8, Vec<u8>, Option<ItemStack>) {

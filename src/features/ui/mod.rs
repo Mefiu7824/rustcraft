@@ -57,7 +57,8 @@ pub use hud::{
 };
 pub use inventory::{
     CREATIVE_TABS, InventoryLayout, InventorySlotTarget, creative_tab_blocks, creative_tab_label,
-    draw_armor_and_offhand_slots, draw_inventory_screen, draw_inventory_screen_with_meta,
+    draw_armor_and_offhand_slots, draw_inventory_screen, draw_inventory_screen_full,
+    draw_inventory_screen_with_meta,
     draw_item_icon, draw_player_inventory_preview, draw_trash_icon, filter_creative_blocks,
 };
 pub use menu::{

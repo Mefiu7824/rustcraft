@@ -257,25 +257,45 @@ fn creative_all_tab_contains_every_vanilla_item_and_search_filters() {
 }
 
 #[test]
-fn recipe_book_targets_only_exist_at_crafting_table() {
-    let layout = InventoryLayout::new(640, 480, true);
+fn recipe_book_targets_exist_in_2x2_and_3x3() {
     let recipes = [2, 7, 9];
+
+    let layout_3x3 = InventoryLayout::new(640, 480, true);
+    let t3 = layout_3x3.recipe_book_toggle_rect();
+    let f3 = layout_3x3.recipe_book_filter_rect();
+    let r3 = layout_3x3.recipe_book_rows_grid().slot(0);
     assert_eq!(
-        layout.find_recipe_book_target_at(layout.start_x + 195, layout.start_y + 40, false, &recipes, 0),
+        layout_3x3.find_recipe_book_target_at(t3.x + 5, t3.y + 5, false, &recipes, 0),
         Some(InventorySlotTarget::RecipeBookToggle)
     );
     assert_eq!(
-        layout.find_recipe_book_target_at(layout.start_x + 305, layout.start_y + 53, true, &recipes, 1),
-        Some(InventorySlotTarget::RecipeEntry(7))
+        layout_3x3.find_recipe_book_target_at(f3.x + 5, f3.y + 4, true, &recipes, 0),
+        Some(InventorySlotTarget::RecipeBookFilterToggle)
     );
     assert_eq!(
-        InventoryLayout::new(640, 480, false).find_recipe_book_target_at(
-            layout.start_x + 195,
-            layout.start_y + 40,
-            true,
-            &recipes,
-            0,
-        ),
+        layout_3x3.find_recipe_book_target_at(r3.x + 5, r3.y + 4, true, &recipes, 1),
+        Some(InventorySlotTarget::RecipeEntry(7))
+    );
+
+    let layout_2x2 = InventoryLayout::new(640, 480, false);
+    let t2 = layout_2x2.recipe_book_toggle_rect();
+    let f2 = layout_2x2.recipe_book_filter_rect();
+    let r2 = layout_2x2.recipe_book_rows_grid().slot(1);
+    assert_eq!(
+        layout_2x2.find_recipe_book_target_at(t2.x + 5, t2.y + 5, false, &recipes, 0),
+        Some(InventorySlotTarget::RecipeBookToggle)
+    );
+    assert_eq!(
+        layout_2x2.find_recipe_book_target_at(f2.x + 5, f2.y + 4, true, &recipes, 0),
+        Some(InventorySlotTarget::RecipeBookFilterToggle)
+    );
+    assert_eq!(
+        layout_2x2.find_recipe_book_target_at(r2.x + 5, r2.y + 4, true, &recipes, 0),
+        Some(InventorySlotTarget::RecipeEntry(7))
+    );
+    // Toggle button in 2x2 must not overlap 2x2 grid or CraftingOutput.
+    assert_eq!(
+        layout_2x2.find_slot_at(t2.x + 5, t2.y + 5, &Player::new()),
         None
     );
 }

@@ -65,6 +65,8 @@ pub struct RustCraftApp {
     pub recipe_book_open: bool,
     pub recipe_book_scroll: usize,
     pub recipe_book_status: Option<&'static str>,
+    pub recipe_book_filter_craftable: bool,
+    pub recipe_book_ghost: Option<usize>,
     pub creative_search: String,
     pub creative_search_focused: bool,
     pub creative_search_selected: bool,

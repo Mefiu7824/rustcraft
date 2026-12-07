@@ -20,6 +20,7 @@ pub enum InventorySlotTarget {
     CreativeScrollUp,
     CreativeScrollDown,
     RecipeBookToggle,
+    RecipeBookFilterToggle,
     RecipeEntry(usize),
     Trash,
 }
@@ -231,6 +232,37 @@ impl InventoryLayout {
         Rect::new(self.start_x + 400, self.start_y + 10, 22, 20)
     }
 
+    #[inline]
+    pub const fn recipe_book_toggle_rect(&self) -> Rect {
+        if self.crafting_table_open {
+            Rect::new(self.start_x + 190, self.start_y + 36, 88, 20)
+        } else {
+            Rect::new(self.start_x + 350, self.start_y + 38, 88, 20)
+        }
+    }
+
+    #[inline]
+    pub const fn recipe_book_panel_rect(&self) -> Rect {
+        if self.crafting_table_open {
+            Rect::new(self.start_x + 300, self.start_y + 30, 150, 108)
+        } else {
+            Rect::new(self.start_x + 14, self.start_y + 32, 186, 106)
+        }
+    }
+
+    #[inline]
+    pub const fn recipe_book_filter_rect(&self) -> Rect {
+        let panel = self.recipe_book_panel_rect();
+        Rect::new(panel.right() - 52, panel.y + 4, 48, 13)
+    }
+
+    #[inline]
+    pub const fn recipe_book_rows_grid(&self) -> Grid {
+        let panel = self.recipe_book_panel_rect();
+        let row_w = panel.w - 10;
+        Grid::new(panel.x + 5, panel.y + 21, 1, 5, row_w, 15, row_w, 15)
+    }
+
     pub fn find_slot_at(&self, px: i32, py: i32, player: &Player) -> Option<InventorySlotTarget> {
         self.find_slot_at_with_search(px, py, player, "")
     }
@@ -354,14 +386,10 @@ impl InventoryLayout {
         px: i32,
         py: i32,
         recipe_book_open: bool,
-        unlocked_recipe_indices: &[usize],
+        visible_recipe_indices: &[usize],
         recipe_book_scroll: usize,
     ) -> Option<InventorySlotTarget> {
-        if !self.crafting_table_open {
-            return None;
-        }
-
-        if Rect::new(self.start_x + 190, self.start_y + 36, 88, 20).contains_point(px, py) {
+        if self.recipe_book_toggle_rect().contains_point(px, py) {
             return Some(InventorySlotTarget::RecipeBookToggle);
         }
 
@@ -369,12 +397,13 @@ impl InventoryLayout {
             return None;
         }
 
-        let list_x = self.start_x + 302;
-        let list_y = self.start_y + 51;
-        let first = recipe_book_scroll.min(unlocked_recipe_indices.len());
-        let rows_grid = Grid::new(list_x + 3, list_y, 1, 5, 144, 15, 144, 15);
-        if let Some(row) = rows_grid.hit_test(px, py) {
-            if let Some(&recipe_index) = unlocked_recipe_indices.get(first + row) {
+        if self.recipe_book_filter_rect().contains_point(px, py) {
+            return Some(InventorySlotTarget::RecipeBookFilterToggle);
+        }
+
+        let first = recipe_book_scroll.min(visible_recipe_indices.len());
+        if let Some(row) = self.recipe_book_rows_grid().hit_test(px, py) {
+            if let Some(&recipe_index) = visible_recipe_indices.get(first + row) {
                 return Some(InventorySlotTarget::RecipeEntry(recipe_index));
             }
         }

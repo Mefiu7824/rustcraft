@@ -39,7 +39,8 @@ pub use hud::{
     ScriptActionBar, ScriptBossBar, ScriptHudState, ScriptSidebar, ScriptTitleBanner,
 };
 pub use inventory_ui::{
-    creative_tab_label, draw_inventory_screen, draw_inventory_screen_with_meta, draw_item_icon,
+    creative_tab_label, draw_inventory_screen, draw_inventory_screen_full,
+    draw_inventory_screen_with_meta, draw_item_icon,
     filter_creative_blocks, CREATIVE_TABS, InventoryLayout, InventorySlotTarget,
 };
 pub use script_modal::{

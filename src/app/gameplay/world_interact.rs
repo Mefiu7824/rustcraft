@@ -158,6 +158,7 @@ impl RustCraftApp {
             self.recipe_book_open = false;
             self.recipe_book_scroll = 0;
             self.recipe_book_status = None;
+            self.recipe_book_ghost = None;
             if self.player.gamemode != GameMode::Creative {
                 self.record_inventory_items_collected();
             }

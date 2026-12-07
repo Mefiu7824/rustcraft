@@ -105,6 +105,151 @@ fn draw_hotbar_slots(
     }
 }
 
+fn draw_ghost_ingredient(ui: &mut UiCanvas<'_>, rect: Rect, block: BlockId) {
+    ui.fill_alpha(rect.inset(2), pack_color(0.75, 0.18, 0.18), 0.35);
+    ui.border(rect.inset(1), 1, pack_color(0.90, 0.32, 0.32));
+    draw_item_icon(ui.buffer, ui.width, ui.height, block, rect.x + 6, rect.y + 6, 24);
+}
+
+fn recipe_ingredient_at_slot(
+    recipe: &crate::features::player::Recipe,
+    grid_dim: usize,
+    slot_idx: usize,
+) -> Option<BlockId> {
+    if recipe.width > grid_dim || recipe.height > grid_dim {
+        return None;
+    }
+    let row = slot_idx / grid_dim;
+    let col = slot_idx % grid_dim;
+    if row < recipe.height && col < recipe.width {
+        recipe.pattern.get(row * recipe.width + col).copied().flatten()
+    } else {
+        None
+    }
+}
+
+fn can_afford_recipe_now(
+    player: &Player,
+    recipe: &crate::features::player::Recipe,
+    crafting_table_open: bool,
+) -> bool {
+    let grid: &[Option<ItemStack>] = if crafting_table_open {
+        &player.inventory.crafting_3x3
+    } else {
+        &player.inventory.crafting_2x2
+    };
+    recipe.pattern.iter().flatten().all(|&ingredient| {
+        let req = recipe.pattern.iter().filter(|s| **s == Some(ingredient)).count() as u16;
+        let inv_cnt = player.inventory.count_item(ingredient);
+        let grid_cnt: u16 = grid
+            .iter()
+            .flatten()
+            .filter(|s| s.block == ingredient)
+            .map(|s| s.count as u16)
+            .sum();
+        let held_cnt = player
+            .inventory
+            .held_item
+            .filter(|s| s.block == ingredient)
+            .map_or(0, |s| s.count as u16);
+        inv_cnt + grid_cnt + held_cnt >= req
+    })
+}
+
+fn draw_recipe_book_toggle_button(
+    ui: &mut UiCanvas<'_>,
+    layout: &InventoryLayout,
+    recipe_book_open: bool,
+    hovered_slot: Option<InventorySlotTarget>,
+) {
+    let recipe_button = layout.recipe_book_toggle_rect();
+    let recipe_button_hovered = hovered_slot == Some(InventorySlotTarget::RecipeBookToggle);
+    let recipe_button_color = if recipe_book_open {
+        pack_color(0.46, 0.32, 0.10)
+    } else if recipe_button_hovered {
+        pack_color(0.28, 0.28, 0.33)
+    } else {
+        pack_color(0.18, 0.18, 0.22)
+    };
+    ui.fill(recipe_button, recipe_button_color);
+    ui.fill(
+        Rect::new(recipe_button.x, recipe_button.y, recipe_button.w, 1),
+        pack_color(0.44, 0.44, 0.49),
+    );
+    ui.text(
+        "RECIPE BOOK",
+        recipe_button.x + 6,
+        recipe_button.y + 6,
+        1,
+        1,
+        pack_color(1.0, 0.88, 0.25),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_recipe_book_overlay(
+    ui: &mut UiCanvas<'_>,
+    layout: &InventoryLayout,
+    player: &Player,
+    recipes: &RecipeBook,
+    visible_recipe_indices: &[usize],
+    recipe_book_scroll: usize,
+    recipe_book_status: Option<&str>,
+    filter_craftable: bool,
+    hovered_slot: Option<InventorySlotTarget>,
+) {
+    let panel = layout.recipe_book_panel_rect();
+    ui.fill_alpha(panel.inset(2), pack_color(0.08, 0.08, 0.10), 0.99);
+    ui.text("RECIPES", panel.x + 7, panel.y + 7, 1, 1, pack_color(1.0, 0.88, 0.25));
+
+    let filter_rect = layout.recipe_book_filter_rect();
+    let filter_hovered = hovered_slot == Some(InventorySlotTarget::RecipeBookFilterToggle);
+    let filter_bg = if filter_craftable {
+        pack_color(0.18, 0.42, 0.22)
+    } else if filter_hovered {
+        pack_color(0.28, 0.28, 0.34)
+    } else {
+        pack_color(0.18, 0.18, 0.22)
+    };
+    ui.bordered_box(filter_rect, 1, filter_bg, pack_color(0.48, 0.48, 0.54));
+    let filter_label = if filter_craftable { "[CRAFT]" } else { "[ALL]" };
+    let label_x = filter_rect.x + if filter_craftable { 3 } else { 9 };
+    ui.text(filter_label, label_x, filter_rect.y + 3, 1, 1, pack_color(0.95, 0.95, 0.95));
+
+    let rows_grid = layout.recipe_book_rows_grid();
+    let max_chars = if layout.crafting_table_open { 14 } else { 19 };
+    let first = recipe_book_scroll.min(visible_recipe_indices.len());
+    for (row, &recipe_index) in visible_recipe_indices.iter().skip(first).take(5).enumerate() {
+        let row_rect = rows_grid.slot(row);
+        let is_hovered = hovered_slot == Some(InventorySlotTarget::RecipeEntry(recipe_index));
+        if is_hovered {
+            ui.fill(row_rect, pack_color(0.26, 0.24, 0.17));
+        }
+        if let Some(recipe) = recipes.recipes().get(recipe_index) {
+            draw_item_icon(ui.buffer, ui.width, ui.height, recipe.result.block, row_rect.x + 1, row_rect.y, 13);
+            let craftable = can_afford_recipe_now(player, recipe, layout.crafting_table_open);
+            let name = recipe.result.block.display_name().to_uppercase();
+            let visible_name: String = name.chars().take(max_chars).collect();
+            let text_col = if craftable {
+                pack_color(0.92, 0.94, 0.92)
+            } else {
+                pack_color(0.75, 0.45, 0.45)
+            };
+            ui.text(&visible_name, row_rect.x + 18, row_rect.y + 4, 1, 1, text_col);
+        }
+    }
+    if visible_recipe_indices.is_empty() {
+        let empty_msg = if filter_craftable {
+            "No craftable items"
+        } else {
+            "Collect ingredients"
+        };
+        ui.text(empty_msg, panel.x + 6, panel.y + 35, 1, 1, pack_color(0.68, 0.68, 0.72));
+    }
+    let status = recipe_book_status.unwrap_or("[SHIFT] MAX | [WHEEL]");
+    ui.text(status, panel.x + 6, panel.bottom() - 12, 1, 1, pack_color(0.72, 0.72, 0.76));
+}
+
 fn draw_crafting_2x2_slots(
     ui: &mut UiCanvas<'_>,
     craft_2x2: Grid,
@@ -114,10 +259,17 @@ fn draw_crafting_2x2_slots(
     player: &Player,
     recipes: &RecipeBook,
     hovered_slot: Option<InventorySlotTarget>,
+    ghost_recipe: Option<&crate::features::player::Recipe>,
 ) {
     for idx in 0..4 {
         let is_hovered = hovered_slot == Some(InventorySlotTarget::Crafting2x2(idx));
-        ui.inventory_slot(craft_2x2.slot(idx), player.inventory.crafting_2x2[idx], is_hovered, None);
+        let slot_rect = craft_2x2.slot(idx);
+        ui.inventory_slot(slot_rect, player.inventory.crafting_2x2[idx], is_hovered, None);
+        if player.inventory.crafting_2x2[idx].is_none() {
+            if let Some(block) = ghost_recipe.and_then(|r| recipe_ingredient_at_slot(r, 2, idx)) {
+                draw_ghost_ingredient(ui, slot_rect, block);
+            }
+        }
     }
     ui.text("==>", arrow_x, arrow_y, 2, 1, pack_color(0.9, 0.85, 0.3));
     let result_item = recipes.match_grid(&player.inventory.crafting_2x2, 2, 2);
@@ -367,6 +519,7 @@ fn draw_creative_screen(
             player,
             recipes,
             hovered_slot,
+            None,
         );
 
         ui.inset_panel(Rect::new(start_x + 14, start_y + 140, 436, 126), pack_color(0.10, 0.10, 0.12), 0.85);
@@ -450,6 +603,53 @@ pub fn draw_inventory_screen_with_meta(
     local_skin: Option<&RustcraftSkin>,
     skin_slim: bool,
 ) {
+    draw_inventory_screen_full(
+        buffer,
+        width,
+        height,
+        player,
+        hovered_slot,
+        crafting_table_open,
+        recipes,
+        unlocked_recipe_indices,
+        recipe_book_open,
+        recipe_book_scroll,
+        recipe_book_status,
+        false,
+        None,
+        creative_search,
+        creative_search_focused,
+        mouse_pos,
+        is_gamepad_active,
+        item_metas,
+        local_skin,
+        skin_slim,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw_inventory_screen_full(
+    buffer: &mut [u32],
+    width: usize,
+    height: usize,
+    player: &Player,
+    hovered_slot: Option<InventorySlotTarget>,
+    crafting_table_open: bool,
+    recipes: &RecipeBook,
+    unlocked_recipe_indices: &[usize],
+    recipe_book_open: bool,
+    recipe_book_scroll: usize,
+    recipe_book_status: Option<&str>,
+    recipe_book_filter_craftable: bool,
+    recipe_book_ghost: Option<usize>,
+    creative_search: &str,
+    creative_search_focused: bool,
+    mouse_pos: Option<(f32, f32)>,
+    is_gamepad_active: bool,
+    item_metas: &HashMap<u32, ItemMetaEntry>,
+    local_skin: Option<&RustcraftSkin>,
+    skin_slim: bool,
+) {
     let mut ui = UiCanvas::new(buffer, width, height);
     ui.backdrop(None, pack_color(0.0, 0.0, 0.0), 0.55);
 
@@ -495,27 +695,22 @@ pub fn draw_inventory_screen_with_meta(
         ui.fill(Rect::new(win_x + 3, win_y + win_h - 22, win_w - 6, 1), pack_color(0.07, 0.07, 0.09));
         ui.text(surv_footer, win_x + 12, win_y + win_h - 16, 1, 1, pack_color(0.70, 0.70, 0.75));
 
+        let ghost_recipe = recipe_book_ghost.and_then(|idx| recipes.recipes().get(idx));
         if crafting_table_open {
             ui.inset_panel(Rect::new(start_x + 14, start_y + 30, 276, 108), pack_color(0.10, 0.10, 0.12), 0.85);
             ui.text("3x3 Grid", start_x + 40, start_y + 20, 1, 1, pack_color(0.8, 0.8, 0.8));
-
-            let recipe_button = Rect::new(start_x + 190, start_y + 36, 88, 20);
-            let recipe_button_hovered = hovered_slot == Some(InventorySlotTarget::RecipeBookToggle);
-            let recipe_button_color = if recipe_book_open {
-                pack_color(0.46, 0.32, 0.10)
-            } else if recipe_button_hovered {
-                pack_color(0.28, 0.28, 0.33)
-            } else {
-                pack_color(0.18, 0.18, 0.22)
-            };
-            ui.fill(recipe_button, recipe_button_color);
-            ui.fill(Rect::new(recipe_button.x, recipe_button.y, recipe_button.w, 1), pack_color(0.44, 0.44, 0.49));
-            ui.text("RECIPE BOOK", recipe_button.x + 6, recipe_button.y + 6, 1, 1, pack_color(1.0, 0.88, 0.25));
+            draw_recipe_book_toggle_button(&mut ui, &layout, recipe_book_open, hovered_slot);
 
             let craft_3x3 = layout.crafting_3x3_grid();
             for idx in 0..9 {
                 let is_hovered = hovered_slot == Some(InventorySlotTarget::Crafting3x3(idx));
-                ui.inventory_slot(craft_3x3.slot(idx), player.inventory.crafting_3x3[idx], is_hovered, None);
+                let slot_rect = craft_3x3.slot(idx);
+                ui.inventory_slot(slot_rect, player.inventory.crafting_3x3[idx], is_hovered, None);
+                if player.inventory.crafting_3x3[idx].is_none() {
+                    if let Some(block) = ghost_recipe.and_then(|r| recipe_ingredient_at_slot(r, 3, idx)) {
+                        draw_ghost_ingredient(&mut ui, slot_rect, block);
+                    }
+                }
             }
 
             ui.text("==>", start_x + 175, start_y + 85, 2, 1, pack_color(0.9, 0.85, 0.3));
@@ -541,28 +736,17 @@ pub fn draw_inventory_screen_with_meta(
             draw_player_vitals_panel(&mut ui, char_box.x + 75, char_box.y, 68, player);
 
             if recipe_book_open {
-                ui.fill_alpha(char_box.inset(2), pack_color(0.08, 0.08, 0.10), 0.99);
-                ui.text("RECIPE BOOK", char_box.x + 8, char_box.y + 7, 1, 1, pack_color(1.0, 0.88, 0.25));
-                let first = recipe_book_scroll.min(unlocked_recipe_indices.len());
-                for (row, &recipe_index) in unlocked_recipe_indices.iter().skip(first).take(5).enumerate() {
-                    let y = char_box.y + 21 + row as i32 * 15;
-                    let is_hovered = hovered_slot == Some(InventorySlotTarget::RecipeEntry(recipe_index));
-                    if is_hovered {
-                        ui.fill(Rect::new(char_box.x + 4, y, char_box.w - 8, 14), pack_color(0.26, 0.24, 0.17));
-                    }
-                    if let Some(recipe) = recipes.recipes().get(recipe_index) {
-                        draw_item_icon(ui.buffer, ui.width, ui.height, recipe.result.block, char_box.x + 6, y, 13);
-                        let name = recipe.result.block.display_name().to_uppercase();
-                        let visible_name: String = name.chars().take(13).collect();
-                        ui.text(&visible_name, char_box.x + 25, y + 4, 1, 1, pack_color(0.9, 0.9, 0.92));
-                    }
-                }
-                if unlocked_recipe_indices.is_empty() {
-                    ui.text("Collect ingredients", char_box.x + 6, char_box.y + 33, 1, 1, pack_color(0.68, 0.68, 0.72));
-                } else {
-                    let status = recipe_book_status.unwrap_or("[WHEEL] SCROLL");
-                    ui.text(status, char_box.x + 6, char_box.y + 96, 1, 1, pack_color(0.72, 0.72, 0.76));
-                }
+                draw_recipe_book_overlay(
+                    &mut ui,
+                    &layout,
+                    player,
+                    recipes,
+                    unlocked_recipe_indices,
+                    recipe_book_scroll,
+                    recipe_book_status,
+                    recipe_book_filter_craftable,
+                    hovered_slot,
+                );
             }
         } else {
             let char_box = Rect::new(start_x + 14, start_y + 32, 186, 106);
@@ -581,6 +765,7 @@ pub fn draw_inventory_screen_with_meta(
             let craft_box = Rect::new(start_x + 208, start_y + 32, 242, 106);
             ui.inset_panel(craft_box, pack_color(0.10, 0.10, 0.12), 0.85);
             ui.text("CRAFTING (2x2)", craft_box.x + 12, craft_box.y + 8, 1, 1, pack_color(0.85, 0.85, 0.85));
+            draw_recipe_book_toggle_button(&mut ui, &layout, recipe_book_open, hovered_slot);
             draw_crafting_2x2_slots(
                 &mut ui,
                 layout.crafting_2x2_grid(48),
@@ -590,7 +775,22 @@ pub fn draw_inventory_screen_with_meta(
                 player,
                 recipes,
                 hovered_slot,
+                ghost_recipe,
             );
+
+            if recipe_book_open {
+                draw_recipe_book_overlay(
+                    &mut ui,
+                    &layout,
+                    player,
+                    recipes,
+                    unlocked_recipe_indices,
+                    recipe_book_scroll,
+                    recipe_book_status,
+                    recipe_book_filter_craftable,
+                    hovered_slot,
+                );
+            }
         }
 
         ui.inset_panel(Rect::new(start_x + 14, start_y + 144, 436, 134), pack_color(0.10, 0.10, 0.12), 0.85);
@@ -669,7 +869,8 @@ pub fn draw_inventory_screen_with_meta(
         InventorySlotTarget::CreativeSearchClear => Some(HoveredTip::Plain("Clear search".to_string(), 1)),
         InventorySlotTarget::CreativeScrollUp => Some(HoveredTip::Plain("Scroll Up (Mouse Wheel Up)".to_string(), 1)),
         InventorySlotTarget::CreativeScrollDown => Some(HoveredTip::Plain("Scroll Down (Mouse Wheel Down)".to_string(), 1)),
-        InventorySlotTarget::RecipeBookToggle => Some(HoveredTip::Plain("Open recipe book".to_string(), 1)),
+        InventorySlotTarget::RecipeBookToggle => Some(HoveredTip::Plain("Toggle recipe book".to_string(), 1)),
+        InventorySlotTarget::RecipeBookFilterToggle => Some(HoveredTip::Plain("Filter craftable recipes".to_string(), 1)),
         InventorySlotTarget::RecipeEntry(index) => recipes.recipes().get(index).map(|r| HoveredTip::Plain(r.result.block.display_name().to_string(), r.result.count)),
         InventorySlotTarget::Trash => {
             let tip = if is_gamepad_active {

@@ -120,24 +120,38 @@ impl RustCraftApp {
         }
 
         if executed_trade {
-            let mut traded_server = false;
+            let shift_held = input.key_shift || input.gp_left_trigger > 0.35;
+            let max_trades = if shift_held { 64usize } else { 1usize };
+            let mut executed_count = 0usize;
             if let Some(mob) = self.mob_manager.mobs.iter_mut().find(|m| m.id == mob_id) {
                 if let Some(trade) = mob.trades.get_mut(selected_trade) {
-                    if trade.execute(&mut self.player) {
-                        self.audio
-                            .play_sound(crate::audio::SoundId::VillagerTrade, 1.0, 1.0);
-                        let q_trade = self.quests.record_trade();
-                        self.process_quest_completions(q_trade);
-                        self.particles.spawn_growth(mob_pos);
-                        traded_server = true;
-                    } else {
-                        self.audio
-                            .play_sound(crate::audio::SoundId::VillagerNo, 1.0, 1.0);
+                    for _ in 0..max_trades {
+                        if trade.is_maxed_out()
+                            || !trade.player_can_afford(&self.player)
+                            || (shift_held && !self.player.inventory.can_accept(trade.result.block))
+                        {
+                            break;
+                        }
+                        if trade.execute(&mut self.player) {
+                            executed_count += 1;
+                        } else {
+                            break;
+                        }
                     }
                 }
             }
-            if traded_server {
-                self.send_session_villager_trade(mob_id, selected_trade as u8);
+            if executed_count > 0 {
+                self.audio
+                    .play_sound(crate::audio::SoundId::VillagerTrade, 1.0, 1.0);
+                for _ in 0..executed_count {
+                    let q_trade = self.quests.record_trade();
+                    self.process_quest_completions(q_trade);
+                    self.send_session_villager_trade(mob_id, selected_trade as u8);
+                }
+                self.particles.spawn_growth(mob_pos);
+            } else {
+                self.audio
+                    .play_sound(crate::audio::SoundId::VillagerNo, 1.0, 1.0);
             }
         }
 

@@ -392,6 +392,8 @@ impl Renderer {
         recipe_book_open: bool,
         recipe_book_scroll: usize,
         recipe_book_status: Option<&str>,
+        recipe_book_filter_craftable: bool,
+        recipe_book_ghost: Option<usize>,
         creative_search: &str,
         creative_search_focused: bool,
         mouse_pos: Option<(f32, f32)>,
@@ -400,7 +402,7 @@ impl Renderer {
         local_skin: Option<&crate::features::player::RustcraftSkin>,
         skin_slim: bool,
     ) {
-        crate::ui::draw_inventory_screen_with_meta(
+        crate::ui::draw_inventory_screen_full(
             &mut self.color_buffer,
             self.width,
             self.height,
@@ -412,6 +414,8 @@ impl Renderer {
             recipe_book_open,
             recipe_book_scroll,
             recipe_book_status,
+            recipe_book_filter_craftable,
+            recipe_book_ghost,
             creative_search,
             creative_search_focused,
             mouse_pos,

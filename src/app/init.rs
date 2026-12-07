@@ -251,6 +251,8 @@ impl RustCraftApp {
             recipe_book_open: false,
             recipe_book_scroll: 0,
             recipe_book_status: None,
+            recipe_book_filter_craftable: false,
+            recipe_book_ghost: None,
             creative_search: String::new(),
             creative_search_focused: false,
             creative_search_selected: false,

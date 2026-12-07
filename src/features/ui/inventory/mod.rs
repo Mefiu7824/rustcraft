@@ -13,4 +13,7 @@ pub use layout::{
     InventorySlotTarget, CREATIVE_TABS,
 };
 pub use preview::{draw_armor_and_offhand_slots, draw_player_inventory_preview};
-pub use screen::{draw_inventory_screen, draw_inventory_screen_with_meta, draw_trash_icon};
+pub use screen::{
+    draw_inventory_screen, draw_inventory_screen_full, draw_inventory_screen_with_meta,
+    draw_trash_icon,
+};

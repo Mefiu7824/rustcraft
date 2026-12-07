@@ -44,7 +44,7 @@ impl RustCraftApp {
             GameState::Inventory => {
                 (self.player.gamemode == GameMode::Creative
                     && self.player.creative_tab < CREATIVE_TABS.len() - 1)
-                    || (self.crafting_table_open && self.recipe_book_open)
+                    || (self.player.gamemode != GameMode::Creative && self.recipe_book_open)
             }
             GameState::WorldMap => self.worldmap.showing_waypoint_manager,
             _ => false,
@@ -312,22 +312,39 @@ impl RustCraftApp {
 
         push_grid_centers(targets, layout.hotbar_grid(295), 10);
         push_grid_centers(targets, layout.main_grid(160), 27);
+        push_rect_center(targets, layout.recipe_book_toggle_rect());
         if self.crafting_table_open {
             push_grid_centers(targets, layout.crafting_3x3_grid(), 9);
             push_rect_center(targets, Rect::new(layout.start_x + 230, layout.start_y + 75, 42, 42));
-            push_rect_center(targets, Rect::new(layout.start_x + 190, layout.start_y + 36, 88, 20));
             if self.recipe_book_open {
+                push_rect_center(targets, layout.recipe_book_filter_rect());
                 let unlocked = self.recipe_book.unlocked_recipe_indices(&self.achievements);
                 let vis = unlocked.len().saturating_sub(self.recipe_book_scroll).min(5);
-                let rows = Grid::new(layout.start_x + 305, layout.start_y + 51, 1, 5, 144, 15, 144, 15);
-                push_grid_centers(targets, rows, vis);
+                push_grid_centers(targets, layout.recipe_book_rows_grid(), vis);
             } else {
                 push_grid_centers(targets, layout.armor_grid(300, 34), 4);
                 push_rect_center(targets, Rect::new(layout.start_x + 360, layout.start_y + 112, 24, 24));
             }
         } else {
-            push_grid_centers(targets, layout.armor_grid(18, 34), 4);
-            push_rect_center(targets, Rect::new(layout.start_x + 78, layout.start_y + 112, 24, 24));
+            if self.recipe_book_open {
+                push_rect_center(targets, layout.recipe_book_filter_rect());
+                let unlocked = self.recipe_book.unlocked_recipe_indices(&self.achievements);
+                let vis = unlocked
+                    .into_iter()
+                    .filter(|&i| {
+                        self.recipe_book
+                            .recipes()
+                            .get(i)
+                            .is_some_and(|r| r.width <= 2 && r.height <= 2)
+                    })
+                    .count()
+                    .saturating_sub(self.recipe_book_scroll)
+                    .min(5);
+                push_grid_centers(targets, layout.recipe_book_rows_grid(), vis);
+            } else {
+                push_grid_centers(targets, layout.armor_grid(18, 34), 4);
+                push_rect_center(targets, Rect::new(layout.start_x + 78, layout.start_y + 112, 24, 24));
+            }
             push_grid_centers(targets, layout.crafting_2x2_grid(48), 4);
             push_rect_center(targets, Rect::new(layout.start_x + 350, layout.start_y + 68, 42, 42));
         }
