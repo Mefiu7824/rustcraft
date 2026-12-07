@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::core::math::Mat4;
+use crate::core::math::{Mat4, Vec3};
 use crate::features::meshing::{AsyncMesher, Triangle};
 use crate::features::player::Camera;
 use crate::features::rendering::atlas::TextureAtlas;
@@ -57,6 +57,7 @@ impl Renderer {
             portal_mask: vec![0; width * height],
             portal_quad_depth: vec![f32::INFINITY; width * height],
             portal_mob_tris: [Vec::with_capacity(512), Vec::with_capacity(512)],
+            last_portal_views: Vec::new(),
             opaque_tris_buf: Vec::with_capacity(16384),
             transparent_tris_buf: Vec::with_capacity(4096),
             particles: Vec::new(),
@@ -360,6 +361,15 @@ impl Renderer {
 
     pub fn clear_depth_buffer(&mut self) {
         self.depth_buffer.fill(f32::INFINITY);
+    }
+
+    #[inline]
+    pub fn is_behind_portal(&self, camera_pos: Vec3, target_pos: Vec3) -> bool {
+        super::portal::is_segment_blocked_by_portal_views(
+            camera_pos,
+            target_pos,
+            &self.last_portal_views,
+        )
     }
 }
 

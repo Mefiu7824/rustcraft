@@ -920,6 +920,82 @@ fn equipment_syncs_on_join_and_change_only() {
     );
 }
 
+#[test]
+fn portal_blocks_melee_attack_and_filters_cross_dimension_positions() {
+    use crate::features::net::protocol::PlayerPosUpdate;
+    use crate::features::world::{PortalAxis, PortalFrame, PortalLink};
+
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 2, 2);
+    // Two survival players well outside spawn_protection at z = 39.5 and z = 41.5
+    core.add_player(1, "Alice".into(), Some(0), false, (40.5, 51.0 + STANDING_EYE_OFFSET, 41.5), 0);
+    core.add_player(2, "Bob".into(), Some(0), false, (40.5, 51.0 + STANDING_EYE_OFFSET, 39.5), 0);
+
+    // An open portal plane between them at z = 40.5 -> melee hit must be rejected.
+    let frame = PortalFrame {
+        dimension: DimensionId::Overworld,
+        origin: IVec3::new(39, 51, 40),
+        width: 2,
+        height: 3,
+        axis: PortalAxis::X,
+    };
+    let rether_frame = PortalFrame {
+        dimension: DimensionId::Rether,
+        origin: IVec3::new(39, 51, 40),
+        width: 2,
+        height: 3,
+        axis: PortalAxis::X,
+    };
+    core.portals.push(PortalLink {
+        id: 1,
+        overworld: frame,
+        rether: rether_frame,
+    });
+    assert!(
+        !core.handle_attack_player(1, 2),
+        "melee attack must be blocked by open portal plane between same-dimension players"
+    );
+
+    // Clear separating portal -> melee hit succeeds.
+    core.portals.clear();
+    assert!(
+        core.handle_attack_player(1, 2),
+        "melee attack without separating portal must succeed"
+    );
+
+    // Cross-dimension PlayerPositions filtering by portal proximity.
+    core.portals.push(PortalLink {
+        id: 1,
+        overworld: frame,
+        rether: rether_frame,
+    });
+    core.add_player(3, "RetherBob".into(), Some(0), false, (40.5, 51.0 + STANDING_EYE_OFFSET, 38.5), 1);
+    core.add_player(4, "FarViewer".into(), Some(0), false, (200.5, 51.0 + STANDING_EYE_OFFSET, 200.5), 0);
+
+    let rether_update = vec![PlayerPosUpdate {
+        id: 3,
+        x: 40.5,
+        y: 51.0 + STANDING_EYE_OFFSET,
+        z: 38.5,
+        yaw: 0.0,
+        pitch: 0.0,
+        is_sneaking: false,
+        is_sprinting: false,
+        dimension: 1,
+        is_dead: false,
+    }];
+    assert_eq!(
+        core.filter_player_pos_updates_for_viewer(1, &rether_update).len(),
+        1,
+        "viewer near portal must receive cross-dimension player positions"
+    );
+    assert!(
+        core.filter_player_pos_updates_for_viewer(4, &rether_update)
+            .is_empty(),
+        "viewer far from any portal must not receive cross-dimension player positions"
+    );
+}
+
 
 
 

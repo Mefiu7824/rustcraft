@@ -128,6 +128,23 @@ impl World {
         crate::features::physics::raycast_world(self, origin, dir, max_dist)
     }
 
+    /// Returns distance to the closest active open portal plane intersecting `(origin, dir)` within `max_dist`.
+    pub fn raycast_portal_distance(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> Option<f32> {
+        let len = dir.length();
+        if len < 1e-8 || max_dist <= 0.0 || self.portals.is_empty() {
+            return None;
+        }
+        let target = origin + dir * (max_dist / len);
+        let mut best_t: Option<f32> = None;
+        for link in &self.portals {
+            let q = link.frame_for(self.active_dimension).quad_corners();
+            if let Some(t) = super::portals::ray_hits_quad_segment(origin, target, q) {
+                best_t = Some(best_t.map_or(t, |cur| cur.min(t)));
+            }
+        }
+        best_t.map(|t| t * max_dist)
+    }
+
     pub fn raycast_camera_collision(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> f32 {
         crate::features::physics::raycast_camera_collision(self, origin, dir, max_dist)
     }

@@ -234,6 +234,17 @@ impl Renderer {
         camera: &Camera,
         view_proj: &Mat4,
     ) {
+        self.draw_remote_player_with_skin_and_tag(player, skin, true, camera, view_proj);
+    }
+
+    pub fn draw_remote_player_with_skin_and_tag(
+        &mut self,
+        player: &crate::net::RemotePlayer,
+        skin: Option<&RustcraftSkin>,
+        show_nametag: bool,
+        camera: &Camera,
+        view_proj: &Mat4,
+    ) {
         let feet_pos = Vec3::new(
             player.pos.x,
             player.pos.y - STANDING_EYE_OFFSET,
@@ -248,7 +259,7 @@ impl Renderer {
             0.0,
             player.is_sneaking,
             hurt_tint,
-            Some(&player.nickname),
+            show_nametag.then_some(player.nickname.as_str()),
             player.held_item,
             &player.armor,
             skin,

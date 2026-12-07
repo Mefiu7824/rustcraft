@@ -279,6 +279,39 @@ pub struct PortalRenderView {
     pub dst_is_rether: bool,
 }
 
+fn ray_hits_triangle_segment(origin: Vec3, delta: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
+    let e1 = b - a;
+    let e2 = c - a;
+    let pvec = delta.cross(e2);
+    let det = e1.dot(pvec);
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    let tvec = origin - a;
+    let u = tvec.dot(pvec) * inv_det;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let qvec = tvec.cross(e1);
+    let v = delta.dot(qvec) * inv_det;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = e2.dot(qvec) * inv_det;
+    (t > 0.001 && t < 0.999).then_some(t)
+}
+
+/// Returns the normalized hit fraction `t in (0.001, 0.999)` if `origin..=target` intersects quad `q`.
+pub fn ray_hits_quad_segment(origin: Vec3, target: Vec3, q: [Vec3; 4]) -> Option<f32> {
+    let delta = target - origin;
+    if delta.length_sq() < 1e-8 {
+        return None;
+    }
+    ray_hits_triangle_segment(origin, delta, q[0], q[1], q[2])
+        .or_else(|| ray_hits_triangle_segment(origin, delta, q[0], q[2], q[3]))
+}
+
 #[inline(always)]
 fn scale_iv(v: IVec3, s: i32) -> IVec3 {
     IVec3::new(v.x * s, v.y * s, v.z * s)

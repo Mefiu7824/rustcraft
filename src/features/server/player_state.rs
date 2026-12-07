@@ -78,6 +78,57 @@ impl ServerCore {
         }
     }
 
+    pub const PORTAL_PLAYER_SYNC_RADIUS: f32 = 48.0;
+
+    /// Returns `true` if `origin..=target` intersects any open portal opening in `dimension`.
+    pub fn is_segment_blocked_by_portal(
+        &self,
+        dimension: DimensionId,
+        origin: Vec3,
+        target: Vec3,
+    ) -> bool {
+        self.portals.iter().any(|link| {
+            crate::features::world::ray_hits_quad_segment(
+                origin,
+                target,
+                link.frame_for(dimension).quad_corners(),
+            )
+            .is_some()
+        })
+    }
+
+    /// Returns `true` if `player_id` is within `radius` blocks of an open portal in their dimension.
+    pub fn is_player_near_portal(&self, player_id: u32, radius: f32) -> bool {
+        let Some(player) = self.players.get(&player_id) else {
+            return false;
+        };
+        let dim = DimensionId::from_u8(player.dimension);
+        let p_pos = Vec3::new(player.x, player.y, player.z);
+        let max_sq = radius * radius;
+        self.portals.iter().any(|link| {
+            let center = link.frame_for(dim).center();
+            (center - p_pos).length_sq() <= max_sq
+        })
+    }
+
+    /// Filters replicated player positions so cross-dimension updates only reach clients near a portal.
+    pub fn filter_player_pos_updates_for_viewer(
+        &self,
+        viewer_id: u32,
+        updates: &[PlayerPosUpdate],
+    ) -> Vec<PlayerPosUpdate> {
+        let Some(viewer) = self.players.get(&viewer_id) else {
+            return Vec::new();
+        };
+        let viewer_dim = viewer.dimension;
+        let near_portal = self.is_player_near_portal(viewer_id, Self::PORTAL_PLAYER_SYNC_RADIUS);
+        updates
+            .iter()
+            .filter(|u| u.dimension == viewer_dim || near_portal)
+            .cloned()
+            .collect()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn update_player_pos(
         &mut self,
@@ -454,6 +505,9 @@ pub(super) fn handle_attack_player(
     let delta = target_pos - attacker_pos;
     let distance = delta.length();
     if distance > 4.5 || distance < 0.001 {
+        return false;
+    }
+    if core.is_segment_blocked_by_portal(attacker_dim, attacker_pos, target_pos) {
         return false;
     }
     if let Some((storage, dimension)) = core.world_storage(attacker_world_id) {

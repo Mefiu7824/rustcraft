@@ -96,6 +96,16 @@ impl RustCraftApp {
             let active_dim = self.world.active_dimension.to_u8();
             let view_proj = self.proj_matrix.mul(&effective_camera.view_matrix());
             if let Some(client) = &self.net_client {
+                self.renderer.last_portal_views = if !self.world.portals.is_empty() && !client.remote_players.is_empty() {
+                    self.renderer.collect_portal_views(
+                        &self.world,
+                        &effective_camera,
+                        &self.proj_matrix,
+                        &view_proj,
+                    )
+                } else {
+                    Vec::new()
+                };
                 for rp in client.remote_players.values() {
                     if rp.is_dead || rp.dimension != active_dim {
                         continue;
@@ -105,8 +115,14 @@ impl RustCraftApp {
                         rp.pos.y - crate::features::physics::STANDING_EYE_OFFSET,
                         rp.pos.z,
                     );
-                    self.renderer
-                        .draw_floating_nametag(feet_pos, &rp.nickname, &view_proj);
+                    let tag_pos = feet_pos + Vec3::new(0.0, 2.22, 0.0);
+                    let head_pos = feet_pos + Vec3::new(0.0, 1.65, 0.0);
+                    if !self.renderer.is_behind_portal(effective_camera.position, tag_pos)
+                        && !self.renderer.is_behind_portal(effective_camera.position, head_pos)
+                    {
+                        self.renderer
+                            .draw_floating_nametag(feet_pos, &rp.nickname, &view_proj);
+                    }
                 }
             }
             for mob in &self.mob_manager.mobs {
@@ -140,10 +156,22 @@ impl RustCraftApp {
         let view_proj = self.proj_matrix.mul(&effective_camera.view_matrix());
         let render_terrain_start = collect_profiling.then(std::time::Instant::now);
         self.renderer.fog_enabled = self.settings.fog;
-        self.renderer.render_frame_with_portal_mobs(
+        let active_dim = self.world.active_dimension.to_u8();
+        let portal_players: Vec<&crate::features::net::RemotePlayer> = self
+            .net_client
+            .as_ref()
+            .map(|c| {
+                c.remote_players
+                    .values()
+                    .filter(|rp| !rp.is_dead && rp.dimension != active_dim)
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.renderer.render_frame_with_portal_entities(
             &mut self.world,
             &effective_camera,
             &self.portal_mob_manager.mobs,
+            &portal_players,
         );
         if let Some(t_start) = render_terrain_start {
             cur_profiler.render_terrain_ms = t_start.elapsed().as_secs_f32() * 1000.0;
@@ -391,9 +419,23 @@ impl RustCraftApp {
                 if rp.is_dead || rp.dimension != active_dim {
                     continue;
                 }
+                let feet_pos = Vec3::new(
+                    rp.pos.x,
+                    rp.pos.y - crate::features::physics::STANDING_EYE_OFFSET,
+                    rp.pos.z,
+                );
+                let tag_pos = feet_pos + Vec3::new(0.0, 2.22, 0.0);
+                let head_pos = feet_pos + Vec3::new(0.0, 1.65, 0.0);
+                let show_nametag = !self.renderer.is_behind_portal(overlay_cam.position, tag_pos)
+                    && !self.renderer.is_behind_portal(overlay_cam.position, head_pos);
                 let skin = self.remote_player_skins.get(&id);
-                self.renderer
-                    .draw_remote_player_with_skin(rp, skin, &overlay_cam, &overlay_vp);
+                self.renderer.draw_remote_player_with_skin_and_tag(
+                    rp,
+                    skin,
+                    show_nametag,
+                    &overlay_cam,
+                    &overlay_vp,
+                );
             }
         }
 

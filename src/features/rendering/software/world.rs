@@ -11,7 +11,7 @@ use crate::features::world::{DimensionId, CHUNK_SIZE_X, CHUNK_SIZE_Z, World};
 use crate::platform::threading;
 
 use super::clip::{clip_near_ao, orient_screen_triangle, project_to_screen_ao, to_clip_ao};
-use super::portal::populate_portal_mob_tris;
+use super::portal::{populate_portal_mob_tris, populate_portal_player_tris};
 use super::raster::raster_screen_triangle_ao_tile;
 use super::types::{Renderer, ScreenTriangle, TILE_HEIGHT};
 
@@ -85,6 +85,16 @@ impl Renderer {
         world: &mut World,
         camera: &Camera,
         portal_mobs: &[Mob],
+    ) {
+        self.render_frame_with_portal_entities(world, camera, portal_mobs, &[]);
+    }
+
+    pub fn render_frame_with_portal_entities(
+        &mut self,
+        world: &mut World,
+        camera: &Camera,
+        portal_mobs: &[Mob],
+        portal_players: &[&crate::features::net::RemotePlayer],
     ) {
         let (sky_top, sky_bottom, fog_col) = world.sky_colors();
         let daylight = world.sunlight_factor();
@@ -222,9 +232,11 @@ impl Renderer {
         }
 
         let portal_views = self.collect_portal_views(world, camera, &proj, &view_proj);
+        self.last_portal_views = portal_views.clone();
         if !portal_views.is_empty() {
             self.prepare_other_dim_meshes(world, &portal_views);
             populate_portal_mob_tris(&portal_views, portal_mobs, &mut self.portal_mob_tris);
+            populate_portal_player_tris(&portal_views, portal_players, &mut self.portal_mob_tris);
         } else {
             self.prune_other_dim_caches_if_needed(world);
             self.portal_mob_tris[0].clear();

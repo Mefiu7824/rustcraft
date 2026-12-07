@@ -53,6 +53,11 @@ impl RustCraftApp {
         }
         let block_distance = block_hit.as_ref().map_or(8.0, |hit| hit.distance);
         let entity_reach = 4.2_f32.min((block_distance - 0.001).max(0.0));
+        let portal_distance = self
+            .world
+            .raycast_portal_distance(self.camera.position, forward, entity_reach)
+            .unwrap_or(entity_reach);
+        let entity_reach = entity_reach.min((portal_distance - 0.001).max(0.0));
 
         if let Some((target_id, hit_pos)) =
             self.raycast_remote_player(self.camera.position, forward, entity_reach)

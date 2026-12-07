@@ -4,9 +4,12 @@
 use crate::core::math::{Mat4, Vec3};
 use crate::features::entities::mob::{emit_mob_boxes, Mob};
 use crate::features::meshing::{Triangle, Vertex};
+use crate::features::net::RemotePlayer;
+use crate::features::physics::STANDING_EYE_OFFSET;
 use crate::features::player::Camera;
 use crate::features::rendering::atlas::{TextureAtlas, TextureId};
-use crate::features::world::{PortalAxis, PortalRenderView, World};
+use crate::features::rendering::emit_player_model_parts;
+use crate::features::world::{DimensionId, PortalAxis, PortalRenderView, World};
 
 use super::clip::{
     clip_near_ao, edge, orient_screen_triangle, pack_color, project_to_screen_ao, to_clip_ao,
@@ -77,6 +80,103 @@ pub(super) fn populate_portal_mob_tris(
             });
         }
     }
+}
+
+/// Appends destination-dimension remote player triangles visible through each active portal view.
+/// Does not clear `out`, preserving any portal mob triangles populated earlier.
+pub(super) fn populate_portal_player_tris(
+    views: &[PortalRenderView],
+    portal_players: &[&RemotePlayer],
+    out: &mut [Vec<Triangle>; 2],
+) {
+    if views.is_empty() || portal_players.is_empty() {
+        return;
+    }
+
+    for (p_idx, pv) in views.iter().take(2).enumerate() {
+        let cp = pv.clip_plane;
+        let plane_dist = |p: Vec3| p.x * cp[0] + p.y * cp[1] + p.z * cp[2] + cp[3];
+        let dst_dim = if pv.dst_is_rether {
+            DimensionId::Rether.to_u8()
+        } else {
+            DimensionId::Overworld.to_u8()
+        };
+        let block_light = if pv.dst_is_rether { 0.15 } else { 0.0 };
+        let dst_tris = &mut out[p_idx];
+
+        for &rp in portal_players {
+            if rp.is_dead || rp.dimension != dst_dim {
+                continue;
+            }
+            let feet_pos = Vec3::new(rp.pos.x, rp.pos.y - STANDING_EYE_OFFSET, rp.pos.z);
+            let center = feet_pos + Vec3::new(0.0, 0.9, 0.0);
+            if (center - pv.virtual_camera_pos).length_sq() > MAX_PORTAL_MOB_DIST_SQ {
+                continue;
+            }
+            if plane_dist(center) < -1.2 {
+                continue;
+            }
+            emit_player_model_parts(
+                feet_pos,
+                rp.yaw,
+                rp.pitch,
+                rp.walk_phase,
+                0.0,
+                rp.is_sneaking,
+                rp.held_item,
+                &rp.armor,
+                |part| {
+                    let half = Vec3::new(part.size.x * 0.5, part.size.y * 0.5, part.size.z * 0.5);
+                    let pt = |sx: f32, sy: f32, sz: f32| -> Vec3 {
+                        part.origin
+                            + part.right * (part.center.x + sx * half.x)
+                            + part.up * (part.center.y + sy * half.y)
+                            + part.forward * (part.center.z + sz * half.z)
+                    };
+                    let faces = [
+                        (pt(-1.0, -1.0, 1.0), pt(1.0, -1.0, 1.0), pt(1.0, 1.0, 1.0), pt(-1.0, 1.0, 1.0), part.tex_front, 0.85),
+                        (pt(1.0, -1.0, -1.0), pt(-1.0, -1.0, -1.0), pt(-1.0, 1.0, -1.0), pt(1.0, 1.0, -1.0), part.tex_back, 0.85),
+                        (pt(1.0, -1.0, 1.0), pt(1.0, -1.0, -1.0), pt(1.0, 1.0, -1.0), pt(1.0, 1.0, 1.0), part.tex_right, 0.70),
+                        (pt(-1.0, -1.0, -1.0), pt(-1.0, -1.0, 1.0), pt(-1.0, 1.0, 1.0), pt(-1.0, 1.0, -1.0), part.tex_left, 0.70),
+                        (pt(-1.0, 1.0, 1.0), pt(1.0, 1.0, 1.0), pt(1.0, 1.0, -1.0), pt(-1.0, 1.0, -1.0), part.tex_top, 1.00),
+                        (pt(-1.0, -1.0, -1.0), pt(1.0, -1.0, -1.0), pt(1.0, -1.0, 1.0), pt(-1.0, -1.0, 1.0), part.tex_bottom, 0.50),
+                    ];
+                    for (p0, p1, p2, p3, tex, shade) in faces {
+                        let normal = (p3 - p0).cross(p1 - p0);
+                        let face_center = (p0 + p1 + p2 + p3) * 0.25;
+                        if (face_center - pv.virtual_camera_pos).dot(normal) >= 0.0 {
+                            continue;
+                        }
+                        // DLACZEGO: `PlayerBoxPart` uses a left-handed local basis (`up x right = +forward`),
+                        // so `(p0, p3, p2)` / `(p0, p2, p1)` gives outward CCW winding for both SW & WGPU.
+                        dst_tris.push(Triangle {
+                            v0: Vertex::lit(p0, (0.0, 1.0), shade, 1.0, block_light),
+                            v1: Vertex::lit(p3, (0.0, 0.0), shade, 1.0, block_light),
+                            v2: Vertex::lit(p2, (1.0, 0.0), shade, 1.0, block_light),
+                            texture: tex,
+                        });
+                        dst_tris.push(Triangle {
+                            v0: Vertex::lit(p0, (0.0, 1.0), shade, 1.0, block_light),
+                            v1: Vertex::lit(p2, (1.0, 0.0), shade, 1.0, block_light),
+                            v2: Vertex::lit(p1, (1.0, 1.0), shade, 1.0, block_light),
+                            texture: tex,
+                        });
+                    }
+                },
+            );
+        }
+    }
+}
+
+/// Returns `true` if the segment from `origin` to `target` intersects any active portal opening quad.
+pub fn is_segment_blocked_by_portal_views(
+    origin: Vec3,
+    target: Vec3,
+    views: &[PortalRenderView],
+) -> bool {
+    views
+        .iter()
+        .any(|pv| crate::features::world::ray_hits_quad_segment(origin, target, pv.quad_verts).is_some())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -190,7 +290,7 @@ impl Renderer {
         let other_dim = world.other_dim.dimension;
         let dst_sky_colors = world.sky_colors_for(other_dim);
         let dst_daylight = world.sunlight_factor_for(other_dim);
-        let dst_is_rether = other_dim == crate::features::world::DimensionId::Rether;
+        let dst_is_rether = other_dim == DimensionId::Rether;
 
         let mut candidates: Vec<(f32, &crate::features::world::PortalLink)> = world
             .portals
@@ -665,5 +765,87 @@ mod tests {
             out[0].len() <= single_mob_tris * MAX_PORTAL_RENDER_MOBS + 128,
             "portal mob triangle emission should stay bounded by MAX_PORTAL_RENDER_MOBS"
         );
+    }
+
+    #[test]
+    fn portal_renders_destination_players_and_blocks_same_dim_behind_quad() {
+        let mut world = World::new_with_generator(7, WorldGeneratorType::Superflat);
+        for x in 3..=6 {
+            world.set_block(IVec3::new(x, 3, 4), BlockId::Obsidian);
+            world.set_block(IVec3::new(x, 7, 4), BlockId::Obsidian);
+        }
+        for y in 4..=6 {
+            world.set_block(IVec3::new(3, y, 4), BlockId::Obsidian);
+            world.set_block(IVec3::new(6, y, 4), BlockId::Obsidian);
+        }
+        world.try_ignite_portal(IVec3::new(4, 4, 4)).unwrap();
+        let dst_center = world.portals[0].rether.center();
+
+        let renderer = Renderer::new(160, 90);
+        let aspect = renderer.width as f32 / renderer.height as f32;
+        let mut cam = Camera::new(Vec3::new(5.0, 5.5, 7.5));
+        cam.yaw = -std::f32::consts::FRAC_PI_2;
+        let proj = cam.projection_matrix(aspect);
+        let vp = proj.mul(&cam.view_matrix());
+        let views = renderer.collect_portal_views(&world, &cam, &proj, &vp);
+        assert_eq!(views.len(), 1);
+
+        let cp = views[0].clip_plane;
+        let inward = Vec3::new(cp[0], cp[1], cp[2]);
+        let make_rp = |id: u32, pos: Vec3, dim: u8, dead: bool| RemotePlayer {
+            id,
+            nickname: format!("P{id}"),
+            pos,
+            target_pos: pos,
+            yaw: 0.0,
+            target_yaw: 0.0,
+            pitch: 0.0,
+            target_pitch: 0.0,
+            is_sneaking: false,
+            is_sprinting: false,
+            walk_phase: 0.0,
+            hurt_timer: 0.0,
+            dimension: dim,
+            is_dead: dead,
+            has_initial_pos: true,
+            held_item: None,
+            offhand_item: None,
+            armor: [None; 4],
+        };
+
+        let visible_rether = make_rp(1, dst_center + inward * 4.0, DimensionId::Rether.to_u8(), false);
+        let same_dim = make_rp(2, dst_center + inward * 4.0, DimensionId::Overworld.to_u8(), false);
+        let dead_rether = make_rp(3, dst_center + inward * 4.0, DimensionId::Rether.to_u8(), true);
+        let behind_plane = make_rp(4, dst_center - inward * 4.0, DimensionId::Rether.to_u8(), false);
+
+        let mut out = [Vec::new(), Vec::new()];
+        populate_portal_player_tris(
+            &views,
+            &[&visible_rether, &same_dim, &dead_rether, &behind_plane],
+            &mut out,
+        );
+        assert!(
+            !out[0].is_empty(),
+            "live destination-dimension player visible through portal must emit triangles"
+        );
+
+        let mut culled = [Vec::new(), Vec::new()];
+        populate_portal_player_tris(&views, &[&same_dim, &dead_rether, &behind_plane], &mut culled);
+        assert!(
+            culled[0].is_empty(),
+            "same-dimension, dead, or behind-plane players must not be rendered in portal view"
+        );
+
+        // Overworld player behind portal opening vs in front of portal opening
+        let behind_portal = Vec3::new(5.0, 5.5, 2.5);
+        let in_front = Vec3::new(5.0, 5.5, 6.0);
+        let beside_portal = Vec3::new(10.0, 5.5, 2.5);
+        assert!(is_segment_blocked_by_portal_views(cam.position, behind_portal, &views));
+        assert!(!is_segment_blocked_by_portal_views(cam.position, in_front, &views));
+        assert!(!is_segment_blocked_by_portal_views(cam.position, beside_portal, &views));
+
+        // World portal raycast finds open RetherPortal block
+        let hit_dist = world.raycast_portal_distance(cam.position, Vec3::new(0.0, 0.0, -1.0), 6.0);
+        assert!(hit_dist.is_some());
     }
 }

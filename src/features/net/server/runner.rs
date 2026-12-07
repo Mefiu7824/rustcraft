@@ -451,11 +451,11 @@ fn run_server(
 
         let pos_updates = core.take_pending_pos_updates();
         if !pos_updates.is_empty() && clients.len() > 1 {
-            let pos_packet = ServerPacket::PlayerPositions {
-                updates: pos_updates,
-            };
             for client in clients.values_mut() {
-                let _ = client.send_packet(&pos_packet);
+                let filtered = core.filter_player_pos_updates_for_viewer(client.id, &pos_updates);
+                if !filtered.is_empty() {
+                    let _ = client.send_packet(&ServerPacket::PlayerPositions { updates: filtered });
+                }
             }
         }
 

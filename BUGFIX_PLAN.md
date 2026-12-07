@@ -107,7 +107,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Target: replicate equipment (main hand, offhand if rendered, 4 armor slots) from server to observers on spawn and on change (not every tick). Render the held item in the right hand (and offhand if feasible) of the remote player model, and armor via #17, in both renderers.
   - Done when: two clients see each other's held items and armor and swapping/equipping updates instantly.
 
-- [ ] **#19 Portals: visibility and hittability through an open portal**
+- [x] **#19 Portals: visibility and hittability through an open portal**
   - Interpretation (verify against the code):
     - Players on the **other side** of the portal (in the destination dimension rendered through it) must be visible through it. Mobs seen through the portal are currently not rendered — keep that exactly as is.
     - While looking through an open portal, do **not** draw nametags of players in the viewer's own dimension (they leak through the portal view), and do **not** allow attacking same-dimension players through the portal. Melee/ray targeting through the portal considers only entities belonging to the dimension actually rendered at that point.

@@ -49,7 +49,9 @@ pub use gen::{
     BiomeSearchJob, BiomeSearchStep, LocatedPoint, StructureKind, ALL_BIOME_IDS, ALL_STRUCTURE_IDS,
     DEFAULT_BIOME_RADIUS_BLOCKS, DEFAULT_STRUCTURE_RADIUS_CHUNKS,
 };
-pub use portals::{PortalAxis, PortalFrame, PortalLink, PortalRenderView};
+pub use portals::{
+    ray_hits_quad_segment, PortalAxis, PortalFrame, PortalLink, PortalRenderView,
+};
 pub use save_meta::{get_save_metadata, SaveMetadata};
 pub use schematic::{
     PasteResult, Schematic, SchematicChest, SchematicFurnace, SchematicMarker, SchematicRotation,
