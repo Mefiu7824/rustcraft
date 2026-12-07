@@ -117,12 +117,16 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
         let load_sq = eff_r * eff_r;
         let portal_load_sq = PORTAL_PRESTREAM_RADIUS * PORTAL_PRESTREAM_RADIUS;
         let mut missing = Vec::new();
+        let border = core.config.world_border;
         for dz in -eff_r..=eff_r {
             let dz_sq = dz * dz;
             for dx in -eff_r..=eff_r {
                 let d_sq = dx * dx + dz_sq;
                 if d_sq <= load_sq {
                     let key = (pdim, px + dx, pz + dz);
+                    if !border.intersects_chunk(key.1, key.2) {
+                        continue;
+                    }
                     if do_unload_sweep && is_base_world {
                         all_needed.insert(key);
                     }
@@ -289,6 +293,28 @@ pub(super) fn handle_block_change(
     let new_block = BlockId::from_u8(block);
     if prev_block == new_block {
         return Ok(());
+    }
+
+    if !core.config.world_border.contains_block_xz(x, z) {
+        super::inventory_use::revert_client_block(core, player_id, dim, pos, prev_block);
+        super::inventory_use::clear_player_mining_progress(core, player_id);
+        let sim_time = core.sim_time;
+        let should_notify = if let Some(p) = core.players.get_mut(&player_id) {
+            let notify = sim_time - p.last_border_notice >= 2.0;
+            if notify {
+                p.last_border_notice = sim_time;
+            }
+            notify
+        } else {
+            false
+        };
+        if should_notify {
+            core.send_system(
+                Some(player_id),
+                crate::core::i18n::t("world_border.cannot_edit"),
+            );
+        }
+        return Err("Cannot modify blocks outside the world border");
     }
 
     let is_break = matches!(new_block, BlockId::Air | BlockId::Water)

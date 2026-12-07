@@ -588,6 +588,7 @@ impl_packet_codec! {
     0xB8 => NpcSkinSync { skin_hash, skin_data },
     0xB9 => OpAuthChallenge { server_id, nonce, register },
     0xBA => PlayerEquipmentSync { player_id, main_hand, offhand, armor },
+    0xBB => WorldBorderSync { size, center_x, center_z },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

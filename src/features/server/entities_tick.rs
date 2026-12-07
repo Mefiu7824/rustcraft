@@ -256,6 +256,9 @@ pub(super) fn populate_nearby_villages(core: &mut ServerCore, dt: f32) {
             }
             let wx = base_wx + ox;
             let wz = base_wz + oz;
+            if !core.config.world_border.contains_block_xz(wx, wz) {
+                continue;
+            }
             if let Some(sy) = find_village_walkable_y(&core.world, wx, wz, vh + 1, 2) {
                 let pos = Vec3::new(wx as f32 + 0.5, sy as f32, wz as f32 + 0.5);
                 let mob_id = core.entities.spawn_mob(DimensionId::Overworld, MobKind::Villager, pos);
@@ -272,6 +275,9 @@ pub(super) fn populate_nearby_villages(core: &mut ServerCore, dt: f32) {
             for &(ox, oz) in &golem_spots {
                 let wx = base_wx + ox;
                 let wz = base_wz + oz;
+                if !core.config.world_border.contains_block_xz(wx, wz) {
+                    continue;
+                }
                 if let Some(sy) = find_village_walkable_y(&core.world, wx, wz, vh + 1, 3) {
                     let pos = Vec3::new(wx as f32 + 0.5, sy as f32, wz as f32 + 0.5);
                     let mob_id = core.entities.spawn_mob(DimensionId::Overworld, MobKind::IronGolem, pos);
@@ -361,7 +367,28 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
             .rules(expected_world_id)
             .mob_spawning
             .unwrap_or(core.config.spawn_mobs);
+        let border = core.config.world_border;
+        let prev_mob_ids: std::collections::HashSet<u32> = if border.is_enabled() {
+            mgr.mobs.iter().map(|m| m.id).collect()
+        } else {
+            std::collections::HashSet::new()
+        };
         mgr.update_for_players_with_spawning(dt, &view, &players_ctx, allow_spawning);
+        if border.is_enabled() {
+            mgr.mobs
+                .retain(|m| prev_mob_ids.contains(&m.id) || border.contains_xz(m.pos.x, m.pos.z));
+            for mob in &mut mgr.mobs {
+                let (cx, cz) = border.clamp_xz(mob.pos.x, mob.pos.z, 0.5);
+                if (cx - mob.pos.x).abs() > 1e-5 {
+                    mob.pos.x = cx;
+                    mob.velocity.x = 0.0;
+                }
+                if (cz - mob.pos.z).abs() > 1e-5 {
+                    mob.pos.z = cz;
+                    mob.velocity.z = 0.0;
+                }
+            }
+        }
 
         let block_changes: Vec<(IVec3, BlockId)> = mgr.pending_block_changes.drain(..).collect();
         let explosions: Vec<Vec3> = mgr.pending_explosions.drain(..).collect();

@@ -121,7 +121,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#20 Sleep percentage — not everyone must be in bed** — Depends on: #14
   - Target: option `sleep-percentage` (integer 0–100), default **50**. Count only overworld players (ignore spectators/AFK if those exist). When the threshold is met, skip the night with the existing sleep transition and show progress in chat/actionbar ("X/Y players sleeping"). `100` = everyone.
 
-- [ ] **#21 World border option**
+- [x] **#21 World border option**
   - Target: options e.g. `world-border-size` (full width in blocks; `0`/unset = disabled, default disabled) and `world-border-center-x` / `world-border-center-z` (default spawn or 0,0). Enforce on the server: players can't move outside (set back + message), can't place/break blocks outside, mobs don't spawn/walk outside, world generation needn't go past it. Sync the border to clients so prediction doesn't rubber-band. A translucent wall near the border is optional — only if cheap in both renderers.
 
 - [ ] **#22 Configurable nametag distance with fade**

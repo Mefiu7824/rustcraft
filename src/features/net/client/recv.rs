@@ -686,6 +686,23 @@ impl NetworkClient {
                         }
                     }
                 }
+                Ok(ServerPacket::WorldBorderSync {
+                    size,
+                    center_x,
+                    center_z,
+                }) => {
+                    if size.is_finite()
+                        && size >= 0.0
+                        && center_x.is_finite()
+                        && center_z.is_finite()
+                    {
+                        events.push(NetworkEvent::WorldBorderSync {
+                            size,
+                            center_x,
+                            center_z,
+                        });
+                    }
+                }
                 Err(err) => {
                     let reason = format!("Invalid response from server: {err}");
                     crate::log_warn!("NETWORK", "{}", reason);

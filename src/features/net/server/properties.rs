@@ -505,6 +505,26 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         ],
         is_secret: false,
     },
+    PropertySpec {
+        key: "world-border-size",
+        default_value: "0",
+        comments: &[
+            "Full width in blocks of the square world border (0 = disabled; minimum 16 when enabled).",
+        ],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "world-border-center-x",
+        default_value: "0",
+        comments: &["World border center X coordinate (default 0)."],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "world-border-center-z",
+        default_value: "0",
+        comments: &["World border center Z coordinate (default 0)."],
+        is_secret: false,
+    },
 ];
 
 pub fn render_default_properties() -> String {
@@ -947,6 +967,33 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                 _ => warnings.push(format!(
                     "Invalid sleep-percentage='{}' (expected 0-100); using default {}",
                     val, defaults.sleep_percentage
+                )),
+            },
+            "world-border-size" => match val.parse::<f32>() {
+                Ok(v) if v.is_finite() && (v == 0.0 || (16.0..=1_000_000.0).contains(&v)) => {
+                    cfg.world_border.size = v
+                }
+                _ => warnings.push(format!(
+                    "Invalid world-border-size='{}' (expected 0 or 16-1000000); using default {}",
+                    val, defaults.world_border.size
+                )),
+            },
+            "world-border-center-x" => match val.parse::<f32>() {
+                Ok(v) if v.is_finite() && (-30_000_000.0..=30_000_000.0).contains(&v) => {
+                    cfg.world_border.center_x = v
+                }
+                _ => warnings.push(format!(
+                    "Invalid world-border-center-x='{}'; using default {}",
+                    val, defaults.world_border.center_x
+                )),
+            },
+            "world-border-center-z" => match val.parse::<f32>() {
+                Ok(v) if v.is_finite() && (-30_000_000.0..=30_000_000.0).contains(&v) => {
+                    cfg.world_border.center_z = v
+                }
+                _ => warnings.push(format!(
+                    "Invalid world-border-center-z='{}'; using default {}",
+                    val, defaults.world_border.center_z
                 )),
             },
             _ => {}

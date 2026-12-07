@@ -556,6 +556,8 @@
   "minimap.mode_worldmap": "KAFELKI",
   "sleep.monsters_nearby": "Nie możesz teraz odpocząć, w pobliżu są potwory.",
   "sleep.progress": "{}/{} graczy śpi (potrzeba {}, aby pominąć noc).",
-  "sleep.skipped": "Przesypianie nocy ({}/{} graczy śpi)."
+  "sleep.skipped": "Przesypianie nocy ({}/{} graczy śpi).",
+  "world_border.reached": "Dotarłeś do granicy świata.",
+  "world_border.cannot_edit": "Nie możesz modyfikować bloków poza granicą świata."
 }
 

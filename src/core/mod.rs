@@ -16,7 +16,9 @@ pub mod settings;
 
 pub use build_info::get_build_info;
 pub use controls::{Action, ControlsConfig, ControlsManager};
-pub use coords::{BlockFace, ChunkPos, LocalPos, WorldPos, CHUNK_DEPTH, CHUNK_HEIGHT, CHUNK_WIDTH};
+pub use coords::{
+    BlockFace, ChunkPos, LocalPos, WorldBorder, WorldPos, CHUNK_DEPTH, CHUNK_HEIGHT, CHUNK_WIDTH,
+};
 pub use crash_reporter::{
     init as init_crash_reporter, is_sentry_active, record_log_entry, set_context as set_crash_context,
     CrashGuard, CrashReporterConfig,

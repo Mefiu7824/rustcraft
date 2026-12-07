@@ -141,6 +141,77 @@ impl From<ChunkPos> for (i32, i32) {
     }
 }
 
+/// Axis-aligned square world border centered at `(center_x, center_z)`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WorldBorder {
+    /// Full width in blocks along X and Z (`<= 0.0` disables the border).
+    pub size: f32,
+    pub center_x: f32,
+    pub center_z: f32,
+}
+
+impl WorldBorder {
+    #[inline]
+    pub fn is_enabled(&self) -> bool {
+        self.size.is_finite() && self.size > 0.0
+    }
+
+    #[inline]
+    pub fn bounds(&self) -> (f32, f32, f32, f32) {
+        let half = (self.size * 0.5).max(0.0);
+        (
+            self.center_x - half,
+            self.center_x + half,
+            self.center_z - half,
+            self.center_z + half,
+        )
+    }
+
+    #[inline]
+    pub fn contains_xz(&self, x: f32, z: f32) -> bool {
+        if !self.is_enabled() {
+            return true;
+        }
+        let (min_x, max_x, min_z, max_z) = self.bounds();
+        x >= min_x && x <= max_x && z >= min_z && z <= max_z
+    }
+
+    #[inline]
+    pub fn contains_block_xz(&self, bx: i32, bz: i32) -> bool {
+        self.contains_xz(bx as f32 + 0.5, bz as f32 + 0.5)
+    }
+
+    #[inline]
+    pub fn clamp_xz(&self, x: f32, z: f32, margin: f32) -> (f32, f32) {
+        if !self.is_enabled() {
+            return (x, z);
+        }
+        let half = self.size * 0.5;
+        let m = margin.max(0.0).min((half - 0.01).max(0.0));
+        (
+            x.clamp(self.center_x - half + m, self.center_x + half - m),
+            z.clamp(self.center_z - half + m, self.center_z + half - m),
+        )
+    }
+
+    #[inline]
+    pub fn intersects_chunk(&self, cx: i32, cz: i32) -> bool {
+        if !self.is_enabled() {
+            return true;
+        }
+        let (min_x, max_x, min_z, max_z) = self.bounds();
+        let pad = CHUNK_WIDTH as f32;
+        let c_min_x = (cx * CHUNK_WIDTH) as f32;
+        let c_max_x = c_min_x + CHUNK_WIDTH as f32;
+        let c_min_z = (cz * CHUNK_DEPTH) as f32;
+        let c_max_z = c_min_z + CHUNK_DEPTH as f32;
+        c_max_x >= min_x - pad
+            && c_min_x <= max_x + pad
+            && c_max_z >= min_z - pad
+            && c_min_z <= max_z + pad
+    }
+}
+
 /// Validated block coordinate inside a single `16x64x16` chunk.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default)]
 pub struct LocalPos {

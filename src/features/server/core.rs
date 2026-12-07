@@ -98,6 +98,7 @@ pub struct ServerCoreConfig {
     pub worldmap_max_bandwidth_kbps: u32,
     pub enable_death_messages: bool,
     pub sleep_percentage: u8,
+    pub world_border: crate::core::WorldBorder,
     pub anticheat: AnticheatConfig,
 }
 
@@ -140,6 +141,7 @@ impl Default for ServerCoreConfig {
             worldmap_max_bandwidth_kbps: 128,
             enable_death_messages: true,
             sleep_percentage: 50,
+            world_border: crate::core::WorldBorder::default(),
             anticheat: AnticheatConfig::default(),
         }
     }
@@ -208,6 +210,7 @@ pub struct ServerPlayer {
     pub last_attacker_name: Option<String>,
     pub last_attacker_timer: f32,
     pub last_spawn_protect_notice: f64,
+    pub last_border_notice: f64,
     pub fishing_cast_time: Option<f64>,
     pub last_bow_shot_time: f64,
     pub loaded_chunks: HashSet<(DimensionId, i32, i32)>,
@@ -603,6 +606,7 @@ impl ServerCore {
             last_attacker_name: None,
             last_attacker_timer: 0.0,
             last_spawn_protect_notice: -10.0,
+            last_border_notice: -10.0,
             fishing_cast_time: None,
             last_bow_shot_time: -10.0,
             loaded_chunks: HashSet::new(),

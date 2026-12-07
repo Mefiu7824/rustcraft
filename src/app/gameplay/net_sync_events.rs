@@ -618,6 +618,23 @@ impl RustCraftApp {
                     out.request_capture_mouse = true;
                 }
             }
+            ServerPacket::WorldBorderSync {
+                size,
+                center_x,
+                center_z,
+            } => {
+                if size.is_finite()
+                    && size >= 0.0
+                    && center_x.is_finite()
+                    && center_z.is_finite()
+                {
+                    self.server_world_border = crate::core::WorldBorder {
+                        size,
+                        center_x,
+                        center_z,
+                    };
+                }
+            }
             ServerPacket::WorldMapTileData {
                 dimension,
                 zoom,

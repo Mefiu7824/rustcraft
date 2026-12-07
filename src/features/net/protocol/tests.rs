@@ -870,4 +870,9 @@ fn f4_world_reset_holograms_and_npc_packets_roundtrip() {
             BlockId::LeatherBoots.to_u8(),
         ],
     });
+    assert_server_roundtrip(ServerPacket::WorldBorderSync {
+        size: 128.0,
+        center_x: -32.5,
+        center_z: 64.0,
+    });
 }

@@ -156,6 +156,7 @@ pub struct ServerConfig {
     pub scripts_enabled: bool,
     pub gamemode_script: String,
     pub sleep_percentage: u8,
+    pub world_border: crate::core::WorldBorder,
     pub anticheat: crate::features::server::AnticheatConfig,
 }
 
@@ -208,6 +209,7 @@ impl Default for ServerConfig {
             scripts_enabled: true,
             gamemode_script: String::new(),
             sleep_percentage: 50,
+            world_border: crate::core::WorldBorder::default(),
             anticheat: crate::features::server::AnticheatConfig::default(),
         }
     }
@@ -314,6 +316,7 @@ impl ServerConfig {
             worldmap_max_bandwidth_kbps: self.worldmap_max_bandwidth_kbps.clamp(16, 2048),
             enable_death_messages: self.enable_death_messages,
             sleep_percentage: self.sleep_percentage,
+            world_border: self.world_border,
             anticheat: self.anticheat,
         }
     }

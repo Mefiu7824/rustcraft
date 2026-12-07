@@ -391,6 +391,15 @@ impl RustCraftApp {
                     tz,
                     compressed_rgb,
                 }),
+                NetworkEvent::WorldBorderSync {
+                    size,
+                    center_x,
+                    center_z,
+                } => Some(ServerPacket::WorldBorderSync {
+                    size,
+                    center_x,
+                    center_z,
+                }),
                 NetworkEvent::AchievementProgressSync { data } => {
                     Some(ServerPacket::AchievementProgressSync { data })
                 }

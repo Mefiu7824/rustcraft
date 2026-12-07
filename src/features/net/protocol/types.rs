@@ -515,4 +515,10 @@ pub enum ServerPacket {
         offhand: u8,
         armor: [u8; 4],
     },
+    /// Synchronizes server world border dimensions to the client for prediction clamping.
+    WorldBorderSync {
+        size: f32,
+        center_x: f32,
+        center_z: f32,
+    },
 }

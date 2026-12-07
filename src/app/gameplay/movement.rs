@@ -338,6 +338,7 @@ impl RustCraftApp {
                 BlockId::Water | BlockId::Kelp | BlockId::Seagrass
             );
             self.player.air = self.player.max_air;
+            self.clamp_camera_to_world_border();
             self.check_seamless_portal_crossing();
             self.update_ambient_and_biome(dt, fly_fast, self.player.head_underwater);
             return;
@@ -517,9 +518,31 @@ impl RustCraftApp {
             self.player.fall_distance = 0.0;
         }
 
+        self.clamp_camera_to_world_border();
         self.check_seamless_portal_crossing();
         self.update_ambient_and_biome(dt, is_sprinting, in_water);
         let _ = out;
+    }
+
+    fn clamp_camera_to_world_border(&mut self) {
+        if !self.server_world_border.is_enabled() {
+            return;
+        }
+        let (cx, cz) = self.server_world_border.clamp_xz(
+            self.camera.position.x,
+            self.camera.position.z,
+            PLAYER_HALF_WIDTH + 0.05,
+        );
+        if (cx - self.camera.position.x).abs() > 1e-5 {
+            self.camera.position.x = cx;
+            self.horiz_velocity.x = 0.0;
+            self.fly_velocity.x = 0.0;
+        }
+        if (cz - self.camera.position.z).abs() > 1e-5 {
+            self.camera.position.z = cz;
+            self.horiz_velocity.z = 0.0;
+            self.fly_velocity.z = 0.0;
+        }
     }
 
     fn check_seamless_portal_crossing(&mut self) {

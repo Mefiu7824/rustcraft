@@ -936,3 +936,30 @@ fn sleep_percentage_property_parses_and_falls_back_on_invalid() {
         assert_eq!(cfg.sleep_percentage, 50);
     }
 }
+
+#[test]
+fn world_border_properties_parse_and_fallback_on_invalid() {
+    use super::properties::parse_and_migrate_properties;
+
+    let (defaults, _, warnings) = parse_and_migrate_properties("motd=hi\n");
+    assert!(warnings.is_empty());
+    assert!(!defaults.world_border.is_enabled());
+    assert_eq!(defaults.world_border.size, 0.0);
+
+    let (cfg, _, w) = parse_and_migrate_properties(
+        "world-border-size=256\nworld-border-center-x=-12.5\nworld-border-center-z=48\n",
+    );
+    assert!(w.is_empty());
+    assert!(cfg.world_border.is_enabled());
+    assert_eq!(cfg.world_border.size, 256.0);
+    assert_eq!(cfg.world_border.center_x, -12.5);
+    assert_eq!(cfg.world_border.center_z, 48.0);
+
+    let (bad_cfg, _, bad_w) = parse_and_migrate_properties(
+        "world-border-size=4\nworld-border-center-x=nan\nworld-border-center-z=inf\n",
+    );
+    assert_eq!(bad_w.len(), 3);
+    assert!(!bad_cfg.world_border.is_enabled());
+    assert_eq!(bad_cfg.world_border.center_x, 0.0);
+    assert_eq!(bad_cfg.world_border.center_z, 0.0);
+}

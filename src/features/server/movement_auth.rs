@@ -85,6 +85,33 @@ pub(super) fn validate_player_move(
         correct_movement(core, &player, target_pos, "invalid dimension", None);
         return;
     }
+    if core.config.world_border.is_enabled() && !core.config.world_border.contains_xz(x, z) {
+        let (cx, cz) = core
+            .config
+            .world_border
+            .clamp_xz(x, z, PLAYER_HALF_WIDTH + 0.05);
+        let sim_time = core.sim_time;
+        let should_notify = if let Some(p) = core.players.get_mut(&player_id) {
+            p.x = cx;
+            p.z = cz;
+            p.last_safe_pos = (cx, p.y, cz);
+            let notify = sim_time - p.last_border_notice >= 2.0;
+            if notify {
+                p.last_border_notice = sim_time;
+            }
+            notify
+        } else {
+            false
+        };
+        core.emit_teleport(player_id, cx, player.y, cz, player.dimension);
+        if should_notify {
+            core.send_system(
+                Some(player_id),
+                crate::core::i18n::t("world_border.reached"),
+            );
+        }
+        return;
+    }
     let target_dim = DimensionId::from_u8(dimension);
     let old_pos = Vec3::new(player.x, player.y, player.z);
     let mut source_end = target_pos;

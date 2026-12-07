@@ -277,6 +277,11 @@ pub enum NetworkEvent {
         skin_hash: [u8; 32],
         skin_data: Vec<u8>,
     },
+    WorldBorderSync {
+        size: f32,
+        center_x: f32,
+        center_z: f32,
+    },
 }
 
 pub struct NetworkClient {

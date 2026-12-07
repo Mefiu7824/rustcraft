@@ -132,6 +132,11 @@ impl ServerCore {
             ServerPacket::TntSync { tnts: self.tnt_sync_entries() },
             ServerPacket::PlayerData { data: saved_data },
             self.server_features_packet(),
+            ServerPacket::WorldBorderSync {
+                size: self.config.world_border.size,
+                center_x: self.config.world_border.center_x,
+                center_z: self.config.world_border.center_z,
+            },
         ] {
             self.emit(ServerOutgoing::ToPlayer(id, pkt));
         }

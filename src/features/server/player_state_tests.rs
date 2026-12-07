@@ -1098,6 +1098,95 @@ fn sleep_percentage_counts_overworld_survival_players_and_skips_when_met() {
     assert_eq!(core.time_of_day, 120.0, "removing non-sleeper should trigger 2/2 skip");
 }
 
+#[test]
+fn world_border_enforces_movement_blocks_and_mobs() {
+    use crate::core::WorldBorder;
+    use crate::features::entities::MobKind;
+    use crate::features::net::protocol::ClientPacket;
+
+    let mut core = test_core();
+    core.config.spawn_protection = 0;
+    core.config.spawn_mobs = false;
+    core.config.world_border = WorldBorder {
+        size: 32.0,
+        center_x: 0.0,
+        center_z: 0.0,
+    };
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 1, 0);
+    for bx in 0..32 {
+        for bz in 0..16 {
+            core.world
+                .set_block(DimensionId::Overworld, IVec3::new(bx, 49, bz), BlockId::Stone);
+        }
+    }
+    let eye_y = 50.0 + STANDING_EYE_OFFSET;
+    core.on_player_join(1, "Walker".into(), None, false, false, false, &[]);
+    if let Some(p) = core.players.get_mut(&1) {
+        p.x = 14.5;
+        p.y = eye_y;
+        p.z = 8.5;
+        p.last_safe_pos = (14.5, eye_y, 8.5);
+        p.gamemode = 1;
+    }
+    let _ = core.drain_outgoing();
+
+    // Moving outside X = 16.0 triggers setback Teleport + world_border.reached message.
+    core.sim_time += 1.0;
+    core.handle_client_packet(
+        1,
+        ClientPacket::PlayerMove {
+            x: 17.5,
+            y: eye_y,
+            z: 8.5,
+            yaw: 0.0,
+            pitch: 0.0,
+            is_sneaking: false,
+            is_sprinting: false,
+            is_blocking: false,
+            dimension: 0,
+            last_teleport_id: 0,
+        },
+        None,
+        false,
+    )
+    .unwrap();
+    assert!(core.players[&1].x <= 16.0);
+    let move_out = core.drain_outgoing();
+    assert!(move_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::Teleport { x, .. }) if *x <= 16.0
+    )));
+    assert!(move_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::ChatMessage { text, is_system: true, .. })
+            if !text.is_empty()
+    )));
+
+    // Placing/breaking block outside x = 16 is rejected and reverted.
+    let err = core.handle_block_change(1, 0, 17, 50, 8, BlockId::Stone.to_u8());
+    assert!(err.is_err());
+    assert_eq!(
+        core.world
+            .get_block(DimensionId::Overworld, IVec3::new(17, 50, 8)),
+        BlockId::Air
+    );
+
+    // Mobs outside border are clamped back inside on server entity tick.
+    let mid = core
+        .entities
+        .spawn_mob(DimensionId::Overworld, MobKind::Pig, Vec3::new(22.0, 50.0, 8.0));
+    core.tick(0.05);
+    let mob = core
+        .entities
+        .overworld_mobs
+        .mobs
+        .iter()
+        .find(|m| m.id == mid)
+        .expect("spawned mob should remain tracked inside border");
+    assert!(mob.pos.x <= 16.0, "mob X={} must be clamped inside border", mob.pos.x);
+}
+
 
 
 
