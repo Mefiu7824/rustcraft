@@ -140,7 +140,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#25 Furnace and chest UIs still use old colored icons instead of the new 3D block models**
   - Target: all item/block icons in every container UI (furnace, chest, crafting table, inventory, creative picker, trading, hotbar) use the same new 3D/isometric item renderer. Find the legacy flat-color icon path and remove or redirect it so one icon pipeline remains.
 
-- [ ] **#26 Smooth the time of day (sun/moon jump every second)**
+- [x] **#26 Smooth the time of day (sun/moon jump every second)**
   - Target: sun, moon, sky color and ambient light are driven by a continuously interpolated time value, not by the once-per-second world time. On clients advance time locally every frame at the game's time rate and gently correct toward the server value on sync packets; snap only on large jumps (sleeping, `/time set`).
 
 - [ ] **#27 Entities aren't lit like blocks — add a graphics toggle**

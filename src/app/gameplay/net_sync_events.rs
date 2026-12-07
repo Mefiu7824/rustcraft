@@ -353,7 +353,7 @@ impl RustCraftApp {
                     );
                 }
             }
-            ServerPacket::TimeSync { time_of_day } => self.world.time_of_day = time_of_day,
+            ServerPacket::TimeSync { time_of_day } => self.world.apply_server_time_sync(time_of_day),
             ServerPacket::Teleport { x, y, z, dimension, teleport_id } => {
                 if let Some(client) = &mut self.net_client {
                     client.last_acknowledged_teleport_id = teleport_id;
@@ -840,11 +840,11 @@ impl RustCraftApp {
                 let mut next_world = crate::features::world::World::new_client(target_dim);
                 next_world.seed = self.world.seed;
                 next_world.gamemode = self.world.gamemode;
-                next_world.time_of_day = if time_of_day.is_finite() {
+                next_world.set_authoritative_time(if time_of_day.is_finite() {
                     time_of_day
                 } else {
                     120.0
-                };
+                });
                 next_world.player_position = spawn;
                 self.world = next_world;
                 self.current_world_id = world_id;

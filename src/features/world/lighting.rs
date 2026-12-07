@@ -11,9 +11,111 @@ use super::dimension::{
 };
 use super::world_state::World;
 
+/// Threshold (world seconds) above which an authoritative time jump snaps immediately (sleep, `/time set`).
+pub const TIME_SYNC_SNAP_THRESHOLD: f32 = 10.0;
+const TIME_SYNC_BLEND_RATE: f32 = 6.0;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TimeSyncSmoother {
+    pub(super) target: Option<f32>,
+    pub(super) prev_server: Option<f32>,
+    pub(super) rate: f32,
+    pub(super) since_last_sync: f32,
+}
+
+impl Default for TimeSyncSmoother {
+    fn default() -> Self {
+        Self {
+            target: None,
+            prev_server: None,
+            rate: 1.0,
+            since_last_sync: 0.0,
+        }
+    }
+}
+
+/// Signed shortest circular delta from `from` to `to` on `[0, World::DAY_DURATION)`.
+#[inline]
+pub fn wrapped_time_delta(from: f32, to: f32) -> f32 {
+    let half = World::DAY_DURATION * 0.5;
+    (to - from + half).rem_euclid(World::DAY_DURATION) - half
+}
+
 impl World {
     pub fn advance_time(&mut self, dt: f32) {
         self.time_of_day = (self.time_of_day + dt).rem_euclid(Self::DAY_DURATION);
+    }
+
+    pub fn set_authoritative_time(&mut self, time_of_day: f32) {
+        if !time_of_day.is_finite() {
+            return;
+        }
+        let t = time_of_day.rem_euclid(Self::DAY_DURATION);
+        self.time_of_day = t;
+        self.time_smoother = TimeSyncSmoother {
+            target: Some(t),
+            prev_server: Some(t),
+            rate: 1.0,
+            since_last_sync: 0.0,
+        };
+    }
+
+    pub fn apply_server_time_sync(&mut self, server_time: f32) {
+        if !server_time.is_finite() {
+            return;
+        }
+        let server_t = server_time.rem_euclid(Self::DAY_DURATION);
+        let visual_delta = wrapped_time_delta(self.time_of_day, server_t);
+        if self.time_smoother.target.is_none() || visual_delta.abs() > TIME_SYNC_SNAP_THRESHOLD {
+            let rate = if self.time_smoother.target.is_none() {
+                1.0
+            } else {
+                self.time_smoother.rate
+            };
+            self.time_of_day = server_t;
+            self.time_smoother = TimeSyncSmoother {
+                target: Some(server_t),
+                prev_server: Some(server_t),
+                rate,
+                since_last_sync: 0.0,
+            };
+            return;
+        }
+
+        if let Some(prev) = self.time_smoother.prev_server {
+            if self.time_smoother.since_last_sync >= 0.25 {
+                let server_delta = wrapped_time_delta(prev, server_t);
+                if server_delta.abs() < 0.02 {
+                    self.time_smoother.rate = 0.0;
+                } else {
+                    let measured = server_delta / self.time_smoother.since_last_sync;
+                    if (measured - 1.0).abs() <= 0.5 {
+                        self.time_smoother.rate = 1.0;
+                    } else if measured > 0.0 {
+                        self.time_smoother.rate = measured.clamp(0.0, 4.0);
+                    }
+                }
+            }
+        }
+        self.time_smoother.target = Some(server_t);
+        self.time_smoother.prev_server = Some(server_t);
+        self.time_smoother.since_last_sync = 0.0;
+    }
+
+    pub fn tick_client_time(&mut self, dt: f32) {
+        if !dt.is_finite() || dt <= 0.0 {
+            return;
+        }
+        let dt = dt.min(0.25);
+        self.time_smoother.since_last_sync += dt;
+        let rate = self.time_smoother.rate;
+        self.time_of_day = (self.time_of_day + dt * rate).rem_euclid(Self::DAY_DURATION);
+        if let Some(ref mut target) = self.time_smoother.target {
+            *target = (*target + dt * rate).rem_euclid(Self::DAY_DURATION);
+            let err = wrapped_time_delta(self.time_of_day, *target);
+            let blend = 1.0 - (-dt * TIME_SYNC_BLEND_RATE).exp();
+            self.time_of_day = (self.time_of_day + err * blend).rem_euclid(Self::DAY_DURATION);
+        }
     }
 
     #[inline]
@@ -321,4 +423,107 @@ impl World {
         }
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn continuous_client_time_advances_smoothly_between_syncs() {
+        let mut world = World::new_client(DimensionId::Overworld);
+        world.set_authoritative_time(120.0);
+
+        let dt = 1.0 / 60.0;
+        let mut prev = world.time_of_day;
+        let mut prev_angle = world.sun_angle();
+        for frame in 1..=60 {
+            world.tick_client_time(dt);
+            assert!(
+                world.time_of_day > prev,
+                "frame {frame}: time must advance every frame instead of freezing until TimeSync"
+            );
+            assert!(
+                world.sun_angle() > prev_angle,
+                "frame {frame}: sun angle must move smoothly every frame"
+            );
+            prev = world.time_of_day;
+            prev_angle = world.sun_angle();
+        }
+        world.apply_server_time_sync(121.0);
+        assert!(
+            (world.time_of_day - 121.0).abs() < 0.05,
+            "sync packet should land smoothly on ~121.0 without jumping, got {}",
+            world.time_of_day
+        );
+    }
+
+    #[test]
+    fn small_drift_blends_gently_instead_of_snapping() {
+        let mut world = World::new_client(DimensionId::Overworld);
+        world.set_authoritative_time(120.0);
+        for _ in 0..60 {
+            world.tick_client_time(1.0 / 60.0);
+        }
+        let before = world.time_of_day;
+        world.apply_server_time_sync(121.4);
+        assert!(
+            (world.time_of_day - before).abs() < 1e-4,
+            "small drift must not snap immediately on TimeSync"
+        );
+        for _ in 0..60 {
+            world.tick_client_time(1.0 / 60.0);
+        }
+        assert!(
+            (world.time_of_day - 122.4).abs() < 0.05,
+            "drift should converge smoothly over ~1s, got {}",
+            world.time_of_day
+        );
+    }
+
+    #[test]
+    fn large_jump_snaps_immediately() {
+        let mut world = World::new_client(DimensionId::Overworld);
+        world.set_authoritative_time(300.0);
+        world.apply_server_time_sync(120.0);
+        assert!((world.time_of_day - 120.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn wrap_around_midnight_does_not_snap() {
+        let mut world = World::new_client(DimensionId::Overworld);
+        world.set_authoritative_time(479.5);
+        for _ in 0..60 {
+            world.tick_client_time(1.0 / 60.0);
+        }
+        assert!(world.time_of_day < 1.0, "must wrap cleanly past 480.0");
+        world.apply_server_time_sync(0.7);
+        assert!(
+            wrapped_time_delta(world.time_of_day, 0.7).abs() < 0.3,
+            "midnight wrap must be treated as small drift, not a 480s jump"
+        );
+        for _ in 0..60 {
+            world.tick_client_time(1.0 / 60.0);
+        }
+        assert!(wrapped_time_delta(world.time_of_day, 1.7).abs() < 0.05);
+    }
+
+    #[test]
+    fn paused_daylight_cycle_stops_client_drift() {
+        let mut world = World::new_client(DimensionId::Overworld);
+        world.set_authoritative_time(200.0);
+        for _ in 0..60 {
+            world.tick_client_time(1.0 / 60.0);
+        }
+        world.apply_server_time_sync(200.0);
+        assert_eq!(world.time_smoother.rate, 0.0);
+        for _ in 0..90 {
+            world.tick_client_time(1.0 / 60.0);
+        }
+        assert!(
+            (world.time_of_day - 200.0).abs() < 0.01,
+            "frozen world time should settle back to 200.0, got {}",
+            world.time_of_day
+        );
+    }
 }

@@ -19,6 +19,7 @@ impl RustCraftApp {
         let world_time_start = collect_profiling.then(std::time::Instant::now);
         let world_update_start = collect_profiling.then(std::time::Instant::now);
 
+        self.world.tick_client_time(dt);
         self.world.weather.tick_client_visuals(dt);
         self.world.update_with_simulation_centers(
             self.camera.position,

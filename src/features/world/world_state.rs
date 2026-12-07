@@ -53,6 +53,7 @@ pub struct World {
     pub saved_entities: SavedWorldEntities,
     pub sim_tick: u64,
     pub time_of_day: f32,
+    pub(super) time_smoother: super::lighting::TimeSyncSmoother,
     pub torches: HashSet<IVec3>,
     pub ruststone_lights: HashMap<IVec3, (f32, f32)>,
     pub(crate) spatial_index: ChunkSpatialIndex,

@@ -307,14 +307,14 @@ impl RustCraftApp {
                 self.server_spawn_pos = Vec3::new(spawn_x, spawn_y, spawn_z);
                 let server_mode = GameMode::from_u8(gamemode);
                 if self.is_hosting_multiplayer {
-                    self.world.time_of_day = time_of_day;
+                    self.world.set_authoritative_time(time_of_day);
                 } else {
                     self.seed = 0;
                     self.world = World::new_client(DimensionId::from_u8(dimension));
                     self.renderer.clear_mesh_cache();
                     self.world.player_position = Vec3::new(spawn_x, spawn_y, spawn_z);
                     self.camera.position = Vec3::new(spawn_x, spawn_y, spawn_z);
-                    self.world.time_of_day = time_of_day;
+                    self.world.set_authoritative_time(time_of_day);
                     self.vertical_velocity = 0.0;
                     self.horiz_velocity = Vec3::zero();
                     self.player.has_landed = false;

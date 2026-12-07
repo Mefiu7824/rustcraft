@@ -646,7 +646,7 @@ impl World {
                 });
             }
 
-            world.time_of_day = time_of_day;
+            world.set_authoritative_time(time_of_day);
             world.weather.set_network_state(
                 current_type,
                 timer,
