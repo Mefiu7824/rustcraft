@@ -861,3 +861,20 @@ fn furnace_progress_syncs_live_while_smelting() {
     );
 }
 
+#[test]
+fn placing_block_in_lava_replaces_fluid_and_consumes_item() {
+    let mut core = test_core();
+    core.config.spawn_protection = 0;
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let pos = IVec3::new(10, 50, 8);
+    core.world.set_block(DimensionId::Overworld, pos, BlockId::Lava);
+    core.add_player(1, "Builder".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(ItemStack::new(BlockId::Cobblestone, 2));
+
+    core.handle_block_change(1, 0, pos.x, pos.y, pos.z, BlockId::Cobblestone.to_u8())
+        .expect("placing cobblestone into lava must succeed");
+    assert_eq!(core.world.get_block(DimensionId::Overworld, pos), BlockId::Cobblestone);
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Cobblestone), 1);
+}
+

@@ -9,8 +9,8 @@ use crate::gameplay::player::GameMode;
 fn blocks_can_be_placed_into_water_but_not_solid_blocks() {
     assert!(super::can_place_block_in(crate::world::BlockId::Air));
     assert!(super::can_place_block_in(crate::world::BlockId::Water));
+    assert!(super::can_place_block_in(crate::world::BlockId::Lava));
     assert!(!super::can_place_block_in(crate::world::BlockId::Stone));
-    assert!(!super::can_place_block_in(crate::world::BlockId::Lava));
 }
 
 #[test]

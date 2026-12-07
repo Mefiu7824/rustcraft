@@ -76,7 +76,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Problem: with the server option that says pause must *not* pause the game, the pause menu respects it, but container screens (inventory, chest, furnace, crafting…) still pause.
   - Target: container/inventory screens follow the same setting as the pause menu. In multiplayer none of them may freeze the simulation. Check singleplayer and hosted sessions and the semantics of the existing option.
 
-- [ ] **#11 Cannot place blocks in lava**
+- [x] **#11 Cannot place blocks in lava**
   - Target: placing blocks and other placeable items into lava (source or flowing) replaces the fluid, same as water. Verify water too, and that fluid updates and lighting recalculate afterwards.
 
 - [ ] **#12 Torch in offhand can't be placed while a tool is in the main hand**

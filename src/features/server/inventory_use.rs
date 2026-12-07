@@ -169,7 +169,7 @@ fn required_item_for_placement(
     prev_block: BlockId,
     new_block: BlockId,
 ) -> Option<Option<BlockId>> {
-    if !matches!(prev_block, BlockId::Air | BlockId::Water) {
+    if !matches!(prev_block, BlockId::Air | BlockId::Water | BlockId::Lava) {
         return None;
     }
     match new_block {

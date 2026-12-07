@@ -28,7 +28,7 @@ use crate::world::block::BlockId;
 use super::{AppOutput, InputState, RustCraftApp};
 
 pub(super) fn can_place_block_in(existing: BlockId) -> bool {
-    matches!(existing, BlockId::Air | BlockId::Water)
+    matches!(existing, BlockId::Air | BlockId::Water | BlockId::Lava)
 }
 
 pub(super) fn block_intersects_live_mob(place_pos: IVec3, mobs: &[Mob]) -> bool {
