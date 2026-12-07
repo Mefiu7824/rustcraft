@@ -181,6 +181,7 @@ pub fn filter_actions(query: &str, config: &ControlsConfig, _lang: Language) -> 
                 Action::Screenshot => q.contains("zrzut") || q.contains("screenshot") || q.contains("screen") || q.contains("f2"),
                 Action::ToggleDebug => q.contains("debug") || q.contains("f3"),
                 Action::ToggleFullscreen => q.contains("pelny") || q.contains("ekran") || q.contains("fullscreen") || q.contains("f11"),
+                Action::Zoom => q.contains("zoom") || q.contains("przybliz") || q.contains("lunet") || q.contains("optifine"),
             }
         })
         .collect()

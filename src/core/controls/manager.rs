@@ -271,6 +271,9 @@ mod tests {
                 cfg.bindings[Action::ToggleFullscreen.index()].keys,
                 vec![KeyCode::F11]
             );
+            assert_eq!(cfg.bindings[Action::Sneak.index()].keys, vec![KeyCode::Shift]);
+            assert_eq!(cfg.bindings[Action::Zoom.index()].keys, vec![KeyCode::C]);
+            assert!(cfg.bindings[Action::Zoom.index()].gamepad.is_empty());
         }
 
         for action in [
@@ -279,6 +282,7 @@ mod tests {
             Action::Screenshot,
             Action::ToggleDebug,
             Action::ToggleFullscreen,
+            Action::Zoom,
         ] {
             assert!(Action::ALL.contains(&action));
         }

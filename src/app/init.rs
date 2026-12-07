@@ -235,6 +235,8 @@ impl RustCraftApp {
             last_effective_camera: camera.clone(),
             prev_camera_pos: start_player_pos,
             camera_step_y_offset: 0.0,
+            zoom_active: false,
+            zoom_factor: crate::app::gameplay::DEFAULT_ZOOM_FACTOR,
             camera,
             particles: ParticleSystem::new(),
             mob_manager: MobManager::new(),

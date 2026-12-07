@@ -51,6 +51,8 @@ pub struct RustCraftApp {
     pub last_effective_camera: Camera,
     pub prev_camera_pos: Vec3,
     pub camera_step_y_offset: f32,
+    pub zoom_active: bool,
+    pub zoom_factor: f32,
     pub particles: ParticleSystem,
     pub mob_manager: MobManager,
     pub portal_mob_manager: MobManager,

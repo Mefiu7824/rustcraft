@@ -15,6 +15,38 @@ use crate::world::block::BlockId;
 
 use super::super::{AppOutput, CameraPerspective, InputState, RustCraftApp};
 
+pub const DEFAULT_ZOOM_FACTOR: f32 = 3.5;
+pub const MIN_ZOOM_FACTOR: f32 = 1.8;
+pub const MAX_ZOOM_FACTOR: f32 = 8.0;
+
+#[inline]
+pub(crate) fn step_zoom_state(
+    zoom_active: &mut bool,
+    zoom_factor: &mut f32,
+    held: bool,
+    scroll_delta: f32,
+    invert_scroll: bool,
+) {
+    if !held {
+        *zoom_active = false;
+        return;
+    }
+    if !*zoom_active {
+        *zoom_active = true;
+        *zoom_factor = DEFAULT_ZOOM_FACTOR;
+    }
+    if scroll_delta.abs() > 0.01 {
+        let dir = if invert_scroll { -scroll_delta } else { scroll_delta }.signum();
+        *zoom_factor = (*zoom_factor * 1.15f32.powf(dir)).clamp(MIN_ZOOM_FACTOR, MAX_ZOOM_FACTOR);
+    }
+}
+
+#[inline]
+pub(crate) fn zoom_sensitivity_scale(current_fov_rad: f32, base_fov_deg: f32) -> f32 {
+    let base_rad = base_fov_deg.to_radians().max(0.1);
+    (current_fov_rad / base_rad).clamp(0.12, 1.0)
+}
+
 impl RustCraftApp {
     pub(super) fn update_camera_and_stance(
         &mut self,
@@ -30,10 +62,20 @@ impl RustCraftApp {
         let look_x_dir = if self.settings.invert_z { -1.0 } else { 1.0 };
         let look_y_dir = if self.settings.invert_y { -1.0 } else { 1.0 };
 
+        let zoom_held = !self.chat.is_open && self.controls.is_active(Action::Zoom);
+        step_zoom_state(
+            &mut self.zoom_active,
+            &mut self.zoom_factor,
+            zoom_held,
+            input.scroll_delta,
+            self.settings.invert_scroll,
+        );
+        let sens_scale = zoom_sensitivity_scale(self.camera.fov_y, self.settings.fov_deg);
+
         if input.is_mouse_captured && !self.chat.is_open {
             self.camera.rotate(
-                input.mouse_dx * 0.0025 * look_x_dir * self.settings.mouse_sensitivity,
-                -input.mouse_dy * 0.0025 * look_y_dir * self.settings.mouse_sensitivity,
+                input.mouse_dx * 0.0025 * look_x_dir * self.settings.mouse_sensitivity * sens_scale,
+                -input.mouse_dy * 0.0025 * look_y_dir * self.settings.mouse_sensitivity * sens_scale,
             );
         }
 
@@ -239,15 +281,21 @@ impl RustCraftApp {
         let is_sprinting =
             !is_crouching && can_sprint && self.sprint_toggled && wish_dir.length_sq() > 0.01;
 
-        let target_fov_deg = if is_sprinting {
+        let base_fov_deg = if is_sprinting {
             self.settings.fov_deg + 15.0
         } else if is_crouching {
             self.settings.fov_deg - 5.0
         } else {
             self.settings.fov_deg
         };
+        let target_fov_deg = if self.zoom_active {
+            (base_fov_deg / self.zoom_factor).max(8.0)
+        } else {
+            base_fov_deg
+        };
         let target_fov = target_fov_deg.to_radians();
-        let t_fov = 1.0 - (-8.0 * dt).exp();
+        let fov_rate = if self.zoom_active { 14.0 } else { 10.0 };
+        let t_fov = 1.0 - (-fov_rate * dt).exp();
         self.camera.fov_y += (target_fov - self.camera.fov_y) * t_fov;
 
         (wish_dir, is_crouching, is_sprinting)
@@ -656,8 +704,13 @@ impl RustCraftApp {
         }
 
         if !self.chat.is_open {
+            let hotbar_scroll = if self.zoom_active {
+                0.0
+            } else {
+                input.scroll_delta
+            };
             let step = crate::app::containers::inventory::resolve_hotbar_scroll_step(
-                input.scroll_delta,
+                hotbar_scroll,
                 self.settings.invert_scroll,
                 self.controls.is_just_pressed(Action::HotbarPrev),
                 self.controls.is_just_pressed(Action::HotbarNext),
@@ -722,7 +775,38 @@ pub(crate) fn update_stair_camera_step_offset(
 
 #[cfg(test)]
 mod tests {
-    use super::update_stair_camera_step_offset;
+    use super::{
+        step_zoom_state, update_stair_camera_step_offset, zoom_sensitivity_scale,
+        DEFAULT_ZOOM_FACTOR, MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR,
+    };
+
+    #[test]
+    fn zoom_state_resets_adjusts_on_scroll_and_scales_mouse_sensitivity() {
+        let mut active = false;
+        let mut factor = 6.0;
+
+        step_zoom_state(&mut active, &mut factor, true, 0.0, false);
+        assert!(active);
+        assert_eq!(factor, DEFAULT_ZOOM_FACTOR);
+
+        for _ in 0..20 {
+            step_zoom_state(&mut active, &mut factor, true, 1.0, false);
+        }
+        assert!((factor - MAX_ZOOM_FACTOR).abs() < 1e-4);
+
+        for _ in 0..30 {
+            step_zoom_state(&mut active, &mut factor, true, -1.0, false);
+        }
+        assert!((factor - MIN_ZOOM_FACTOR).abs() < 1e-4);
+
+        let zoomed_rad = (70.0f32 / DEFAULT_ZOOM_FACTOR).to_radians();
+        let sens = zoom_sensitivity_scale(zoomed_rad, 70.0);
+        assert!((sens - 1.0 / DEFAULT_ZOOM_FACTOR).abs() < 1e-3);
+        assert!((zoom_sensitivity_scale(70.0f32.to_radians(), 70.0) - 1.0).abs() < 1e-5);
+
+        step_zoom_state(&mut active, &mut factor, false, 1.0, false);
+        assert!(!active);
+    }
 
     #[test]
     fn stair_step_up_and_down_smooth_lightly_over_few_frames() {

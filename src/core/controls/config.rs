@@ -23,7 +23,7 @@ impl ControlsConfig {
         bindings[Action::StrafeLeft.index()] = ActionBinding { keys: vec![KeyCode::A], gamepad: vec![], mouse: vec![] };
         bindings[Action::StrafeRight.index()] = ActionBinding { keys: vec![KeyCode::D], gamepad: vec![], mouse: vec![] };
         bindings[Action::Jump.index()] = ActionBinding { keys: vec![KeyCode::Space], gamepad: vec![GamepadInput::South], mouse: vec![] };
-        bindings[Action::Sneak.index()] = ActionBinding { keys: vec![KeyCode::Shift, KeyCode::C], gamepad: vec![GamepadInput::East], mouse: vec![] };
+        bindings[Action::Sneak.index()] = ActionBinding { keys: vec![KeyCode::Shift], gamepad: vec![GamepadInput::East], mouse: vec![] };
         bindings[Action::Sprint.index()] = ActionBinding { keys: vec![KeyCode::Ctrl, KeyCode::R], gamepad: vec![GamepadInput::L3], mouse: vec![] };
         bindings[Action::Inventory.index()] = ActionBinding { keys: vec![KeyCode::E], gamepad: vec![GamepadInput::North], mouse: vec![] };
         bindings[Action::DropItem.index()] = ActionBinding { keys: vec![KeyCode::Q], gamepad: vec![GamepadInput::West], mouse: vec![] };
@@ -46,6 +46,7 @@ impl ControlsConfig {
         bindings[Action::Screenshot.index()] = ActionBinding { keys: vec![KeyCode::F2], gamepad: vec![], mouse: vec![] };
         bindings[Action::ToggleDebug.index()] = ActionBinding { keys: vec![KeyCode::F3], gamepad: vec![], mouse: vec![] };
         bindings[Action::ToggleFullscreen.index()] = ActionBinding { keys: vec![KeyCode::F11], gamepad: vec![], mouse: vec![] };
+        bindings[Action::Zoom.index()] = ActionBinding { keys: vec![KeyCode::C], gamepad: vec![], mouse: vec![] };
 
         Self { bindings }
     }

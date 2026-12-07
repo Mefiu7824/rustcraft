@@ -286,7 +286,8 @@ Once a base `RustCraft.vpk` or `RustCraft.apk` is installed on a device, RustCra
 | **ESC / P** | Release cursor / Pause Game Menu |
 | **W, A, S, D** | Horizontal movement |
 | **SPACE** | Jump (Ascend in fly mode) |
-| **LEFT SHIFT / C** | Sneak (Descend in fly mode) |
+| **LEFT SHIFT** | Sneak (Descend in fly mode) |
+| **C (Hold)** | Zoom camera (scroll wheel adjusts zoom level) |
 | **LEFT CTRL (Hold)** | Sprint |
 | **F** | Swap Main Hand & Offhand item (in-world or hovering inventory slot) |
 | **G** | Toggle Flight Mode |

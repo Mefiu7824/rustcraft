@@ -171,7 +171,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#34 Spawn-protected area overlay on the map is hidden by default**
   - Target: the map/minimap overlay of the spawn protected area defaults to **visible**. Explicitly saved settings are kept; only the default changes.
 
-- [ ] **#35 `C` key → OptiFine-style zoom instead of sneak**
+- [x] **#35 `C` key → OptiFine-style zoom instead of sneak**
   - Target: remove `C` as a sneak alias (sneak stays on Left Shift). Holding `C` zooms: smooth FOV change (ease in/out), mouse sensitivity reduced proportionally, mouse wheel adjusts zoom while held, smooth return on release. Rebindable "Zoom" control; update README. Gamepad/touch controls unaffected.
 
 - [ ] **#36 Achievement "Arachnophobia"**

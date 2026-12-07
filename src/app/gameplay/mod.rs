@@ -7,6 +7,7 @@ mod hud_debug;
 mod interact;
 mod mining;
 mod movement;
+pub(super) use movement::DEFAULT_ZOOM_FACTOR;
 mod net_sync;
 pub(crate) mod net_sync_events;
 mod projectiles;

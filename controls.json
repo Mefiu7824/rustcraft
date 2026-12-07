@@ -20,7 +20,7 @@
     "gamepad": ["South"]
   },
   "sneak": {
-    "keys": ["Shift", "C"],
+    "keys": ["Shift"],
     "gamepad": ["East"]
   },
   "sprint": {
@@ -110,6 +110,10 @@
   },
   "toggle_fullscreen": {
     "keys": ["F11"],
+    "gamepad": []
+  },
+  "zoom": {
+    "keys": ["C"],
     "gamepad": []
   }
 }

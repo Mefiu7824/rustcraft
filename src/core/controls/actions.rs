@@ -1,7 +1,7 @@
 //! Action identifiers and per-action binding structs for keyboard, mouse, and gamepad.
-//! Defines the 28 logical input actions and localized Polish/English labels.
+//! Defines the 29 logical input actions and localized Polish/English labels.
 
-pub const ACTION_COUNT: usize = 28;
+pub const ACTION_COUNT: usize = 29;
 
 macro_rules! define_actions {
     ($(($idx:literal, $var:ident, $str:literal, $($pat:literal)|+, $pl:literal, $en:literal)),* $(,)?) => {
@@ -75,6 +75,7 @@ define_actions! {
     (25, Screenshot, "screenshot", "screenshot", "Zrzut ekranu", "Screenshot"),
     (26, ToggleDebug, "toggle_debug", "toggle_debug" | "debug", "Ekran debugowania (F3)", "Toggle Debug Overlay"),
     (27, ToggleFullscreen, "toggle_fullscreen", "toggle_fullscreen" | "fullscreen", "Pełny ekran", "Toggle Fullscreen"),
+    (28, Zoom, "zoom", "zoom" | "spyglass", "Przybliżenie (Zoom)", "Zoom"),
 }
 
 impl Action {
@@ -84,13 +85,13 @@ impl Action {
                 Action::MoveForward | Action::MoveBackward | Action::StrafeLeft | Action::StrafeRight
                 | Action::Jump | Action::Sneak | Action::Sprint | Action::ToggleFly => "Ruch",
                 Action::AttackBreak | Action::UsePlace | Action::PickBlock | Action::Inventory | Action::DropItem | Action::ToggleGamemode | Action::SwapOffhand => "Rozgrywka",
-                Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook | Action::WorldMap | Action::CameraPerspective | Action::ToggleHud | Action::Screenshot | Action::ToggleDebug | Action::ToggleFullscreen => "Interfejs",
+                Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook | Action::WorldMap | Action::CameraPerspective | Action::ToggleHud | Action::Screenshot | Action::ToggleDebug | Action::ToggleFullscreen | Action::Zoom => "Interfejs",
             },
             crate::core::i18n::Language::English => match self {
                 Action::MoveForward | Action::MoveBackward | Action::StrafeLeft | Action::StrafeRight
                 | Action::Jump | Action::Sneak | Action::Sprint | Action::ToggleFly => "Movement",
                 Action::AttackBreak | Action::UsePlace | Action::PickBlock | Action::Inventory | Action::DropItem | Action::ToggleGamemode | Action::SwapOffhand => "Gameplay",
-                Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook | Action::WorldMap | Action::CameraPerspective | Action::ToggleHud | Action::Screenshot | Action::ToggleDebug | Action::ToggleFullscreen => "Interface",
+                Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook | Action::WorldMap | Action::CameraPerspective | Action::ToggleHud | Action::Screenshot | Action::ToggleDebug | Action::ToggleFullscreen | Action::Zoom => "Interface",
             },
         }
     }
