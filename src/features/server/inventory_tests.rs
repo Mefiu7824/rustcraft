@@ -787,3 +787,32 @@ fn adjacent_beds_pair_and_break_independently() {
     );
 }
 
+#[test]
+fn chained_crafting_without_reopening_ui_uses_cursor_items_and_stashes_previous_cursor() {
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "Crafter".into(), Some(0), true, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] = Some(ItemStack::new(BlockId::Wood, 1));
+
+    // 1) Craft Wood -> 4x Planks to cursor (to_cursor = true)
+    let wood_pattern = [BlockId::Wood.to_u8(), 0, 0, 0];
+    core.handle_craft_recipe(1, 2, &wood_pattern, 1, true)
+        .expect("Wood -> Planks should succeed");
+    assert_eq!(
+        core.players[&1].cursor_item,
+        Some(ItemStack::new(BlockId::Planks, 4))
+    );
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Wood), 0);
+
+    // 2) Immediately craft 2x Planks -> 4x Stick without closing/reopening UI
+    //    (Planks are still in server cursor_item; leftover 2 Planks must stash to inventory, Sticks go to cursor)
+    let stick_pattern = [BlockId::Planks.to_u8(), 0, BlockId::Planks.to_u8(), 0];
+    core.handle_craft_recipe(1, 2, &stick_pattern, 1, true)
+        .expect("Chained Planks -> Sticks from cursor must succeed without reopening UI");
+    assert_eq!(
+        core.players[&1].cursor_item,
+        Some(ItemStack::new(BlockId::Stick, 4))
+    );
+    assert_eq!(core.players[&1].inventory.count_item(BlockId::Planks), 2);
+}
+

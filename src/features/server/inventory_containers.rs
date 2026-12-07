@@ -12,7 +12,8 @@ use crate::features::world::{ChestData, DimensionId, FurnaceData};
 
 use super::core::{ServerCore, ServerOutgoing};
 use super::inventory_auth::{
-    add_server_item, emit_inventory_sync, multiset_signature, stack_from_net, valid_armor_slots,
+    add_server_item, add_server_item_meta, emit_inventory_sync, multiset_signature,
+    stack_from_net, valid_armor_slots,
 };
 use super::sim_interact::{chest_to_snapshot, furnace_to_snapshot};
 
@@ -71,36 +72,65 @@ impl ServerCore {
 
         let times = times.clamp(1, 64);
         let mut crafted = false;
-        let mut output_blocked = false;
         let mut overflows = Vec::new();
         {
             let p = self.players.get_mut(&id).ok_or("Unknown player")?;
+            let count_available = |p: &super::core::ServerPlayer, block: BlockId| -> u16 {
+                let inv_cnt = p.inventory.count_item(block);
+                let cur_cnt = p
+                    .cursor_item
+                    .filter(|c| c.block == block)
+                    .map_or(0, |c| c.count as u16);
+                inv_cnt + cur_cnt
+            };
+            let consume_one_available = |p: &mut super::core::ServerPlayer, block: BlockId| -> bool {
+                if p.inventory.consume_item(block) {
+                    return true;
+                }
+                if let Some(c) = &mut p.cursor_item {
+                    if c.block == block && c.count > 0 {
+                        if c.count > 1 {
+                            c.count -= 1;
+                        } else {
+                            p.cursor_item = None;
+                        }
+                        return true;
+                    }
+                }
+                false
+            };
             for _ in 0..times {
                 if !needed
                     .iter()
-                    .all(|(&b, &n)| p.inventory.count_item(b) >= n)
+                    .all(|(&b, &n)| count_available(p, b) >= n)
                 {
-                    break;
-                }
-                if to_cursor
-                    && !match p.cursor_item {
-                        None => res.count <= 64,
-                        Some(cursor) => {
-                            !res.block.is_damageable()
-                                && cursor.block == res.block
-                                && cursor.count as u16 + res.count as u16 <= 64
-                        }
-                    }
-                {
-                    output_blocked = true;
                     break;
                 }
                 for (&b, &n) in &needed {
                     for _ in 0..n {
-                        p.inventory.consume_item(b);
+                        let _ = consume_one_available(p, b);
                     }
                 }
                 if to_cursor {
+                    if let Some(existing_cursor) = p.cursor_item {
+                        let stacks_with_cursor = !res.block.is_damageable()
+                            && existing_cursor.block == res.block
+                            && existing_cursor.meta_id == res.meta_id
+                            && existing_cursor.count as u16 + res.count as u16 <= 64;
+                        if !stacks_with_cursor {
+                            p.cursor_item = None;
+                            let rem = add_server_item_meta(
+                                &mut p.inventory,
+                                existing_cursor.block,
+                                existing_cursor.count,
+                                existing_cursor.durability,
+                                existing_cursor.meta_id,
+                            );
+                            if rem > 0 {
+                                overflows.push((existing_cursor.block, rem));
+                            }
+                        }
+                    }
                     if let Some(cursor) = &mut p.cursor_item {
                         cursor.count += res.count;
                     } else {
@@ -122,11 +152,7 @@ impl ServerCore {
         }
         if !crafted {
             emit_inventory_sync(self, id);
-            return if output_blocked {
-                Err("Cursor cannot hold crafting output")
-            } else {
-                Err("Missing crafting ingredients")
-            };
+            return Err("Missing crafting ingredients");
         }
         emit_inventory_sync(self, id);
         Ok(())

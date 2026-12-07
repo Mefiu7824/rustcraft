@@ -68,6 +68,41 @@ impl RustCraftApp {
         self.player.inventory.armor = inv.armor.map(from_net);
         self.player.inventory.offhand = from_net(inv.offhand);
         self.player.inventory.held_item = from_net(inv.cursor);
+
+        if matches!(self.state, GameState::Inventory) {
+            let mut deduct_grid = |grid: &[Option<ItemStack>]| {
+                for st in grid.iter().flatten() {
+                    let mut rem = st.count;
+                    for slot in self
+                        .player
+                        .inventory
+                        .main
+                        .iter_mut()
+                        .chain(self.player.inventory.hotbar.iter_mut())
+                        .chain(std::iter::once(&mut self.player.inventory.offhand))
+                        .chain(std::iter::once(&mut self.player.inventory.held_item))
+                    {
+                        if rem == 0 {
+                            break;
+                        }
+                        if let Some(existing) = slot {
+                            if existing.block == st.block && existing.meta_id == st.meta_id {
+                                let take = rem.min(existing.count);
+                                existing.count -= take;
+                                rem -= take;
+                                if existing.count == 0 {
+                                    *slot = None;
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            let g2 = self.player.inventory.crafting_2x2;
+            let g3 = self.player.inventory.crafting_3x3;
+            deduct_grid(&g2);
+            deduct_grid(&g3);
+        }
     }
 
     pub fn enter_local_server_world(&mut self, loaded_world: World, start_pos: Vec3) {
