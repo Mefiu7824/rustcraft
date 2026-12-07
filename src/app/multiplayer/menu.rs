@@ -77,7 +77,7 @@ impl RustCraftApp {
                         self.multiplayer_focus = 1;
                         self.multiplayer_text_selected = false;
                         let pw = self.settings.op_password.clone();
-                        self.request_ime("OP Password", &pw);
+                        self.request_ime("Player Password", &pw);
                     }
                     3 => {
                         self.multiplayer_focus = 2;

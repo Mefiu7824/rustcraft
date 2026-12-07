@@ -54,6 +54,7 @@ struct OpEntry {
 
 pub struct OpsStore {
     entries: HashMap<String, OpEntry>,
+    player_keys: HashMap<String, [u8; 32]>,
     server_id: [u8; 16],
     pub default_op_level: PermissionLevel,
     persist_path: Option<PathBuf>,
@@ -67,6 +68,7 @@ impl OpsStore {
     pub fn memory(default_op_level: PermissionLevel) -> Self {
         Self {
             entries: HashMap::new(),
+            player_keys: HashMap::new(),
             server_id: random_bytes_16(),
             default_op_level: default_op_level.max(PermissionLevel::Moderator),
             persist_path: None,
@@ -76,21 +78,22 @@ impl OpsStore {
     pub fn load_file(path: impl Into<PathBuf>, default_op_level: PermissionLevel) -> Self {
         let path = path.into();
         let default_op_level = default_op_level.max(PermissionLevel::Moderator);
-        let (entries, loaded_server_id, created) = match std::fs::read_to_string(&path) {
+        let (entries, player_keys, loaded_server_id, created) = match std::fs::read_to_string(&path) {
             Ok(text) => {
-                let (parsed, sid) = Self::parse_str_with_meta(&text, default_op_level);
+                let (parsed, pkeys, sid) = Self::parse_str_with_meta(&text, default_op_level);
                 crate::server_info!(
                     "[SERVER] Loaded {} operator(s) from {}",
                     parsed.len(),
                     path.display()
                 );
-                (parsed, sid, false)
+                (parsed, pkeys, sid, false)
             }
-            Err(_) => (HashMap::new(), None, true),
+            Err(_) => (HashMap::new(), HashMap::new(), None, true),
         };
         let needs_save = created || loaded_server_id.is_none();
         let store = Self {
             entries,
+            player_keys,
             server_id: loaded_server_id.unwrap_or_else(random_bytes_16),
             default_op_level,
             persist_path: Some(path),
@@ -120,8 +123,13 @@ impl OpsStore {
     fn parse_str_with_meta(
         text: &str,
         default_op_level: PermissionLevel,
-    ) -> (HashMap<String, OpEntry>, Option<[u8; 16]>) {
+    ) -> (
+        HashMap<String, OpEntry>,
+        HashMap<String, [u8; 32]>,
+        Option<[u8; 16]>,
+    ) {
         let mut entries = HashMap::new();
+        let mut player_keys = HashMap::new();
         let mut server_id = None;
         for line in text.lines() {
             let trimmed = line.trim().trim_start_matches('\u{feff}').trim();
@@ -129,9 +137,19 @@ impl OpsStore {
                 continue;
             }
             if let Some(comment) = trimmed.strip_prefix('#') {
-                if let Some(raw_sid) = comment.trim().strip_prefix("server-id:") {
+                let ctrim = comment.trim();
+                if let Some(raw_sid) = ctrim.strip_prefix("server-id:") {
                     if let Some(sid) = decode_hex_fixed::<16>(raw_sid) {
                         server_id = Some(sid);
+                    }
+                } else if let Some(raw_pk) = ctrim.strip_prefix("player-key:") {
+                    if let Some((nick, hex)) = raw_pk.split_once(':') {
+                        let nick_key = nick.trim().to_ascii_lowercase();
+                        if !nick_key.is_empty() {
+                            if let Some(pk) = decode_hex_fixed::<32>(hex) {
+                                player_keys.insert(nick_key, pk);
+                            }
+                        }
                     }
                 }
                 continue;
@@ -170,7 +188,7 @@ impl OpsStore {
                 }
             }
         }
-        (entries, server_id)
+        (entries, player_keys, server_id)
     }
 
     pub fn save(&self) {
@@ -195,6 +213,11 @@ impl OpsStore {
             } else {
                 text.push_str(&format!("{name}:{}\n", entry.level.to_u8()));
             }
+        }
+        let mut pkeys: Vec<(&String, &[u8; 32])> = self.player_keys.iter().collect();
+        pkeys.sort_by(|a, b| a.0.cmp(b.0));
+        for (name, pkey) in pkeys {
+            text.push_str(&format!("# player-key: {name}:{}\n", encode_hex(pkey)));
         }
         if let Err(error) = std::fs::write(path, text) {
             crate::server_error!("[SERVER] Could not save {}: {}", path.display(), error);
@@ -232,6 +255,41 @@ impl OpsStore {
         } else {
             false
         }
+    }
+
+    #[inline]
+    pub fn player_key_for(&self, nickname: &str) -> Option<[u8; 32]> {
+        let key = nickname.trim().to_ascii_lowercase();
+        self.player_keys
+            .get(&key)
+            .copied()
+            .or_else(|| self.op_key_for(nickname))
+    }
+
+    pub fn set_player_key(&mut self, nickname: &str, player_key: [u8; 32]) {
+        let key = nickname.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return;
+        }
+        self.player_keys.insert(key.clone(), player_key);
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.op_key = Some(player_key);
+        }
+        self.save();
+    }
+
+    pub fn clear_player_key(&mut self, nickname: &str) -> bool {
+        let key = nickname.trim().to_ascii_lowercase();
+        let mut changed = self.player_keys.remove(&key).is_some();
+        if let Some(entry) = self.entries.get_mut(&key) {
+            if entry.op_key.take().is_some() {
+                changed = true;
+            }
+        }
+        if changed {
+            self.save();
+        }
+        changed
     }
 
     pub fn set_level(&mut self, nickname: &str, level: PermissionLevel) -> bool {

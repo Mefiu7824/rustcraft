@@ -334,7 +334,7 @@ impl RustCraftApp {
                         self.nickname_selected = false;
                         self.op_password_selected = false;
                         let cur = self.op_password_input.clone();
-                        self.request_ime("OP Password", &cur);
+                        self.request_ime("Player Password", &cur);
                     }
                     2 => {
                         let trimmed = self.nickname_input.trim();

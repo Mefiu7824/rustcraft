@@ -38,7 +38,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Target: the client sends "start breaking" only when the targeted block actually changes, and coalesces/throttles rotation and break-state packets to the tick rate. The server limit must tolerate legitimate bursts (see #2).
   - Done when: spinning the camera wildly while holding LMB over many blocks never triggers a kick on a default server.
 
-- [ ] **#4 Per-player passwords + `enforce-passwords`**
+- [x] **#4 Per-player passwords + `enforce-passwords`**
   - Today there is an "op password". Rename it everywhere (property key, in-game text, docs, locales) to **`player-password`**, and describe it in `server.properties` as protecting against **impersonation** (someone joining with another player's nickname). Keep reading the old key as a deprecated alias so existing configs keep working (log a warning).
   - New option **`enforce-passwords`** (default `false`, keeping current behavior):
     - When `true`, every player must supply a password in addition to their nickname.

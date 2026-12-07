@@ -273,13 +273,22 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         is_secret: false,
     },
     PropertySpec {
-        key: "op-password-required",
+        key: "player-password",
         default_value: "true",
         comments: &[
-            "Require per-operator password authentication (true/false; default true).",
-            "When true, operators must enter an OP Password under their nickname in the Main Menu or Multiplayer menu.",
+            "Require per-player password authentication to protect against nickname impersonation (true/false; default true).",
+            "When true, operators (and any player when enforce-passwords=true) must enter a Player Password under their nickname in the Main Menu or Multiplayer menu.",
             "The client derives a per-server SHA-256 key and proves it with a one-time challenge nonce.",
-            "Use /deop <player> to clear a forgotten OP password hash, then /op <player> again.",
+            "Use /deop <player> to clear a forgotten operator Player Password hash, then /op <player> again.",
+        ],
+        is_secret: false,
+    },
+    PropertySpec {
+        key: "enforce-passwords",
+        default_value: "false",
+        comments: &[
+            "Require every player to set a Player Password when joining to prevent impersonation (true/false; default false).",
+            "When true, a nickname's first successful join binds it to that password's salted hash; subsequent joins with the same nickname must match it.",
         ],
         is_secret: false,
     },
@@ -570,17 +579,38 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                     val, defaults.op_permission_level
                 )),
             },
-            "op-password-required" => match parse_bool_strict(val) {
+            "player-password" => match parse_bool_strict(val) {
                 Some(b) => cfg.op_password_required = b,
                 None => warnings.push(format!(
-                    "Invalid op-password-required='{}'; using default {}",
+                    "Invalid player-password='{}'; using default {}",
                     val, defaults.op_password_required
+                )),
+            },
+            "op-password-required" | "player-password-required" => {
+                seen_keys.insert("player-password".to_string());
+                warnings.push(format!(
+                    "Deprecated property '{}'; use player-password instead",
+                    key
+                ));
+                match parse_bool_strict(val) {
+                    Some(b) => cfg.op_password_required = b,
+                    None => warnings.push(format!(
+                        "Invalid {}='{}'; using default {}",
+                        key, val, defaults.op_password_required
+                    )),
+                }
+            }
+            "enforce-passwords" => match parse_bool_strict(val) {
+                Some(b) => cfg.enforce_passwords = b,
+                None => warnings.push(format!(
+                    "Invalid enforce-passwords='{}'; using default {}",
+                    val, defaults.enforce_passwords
                 )),
             },
             "op-password" => {
                 if !val.is_empty() {
                     warnings.push(
-                        "Legacy op-password is deprecated; use op-password-required=true instead"
+                        "Legacy op-password is deprecated; use player-password=true instead"
                             .to_string(),
                     );
                 }

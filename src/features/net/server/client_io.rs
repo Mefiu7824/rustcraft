@@ -368,10 +368,14 @@ fn handle_handshake(
         );
     }
 
-    if !embedded && config.op_password_required {
+    if !embedded && (config.op_password_required || config.enforce_passwords) {
         let is_op = core.ops.level_for(&nickname) >= PermissionLevel::Moderator;
-        let has_stored_key = core.ops.op_key_for(&nickname).is_some();
-        let register = !(is_op && has_stored_key);
+        let has_stored_key = if config.enforce_passwords {
+            core.ops.player_key_for(&nickname).is_some()
+        } else {
+            is_op && core.ops.op_key_for(&nickname).is_some()
+        };
+        let register = !has_stored_key;
         let nonce = random_bytes_16();
         let server_id = core.ops.server_id();
         client.pending_op_auth = Some(PendingOpAuth {
@@ -459,44 +463,55 @@ fn handle_op_auth_response(
         );
     }
 
-    let bound_key = if pending.is_op && !pending.register {
-        let Some(stored_key) = core.ops.op_key_for(&pending.nickname) else {
+    let must_have_password =
+        config.enforce_passwords || (config.op_password_required && pending.is_op);
+    let bound_key = if !pending.register && must_have_password {
+        let stored_key = if config.enforce_passwords {
+            core.ops.player_key_for(&pending.nickname)
+        } else {
+            core.ops.op_key_for(&pending.nickname)
+        };
+        let Some(stored_key) = stored_key else {
             return reject(
                 client,
                 out,
-                "Operator key state changed; please reconnect.".to_string(),
-                "OP key missing",
+                "Player password key state changed; please reconnect.".to_string(),
+                "Player password key missing",
             );
         };
         if !has_password {
             return reject(
                 client,
                 out,
-                "This operator account requires an OP Password. Enter your OP Password under your nickname in the Multiplayer menu and reconnect.".to_string(),
-                "Missing OP password",
+                "This account requires a Player Password. Enter your Player Password under your nickname in the Multiplayer menu and reconnect.".to_string(),
+                "Missing player password",
             );
         }
         if !verify_op_proof(&pending.nonce, &stored_key, &payload) {
             return reject(
                 client,
                 out,
-                "Incorrect OP Password for this operator account. Check your OP Password under your nickname in the Multiplayer menu, or ask the server owner to /deop you to reset it.".to_string(),
-                "Invalid OP password",
+                "Incorrect Player Password for this nickname. Check your Player Password under your nickname in the Multiplayer menu.".to_string(),
+                "Invalid player password",
             );
         }
         Some(stored_key)
-    } else if pending.is_op && pending.register {
+    } else if pending.register && must_have_password {
         if !has_password {
             return reject(
                 client,
                 out,
-                "This server requires an OP Password for operators. Set an OP Password under your nickname in the Multiplayer menu and reconnect.".to_string(),
-                "Operator password required",
+                "This server requires a Player Password. Set a Player Password under your nickname in the Multiplayer menu and reconnect.".to_string(),
+                "Player password required",
             );
         }
-        core.ops.set_op_key(&pending.nickname, payload);
+        if config.enforce_passwords {
+            core.ops.set_player_key(&pending.nickname, payload);
+        } else {
+            core.ops.set_op_key(&pending.nickname, payload);
+        }
         crate::server_info!(
-            "[SERVER] Bound initial OP password key for operator '{}'",
+            "[SERVER] Bound initial player password key for '{}'",
             pending.nickname
         );
         Some(payload)

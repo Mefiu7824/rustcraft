@@ -431,12 +431,12 @@ pub(super) fn cmd_op_deop(
                 core.send_system(
                     sender_id,
                     format!(
-                        "Cannot grant operator to {display_name}: they have no OP Password set. Ask them to enter an OP Password under their nickname in the Multiplayer menu and reconnect."
+                        "Cannot grant operator to {display_name}: they have no Player Password set. Ask them to enter a Player Password under their nickname in the Multiplayer menu and reconnect."
                     ),
                 );
                 core.send_system(
                     Some(*pid),
-                    "An administrator tried to grant you operator status, but this server requires an OP Password. Set one under your nickname in the Multiplayer menu and reconnect.",
+                    "An administrator tried to grant you operator status, but this server requires a Player Password. Set one under your nickname in the Multiplayer menu and reconnect.",
                 );
                 return;
             }
@@ -476,7 +476,7 @@ pub(super) fn cmd_op_deop(
             core.send_system(
                 Some(pid),
                 if grant && core.config.op_password_required && online_op_key.is_some() {
-                    "You are now an operator. Your OP Password has been bound to this server."
+                    "You are now an operator. Your Player Password has been bound to this server."
                 } else if grant {
                     "You are now an operator."
                 } else {
@@ -488,7 +488,7 @@ pub(super) fn cmd_op_deop(
 
     let msg = match (changed, grant) {
         (true, true) if core.config.op_password_required && online.is_none() => {
-            format!("Made {display_name} operator status (they will bind their OP Password on next login)")
+            format!("Made {display_name} operator status (they will bind their Player Password on next login)")
         }
         (true, true) => format!("Made {display_name} operator status"),
         (true, false) => format!("Removed {display_name} operator status"),

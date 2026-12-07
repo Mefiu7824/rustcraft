@@ -340,7 +340,7 @@ fn op_password_challenge_response_authenticates_rejects_wrong_and_resets_on_deop
         .write_all(&ClientPacket::OpAuthResponse { has_password: true, payload: wrong_proof }.serialize())
         .unwrap();
     let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
-    assert_eq!(inputs.disconnected_clients, vec![(1, "Invalid OP password".to_string())]);
+    assert_eq!(inputs.disconnected_clients, vec![(1, "Invalid player password".to_string())]);
     assert!(!clients[&1].authenticated);
 
     // 2) Correct password authenticates via one-time proof
@@ -414,7 +414,7 @@ fn op_password_required_kicks_unbound_op_without_password_and_binds_on_first_log
         .write_all(&ClientPacket::OpAuthResponse { has_password: false, payload: [0u8; 32] }.serialize())
         .unwrap();
     let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
-    assert_eq!(inputs.disconnected_clients, vec![(1, "Operator password required".to_string())]);
+    assert_eq!(inputs.disconnected_clients, vec![(1, "Player password required".to_string())]);
 
     // With password -> registers op_key and completes login
     let (mut client_reg, mut sender_reg) = io_test_client_pair(2);
@@ -487,4 +487,130 @@ fn read_loop_drains_multiple_coalesced_packets_in_one_tick() {
     assert!((pos_updates[0].x - 8.53).abs() < 1e-4);
     let outgoing = extract_packets(&mut client.tx_buffer).unwrap();
     assert!(outgoing.iter().any(|raw| matches!(ServerPacket::deserialize(raw), Ok(ServerPacket::Pong { seq: 999 }))));
+}
+
+#[test]
+fn enforce_passwords_binds_on_first_join_and_rejects_impersonators() {
+    use crate::features::net::protocol::{extract_packets, ClientPacket, ServerPacket, PROTOCOL_VERSION};
+    use crate::features::server::op_auth::{compute_op_proof, derive_op_key};
+    use std::collections::HashMap;
+    use std::io::Write;
+
+    let mut core = io_test_core();
+    core.config.op_password_required = true;
+    core.config.enforce_passwords = true;
+    let mut config = super::config::ServerConfig::default();
+    config.op_password_required = true;
+    config.enforce_passwords = true;
+
+    // 1) Non-OP joining without password is rejected when enforce_passwords=true
+    let (mut c_empty, mut s_empty) = io_test_client_pair(1);
+    c_empty.authenticated = false;
+    let mut clients = HashMap::from([(1, c_empty)]);
+    let mut host = None;
+    s_empty
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into() }.serialize())
+        .unwrap();
+    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    s_empty
+        .write_all(&ClientPacket::OpAuthResponse { has_password: false, payload: [0u8; 32] }.serialize())
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert_eq!(inputs.disconnected_clients, vec![(1, "Player password required".to_string())]);
+
+    // 2) First join with password binds "Bob" to that key
+    let (mut c_bind, mut s_bind) = io_test_client_pair(2);
+    c_bind.authenticated = false;
+    let mut clients = HashMap::from([(2, c_bind)]);
+    s_bind
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into() }.serialize())
+        .unwrap();
+    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    let mut buf = clients.get(&2).unwrap().tx_buffer.clone();
+    let pkts = extract_packets(&mut buf).unwrap();
+    let server_id = match ServerPacket::deserialize(&pkts[0]).unwrap() {
+        ServerPacket::OpAuthChallenge { server_id, register: true, .. } => server_id,
+        other => panic!("expected register challenge, got {other:?}"),
+    };
+    let bob_key = derive_op_key(&server_id, "Bob", "bobsecret");
+    s_bind
+        .write_all(&ClientPacket::OpAuthResponse { has_password: true, payload: bob_key }.serialize())
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert!(inputs.disconnected_clients.is_empty());
+    assert!(clients[&2].authenticated);
+    assert_eq!(core.ops.player_key_for("Bob"), Some(bob_key));
+    core.remove_player(2);
+
+    // 3) Impersonator joining as "Bob" with wrong password is rejected
+    let (mut c_bad, mut s_bad) = io_test_client_pair(3);
+    c_bad.authenticated = false;
+    let mut clients = HashMap::from([(3, c_bad)]);
+    s_bad
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into() }.serialize())
+        .unwrap();
+    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    let mut buf = clients.get(&3).unwrap().tx_buffer.clone();
+    let pkts = extract_packets(&mut buf).unwrap();
+    let nonce = match ServerPacket::deserialize(&pkts[0]).unwrap() {
+        ServerPacket::OpAuthChallenge { nonce, register: false, .. } => nonce,
+        other => panic!("expected verify challenge, got {other:?}"),
+    };
+    let bad_proof = compute_op_proof(&nonce, &derive_op_key(&server_id, "Bob", "wrong"));
+    s_bad
+        .write_all(&ClientPacket::OpAuthResponse { has_password: true, payload: bad_proof }.serialize())
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert_eq!(inputs.disconnected_clients, vec![(3, "Invalid player password".to_string())]);
+
+    // 4) Real Bob rejoining with matching password succeeds
+    let (mut c_ok, mut s_ok) = io_test_client_pair(4);
+    c_ok.authenticated = false;
+    let mut clients = HashMap::from([(4, c_ok)]);
+    s_ok
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into() }.serialize())
+        .unwrap();
+    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    let mut buf = clients.get(&4).unwrap().tx_buffer.clone();
+    let pkts = extract_packets(&mut buf).unwrap();
+    let nonce = match ServerPacket::deserialize(&pkts[0]).unwrap() {
+        ServerPacket::OpAuthChallenge { nonce, register: false, .. } => nonce,
+        other => panic!("expected verify challenge, got {other:?}"),
+    };
+    let good_proof = compute_op_proof(&nonce, &bob_key);
+    s_ok
+        .write_all(&ClientPacket::OpAuthResponse { has_password: true, payload: good_proof }.serialize())
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert!(inputs.disconnected_clients.is_empty());
+    assert!(clients[&4].authenticated);
+}
+
+#[test]
+fn enforce_passwords_false_allows_non_op_without_password() {
+    use crate::features::net::protocol::{ClientPacket, PROTOCOL_VERSION};
+    use std::collections::HashMap;
+    use std::io::Write;
+
+    let mut core = io_test_core();
+    core.config.op_password_required = true;
+    core.config.enforce_passwords = false;
+    let mut config = super::config::ServerConfig::default();
+    config.op_password_required = true;
+    config.enforce_passwords = false;
+
+    let (mut client, mut sender) = io_test_client_pair(1);
+    client.authenticated = false;
+    let mut clients = HashMap::from([(1, client)]);
+    let mut host = None;
+    sender
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Guest".into(), platform: "linux".into() }.serialize())
+        .unwrap();
+    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    sender
+        .write_all(&ClientPacket::OpAuthResponse { has_password: false, payload: [0u8; 32] }.serialize())
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert!(inputs.disconnected_clients.is_empty());
+    assert!(clients[&1].authenticated);
 }

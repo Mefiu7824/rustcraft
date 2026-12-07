@@ -863,3 +863,20 @@ fn tcp_status_ping_returns_motd_and_player_count() {
     assert!(status.max_players >= 1);
     drop(server);
 }
+
+#[test]
+fn player_password_and_deprecated_alias_parse_correctly() {
+    use super::properties::parse_and_migrate_properties;
+
+    let (cfg_new, _, warnings_new) =
+        parse_and_migrate_properties("player-password=false\nenforce-passwords=true\n");
+    assert!(!cfg_new.op_password_required);
+    assert!(cfg_new.enforce_passwords);
+    assert!(warnings_new.is_empty());
+
+    let (cfg_old, _, warnings_old) =
+        parse_and_migrate_properties("op-password-required=false\n");
+    assert!(!cfg_old.op_password_required);
+    assert!(!cfg_old.enforce_passwords);
+    assert!(warnings_old.iter().any(|w| w.contains("Deprecated property 'op-password-required'")));
+}
