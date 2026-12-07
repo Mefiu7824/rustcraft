@@ -4,9 +4,10 @@
 use crate::core::math::{Mat4, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::physics::STANDING_EYE_OFFSET;
-use crate::features::player::{Camera, ItemStack, RustcraftSkin};
+use crate::features::player::{Camera, ItemStack, RustcraftSkin, SkinModelVariant};
 use crate::features::rendering::{
-    emit_player_model_parts, emit_skinned_player_model_parts, font, SkinnedModelPart,
+    armor_overlay_skin, emit_armor_overlay_parts, emit_player_model_parts,
+    emit_skinned_player_model_parts, font, SkinnedModelPart,
 };
 
 use super::types::Renderer;
@@ -78,20 +79,10 @@ impl Renderer {
                     SkinnedModelPart::Skin(part) => {
                         self.draw_skinned_oriented_box(&part, skin, hurt_tint, camera_pos, view_proj);
                     }
-                    SkinnedModelPart::Armor(part) => {
-                        self.draw_oriented_box(
-                            part.origin,
-                            part.center,
-                            part.size,
-                            part.forward,
-                            part.right,
-                            part.up,
-                            part.tex_top,
-                            part.tex_bottom,
-                            part.tex_front,
-                            part.tex_back,
-                            part.tex_left,
-                            part.tex_right,
+                    SkinnedModelPart::Armor(armor_box) => {
+                        self.draw_skinned_oriented_box(
+                            &armor_box.box_part,
+                            armor_overlay_skin(armor_box.material),
                             hurt_tint,
                             camera_pos,
                             view_proj,
@@ -100,7 +91,7 @@ impl Renderer {
                 },
             )
         } else {
-            emit_player_model_parts(
+            let held = emit_player_model_parts(
                 pos,
                 yaw,
                 pitch,
@@ -108,7 +99,7 @@ impl Renderer {
                 swing_progress,
                 is_sneaking,
                 held_block,
-                armor,
+                &[None, None, None, None],
                 |part| {
                     self.draw_oriented_box(
                         part.origin,
@@ -128,7 +119,27 @@ impl Renderer {
                         view_proj,
                     );
                 },
-            )
+            );
+            emit_armor_overlay_parts(
+                pos,
+                yaw,
+                pitch,
+                walk_phase,
+                swing_progress,
+                is_sneaking,
+                SkinModelVariant::Classic,
+                armor,
+                |armor_box| {
+                    self.draw_skinned_oriented_box(
+                        &armor_box.box_part,
+                        armor_overlay_skin(armor_box.material),
+                        hurt_tint,
+                        camera_pos,
+                        view_proj,
+                    );
+                },
+            );
+            held
         };
 
         if let Some(held) = held_pose {

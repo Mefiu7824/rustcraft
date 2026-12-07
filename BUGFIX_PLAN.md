@@ -98,7 +98,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 
 ## C. Multiplayer visibility & replication
 
-- [ ] **#17 Armor covers the whole skin ("diamond-man")**
+- [x] **#17 Armor covers the whole skin ("diamond-man")**
   - Problem: equipped armor renders as an opaque full-body replacement.
   - Target: armor is an overlay slightly larger than the body parts (inflated cuboids) with per-piece armor textures, covering only the right parts (helmet→head, chestplate→torso+arms, leggings→upper legs, boots→feet). The skin stays visible where no armor is worn and there is no z-fighting. Applies to the local player (third person, if present) and to remote players (#18).
 

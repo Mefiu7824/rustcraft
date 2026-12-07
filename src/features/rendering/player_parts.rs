@@ -156,8 +156,8 @@ where
         if let Some(tex) = armor_material_texture(helmet.block) {
             emit(PlayerBoxPart::uniform(
                 head_origin,
-                Vec3::new(0.0, 0.25, 0.0),
-                Vec3::new(0.54, 0.54, 0.54),
+                Vec3::new(0.0, 0.38, 0.0),
+                Vec3::new(0.54, 0.22, 0.54),
                 head_forward,
                 player_right,
                 head_up,
@@ -325,7 +325,7 @@ where
             emit(PlayerBoxPart::uniform(
                 body_origin,
                 Vec3::new(0.0, 0.12 - sneak_y_drop * 0.5, 0.0) + sneak_forward * 0.5,
-                Vec3::new(0.52, 0.24, 0.30),
+                Vec3::new(0.51, 0.24, 0.29),
                 torso_forward,
                 player_right,
                 torso_up,
@@ -357,7 +357,7 @@ where
                 emit(PlayerBoxPart::uniform(
                     hip_origin,
                     Vec3::new(0.0, -0.58, 0.0),
-                    Vec3::new(0.28, 0.28, 0.28),
+                    Vec3::new(0.29, 0.28, 0.29),
                     leg_forward,
                     player_right,
                     leg_up,

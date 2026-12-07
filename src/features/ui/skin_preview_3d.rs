@@ -4,10 +4,9 @@
 use std::sync::OnceLock;
 
 use crate::core::math::{Mat4, Vec3};
-use crate::features::blocks::BlockId;
 use crate::features::player::{ItemStack, RustcraftSkin, SkinModelVariant, SKIN_RGBA_LEN};
 use crate::features::rendering::{
-    emit_skinned_player_model_parts, SkinBoxPart, SkinFaceUv, SkinnedModelPart,
+    armor_overlay_skin, emit_skinned_player_model_parts, SkinBoxPart, SkinFaceUv, SkinnedModelPart,
 };
 use crate::features::ui::draw::pack_color;
 use crate::features::ui::widgets::Rect;
@@ -120,9 +119,8 @@ pub fn draw_skin_preview_3d(
                     &vp,
                 );
             }
-            SkinnedModelPart::Armor(armor_part) => {
-                let color = armor_tint_from_armor_array(params.armor, armor_part.origin.y);
-                raster_solid_box(
+            SkinnedModelPart::Armor(armor_box) => {
+                raster_skin_box(
                     buffer,
                     &mut depth_buf,
                     width,
@@ -130,45 +128,14 @@ pub fn draw_skin_preview_3d(
                     vy0,
                     vw,
                     vh,
-                    armor_part.origin,
-                    armor_part.center,
-                    armor_part.size,
-                    armor_part.forward,
-                    armor_part.right,
-                    armor_part.up,
-                    color,
+                    &armor_box.box_part,
+                    armor_overlay_skin(armor_box.material),
                     cam_pos,
                     &vp,
                 );
             }
         },
     );
-}
-
-fn armor_tint_from_armor_array(armor: &[Option<ItemStack>; 4], origin_y: f32) -> [f32; 3] {
-    let slot_idx = if origin_y > 1.25 {
-        0
-    } else if origin_y > 0.65 {
-        1
-    } else {
-        2
-    };
-    let block = armor[slot_idx]
-        .or(armor[3])
-        .map(|s| s.block)
-        .unwrap_or(BlockId::IronChestplate);
-    match block {
-        BlockId::LeatherHelmet | BlockId::LeatherChestplate | BlockId::LeatherLeggings | BlockId::LeatherBoots => {
-            [0.62, 0.38, 0.22]
-        }
-        BlockId::GoldHelmet | BlockId::GoldChestplate | BlockId::GoldLeggings | BlockId::GoldBoots => {
-            [0.95, 0.80, 0.24]
-        }
-        BlockId::DiamondHelmet | BlockId::DiamondChestplate | BlockId::DiamondLeggings | BlockId::DiamondBoots => {
-            [0.28, 0.85, 0.90]
-        }
-        _ => [0.78, 0.80, 0.84],
-    }
 }
 
 fn draw_ground_shadow(
@@ -248,49 +215,6 @@ fn raster_skin_box(
         let v3 = (p3, 1.0f32, 0.0f32);
         raster_tri_skin(buffer, depth_buf, fb_w, vx0, vy0, vw, vh, v0, v1, v2, uv_rect, part.is_overlay, skin, shade, vp);
         raster_tri_skin(buffer, depth_buf, fb_w, vx0, vy0, vw, vh, v0, v2, v3, uv_rect, part.is_overlay, skin, shade, vp);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn raster_solid_box(
-    buffer: &mut [u32],
-    depth_buf: &mut [f32],
-    fb_w: usize,
-    vx0: usize,
-    vy0: usize,
-    vw: usize,
-    vh: usize,
-    origin: Vec3,
-    center: Vec3,
-    size: Vec3,
-    forward: Vec3,
-    right: Vec3,
-    up: Vec3,
-    rgb: [f32; 3],
-    cam_pos: Vec3,
-    vp: &Mat4,
-) {
-    let half = Vec3::new(size.x * 0.5, size.y * 0.5, size.z * 0.5);
-    let pt = |sx: f32, sy: f32, sz: f32| -> Vec3 {
-        origin + right * (center.x + sx * half.x) + up * (center.y + sy * half.y) + forward * (center.z + sz * half.z)
-    };
-    let faces = [
-        (pt(-1.0, -1.0, 1.0), pt(1.0, -1.0, 1.0), pt(1.0, 1.0, 1.0), pt(-1.0, 1.0, 1.0), 0.96),
-        (pt(1.0, -1.0, -1.0), pt(-1.0, -1.0, -1.0), pt(-1.0, 1.0, -1.0), pt(1.0, 1.0, -1.0), 0.86),
-        (pt(1.0, -1.0, 1.0), pt(1.0, -1.0, -1.0), pt(1.0, 1.0, -1.0), pt(1.0, 1.0, 1.0), 0.78),
-        (pt(-1.0, -1.0, -1.0), pt(-1.0, -1.0, 1.0), pt(-1.0, 1.0, 1.0), pt(-1.0, 1.0, -1.0), 0.78),
-        (pt(-1.0, 1.0, 1.0), pt(1.0, 1.0, 1.0), pt(1.0, 1.0, -1.0), pt(-1.0, 1.0, -1.0), 1.00),
-        (pt(-1.0, -1.0, -1.0), pt(1.0, -1.0, -1.0), pt(1.0, -1.0, 1.0), pt(-1.0, -1.0, 1.0), 0.58),
-    ];
-    for (p0, p1, p2, p3, shade) in faces {
-        let normal = (p3 - p0).cross(p1 - p0);
-        let c = (p0 + p1 + p2 + p3) * 0.25;
-        if (c - cam_pos).dot(normal) >= 0.0 {
-            continue;
-        }
-        let col = pack_color(rgb[0] * shade, rgb[1] * shade, rgb[2] * shade);
-        raster_tri_solid(buffer, depth_buf, fb_w, vx0, vy0, vw, vh, p0, p1, p2, col, vp);
-        raster_tri_solid(buffer, depth_buf, fb_w, vx0, vy0, vw, vh, p0, p2, p3, col, vp);
     }
 }
 
@@ -415,71 +339,6 @@ fn raster_tri_skin(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn raster_tri_solid(
-    buffer: &mut [u32],
-    depth_buf: &mut [f32],
-    fb_w: usize,
-    vx0: usize,
-    vy0: usize,
-    vw: usize,
-    vh: usize,
-    v0: Vec3,
-    v1: Vec3,
-    v2: Vec3,
-    color: u32,
-    vp: &Mat4,
-) {
-    let (Some(a), Some(mut b), Some(mut c)) = (
-        project_point(v0, vw, vh, vp),
-        project_point(v1, vw, vh, vp),
-        project_point(v2, vw, vh, vp),
-    ) else {
-        return;
-    };
-    let mut area = edge2d(a.0, a.1, b.0, b.1, c.0, c.1);
-    if area.abs() < 1e-5 {
-        return;
-    }
-    if area < 0.0 {
-        area = -area;
-        std::mem::swap(&mut b, &mut c);
-    }
-    let min_x = a.0.min(b.0).min(c.0).floor().max(0.0) as usize;
-    let max_x = a.0.max(b.0).max(c.0).ceil().min(vw as f32 - 1.0) as usize;
-    let min_y = a.1.min(b.1).min(c.1).floor().max(0.0) as usize;
-    let max_y = a.1.max(b.1).max(c.1).ceil().min(vh as f32 - 1.0) as usize;
-    if min_x > max_x || min_y > max_y {
-        return;
-    }
-    let inv_area = 1.0 / area;
-    for py in min_y..=max_y {
-        let fy = py as f32 + 0.5;
-        let db_row = py * vw;
-        let fb_row = (vy0 + py) * fb_w + vx0;
-        for px in min_x..=max_x {
-            let fx = px as f32 + 0.5;
-            let w0 = edge2d(b.0, b.1, c.0, c.1, fx, fy);
-            let w1 = edge2d(c.0, c.1, a.0, a.1, fx, fy);
-            let w2 = edge2d(a.0, a.1, b.0, b.1, fx, fy);
-            if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
-                let l0 = w0 * inv_area;
-                let l1 = w1 * inv_area;
-                let l2 = w2 * inv_area;
-                let inv_w = l0 * a.2 + l1 * b.2 + l2 * c.2;
-                if inv_w > 0.0 {
-                    let depth = 1.0 / inv_w;
-                    let d_idx = db_row + px;
-                    if depth < depth_buf[d_idx] {
-                        depth_buf[d_idx] = depth;
-                        buffer[fb_row + px] = color;
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// Lazily builds a crisp 64×64 procedural Steve skin so even the Default skin renders in full 3D.
 fn default_steve_skin(slim: bool) -> &'static RustcraftSkin {
     static CLASSIC: OnceLock<RustcraftSkin> = OnceLock::new();
@@ -562,5 +421,62 @@ mod tests {
         );
         let lit = buf.iter().filter(|&&px| px != 0).count();
         assert!(lit > 500, "3D default preview must render visible character pixels (got {lit})");
+    }
+
+    #[test]
+    fn preview_3d_with_armor_keeps_skin_visible_through_cutouts() {
+        use crate::features::blocks::BlockId;
+
+        let (w, h) = (320, 240);
+        let rect = Rect::new(40, 20, 160, 200);
+        let armor = [
+            Some(ItemStack::new(BlockId::DiamondHelmet, 1)),
+            Some(ItemStack::new(BlockId::DiamondChestplate, 1)),
+            Some(ItemStack::new(BlockId::DiamondLeggings, 1)),
+            Some(ItemStack::new(BlockId::DiamondBoots, 1)),
+        ];
+
+        let mut bare = vec![0u32; w * h];
+        draw_skin_preview_3d(
+            &mut bare,
+            w,
+            h,
+            rect,
+            SkinPreview3DParams::simple(None, false, 0.0, 0.0, 0.0),
+        );
+
+        let mut armored = vec![0u32; w * h];
+        draw_skin_preview_3d(
+            &mut armored,
+            w,
+            h,
+            rect,
+            SkinPreview3DParams {
+                skin: None,
+                slim: false,
+                armor: &armor,
+                yaw: 0.0,
+                pitch: 0.0,
+                head_pitch: 0.0,
+                idle_time: 0.0,
+            },
+        );
+
+        // Some front pixels stay identical (eyes/mouth/forearms/hands visible through armor cutouts)
+        // while many pixels change to armor cyan.
+        let matching_lit = bare
+            .iter()
+            .zip(armored.iter())
+            .filter(|&(&a, &b)| a != 0 && a == b)
+            .count();
+        let changed_lit = bare
+            .iter()
+            .zip(armored.iter())
+            .filter(|&(&a, &b)| b != 0 && a != b)
+            .count();
+        assert!(
+            matching_lit > 100 && changed_lit > 100,
+            "armor must cover armor regions ({changed_lit} changed) while leaving skin visible ({matching_lit} unchanged)"
+        );
     }
 }
