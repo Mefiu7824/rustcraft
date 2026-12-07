@@ -211,6 +211,22 @@ pub(super) fn validate_player_move(
                 correct_movement(core, &player, target_pos, "block collision", Some(resolved));
                 return;
             }
+        } else if core.player_position_collides_in_world(active_world_id, old_pos, is_sneaking) {
+            let safe = find_nearest_free_player_pos(
+                core,
+                active_world_id,
+                target_dim,
+                old_pos,
+                is_sneaking,
+            );
+            correct_movement(
+                core,
+                &player,
+                target_pos,
+                "embedded in block; relocated",
+                Some(safe),
+            );
+            return;
         } else {
             correct_movement(core, &player, target_pos, "block collision", None);
             return;
@@ -596,6 +612,103 @@ fn find_portal_translation(
             .contains_point_in_opening(start.lerp(end, t), 0.15)
             .then_some(translation)
     })
+}
+
+/// Finds the nearest collision-free player eye position when embedded inside solid blocks.
+pub(super) fn find_nearest_free_player_pos(
+    core: &mut ServerCore,
+    world_id: u16,
+    dim: DimensionId,
+    pos: Vec3,
+    is_sneaking: bool,
+) -> Vec3 {
+    let ensure_chunks_for = |core: &mut ServerCore, cand: Vec3| {
+        if world_id >= 2 {
+            return;
+        }
+        let hw = PLAYER_HALF_WIDTH;
+        let cx0 = ((cand.x - hw).floor() as i32) >> 4;
+        let cx1 = ((cand.x + hw).floor() as i32) >> 4;
+        let cz0 = ((cand.z - hw).floor() as i32) >> 4;
+        let cz1 = ((cand.z + hw).floor() as i32) >> 4;
+        for cx in cx0..=cx1 {
+            for cz in cz0..=cz1 {
+                core.world.ensure_chunk_sync(dim, cx, cz);
+            }
+        }
+    };
+    let is_safe_cand = |core: &mut ServerCore, cand: Vec3, eye_offset: f32| -> bool {
+        ensure_chunks_for(core, cand);
+        if core.player_position_collides_in_world(world_id, cand, is_sneaking) {
+            return false;
+        }
+        let feet = IVec3::new(
+            cand.x.floor() as i32,
+            ((cand.y - eye_offset).floor() as i32).clamp(0, CHUNK_SIZE_Y - 1),
+            cand.z.floor() as i32,
+        );
+        core.world_storage(world_id)
+            .is_some_and(|(w, wdim)| w.get_block(wdim, feet) != BlockId::Lava)
+    };
+
+    ensure_chunks_for(core, pos);
+    if !core.player_position_collides_in_world(world_id, pos, is_sneaking) {
+        return pos;
+    }
+
+    let eye_offset = if is_sneaking {
+        CROUCH_EYE_OFFSET
+    } else {
+        STANDING_EYE_OFFSET
+    };
+    let base_bx = pos.x.floor() as i32;
+    let base_by = ((pos.y - eye_offset).floor() as i32).clamp(1, CHUNK_SIZE_Y - 2);
+    let base_bz = pos.z.floor() as i32;
+
+    for by in base_by..=(CHUNK_SIZE_Y - 2) {
+        for cand in [
+            Vec3::new(pos.x, by as f32 + eye_offset, pos.z),
+            Vec3::new(base_bx as f32 + 0.5, by as f32 + eye_offset, base_bz as f32 + 0.5),
+        ] {
+            if is_safe_cand(core, cand, eye_offset) {
+                return cand;
+            }
+        }
+    }
+
+    let mut best: Option<(f32, Vec3)> = None;
+    for r in 1..=4_i32 {
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if dx.abs().max(dz.abs()) != r {
+                    continue;
+                }
+                for dy in -2..=4_i32 {
+                    let by = (base_by + dy).clamp(1, CHUNK_SIZE_Y - 2);
+                    let cand = Vec3::new(
+                        (base_bx + dx) as f32 + 0.5,
+                        by as f32 + eye_offset,
+                        (base_bz + dz) as f32 + 0.5,
+                    );
+                    if is_safe_cand(core, cand, eye_offset) {
+                        let d2 = (cand - pos).length_sq();
+                        if best.is_none_or(|(best_d2, _)| d2 < best_d2) {
+                            best = Some((d2, cand));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((_, cand)) = best {
+            return cand;
+        }
+    }
+
+    Vec3::new(
+        core.config.spawn_pos.0,
+        core.config.spawn_pos.1,
+        core.config.spawn_pos.2,
+    )
 }
 
 fn correct_movement(

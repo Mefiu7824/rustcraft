@@ -727,9 +727,12 @@ fn server_enforces_reach_bounds_and_action_packet_flood_protection() {
     core.entities.items.last_mut().unwrap().pickup_delay = 0.0;
     assert!(core.handle_pickup_item(1, near_item), "nearby item pickup (<=3.2) should succeed");
 
-    // 5. Action packet flood (>40 world actions/sec + 3 strikes) triggers disconnect error.
+    // 5. Action packet flood (>80 world actions/sec + 5 strikes) triggers disconnect error.
     let mut disconnected = false;
-    for _ in 0..45 {
+    for _ in 0..(super::packet_dispatch::DEFAULT_MAX_WORLD_ACTIONS_PER_SEC as usize
+        + super::packet_dispatch::DEFAULT_MAX_FLOOD_STRIKES as usize
+        + 2)
+    {
         let res = core.handle_client_packet(
             1,
             crate::features::net::protocol::ClientPacket::InteractBlock {

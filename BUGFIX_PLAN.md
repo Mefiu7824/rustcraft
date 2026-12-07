@@ -28,7 +28,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Target: (1) nearby dropped items of the same type merge into stacks up to the max stack size (Minecraft-style: merge within a small radius, only when the stack is not full); (2) a full inventory must never cause a kick or packet flood — the player just doesn't pick items up and no per-item packets are sent for failed pickups; (3) cap item entities per chunk/area with oldest-first despawn as a safety net; (4) item entity updates are batched/throttled so a big pile cannot exceed the packet limit.
   - Done when: spawning several hundred items near a player with a full inventory causes no kick, items merge, and a unit test covers merge logic.
 
-- [ ] **#2 Fast mining gets players kicked; players stuck in a block cannot rejoin**
+- [x] **#2 Fast mining gets players kicked; players stuck in a block cannot rejoin**
   - Problem: a diamond pickaxe breaks blocks so fast that the server's rate limits kick the player. Also, if a player disconnects while stuck inside a block, they cannot rejoin because "packet flood detected" fires.
   - Target: rate limits must reflect what is legitimately possible (block-break actions per tick/second derived from tool speed, with headroom and burst allowance), not a fixed low number. Rejoining while embedded in a block must work: the server relocates the player to the nearest free space instead of flooding/kicking. Find which packets are spammed on join in that situation (likely position corrections) and stop the loop.
   - Done when: continuous mining with the fastest tool (and instantly-breakable blocks like dirt) never kicks, and a player saved inside a solid block can rejoin and is relocated.

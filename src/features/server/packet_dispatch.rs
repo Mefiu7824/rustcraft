@@ -14,6 +14,9 @@ use super::core::{ServerCore, ServerOutgoing, ServerPlayer};
 use super::movement_auth::validate_player_move;
 use super::replication::PlayerDirty;
 
+pub const DEFAULT_MAX_WORLD_ACTIONS_PER_SEC: u16 = 80;
+pub const DEFAULT_MAX_FLOOD_STRIKES: u8 = 5;
+
 impl ServerCore {
     #[allow(clippy::too_many_arguments)]
     pub fn on_player_join(
@@ -60,6 +63,24 @@ impl ServerCore {
             .map_or(spawn_pos, |d| (d.x, d.y, d.z));
         let saved_gm = saved_data.as_ref().map(|d| d.gamemode);
         let saved_dim = saved_data.as_ref().map_or(0, |d| d.dimension.min(1));
+        let pos = if saved_gm != Some(3) {
+            let join_dim = DimensionId::from_u8(saved_dim);
+            let safe = super::movement_auth::find_nearest_free_player_pos(
+                self,
+                u16::from(saved_dim),
+                join_dim,
+                crate::core::math::Vec3::new(pos.0, pos.1, pos.2),
+                false,
+            );
+            if let Some(ref mut data) = saved_data {
+                data.x = safe.x;
+                data.y = safe.y;
+                data.z = safe.z;
+            }
+            (safe.x, safe.y, safe.z)
+        } else {
+            pos
+        };
         let mut sp = self.add_player(id, nickname.clone(), saved_gm, is_host, pos, saved_dim);
 
         if let Some(p) = self.players.get_mut(&id) {
@@ -201,19 +222,20 @@ impl ServerCore {
                 | ClientPacket::AttackMob { .. }
         );
         if is_world_action {
-            const MAX_WORLD_ACTIONS_PER_SEC: u16 = 40;
-            const MAX_FLOOD_STRIKES: u8 = 3;
             let now = self.sim_time;
             if let Some(p) = self.players.get_mut(&player_id) {
                 if !p.is_local {
                     if now - p.action_window_start >= 1.0 {
+                        if p.action_burst_count <= DEFAULT_MAX_WORLD_ACTIONS_PER_SEC {
+                            p.flood_strikes = p.flood_strikes.saturating_sub(1);
+                        }
                         p.action_window_start = now;
                         p.action_burst_count = 0;
                     }
                     p.action_burst_count = p.action_burst_count.saturating_add(1);
-                    if p.action_burst_count > MAX_WORLD_ACTIONS_PER_SEC {
+                    if p.action_burst_count > DEFAULT_MAX_WORLD_ACTIONS_PER_SEC {
                         p.flood_strikes = p.flood_strikes.saturating_add(1);
-                        if p.flood_strikes >= MAX_FLOOD_STRIKES {
+                        if p.flood_strikes >= DEFAULT_MAX_FLOOD_STRIKES {
                             return Err("Action packet flood detected");
                         }
                         return Ok(());

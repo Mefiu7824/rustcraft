@@ -516,3 +516,108 @@ fn portal_transition_resets_fall_distance() {
     assert_eq!(core.players[&1].health, 20.0, "portal transition must reset fall distance");
     assert_eq!(core.players[&1].fall_distance, 0.0);
 }
+
+#[test]
+fn player_rejoining_inside_solid_block_is_relocated_without_flood() {
+    use crate::core::math::Vec3;
+    use crate::features::net::protocol::PlayerData;
+
+    let mut core = test_core();
+    fill_floor(&mut core, 0, 0, 39);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(8, 40, 8), BlockId::Stone);
+    core.world.set_block(DimensionId::Overworld, IVec3::new(8, 41, 8), BlockId::Stone);
+
+    let saved = PlayerData {
+        x: 8.5,
+        y: 40.0 + STANDING_EYE_OFFSET,
+        z: 8.5,
+        health: 20.0,
+        max_health: 20.0,
+        hunger: 20.0,
+        max_hunger: 20.0,
+        saturation: 5.0,
+        exhaustion: 0.0,
+        air: 10.0,
+        selected_hotbar_slot: 0,
+        hotbar: [None; 10],
+        main: [None; 27],
+        armor: [None; 4],
+        offhand: None,
+        spawn_point: None,
+        dimension: 0,
+        gamemode: 0,
+    };
+
+    let sp = core.on_player_join(1, "StuckUser".into(), Some(saved), false, false, false, &[]);
+    let joined_pos = Vec3::new(sp.x, sp.y, sp.z);
+    assert!(
+        !core.player_position_collides_in_world(0, joined_pos, false),
+        "rejoined player must be relocated out of solid block, got {:?}",
+        joined_pos
+    );
+    let _ = core.drain_outgoing();
+
+    core.sim_time += 0.05;
+    validate_player_move(
+        &mut core,
+        1,
+        sp.x,
+        sp.y,
+        sp.z,
+        0.0,
+        0.0,
+        false,
+        false,
+        false,
+        0,
+        0,
+    );
+    assert!(
+        count_teleports(&mut core).is_empty(),
+        "relocated player must not trigger a correction teleport loop"
+    );
+}
+
+#[test]
+fn continuous_fast_mining_does_not_kick() {
+    use crate::features::net::protocol::ClientPacket;
+    use crate::features::player::ItemStack;
+
+    let mut core = test_core();
+    core.config.spawn_protection = 0;
+    fill_floor(&mut core, 0, 0, 39);
+    core.add_player(1, "FastMiner".into(), Some(0), false, (8.5, 40.0 + STANDING_EYE_OFFSET, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(ItemStack::new(BlockId::DiamondPickaxe, 1));
+
+    for i in 0..25 {
+        let bx = 6 + (i % 5);
+        let bz = 6 + (i / 5);
+        core.world.set_block(DimensionId::Overworld, IVec3::new(bx, 41, bz), BlockId::Dirt);
+        core.sim_time += 0.04;
+        assert_eq!(
+            core.handle_client_packet(
+                1,
+                ClientPacket::StartMining { dimension: 0, x: bx, y: 41, z: bz },
+                None,
+                false,
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            core.handle_client_packet(
+                1,
+                ClientPacket::BlockChange {
+                    x: bx,
+                    y: 41,
+                    z: bz,
+                    block: BlockId::Air.to_u8(),
+                    dimension: 0,
+                },
+                None,
+                false,
+            ),
+            Ok(())
+        );
+    }
+}

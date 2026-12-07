@@ -219,9 +219,9 @@ fn io_test_client_pair(id: u32) -> (super::config::ConnectedClient, std::net::Tc
 }
 
 #[test]
-fn packet_rate_limit_allows_120_packets_and_rejects_the_next() {
+fn packet_rate_limit_allows_default_packets_and_rejects_the_next() {
     let (mut client, _s) = io_test_client_pair(1);
-    for _ in 0..120 {
+    for _ in 0..super::config::DEFAULT_MAX_PACKETS_PER_SEC {
         assert!(client.record_packet());
     }
     assert!(!client.record_packet());

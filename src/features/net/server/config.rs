@@ -8,6 +8,8 @@ use std::time::Instant;
 use crate::features::net::protocol::*;
 use crate::features::server::ServerCore;
 
+pub const DEFAULT_MAX_PACKETS_PER_SEC: u16 = 240;
+
 pub(super) struct PendingOpAuth {
     pub(super) nickname: String,
     pub(super) platform: String,
@@ -44,7 +46,7 @@ impl ConnectedClient {
             self.packets_in_window = 0;
         }
         self.packets_in_window = self.packets_in_window.saturating_add(1);
-        self.packets_in_window <= 120
+        self.packets_in_window <= DEFAULT_MAX_PACKETS_PER_SEC
     }
 
     pub(super) fn send_packet(&mut self, packet: &ServerPacket) -> bool {
