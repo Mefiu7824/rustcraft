@@ -26,6 +26,7 @@ pub struct RemotePlayer {
     pub hurt_timer: f32,
     pub dimension: u8,
     pub is_dead: bool,
+    pub has_initial_pos: bool,
 }
 
 #[derive(Clone, Debug)]

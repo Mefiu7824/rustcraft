@@ -147,10 +147,23 @@ impl NetworkClient {
                             self.ping_ms = local_player.ping_ms;
                         }
                     }
+                    self.remote_players
+                        .retain(|id, _| players.iter().any(|p| p.id == *id));
                     self.player_list = players;
                 }
                 Ok(ServerPacket::PlayerJoined { id, nickname }) => {
-                    if Some(id) != self.local_id && !self.remote_players.contains_key(&id) {
+                    if Some(id) != self.local_id {
+                        self.remote_players.retain(|rid, rp| {
+                            *rid != id && !rp.nickname.eq_ignore_ascii_case(&nickname)
+                        });
+                        self.player_list.retain(|p| {
+                            p.id != id && !p.nickname.eq_ignore_ascii_case(&nickname)
+                        });
+                        self.player_list.push(crate::features::net::protocol::PlayerInfo {
+                            id,
+                            nickname: nickname.clone(),
+                            ping_ms: 0,
+                        });
                         self.remote_players.insert(
                             id,
                             RemotePlayer {
@@ -168,12 +181,14 @@ impl NetworkClient {
                                 hurt_timer: 0.0,
                                 dimension: 0,
                                 is_dead: false,
+                                has_initial_pos: false,
                             },
                         );
                     }
                 }
                 Ok(ServerPacket::PlayerLeft { id, .. }) => {
                     self.remote_players.remove(&id);
+                    self.player_list.retain(|p| p.id != id);
                     events.push(NetworkEvent::PlayerLeft { id });
                 }
                 Ok(ServerPacket::PlayerPositions { updates }) => {
@@ -183,10 +198,14 @@ impl NetworkClient {
                         }
                         if let Some(rp) = self.remote_players.get_mut(&u.id) {
                             let new_target = Vec3::new(u.x, u.y, u.z);
-                            if (rp.is_dead && !u.is_dead) || rp.dimension != u.dimension {
+                            if !rp.has_initial_pos
+                                || (rp.is_dead && !u.is_dead)
+                                || rp.dimension != u.dimension
+                            {
                                 rp.pos = new_target;
                                 rp.yaw = u.yaw;
                                 rp.pitch = u.pitch;
+                                rp.has_initial_pos = true;
                             }
                             rp.target_pos = new_target;
                             rp.target_yaw = u.yaw;
@@ -219,6 +238,7 @@ impl NetworkClient {
                                     hurt_timer: 0.0,
                                     dimension: u.dimension,
                                     is_dead: u.is_dead,
+                                    has_initial_pos: true,
                                 },
                             );
                         }

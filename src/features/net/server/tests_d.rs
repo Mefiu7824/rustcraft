@@ -675,3 +675,86 @@ fn rapid_start_mining_coalesces_on_client_and_never_kicks() {
 
     client.disconnect();
 }
+
+#[test]
+fn rapid_disconnect_reconnect_clears_and_resets_observer_remote_player() {
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 133742,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 56.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+            ..Default::default()
+        },
+    )
+    .expect("embedded server should start");
+
+    let mut observer = connect_and_wait_chunk(server.port, "Observer7");
+    let mut mover = connect_and_wait_chunk(server.port, "Mover7");
+    let mover_id1 = mover.local_id.unwrap();
+
+    // Move mover away from spawn and let observer observe it
+    for step in 1..=5 {
+        mover.send_position(
+            Vec3::new(8.5 + step as f32 * 0.4, 56.0, 8.5),
+            0.0,
+            0.0,
+            false,
+            false,
+            false,
+            0,
+        );
+        thread::sleep(Duration::from_millis(55));
+        let _ = observer.update(0.05);
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        let _ = observer.update(0.05);
+        if observer
+            .remote_players
+            .get(&mover_id1)
+            .is_some_and(|rp| rp.pos.x > 10.0)
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    assert!(observer.remote_players.contains_key(&mover_id1));
+
+    // Disconnect and wait for observer to clear old RemotePlayer
+    mover.disconnect();
+    drop(mover);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline && observer.remote_players.contains_key(&mover_id1) {
+        let _ = observer.update(0.05);
+        thread::sleep(Duration::from_millis(15));
+    }
+    assert!(!observer.remote_players.contains_key(&mover_id1));
+
+    // Reconnect and verify observer snaps directly to the reconnected player's position
+    let mut mover2 = connect_and_wait_chunk(server.port, "Mover7");
+    let mover_id2 = mover2.local_id.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        let _ = observer.update(0.01);
+        if observer
+            .remote_players
+            .get(&mover_id2)
+            .is_some_and(|rp| rp.has_initial_pos)
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    let rp2 = observer
+        .remote_players
+        .get(&mover_id2)
+        .expect("observer must track reconnected player");
+    assert!(rp2.has_initial_pos);
+    assert!((rp2.pos - rp2.target_pos).length() < 0.01);
+
+    mover2.disconnect();
+    observer.disconnect();
+}

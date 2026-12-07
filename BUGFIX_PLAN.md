@@ -56,7 +56,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
   - Target: add options such as `anticheat` (master on/off), `anticheat-airborne-tolerance`, `anticheat-speed-tolerance`, `anticheat-max-packets-per-second` (and any other existing check with a threshold), plus an action policy if one already exists (kick / log / setback). Defaults = current behavior after #2, #3, #5.
   - Done when: every anticheat/rate-limit check reads its limits from one config struct filled from `server.properties`; `anticheat=false` disables enforcement.
 
-- [ ] **#7 Position desync after another player reconnects**
+- [x] **#7 Position desync after another player reconnects**
   - Problem: sometimes after a player reconnects, other clients show them at a stale/wrong position.
   - Target: on disconnect, remove the player entity (and its interpolation buffers) on every client; on reconnect send a full spawn packet with current position/rotation/equipment; reset interpolation state when an entity with the same name/ID reappears; handle a reconnect arriving before the old session is fully cleaned up.
   - Done when: rapid disconnect/reconnect (including while moving) always yields the correct position for observers.

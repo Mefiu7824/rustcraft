@@ -752,6 +752,55 @@ fn server_enforces_reach_bounds_and_action_packet_flood_protection() {
     assert!(disconnected, "flooding world-action packets must trigger flood disconnect");
 }
 
+#[test]
+fn player_join_broadcasts_exact_saved_position_for_observers() {
+    use crate::features::net::protocol::PlayerData;
+
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 1, -1);
+    for bx in 16..=31 {
+        for bz in -16..=-1 {
+            core.world
+                .set_block(DimensionId::Overworld, IVec3::new(bx, 50, bz), BlockId::Stone);
+            for by in 51..=55 {
+                core.world
+                    .set_block(DimensionId::Overworld, IVec3::new(bx, by, bz), BlockId::Air);
+            }
+        }
+    }
+    let _ = core.drain_outgoing();
+
+    let saved = PlayerData {
+        x: 24.5,
+        y: 51.0 + STANDING_EYE_OFFSET,
+        z: -8.5,
+        health: 20.0,
+        max_health: 20.0,
+        hunger: 20.0,
+        max_hunger: 20.0,
+        saturation: 5.0,
+        exhaustion: 0.0,
+        air: 10.0,
+        selected_hotbar_slot: 0,
+        hotbar: [None; 10],
+        main: [None; 27],
+        armor: [None; 4],
+        offhand: None,
+        spawn_point: None,
+        dimension: 0,
+        gamemode: 0,
+    };
+    core.on_player_join(7, "Rejoiner".into(), Some(saved), false, false, false, &[]);
+    let out = core.drain_outgoing();
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::Broadcast(ServerPacket::PlayerPositions { updates })
+            if updates.iter().any(|u| u.id == 7
+                && (u.x - 24.5).abs() < 1e-4
+                && (u.z - (-8.5)).abs() < 1e-4)
+    )));
+}
+
 
 
 

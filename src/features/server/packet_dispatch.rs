@@ -189,6 +189,20 @@ impl ServerCore {
                 id,
                 nickname: nickname.clone(),
             }));
+            self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerPositions {
+                updates: vec![PlayerPosUpdate {
+                    id,
+                    x: sp.x,
+                    y: sp.y,
+                    z: sp.z,
+                    yaw: sp.yaw,
+                    pitch: sp.pitch,
+                    is_sneaking: sp.is_sneaking,
+                    is_sprinting: sp.is_sprinting,
+                    dimension: sp.dimension,
+                    is_dead: sp.is_dead,
+                }],
+            }));
             if let super::api::ServerEvent::PlayerJoin(ev) = join_event {
                 if let Some(msg) = ev.join_message {
                     if !msg.trim().is_empty() {
