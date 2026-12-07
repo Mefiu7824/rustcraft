@@ -617,3 +617,72 @@ fn paused_multiplayer_containers_stay_live_and_simulate_when_pause_does_not_stop
     }
 }
 
+#[test]
+fn test_rebind_fullscreen_and_camera_perspective_keys() {
+    use crate::core::controls::{Action, KeyCode};
+
+    let mut app = RustCraftApp::new(160, 120, "software", 12345);
+    app.enter_superflat_local_session(12345, GameMode::Survival);
+    app.controls
+        .config
+        .rebind_key(Action::ToggleFullscreen, KeyCode::F10);
+    app.controls
+        .config
+        .rebind_key(Action::CameraPerspective, KeyCode::F6);
+
+    // Old default keys (F11 and F5) must no longer trigger the rebound actions.
+    let mut old_keys = std::collections::HashSet::new();
+    old_keys.insert(KeyCode::F11);
+    let out_old_fs = app.update_and_render(
+        0.016,
+        &InputState {
+            keys_down: old_keys,
+            ..Default::default()
+        },
+    );
+    assert!(!out_old_fs.toggle_fullscreen);
+    assert!(!app.settings.fullscreen);
+
+    let out_old_cam = app.update_and_render(
+        0.016,
+        &InputState {
+            key_f5: true,
+            is_mouse_captured: true,
+            ..Default::default()
+        },
+    );
+    assert!(out_old_cam.is_playing);
+    assert_eq!(
+        app.camera_perspective,
+        crate::app::types::CameraPerspective::FirstPerson
+    );
+
+    // New bound keys (F10 and F6) must trigger ToggleFullscreen and CameraPerspective.
+    let mut new_fs_keys = std::collections::HashSet::new();
+    new_fs_keys.insert(KeyCode::F10);
+    let out_new_fs = app.update_and_render(
+        0.016,
+        &InputState {
+            keys_down: new_fs_keys,
+            ..Default::default()
+        },
+    );
+    assert!(out_new_fs.toggle_fullscreen);
+    assert!(app.settings.fullscreen);
+
+    let mut new_cam_keys = std::collections::HashSet::new();
+    new_cam_keys.insert(KeyCode::F6);
+    app.update_and_render(
+        0.016,
+        &InputState {
+            keys_down: new_cam_keys,
+            is_mouse_captured: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        app.camera_perspective,
+        crate::app::types::CameraPerspective::ThirdPersonBack
+    );
+}
+

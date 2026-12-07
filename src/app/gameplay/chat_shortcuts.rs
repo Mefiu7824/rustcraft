@@ -139,15 +139,14 @@ impl RustCraftApp {
             }
         }
 
-        let f2_down = input.is_key_down(crate::core::controls::KeyCode::F2);
-        if !self.chat.is_open && f2_down && !self.prev_f2_down {
+        if !self.chat.is_open && self.controls.is_just_pressed(Action::Screenshot) {
             self.screenshot_requested = true;
         }
 
-        let f3_down = input.key_f3 || input.is_key_down(crate::core::controls::KeyCode::F3);
+        let debug_down = self.controls.is_active(Action::ToggleDebug);
 
-        // F3+A: Reload all chunks shortcut
-        if f3_down && input.key_a && !self.prev_a_down && !self.chat.is_open {
+        // Debug+A: Reload all chunks shortcut
+        if debug_down && input.key_a && !self.prev_a_down && !self.chat.is_open {
             self.f3_chord_used = true;
             self.world.mark_all_chunks_dirty();
             self.renderer.clear_mesh_cache();
@@ -158,22 +157,21 @@ impl RustCraftApp {
             );
         }
 
-        if !f3_down {
+        if !debug_down {
             if !self.chat.is_open && self.prev_f3_down && !self.f3_chord_used {
                 self.settings.debug_overlay = !self.settings.debug_overlay;
                 crate::log_info!(
                     "SETTINGS",
-                    "Debug overlay toggled to {} (F3)",
+                    "Debug overlay toggled to {} (ToggleDebug)",
                     self.settings.debug_overlay
                 );
             }
             self.f3_chord_used = false;
         }
 
-        let f1_down = input.is_key_down(crate::core::controls::KeyCode::F1);
-        if !self.chat.is_open && f1_down && !self.prev_f1_down {
+        if !self.chat.is_open && self.controls.is_just_pressed(Action::ToggleHud) {
             self.hud_hidden = !self.hud_hidden;
-            crate::log_info!("UI", "HUD overlay hidden: {} (F1)", self.hud_hidden);
+            crate::log_info!("UI", "HUD overlay hidden: {} (ToggleHud)", self.hud_hidden);
         }
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::Save) {

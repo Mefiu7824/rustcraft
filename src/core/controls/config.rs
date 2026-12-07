@@ -41,7 +41,11 @@ impl ControlsConfig {
         bindings[Action::Questbook.index()] = ActionBinding { keys: vec![KeyCode::J], gamepad: vec![GamepadInput::DpadLeft], mouse: vec![] };
         bindings[Action::SwapOffhand.index()] = ActionBinding { keys: vec![KeyCode::F], gamepad: vec![GamepadInput::DpadDown], mouse: vec![] };
         bindings[Action::WorldMap.index()] = ActionBinding { keys: vec![KeyCode::M], gamepad: vec![GamepadInput::Select], mouse: vec![] };
-        bindings[Action::CameraPerspective.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::DpadUp], mouse: vec![] };
+        bindings[Action::CameraPerspective.index()] = ActionBinding { keys: vec![KeyCode::F5], gamepad: vec![GamepadInput::DpadUp], mouse: vec![] };
+        bindings[Action::ToggleHud.index()] = ActionBinding { keys: vec![KeyCode::F1], gamepad: vec![], mouse: vec![] };
+        bindings[Action::Screenshot.index()] = ActionBinding { keys: vec![KeyCode::F2], gamepad: vec![], mouse: vec![] };
+        bindings[Action::ToggleDebug.index()] = ActionBinding { keys: vec![KeyCode::F3], gamepad: vec![], mouse: vec![] };
+        bindings[Action::ToggleFullscreen.index()] = ActionBinding { keys: vec![KeyCode::F11], gamepad: vec![], mouse: vec![] };
 
         Self { bindings }
     }

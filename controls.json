@@ -93,7 +93,23 @@
     "gamepad": ["Select"]
   },
   "camera_perspective": {
-    "keys": [],
+    "keys": ["F5"],
     "gamepad": ["DpadUp"]
+  },
+  "toggle_hud": {
+    "keys": ["F1"],
+    "gamepad": []
+  },
+  "screenshot": {
+    "keys": ["F2"],
+    "gamepad": []
+  },
+  "toggle_debug": {
+    "keys": ["F3"],
+    "gamepad": []
+  },
+  "toggle_fullscreen": {
+    "keys": ["F11"],
+    "gamepad": []
   }
 }

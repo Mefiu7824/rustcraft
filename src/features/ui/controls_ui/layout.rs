@@ -177,6 +177,10 @@ pub fn filter_actions(query: &str, config: &ControlsConfig, _lang: Language) -> 
                 Action::SwapOffhand => q.contains("druga") || q.contains("reka") || q.contains("offhand") || q.contains("swap") || q == "f",
                 Action::WorldMap => q.contains("mapa") || q.contains("map") || q.contains("swiat") || q == "m",
                 Action::CameraPerspective => q.contains("kamera") || q.contains("widok") || q.contains("camera") || q.contains("perspective") || q.contains("f5"),
+                Action::ToggleHud => q.contains("hud") || q.contains("ukryj") || q.contains("interfejs") || q.contains("f1"),
+                Action::Screenshot => q.contains("zrzut") || q.contains("screenshot") || q.contains("screen") || q.contains("f2"),
+                Action::ToggleDebug => q.contains("debug") || q.contains("f3"),
+                Action::ToggleFullscreen => q.contains("pelny") || q.contains("ekran") || q.contains("fullscreen") || q.contains("f11"),
             }
         })
         .collect()

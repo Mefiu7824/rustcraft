@@ -1,7 +1,7 @@
 //! Action identifiers and per-action binding structs for keyboard, mouse, and gamepad.
-//! Defines the 24 logical input actions and localized Polish/English labels.
+//! Defines the 28 logical input actions and localized Polish/English labels.
 
-pub const ACTION_COUNT: usize = 24;
+pub const ACTION_COUNT: usize = 28;
 
 macro_rules! define_actions {
     ($(($idx:literal, $var:ident, $str:literal, $($pat:literal)|+, $pl:literal, $en:literal)),* $(,)?) => {
@@ -71,6 +71,10 @@ define_actions! {
     (21, SwapOffhand, "swap_offhand", "swap_offhand" | "offhand", "Zamień przedmiot z drugą ręką", "Swap Item with Offhand"),
     (22, WorldMap, "world_map", "world_map" | "worldmap" | "map", "Mapa świata", "World Map"),
     (23, CameraPerspective, "camera_perspective", "camera_perspective" | "perspective" | "third_person", "Zmień widok kamery", "Cycle Camera View"),
+    (24, ToggleHud, "toggle_hud", "toggle_hud" | "hud", "Ukryj / pokaż HUD", "Toggle HUD"),
+    (25, Screenshot, "screenshot", "screenshot", "Zrzut ekranu", "Screenshot"),
+    (26, ToggleDebug, "toggle_debug", "toggle_debug" | "debug", "Ekran debugowania (F3)", "Toggle Debug Overlay"),
+    (27, ToggleFullscreen, "toggle_fullscreen", "toggle_fullscreen" | "fullscreen", "Pełny ekran", "Toggle Fullscreen"),
 }
 
 impl Action {
@@ -80,13 +84,13 @@ impl Action {
                 Action::MoveForward | Action::MoveBackward | Action::StrafeLeft | Action::StrafeRight
                 | Action::Jump | Action::Sneak | Action::Sprint | Action::ToggleFly => "Ruch",
                 Action::AttackBreak | Action::UsePlace | Action::PickBlock | Action::Inventory | Action::DropItem | Action::ToggleGamemode | Action::SwapOffhand => "Rozgrywka",
-                Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook | Action::WorldMap | Action::CameraPerspective => "Interfejs",
+                Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook | Action::WorldMap | Action::CameraPerspective | Action::ToggleHud | Action::Screenshot | Action::ToggleDebug | Action::ToggleFullscreen => "Interfejs",
             },
             crate::core::i18n::Language::English => match self {
                 Action::MoveForward | Action::MoveBackward | Action::StrafeLeft | Action::StrafeRight
                 | Action::Jump | Action::Sneak | Action::Sprint | Action::ToggleFly => "Movement",
                 Action::AttackBreak | Action::UsePlace | Action::PickBlock | Action::Inventory | Action::DropItem | Action::ToggleGamemode | Action::SwapOffhand => "Gameplay",
-                Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook | Action::WorldMap | Action::CameraPerspective => "Interface",
+                Action::HotbarPrev | Action::HotbarNext | Action::Pause | Action::Save | Action::OpenChat | Action::OpenCommand | Action::Questbook | Action::WorldMap | Action::CameraPerspective | Action::ToggleHud | Action::Screenshot | Action::ToggleDebug | Action::ToggleFullscreen => "Interface",
             },
         }
     }

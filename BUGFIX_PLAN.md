@@ -91,7 +91,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#15 `Ctrl+Q` should drop the whole stack**
   - Target: `Q` drops one item, `Ctrl+Q` drops the entire selected stack, from the hotbar and (if `Q` already works there) while hovering an inventory slot. Rebindable; update README.
 
-- [ ] **#16 F5 (and other hard-coded keys) cannot be rebound**
+- [x] **#16 F5 (and other hard-coded keys) cannot be rebound**
   - Target: every key currently hard-coded (F5 quick-save and any others you find, e.g. F1–F4) goes through the controls system and appears in the rebind menu. Defaults unchanged.
 
 ---

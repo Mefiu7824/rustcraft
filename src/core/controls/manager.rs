@@ -69,6 +69,11 @@ impl ControlsManager {
                         | Action::ToggleGamemode
                         | Action::Questbook
                         | Action::WorldMap
+                        | Action::CameraPerspective
+                        | Action::ToggleHud
+                        | Action::Screenshot
+                        | Action::ToggleDebug
+                        | Action::ToggleFullscreen
                 );
                 let key_allowed = key_unconditional || input.is_mouse_captured;
                 if key_allowed && binding.keys.iter().any(|k| k.is_down(input)) {
@@ -235,6 +240,48 @@ mod tests {
         manager.update(&input);
         assert!(manager.is_active(Action::UsePlace));
         assert!(manager.is_just_pressed(Action::UsePlace));
+    }
+
+    #[test]
+    fn test_function_keys_default_bindings_and_embedded_json() {
+        let defaults = ControlsConfig::default_bindings();
+        let embedded =
+            ControlsConfig::from_json(include_str!("../../../controls.json"))
+                .expect("embedded controls.json should parse");
+
+        for cfg in [&defaults, &embedded] {
+            assert_eq!(
+                cfg.bindings[Action::CameraPerspective.index()].keys,
+                vec![KeyCode::F5]
+            );
+            assert_eq!(cfg.bindings[Action::Save.index()].keys, vec![KeyCode::F5]);
+            assert_eq!(
+                cfg.bindings[Action::ToggleHud.index()].keys,
+                vec![KeyCode::F1]
+            );
+            assert_eq!(
+                cfg.bindings[Action::Screenshot.index()].keys,
+                vec![KeyCode::F2]
+            );
+            assert_eq!(
+                cfg.bindings[Action::ToggleDebug.index()].keys,
+                vec![KeyCode::F3]
+            );
+            assert_eq!(
+                cfg.bindings[Action::ToggleFullscreen.index()].keys,
+                vec![KeyCode::F11]
+            );
+        }
+
+        for action in [
+            Action::CameraPerspective,
+            Action::ToggleHud,
+            Action::Screenshot,
+            Action::ToggleDebug,
+            Action::ToggleFullscreen,
+        ] {
+            assert!(Action::ALL.contains(&action));
+        }
     }
 }
 

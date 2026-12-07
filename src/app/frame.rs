@@ -153,11 +153,18 @@ impl RustCraftApp {
             GameState::Inventory | GameState::Chest { .. } | GameState::Furnace { .. }
         );
 
-        let f11_down = input.is_key_down(crate::core::controls::KeyCode::F11);
-        if f11_down && !self.prev_f11_down {
+        if !matches!(self.state, GameState::ControlsRebind(_))
+            && self
+                .controls
+                .is_just_pressed(crate::core::controls::Action::ToggleFullscreen)
+        {
             out.toggle_fullscreen = true;
             self.settings.fullscreen = !self.settings.fullscreen;
-            crate::log_info!("WINDOW", "Toggled fullscreen to {} (F11)", self.settings.fullscreen);
+            crate::log_info!(
+                "WINDOW",
+                "Toggled fullscreen to {} (ToggleFullscreen)",
+                self.settings.fullscreen
+            );
         }
 
         let showing_logo = self.update_and_render_dev_logo(dt, input);
@@ -387,11 +394,9 @@ impl RustCraftApp {
         self.prev_m_down = input.key_m;
         self.prev_g_down = input.key_g;
         self.prev_f5_down = input.key_f5;
-        self.prev_f3_down =
-            input.key_f3 || input.is_key_down(crate::core::controls::KeyCode::F3);
-        self.prev_f1_down = input.is_key_down(crate::core::controls::KeyCode::F1);
-        self.prev_f2_down = input.is_key_down(crate::core::controls::KeyCode::F2);
-        self.prev_f11_down = input.is_key_down(crate::core::controls::KeyCode::F11);
+        self.prev_f3_down = self
+            .controls
+            .is_active(crate::core::controls::Action::ToggleDebug);
         self.prev_enter_down = input.key_enter;
         self.prev_up_arrow_down = input.key_up;
         self.prev_down_arrow_down = input.key_down;
