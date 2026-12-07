@@ -4,7 +4,7 @@ use crate::core::math::Vec3;
 use crate::core::BlockFace;
 use crate::features::entities::item::{
     emit_arrow_boxes, emit_bed_boxes, emit_feather_boxes, emit_leather_boxes, emit_meat_boxes,
-    emit_procedural_tool_boxes, emit_torch_boxes, orthonormal_held_basis,
+    emit_procedural_tool_boxes, emit_spider_eye_boxes, emit_torch_boxes, orthonormal_held_basis,
 };
 use crate::features::physics::STANDING_EYE_OFFSET;
 use crate::features::player::ItemStack;
@@ -184,6 +184,10 @@ pub fn append_item_3d_oriented_lit(
         let l_right = (right * tilt.cos() - up * tilt.sin()).normalized();
         emit_leather_boxes(pos, l_right, l_up, scale * 1.05, |p, half, tex| {
             emit_part(p, l_right, l_up, forward, half, tex);
+        });
+    } else if block == BlockId::SpiderEye {
+        emit_spider_eye_boxes(pos, right, up, forward, scale * 1.15, |p, half, tex| {
+            emit_part(p, right, up, forward, half, tex);
         });
     } else if matches!(
         block,
@@ -409,6 +413,16 @@ pub fn append_hand_3d(
         emit_leather_boxes(origin, l_right, l_up, 1.05, |p, half, tex| {
             append_cube_half(batch, p, l_right, l_up, l_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
         });
+    } else if block == BlockId::SpiderEye {
+        let sp = attack * 0.45;
+        let (e_right, e_up, e_fwd) = orthonormal_held_basis(
+            up * (0.92 - sp * 0.20) + forward * (0.18 + sp * 0.55),
+            right * 0.52 - forward * 0.85,
+        );
+        let origin = hand_pos + forward * (0.14 + attack * 0.08) + up * (0.06 - attack * 0.06) - right * 0.03;
+        emit_spider_eye_boxes(origin, e_right, e_up, e_fwd, 1.05, |p, half, tex| {
+            append_cube_half(batch, p, e_right, e_up, e_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
+        });
     } else if block == BlockId::Arrow {
         let a_up = (up * 0.65 + forward * 0.76 - right * 0.08).normalized();
         let a_right = (right + a_up * 0.08).normalized();
@@ -500,6 +514,14 @@ pub fn append_offhand_3d(
     } else if block == BlockId::Torch {
         emit_torch_boxes(hand_pos + forward * 0.08 + up * 0.08, up, 0.9, |p, half, tex| {
             append_cube_half(batch, p, right, up, forward, half, tex, tex, tex, daylight, brightness, [0; 4]);
+        });
+    } else if block == BlockId::SpiderEye {
+        let (e_right, e_up, e_fwd) = orthonormal_held_basis(
+            up * 0.92 + forward * 0.18,
+            right * 0.52 + forward * 0.85,
+        );
+        emit_spider_eye_boxes(hand_pos + forward * 0.10 + up * 0.06, e_right, e_up, e_fwd, 0.95, |p, half, tex| {
+            append_cube_half(batch, p, e_right, e_up, e_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
         });
     }
 }

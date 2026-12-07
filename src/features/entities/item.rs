@@ -417,9 +417,77 @@ pub fn emit_bed_boxes<F>(
     );
 }
 
+/// Emits opaque 3D voxel eyeball parts `(center, half_extents, texture)` for a held or dropped `SpiderEye`.
+pub fn emit_spider_eye_boxes<F>(
+    pos: Vec3,
+    right: Vec3,
+    up: Vec3,
+    forward: Vec3,
+    scale: f32,
+    mut emit: F,
+) where
+    F: FnMut(Vec3, [f32; 3], TextureId),
+{
+    // Rounded crimson sclera/eyeball core + X/Y bevels
+    emit(pos, [0.068 * scale, 0.068 * scale, 0.062 * scale], TextureId::RedWool);
+    emit(pos, [0.080 * scale, 0.048 * scale, 0.046 * scale], TextureId::RedWool);
+    emit(pos, [0.048 * scale, 0.080 * scale, 0.046 * scale], TextureId::RedWool);
+    // Front cornea dome
+    emit(
+        pos + forward * (0.056 * scale),
+        [0.048 * scale, 0.048 * scale, 0.020 * scale],
+        TextureId::RedWool,
+    );
+    // Dark pupil + pink iris sheen + white specular highlight
+    emit(
+        pos + forward * (0.072 * scale),
+        [0.024 * scale, 0.024 * scale, 0.010 * scale],
+        TextureId::BlackWool,
+    );
+    emit(
+        pos - right * (0.018 * scale) + up * (0.018 * scale) + forward * (0.072 * scale),
+        [0.014 * scale, 0.014 * scale, 0.008 * scale],
+        TextureId::PinkWool,
+    );
+    emit(
+        pos - right * (0.024 * scale) + up * (0.024 * scale) + forward * (0.076 * scale),
+        [0.010 * scale, 0.010 * scale, 0.007 * scale],
+        TextureId::WhiteWool,
+    );
+    // Chitin optic stalk cuff & stem behind eyeball
+    emit(
+        pos - forward * (0.060 * scale),
+        [0.036 * scale, 0.036 * scale, 0.014 * scale],
+        TextureId::SpiderSkin,
+    );
+    emit(
+        pos - forward * (0.078 * scale) - up * (0.010 * scale),
+        [0.020 * scale, 0.020 * scale, 0.026 * scale],
+        TextureId::SpiderSkin,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spider_eye_model_uses_opaque_3d_parts() {
+        let mut textures = Vec::new();
+        emit_spider_eye_boxes(
+            Vec3::zero(),
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+            1.0,
+            |_, _, tex| textures.push(tex),
+        );
+        assert!(textures.len() >= 7);
+        assert!(textures.contains(&TextureId::RedWool));
+        assert!(textures.contains(&TextureId::BlackWool));
+        assert!(textures.contains(&TextureId::SpiderSkin));
+        assert!(!textures.contains(&TextureId::SpiderEye));
+    }
 
     #[test]
     fn iron_tools_use_iron_block_texture_not_iron_ore() {

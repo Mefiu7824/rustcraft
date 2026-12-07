@@ -138,6 +138,25 @@ impl Renderer {
                     1.05,
                     view_proj,
                 );
+            } else if block == BlockId::SpiderEye {
+                let swing_pitch = attack * 0.45;
+                let (eye_right, eye_up, eye_forward) = orthonormal_held_basis(
+                    up * (0.92 - swing_pitch * 0.20) + forward * (0.18 + swing_pitch * 0.55),
+                    right * 0.52 - forward * 0.85,
+                );
+                let eye_origin = hand_pos
+                    + forward * (0.14 + attack * 0.08)
+                    + up * (0.06 - attack * 0.06)
+                    - right * 0.03;
+
+                self.draw_spider_eye_3d(
+                    eye_origin,
+                    eye_right,
+                    eye_up,
+                    eye_forward,
+                    1.05,
+                    view_proj,
+                );
             } else if block == BlockId::Arrow {
                 let arrow_up = (up * 0.65 + forward * 0.76 - right * 0.08).normalized();
                 let arrow_right = (right + arrow_up * 0.08).normalized();
@@ -336,6 +355,19 @@ impl Renderer {
                     up,
                     forward,
                     0.9,
+                    view_proj,
+                );
+            } else if block == BlockId::SpiderEye {
+                let (eye_right, eye_up, eye_forward) = orthonormal_held_basis(
+                    up * 0.92 + forward * 0.18,
+                    right * 0.52 + forward * 0.85,
+                );
+                self.draw_spider_eye_3d(
+                    hand_pos + forward * 0.10 + up * 0.06,
+                    eye_right,
+                    eye_up,
+                    eye_forward,
+                    0.95,
                     view_proj,
                 );
             }

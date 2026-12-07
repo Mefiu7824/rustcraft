@@ -6,7 +6,7 @@ use crate::core::math::{Mat4, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::entities::item::{
     emit_arrow_boxes, emit_bed_boxes, emit_feather_boxes, emit_leather_boxes, emit_meat_boxes,
-    emit_procedural_tool_boxes, emit_torch_boxes,
+    emit_procedural_tool_boxes, emit_spider_eye_boxes, emit_torch_boxes,
 };
 use crate::features::meshing::{Triangle, Vertex};
 use crate::features::rendering::atlas::TextureId;
@@ -156,6 +156,20 @@ impl Renderer {
         });
     }
 
+    pub fn draw_spider_eye_3d(
+        &mut self,
+        pos: Vec3,
+        right: Vec3,
+        up: Vec3,
+        forward: Vec3,
+        scale: f32,
+        view_proj: &Mat4,
+    ) {
+        emit_spider_eye_boxes(pos, right, up, forward, scale, |part_pos, half, tex| {
+            self.draw_cube_3d(part_pos, right, up, forward, half, tex, view_proj);
+        });
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn draw_item_3d_oriented(
         &mut self,
@@ -207,6 +221,8 @@ impl Renderer {
                 scale * 1.05,
                 view_proj,
             );
+        } else if block == BlockId::SpiderEye {
+            self.draw_spider_eye_3d(pos, right, up, forward, scale * 1.15, view_proj);
         } else if matches!(
             block,
             BlockId::WheatCrop
