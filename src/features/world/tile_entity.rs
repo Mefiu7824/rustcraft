@@ -166,7 +166,7 @@ impl ChestData {
         )
     }
 
-    /// Adds an `ItemStack` to the chest preserving durability and never stacking damageable tools/armor.
+    /// Adds an `ItemStack` to the chest preserving durability and `meta_id`, never stacking damageables.
     pub fn add_stack(&mut self, stack: ItemStack) -> u8 {
         if stack.block == BlockId::Air || stack.count == 0 {
             return 0;
@@ -177,7 +177,7 @@ impl ChestData {
             let dur = stack.durability.clamp(1, max_dur);
             for slot in &mut self.items {
                 if slot.is_none() {
-                    *slot = Some(ItemStack::with_durability(stack.block, 1, dur));
+                    *slot = Some(ItemStack::with_meta(stack.block, 1, dur, stack.meta_id));
                     rem -= 1;
                     if rem == 0 {
                         return 0;
@@ -186,7 +186,33 @@ impl ChestData {
             }
             return rem;
         }
-        self.add_item(stack.block, stack.count)
+        let mut count = stack.count;
+        for slot in &mut self.items {
+            if let Some(existing) = slot {
+                if existing.block == stack.block
+                    && existing.meta_id == stack.meta_id
+                    && existing.count < 64
+                {
+                    let to_add = count.min(64 - existing.count);
+                    existing.count += to_add;
+                    count -= to_add;
+                    if count == 0 {
+                        return 0;
+                    }
+                }
+            }
+        }
+        for slot in &mut self.items {
+            if slot.is_none() {
+                let to_add = count.min(64);
+                *slot = Some(ItemStack::with_meta(stack.block, to_add, 0, stack.meta_id));
+                count -= to_add;
+                if count == 0 {
+                    return 0;
+                }
+            }
+        }
+        count
     }
 
     /// Adds items to the chest, stacking where possible. Returns remaining unplaced count.
