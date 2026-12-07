@@ -562,6 +562,7 @@
   "worldmap.player_coords": "PLAYER: {}, {}",
   "worldmap.controls": "[DRAG/WASD/STICK] PAN | [SCROLL/+/-] ZOOM | [T] MODE | [N] WAYPOINT | [C] CENTER | [M/ESC] CLOSE",
   "worldmap.disabled": "WORLD MAP DISABLED BY SERVER",
-  "minimap.mode_worldmap": "TILES"
+  "minimap.mode_worldmap": "TILES",
+  "sleep.monsters_nearby": "You may not rest now, there are monsters nearby."
 }
 

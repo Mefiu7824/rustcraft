@@ -553,6 +553,7 @@
   "worldmap.player_coords": "GRACZ: {}, {}",
   "worldmap.controls": "[PRZECIAGNIJ/WASD/GALEK] PRZESUN | [ROLKA/+/-] ZOOM | [T] TRYB | [N] PUNKT | [C] CENTRUJ | [M/ESC] ZAMKNIJ",
   "worldmap.disabled": "MAPA SWIATA WYLACZONA PRZEZ SERWER",
-  "minimap.mode_worldmap": "KAFELKI"
+  "minimap.mode_worldmap": "KAFELKI",
+  "sleep.monsters_nearby": "Nie możesz teraz odpocząć, w pobliżu są potwory."
 }
 

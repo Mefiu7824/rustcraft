@@ -167,6 +167,39 @@ fn bed_sleep_sets_spawn_point_and_heals_only_when_sleeping_is_allowed() {
 }
 
 #[test]
+fn bed_sleep_blocked_when_monsters_nearby_and_allowed_when_clear() {
+    use crate::features::entities::MobKind;
+
+    let mut core = test_core();
+    core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let bed = IVec3::new(8, 50, 8);
+    core.world
+        .set_block(DimensionId::Overworld, bed, BlockId::Bed);
+    core.add_player(1, "Sleeper".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.time_of_day = 300.0;
+
+    let z_id = core.entities.spawn_mob(
+        DimensionId::Overworld,
+        MobKind::Zombie,
+        Vec3::new(13.0, 50.0, 8.5),
+    );
+    core.handle_interact_block(1, 0, bed.x, bed.y, bed.z)
+        .unwrap();
+    assert_eq!(core.time_of_day, 300.0, "night must not skip while zombie is nearby");
+    assert!(core.drain_outgoing().iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::ChatMessage { text, is_system: true, .. })
+            if text.contains("monsters") || text.contains("potwory")
+    )));
+
+    // Move zombie outside 8-block radius -> sleeping now succeeds
+    core.entities.find_mob_mut(z_id).unwrap().1.pos = Vec3::new(20.0, 50.0, 8.5);
+    core.handle_interact_block(1, 0, bed.x, bed.y, bed.z)
+        .unwrap();
+    assert_eq!(core.time_of_day, 120.0, "sleep must succeed once monsters are far away");
+}
+
+#[test]
 fn attack_uses_server_weapon_damage_cooldown_and_line_of_sight() {
     let mut core = test_core();
     core.add_player(1, "Alice".to_string(), Some(0), false, (0.5, 60.0, 0.5), 0);

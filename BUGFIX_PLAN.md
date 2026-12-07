@@ -85,7 +85,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#13 Saplings apparently never fully grow**
   - Target: find and fix whatever stops growth (random-tick coverage, chunk not ticked, light requirement, space check blocked by own leaves, growth state not saved, etc.). Saplings reliably become trees in reasonable time under valid conditions, also after save/load and in multiplayer. Add a test or autotest that grows a sapling.
 
-- [ ] **#14 You can sleep while monsters are nearby**
+- [x] **#14 You can sleep while monsters are nearby**
   - Target: sleeping is refused when a hostile mob (zombie, skeleton, reaper, spider unless passive in daytime…) is within a radius of the bed (Minecraft-like, e.g. ~8 blocks horizontally / ~5 vertically; make them constants). Show a localized message ("You may not rest now, there are monsters nearby"). Server-authoritative.
 
 - [ ] **#15 `Ctrl+Q` should drop the whole stack**

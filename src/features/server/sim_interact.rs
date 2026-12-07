@@ -2,6 +2,7 @@
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
+use crate::features::entities::MobKind;
 use crate::features::net::protocol::{
     ChestSnapshot, FurnaceSnapshot, ServerPacket, WORLD_EVENT_CLICK, WORLD_EVENT_DOOR_TOGGLE,
 };
@@ -142,6 +143,28 @@ pub(super) fn on_block_changed(
             core.sim.active_sand.insert((dim, pos + off));
         }
     }
+}
+
+pub const SLEEP_MONSTER_RADIUS_XZ: f32 = 8.0;
+pub const SLEEP_MONSTER_RADIUS_Y: f32 = 5.0;
+
+fn has_nearby_hostile_mob(
+    core: &ServerCore,
+    dim: DimensionId,
+    bed_center: Vec3,
+    is_night: bool,
+) -> bool {
+    core.entities.mob_manager(dim).mobs.iter().any(|m| {
+        if m.is_dead || m.despawn_pending || !m.kind.is_hostile() {
+            return false;
+        }
+        if m.kind == MobKind::Spider && !is_night && m.player_anger_timer <= 0.0 {
+            return false;
+        }
+        (m.pos.x - bed_center.x).abs() <= SLEEP_MONSTER_RADIUS_XZ
+            && (m.pos.z - bed_center.z).abs() <= SLEEP_MONSTER_RADIUS_XZ
+            && (m.pos.y - bed_center.y).abs() <= SLEEP_MONSTER_RADIUS_Y
+    })
 }
 
 pub(super) fn handle_interact_block(
@@ -308,6 +331,14 @@ pub(super) fn handle_interact_block(
             let is_night = core.time_of_day > 260.0 || core.time_of_day < 90.0;
             let is_storm = core.sim.weather.is_raining();
             if is_night || is_storm {
+                let bed_center = Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5);
+                if has_nearby_hostile_mob(core, dim, bed_center, is_night) {
+                    core.send_system(
+                        Some(player_id),
+                        crate::core::i18n::t("sleep.monsters_nearby"),
+                    );
+                    return Ok(());
+                }
                 core.time_of_day = 120.0;
                 core.sim.weather.set_weather(WeatherType::Clear, None);
                 core.weather_type = 0;
