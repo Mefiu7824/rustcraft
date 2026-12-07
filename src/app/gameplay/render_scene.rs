@@ -10,6 +10,25 @@ use crate::world::block::BlockId;
 use super::super::{CameraPerspective, RustCraftApp};
 
 impl RustCraftApp {
+    #[inline]
+    pub(crate) fn sample_entity_light(
+        &mut self,
+        key: u64,
+        pos: Vec3,
+        height_offset: f32,
+        dt: f32,
+    ) -> (f32, f32) {
+        if !self.settings.entity_lighting {
+            return crate::features::rendering::DEFAULT_ENTITY_LIGHT;
+        }
+        let target = crate::features::rendering::sample_entity_light_target(
+            &self.world,
+            pos,
+            height_offset,
+        );
+        self.entity_light_cache.sample(key, target, dt, true)
+    }
+
     pub(crate) fn render_chest_lids(
         &mut self,
         camera: &Camera,
@@ -42,9 +61,11 @@ impl RustCraftApp {
 
     pub(super) fn render_playing_scene(
         &mut self,
+        dt: f32,
         collect_profiling: bool,
         cur_profiler: &mut FrameProfiler,
     ) -> Camera {
+        self.entity_light_cache.begin_frame();
         let aspect = self.width as f32 / self.height as f32;
 
         if (self.camera.fov_y - self.last_fov).abs() > 0.0001
@@ -215,6 +236,8 @@ impl RustCraftApp {
                 } else {
                     0.0
                 };
+                let (sky, block) = self.sample_entity_light(0, feet_pos, 0.6, dt);
+                self.renderer.set_entity_light(sky, block);
                 self.renderer.draw_player_model_with_skin(
                     feet_pos,
                     self.camera.yaw,
@@ -247,17 +270,40 @@ impl RustCraftApp {
                         &overlay_vp,
                     );
                 }
+                self.renderer.reset_entity_light();
             }
 
-            for mob in &self.mob_manager.mobs {
-                if mob.is_humanoid_npc() {
-                    let hurt_tint = if mob.hurt_timer > 0.0 { 0.65 } else { 0.0 };
-                    let skin = mob.skin_hash.and_then(|h| self.npc_skins.get(&h));
-                    self.renderer.draw_player_model_with_skin(
+            let mob_count = self.mob_manager.mobs.len();
+            for mob_idx in 0..mob_count {
+                let (mob_id, mob_pos, mob_yaw, mob_walk, mob_hurt, mob_h, is_npc, skin_hash, custom_name) = {
+                    let mob = &self.mob_manager.mobs[mob_idx];
+                    (
+                        mob.id,
                         mob.pos,
                         mob.yaw,
-                        0.0,
                         mob.walk_phase,
+                        mob.hurt_timer,
+                        mob.kind.height(),
+                        mob.is_humanoid_npc(),
+                        mob.skin_hash,
+                        mob.is_name_visible().then(|| mob.custom_name.clone()).flatten(),
+                    )
+                };
+                let (sky, block) = self.sample_entity_light(
+                    (2u64 << 60) | mob_id as u64,
+                    mob_pos,
+                    (mob_h * 0.5).min(0.8),
+                    dt,
+                );
+                self.renderer.set_entity_light(sky, block);
+                if is_npc {
+                    let hurt_tint = if mob_hurt > 0.0 { 0.65 } else { 0.0 };
+                    let skin = skin_hash.and_then(|h| self.npc_skins.get(&h));
+                    self.renderer.draw_player_model_with_skin(
+                        mob_pos,
+                        mob_yaw,
+                        0.0,
+                        mob_walk,
                         0.0,
                         false,
                         hurt_tint,
@@ -269,27 +315,32 @@ impl RustCraftApp {
                         &overlay_vp,
                     );
                 } else {
+                    let mob = &self.mob_manager.mobs[mob_idx];
                     self.renderer.draw_mob(mob, &overlay_cam, &overlay_vp);
                 }
-                if mob.is_name_visible() {
-                    if let Some(name) = &mob.custom_name {
-                        let tag_h = if mob.is_humanoid_npc() {
-                            2.22
-                        } else {
-                            mob.kind.height() + 0.35
-                        };
-                        self.renderer.draw_floating_lines(
-                            mob.pos + Vec3::new(0.0, tag_h, 0.0),
-                            std::slice::from_ref(name),
-                            &overlay_vp,
-                        );
-                    }
+                self.renderer.reset_entity_light();
+                if let Some(name) = custom_name {
+                    let tag_h = if is_npc { 2.22 } else { mob_h + 0.35 };
+                    self.renderer.draw_floating_lines(
+                        mob_pos + Vec3::new(0.0, tag_h, 0.0),
+                        std::slice::from_ref(&name),
+                        &overlay_vp,
+                    );
                 }
             }
 
-            for tnt in &self.world.primed_tnts {
+            let tnt_count = self.world.primed_tnts.len();
+            for tnt_idx in 0..tnt_count {
+                let (tnt_pos, tnt_fuse) = {
+                    let tnt = &self.world.primed_tnts[tnt_idx];
+                    (tnt.pos, tnt.fuse)
+                };
+                let (sky, block) =
+                    self.sample_entity_light((5u64 << 60) | tnt_idx as u64, tnt_pos, 0.5, dt);
+                self.renderer.set_entity_light(sky, block);
                 self.renderer
-                    .draw_tnt_cube(tnt.pos, tnt.fuse, &overlay_cam, &overlay_vp);
+                    .draw_tnt_cube(tnt_pos, tnt_fuse, &overlay_cam, &overlay_vp);
+                self.renderer.reset_entity_light();
             }
 
             self.render_chest_lids(&overlay_cam, &overlay_vp);
@@ -310,10 +361,23 @@ impl RustCraftApp {
                 }
             }
 
-            for item in &self.items {
-                let ipos_x = item.position.x.floor() as i32;
-                let ipos_z = item.position.z.floor() as i32;
-                let item_y = item.position.y;
+            let item_count = self.items.len();
+            for item_idx in 0..item_count {
+                let (item_id, item_pos, item_age, item_block) = {
+                    let item = &self.items[item_idx];
+                    (item.id, item.position, item.age, item.block)
+                };
+                let (sky, block) = self.sample_entity_light(
+                    (3u64 << 60) | item_id as u64,
+                    item_pos,
+                    0.2,
+                    dt,
+                );
+                self.renderer.set_entity_light(sky, block);
+
+                let ipos_x = item_pos.x.floor() as i32;
+                let ipos_z = item_pos.z.floor() as i32;
+                let item_y = item_pos.y;
                 for dy in 0..=3 {
                     let test_y = (item_y.floor() as i32) - dy;
                     let b = self.world.get_block(IVec3::new(ipos_x, test_y, ipos_z));
@@ -321,17 +385,18 @@ impl RustCraftApp {
                         let top_y = test_y as f32 + 1.0 + 0.015;
                         if item_y >= top_y - 0.2 {
                             self.renderer
-                                .draw_item_shadow(item.position, top_y, &overlay_vp);
+                                .draw_item_shadow(item_pos, top_y, &overlay_vp);
                             break;
                         }
                     }
                 }
 
-                let y_offset = (item.age * 3.0).sin() * 0.08;
-                let mut pos = item.position;
+                let y_offset = (item_age * 3.0).sin() * 0.08;
+                let mut pos = item_pos;
                 pos.y += y_offset;
-                let yaw = item.age * 2.5;
-                self.renderer.draw_item_3d(item.block, pos, yaw, &overlay_vp);
+                let yaw = item_age * 2.5;
+                self.renderer.draw_item_3d(item_block, pos, yaw, &overlay_vp);
+                self.renderer.reset_entity_light();
             }
 
             if let Some(target) = self.break_target {
@@ -385,30 +450,53 @@ impl RustCraftApp {
                 );
             }
 
-            for arrow in &self.arrows {
-                let dir = if arrow.velocity.length() > 0.001 {
-                    arrow.velocity.normalized()
+            let arrow_count = self.arrows.len();
+            let arrow_daylight = self.world.sunlight_factor();
+            for arrow_idx in 0..arrow_count {
+                let (arrow_id, arrow_pos, arrow_vel) = {
+                    let arrow = &self.arrows[arrow_idx];
+                    (arrow.id, arrow.position, arrow.velocity)
+                };
+                let [lr, lg, lb] = if self.settings.entity_lighting {
+                    let (sky, block) = self.sample_entity_light(
+                        (4u64 << 60) | arrow_id as u64,
+                        arrow_pos,
+                        0.1,
+                        dt,
+                    );
+                    crate::features::rendering::compute_entity_light_rgb(
+                        1.0,
+                        sky,
+                        block,
+                        arrow_daylight,
+                        self.settings.brightness,
+                    )
+                } else {
+                    [1.0, 1.0, 1.0]
+                };
+                let dir = if arrow_vel.length() > 0.001 {
+                    arrow_vel.normalized()
                 } else {
                     Vec3::new(0.0, -1.0, 0.0)
                 };
                 self.renderer.draw_billboard(
-                    arrow.position,
+                    arrow_pos,
                     0.12,
-                    [0.35, 0.35, 0.38],
+                    [0.35 * lr, 0.35 * lg, 0.38 * lb],
                     &overlay_cam,
                     &overlay_vp,
                 );
                 self.renderer.draw_billboard(
-                    arrow.position - dir * 0.18,
+                    arrow_pos - dir * 0.18,
                     0.09,
-                    [0.65, 0.45, 0.25],
+                    [0.65 * lr, 0.45 * lg, 0.25 * lb],
                     &overlay_cam,
                     &overlay_vp,
                 );
                 self.renderer.draw_billboard(
-                    arrow.position - dir * 0.36,
+                    arrow_pos - dir * 0.36,
                     0.11,
-                    [0.95, 0.95, 0.95],
+                    [0.95 * lr, 0.95 * lg, 0.95 * lb],
                     &overlay_cam,
                     &overlay_vp,
                 );
@@ -426,29 +514,49 @@ impl RustCraftApp {
             }
         }
 
-        if let Some(client) = &self.net_client {
-            let active_dim = self.world.active_dimension.to_u8();
-            for (&id, rp) in &client.remote_players {
-                if rp.is_dead || rp.dimension != active_dim {
-                    continue;
-                }
-                let feet_pos = Vec3::new(
-                    rp.pos.x,
-                    rp.pos.y - crate::features::physics::STANDING_EYE_OFFSET,
-                    rp.pos.z,
-                );
-                let tag_pos = feet_pos + Vec3::new(0.0, 2.22, 0.0);
-                let head_pos = feet_pos + Vec3::new(0.0, 1.65, 0.0);
-                let behind_portal = self.renderer.is_behind_portal(overlay_cam.position, tag_pos)
-                    || self.renderer.is_behind_portal(overlay_cam.position, head_pos);
-                let nametag_alpha = if behind_portal {
-                    0.0
-                } else {
-                    crate::features::rendering::software::nametag_distance_alpha(
-                        (tag_pos - overlay_cam.position).length(),
-                        self.server_nametag_distance,
-                    )
-                };
+        let active_dim = self.world.active_dimension.to_u8();
+        let remote_render_ids: Vec<(u32, Vec3)> = self
+            .net_client
+            .as_ref()
+            .map(|client| {
+                client
+                    .remote_players
+                    .iter()
+                    .filter(|(_, rp)| !rp.is_dead && rp.dimension == active_dim)
+                    .map(|(&id, rp)| {
+                        (
+                            id,
+                            Vec3::new(
+                                rp.pos.x,
+                                rp.pos.y - crate::features::physics::STANDING_EYE_OFFSET,
+                                rp.pos.z,
+                            ),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (id, feet_pos) in remote_render_ids {
+            let (sky, block) =
+                self.sample_entity_light((1u64 << 60) | id as u64, feet_pos, 0.6, dt);
+            let tag_pos = feet_pos + Vec3::new(0.0, 2.22, 0.0);
+            let head_pos = feet_pos + Vec3::new(0.0, 1.65, 0.0);
+            let behind_portal = self.renderer.is_behind_portal(overlay_cam.position, tag_pos)
+                || self.renderer.is_behind_portal(overlay_cam.position, head_pos);
+            let nametag_alpha = if behind_portal {
+                0.0
+            } else {
+                crate::features::rendering::software::nametag_distance_alpha(
+                    (tag_pos - overlay_cam.position).length(),
+                    self.server_nametag_distance,
+                )
+            };
+            self.renderer.set_entity_light(sky, block);
+            if let Some(rp) = self
+                .net_client
+                .as_ref()
+                .and_then(|c| c.remote_players.get(&id))
+            {
                 let skin = self.remote_player_skins.get(&id);
                 self.renderer.draw_remote_player_with_skin_and_tag(
                     rp,
@@ -459,6 +567,7 @@ impl RustCraftApp {
                     &overlay_vp,
                 );
             }
+            self.renderer.reset_entity_light();
         }
 
         if !self.holograms.is_empty() {

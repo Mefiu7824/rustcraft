@@ -16,9 +16,10 @@ use crate::features::meshing::NUM_SUBCHUNKS;
 #[cfg(target_arch = "wasm32")]
 use crate::features::rendering::gpu_batch::{
     append_arrows, append_block_break_cracks, append_chest_lid, append_clouds,
-    append_dropped_item_3d, append_fishing_bobber, append_hand_3d, append_item_shadow,
-    append_lightning_bolts, append_mob, append_offhand_3d, append_particles,
-    append_player_model, append_precipitation, append_remote_player, append_tnt,
+    append_dropped_item_3d, append_dropped_item_3d_lit, append_fishing_bobber, append_hand_3d,
+    append_item_shadow, append_lightning_bolts, append_mob, append_mob_lit, append_offhand_3d,
+    append_particles, append_player_model, append_player_model_lit, append_precipitation,
+    append_remote_player, append_remote_player_lit, append_tnt, append_tnt_lit,
 };
 #[cfg(target_arch = "wasm32")]
 use crate::features::world::{DimensionId, PortalRenderView};
@@ -462,7 +463,7 @@ impl WebGl2Renderer {
     #[allow(clippy::too_many_arguments)]
     fn draw_entities_and_hand(
         &mut self,
-        app: &RustCraftApp,
+        app: &mut RustCraftApp,
         cam: &crate::graphics::camera::Camera,
         view_proj: &Mat4,
         is_menu_backdrop: bool,
@@ -474,32 +475,59 @@ impl WebGl2Renderer {
         fog_col: [f32; 3],
     ) -> (u32, u32) {
         self.entity_batch.clear();
+        const WEBGL_LIGHT_DT: f32 = 1.0 / 60.0;
 
         if !is_occluded && !is_menu_backdrop && app.camera_perspective != CameraPerspective::FirstPerson {
             let feet_pos = Vec3::new(app.camera.position.x, app.camera.position.y - app.current_eye_offset, app.camera.position.z);
             let held = app.player.inventory.hotbar[app.player.selected_hotbar_slot as usize].map(|s| s.block);
             let swing = app.break_progress.max(app.hand_animation);
             let hurt = if app.damage_tilt_timer > 0.0 { 0.65 } else { 0.0 };
-            append_player_model(
+            let light = app.sample_entity_light(0, feet_pos, 0.6, WEBGL_LIGHT_DT);
+            append_player_model_lit(
                 &mut self.entity_batch, feet_pos, app.camera.yaw, app.camera.pitch, app.walk_phase,
-                swing, app.crouch_toggled, hurt, held, &app.player.inventory.armor, cam.position, daylight, brightness,
+                swing, app.crouch_toggled, hurt, held, &app.player.inventory.armor, cam.position, daylight, brightness, light,
             );
         }
-        if let Some(client) = &app.net_client {
-            let active_dim = app.world.active_dimension.to_u8();
-            for rp in client.remote_players.values() {
-                if rp.is_dead || rp.dimension != active_dim {
-                    continue;
-                }
-                append_remote_player(&mut self.entity_batch, rp, cam.position, daylight, brightness);
+        let active_dim = app.world.active_dimension.to_u8();
+        let remote_ids: Vec<(u32, Vec3)> = app
+            .net_client
+            .as_ref()
+            .map(|c| {
+                c.remote_players
+                    .iter()
+                    .filter(|(_, rp)| !rp.is_dead && rp.dimension == active_dim)
+                    .map(|(&id, rp)| {
+                        (
+                            id,
+                            Vec3::new(
+                                rp.pos.x,
+                                rp.pos.y - crate::features::physics::STANDING_EYE_OFFSET,
+                                rp.pos.z,
+                            ),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (id, feet_pos) in remote_ids {
+            let light = app.sample_entity_light((1u64 << 60) | id as u64, feet_pos, 0.6, WEBGL_LIGHT_DT);
+            if let Some(rp) = app.net_client.as_ref().and_then(|c| c.remote_players.get(&id)) {
+                append_remote_player_lit(&mut self.entity_batch, rp, cam.position, daylight, brightness, light);
             }
         }
         if !is_occluded {
-            for mob in &app.mob_manager.mobs {
-                append_mob(&mut self.entity_batch, mob, cam.position, daylight, brightness);
+            for mob_idx in 0..app.mob_manager.mobs.len() {
+                let (id, pos, h) = {
+                    let m = &app.mob_manager.mobs[mob_idx];
+                    (m.id, m.pos, (m.kind.height() * 0.5).min(0.8))
+                };
+                let light = app.sample_entity_light((2u64 << 60) | id as u64, pos, h, WEBGL_LIGHT_DT);
+                append_mob_lit(&mut self.entity_batch, &app.mob_manager.mobs[mob_idx], cam.position, daylight, brightness, light);
             }
-            for tnt in &app.world.primed_tnts {
-                append_tnt(&mut self.entity_batch, tnt, cam.position, daylight, brightness);
+            for tnt_idx in 0..app.world.primed_tnts.len() {
+                let pos = app.world.primed_tnts[tnt_idx].pos;
+                let light = app.sample_entity_light((5u64 << 60) | tnt_idx as u64, pos, 0.5, WEBGL_LIGHT_DT);
+                append_tnt_lit(&mut self.entity_batch, &app.world.primed_tnts[tnt_idx], cam.position, daylight, brightness, light);
             }
             let chest_max_dist_sq = 96.0_f32 * 96.0_f32;
             for &pos in &app.world.chest_positions {
@@ -509,8 +537,13 @@ impl WebGl2Renderer {
                     append_chest_lid(&mut self.entity_batch, pos, app.world.chest_facing_yaw(pos), app.world.chest_lid_angle(pos), sky_light, block_light, cam.position, daylight, brightness);
                 }
             }
-            for item in &app.items {
-                append_dropped_item_3d(&mut self.entity_batch, item, daylight, brightness);
+            for item_idx in 0..app.items.len() {
+                let (id, pos) = {
+                    let item = &app.items[item_idx];
+                    (item.id, item.position)
+                };
+                let light = app.sample_entity_light((3u64 << 60) | id as u64, pos, 0.2, WEBGL_LIGHT_DT);
+                append_dropped_item_3d_lit(&mut self.entity_batch, &app.items[item_idx], daylight, brightness, light);
             }
         }
         let a1_end = self.entity_batch.indices.len();

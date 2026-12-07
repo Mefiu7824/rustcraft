@@ -1,20 +1,31 @@
 //! 3D GPU geometry emitters for clouds, particles, bobber, arrows, cracks, items, mobs, TNT, and chest lids.
 
 use crate::core::math::{IVec3, Vec3};
-use crate::features::rendering::compute_entity_light_rgb;
+use crate::features::rendering::{compute_entity_light_rgb, DEFAULT_ENTITY_LIGHT};
 use crate::gameplay::item::ItemEntity;
 use crate::gameplay::mob::{Mob, MobKind};
 use crate::graphics::atlas::TextureId;
 use crate::graphics::camera::Camera;
 use crate::world::World;
 
-use super::models::append_item_3d_oriented;
+use super::models::{append_item_3d_oriented_lit};
 use super::EntityQuadSink;
 
 #[inline(always)]
-pub fn entity_lit_color(shade: f32, daylight: f32, brightness: f32) -> [f32; 4] {
-    let [r, g, b] = compute_entity_light_rgb(shade, 1.0, 0.0, daylight, brightness);
+pub fn entity_lit_color_with_light(
+    shade: f32,
+    sky_light: f32,
+    block_light: f32,
+    daylight: f32,
+    brightness: f32,
+) -> [f32; 4] {
+    let [r, g, b] = compute_entity_light_rgb(shade, sky_light, block_light, daylight, brightness);
     [r, g, b, 1.0]
+}
+
+#[inline(always)]
+pub fn entity_lit_color(shade: f32, daylight: f32, brightness: f32) -> [f32; 4] {
+    entity_lit_color_with_light(shade, DEFAULT_ENTITY_LIGHT.0, DEFAULT_ENTITY_LIGHT.1, daylight, brightness)
 }
 
 #[inline(always)]
@@ -213,11 +224,12 @@ pub fn append_item_shadow(
     }
 }
 
-pub fn append_dropped_item_3d(
+pub fn append_dropped_item_3d_lit(
     batch: &mut impl EntityQuadSink,
     item: &ItemEntity,
     daylight: f32,
     brightness: f32,
+    entity_light: (f32, f32),
 ) {
     let y_offset = (item.age * 3.0).sin() * 0.08;
     let mut pos = item.position;
@@ -226,15 +238,25 @@ pub fn append_dropped_item_3d(
     let right = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
     let up = Vec3::new(0.0, 1.0, 0.0);
     let forward = Vec3::new(yaw.sin(), 0.0, yaw.cos());
-    append_item_3d_oriented(batch, item.block, pos, right, up, forward, 0.85, daylight, brightness);
+    append_item_3d_oriented_lit(batch, item.block, pos, right, up, forward, 0.85, daylight, brightness, entity_light);
 }
 
-pub fn append_mob(
+pub fn append_dropped_item_3d(
+    batch: &mut impl EntityQuadSink,
+    item: &ItemEntity,
+    daylight: f32,
+    brightness: f32,
+) {
+    append_dropped_item_3d_lit(batch, item, daylight, brightness, DEFAULT_ENTITY_LIGHT);
+}
+
+pub fn append_mob_lit(
     batch: &mut impl EntityQuadSink,
     mob: &Mob,
     camera_pos: Vec3,
     daylight: f32,
     brightness: f32,
+    entity_light: (f32, f32),
 ) {
     let hurt_tint = if mob.hurt_timer > 0.0 {
         0.7
@@ -246,18 +268,29 @@ pub fn append_mob(
     let tint = hurt_tint_bytes(hurt_tint);
     crate::gameplay::mob::emit_mob_boxes(mob, |b| {
         b.emit_visible_faces(camera_pos, |p0, p1, p2, p3, tex, shade| {
-            let color = entity_lit_color(shade, daylight, brightness);
+            let color = entity_lit_color_with_light(shade, entity_light.0, entity_light.1, daylight, brightness);
             batch.push_textured_quad(p0, p1, p2, p3, tex, color, tint);
         });
     });
 }
 
-pub fn append_tnt(
+pub fn append_mob(
+    batch: &mut impl EntityQuadSink,
+    mob: &Mob,
+    camera_pos: Vec3,
+    daylight: f32,
+    brightness: f32,
+) {
+    append_mob_lit(batch, mob, camera_pos, daylight, brightness, DEFAULT_ENTITY_LIGHT);
+}
+
+pub fn append_tnt_lit(
     batch: &mut impl EntityQuadSink,
     tnt: &crate::world::PrimedTnt,
     camera_pos: Vec3,
     daylight: f32,
     brightness: f32,
+    entity_light: (f32, f32),
 ) {
     let p = tnt.pos;
     let (x0, x1) = (p.x, p.x + 1.0);
@@ -281,9 +314,19 @@ pub fn append_tnt(
         if (center - camera_pos).dot(normal) >= 0.0 {
             continue;
         }
-        let color = entity_lit_color(ao, daylight, brightness);
+        let color = entity_lit_color_with_light(ao, entity_light.0, entity_light.1, daylight, brightness);
         batch.push_textured_quad(c0, c1, c2, c3, tex, color, tint);
     }
+}
+
+pub fn append_tnt(
+    batch: &mut impl EntityQuadSink,
+    tnt: &crate::world::PrimedTnt,
+    camera_pos: Vec3,
+    daylight: f32,
+    brightness: f32,
+) {
+    append_tnt_lit(batch, tnt, camera_pos, daylight, brightness, DEFAULT_ENTITY_LIGHT);
 }
 
 #[allow(clippy::too_many_arguments)]

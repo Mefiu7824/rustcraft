@@ -81,6 +81,7 @@ pub struct GxmRenderer {
     pub last_subchunks_rendered: u32,
     pub last_subchunks_culled: u32,
     pub(super) last_timings: crate::core::profiler::ExternalRenderTimings,
+    pub(super) entity_light_cache: crate::features::rendering::EntityLightCache,
 }
 
 unsafe impl Send for GxmRenderer {}

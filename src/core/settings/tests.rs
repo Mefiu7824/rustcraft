@@ -170,7 +170,7 @@ fn test_minimap_spawn_protection_persistence_roundtrip() {
     assert!(decoded_with_skin.minimap_spawn_protection);
 
     // Truncating the trailing bytes simulates an older settings file and must default to false.
-    let legacy_bytes = &encoded_with_skin[..encoded_with_skin.len() - 3];
+    let legacy_bytes = &encoded_with_skin[..encoded_with_skin.len() - 4];
     let decoded_legacy = GameSettings::decode_bytes(legacy_bytes).expect("legacy RCST bytes");
     assert_eq!(decoded_legacy.skin_file, "custom_skin.png");
     assert!(!decoded_legacy.minimap_spawn_protection);
@@ -189,6 +189,35 @@ fn test_op_password_persistence_roundtrip() {
     let decoded = GameSettings::decode_bytes(&encoded).expect("valid RCST with op_password");
     assert_eq!(decoded.op_password, "my-secret-op-pass");
     assert!(decoded.invert_scroll);
+}
+
+#[test]
+fn test_entity_lighting_default_and_persistence_roundtrip() {
+    let mut settings = GameSettings::default();
+    assert!(settings.entity_lighting, "entity_lighting must be enabled by default");
+
+    let encoded_on = settings.encode_bytes();
+    assert!(
+        GameSettings::decode_bytes(&encoded_on)
+            .expect("valid RCST")
+            .entity_lighting
+    );
+
+    settings.entity_lighting = false;
+    let encoded_off = settings.encode_bytes();
+    assert!(
+        !GameSettings::decode_bytes(&encoded_off)
+            .expect("valid RCST")
+            .entity_lighting
+    );
+
+    // Older settings without trailing entity_lighting byte must default to true.
+    let legacy = &encoded_off[..encoded_off.len() - 1];
+    assert!(
+        GameSettings::decode_bytes(legacy)
+            .expect("legacy RCST")
+            .entity_lighting
+    );
 }
 
 

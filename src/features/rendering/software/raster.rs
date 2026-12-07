@@ -13,6 +13,16 @@ use super::clip::{
 use super::types::{Renderer, ScreenVertAO};
 
 impl Renderer {
+    #[inline(always)]
+    pub fn set_entity_light(&mut self, sky_light: f32, block_light: f32) {
+        self.entity_light_override = Some((sky_light.clamp(0.0, 1.0), block_light.clamp(0.0, 1.0)));
+    }
+
+    #[inline(always)]
+    pub fn reset_entity_light(&mut self) {
+        self.entity_light_override = None;
+    }
+
     pub(super) fn raster_triangle(&mut self, tri: &Triangle, view_proj: &Mat4) {
         self.raster_triangle_tinted(tri, 0.0, view_proj);
     }
@@ -27,8 +37,15 @@ impl Renderer {
         } else {
             0.0
         };
+        let mut lit_tri = *tri;
+        if let Some((sky, block)) = self.entity_light_override {
+            for v in [&mut lit_tri.v0, &mut lit_tri.v1, &mut lit_tri.v2] {
+                v.sky_light = sky;
+                v.block_light = block;
+            }
+        }
         raster_triangle_tile(
-            tri,
+            &lit_tri,
             hurt_tint,
             view_proj,
             width,

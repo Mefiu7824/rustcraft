@@ -208,6 +208,7 @@ pub struct GameSettings {
     pub minimap_spawn_protection: bool,
     pub skin_file: String,
     pub skin_slim: bool,
+    pub entity_lighting: bool,
 }
 
 impl Default for GameSettings {
@@ -256,6 +257,7 @@ impl Default for GameSettings {
             minimap_spawn_protection: false,
             skin_file: String::new(),
             skin_slim: false,
+            entity_lighting: true,
         }
     }
 }

@@ -250,3 +250,64 @@ fn overhead_health_bar_renders_with_nametag_and_respects_alpha() {
     r_hidden.draw_floating_nametag_ex(feet, "Bob", 0.0, Some((10.0, 20.0)), &vp);
     assert!(r_hidden.color_buffer.iter().all(|&px| px == 0));
 }
+
+#[test]
+fn entity_light_override_darkens_unlit_and_illuminates_near_torch() {
+    use crate::features::entities::{Mob, MobKind};
+    use crate::features::player::Camera;
+
+    fn mean_luma(buf: &[u32]) -> f32 {
+        let mut sum = 0.0f32;
+        let mut count = 0usize;
+        for &px in buf {
+            if px != 0 {
+                let r = ((px >> 16) & 0xFF) as f32;
+                let g = ((px >> 8) & 0xFF) as f32;
+                let b = (px & 0xFF) as f32;
+                sum += 0.299 * r + 0.587 * g + 0.114 * b;
+                count += 1;
+            }
+        }
+        assert!(count > 20, "expected mob pixels to be rasterized");
+        sum / count as f32
+    }
+
+    let mob = Mob::new(1, MobKind::Pig, Vec3::new(0.0, 0.0, 0.0));
+    let mut cam = Camera::new(Vec3::new(0.0, 1.2, 2.8));
+    cam.yaw = -std::f32::consts::FRAC_PI_2;
+    cam.pitch = -0.15;
+    let vp = cam.projection_matrix(160.0 / 120.0).mul(&cam.view_matrix());
+
+    let mut r_day = super::Renderer::new(160, 120);
+    r_day.fog_enabled = false;
+    r_day.current_daylight = 1.0;
+    r_day.color_buffer.fill(0);
+    r_day.draw_mob(&mob, &cam, &vp);
+    let day_luma = mean_luma(&r_day.color_buffer);
+
+    let mut r_dark = super::Renderer::new(160, 120);
+    r_dark.fog_enabled = false;
+    r_dark.current_daylight = 1.0;
+    r_dark.color_buffer.fill(0);
+    r_dark.set_entity_light(0.0, 0.0);
+    r_dark.draw_mob(&mob, &cam, &vp);
+    r_dark.reset_entity_light();
+    let dark_luma = mean_luma(&r_dark.color_buffer);
+    assert!(
+        dark_luma * 2.0 < day_luma,
+        "entity_light=(0,0) must darken mob significantly (dark={dark_luma}, day={day_luma})"
+    );
+
+    let mut r_torch = super::Renderer::new(160, 120);
+    r_torch.fog_enabled = false;
+    r_torch.current_daylight = 0.08;
+    r_torch.color_buffer.fill(0);
+    r_torch.set_entity_light(0.0, 0.9);
+    r_torch.draw_mob(&mob, &cam, &vp);
+    r_torch.reset_entity_light();
+    let torch_luma = mean_luma(&r_torch.color_buffer);
+    assert!(
+        torch_luma > dark_luma * 1.8,
+        "entity_light=(0,0.9) must warmly light mob even at night (torch={torch_luma}, dark={dark_luma})"
+    );
+}

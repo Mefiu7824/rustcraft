@@ -41,10 +41,15 @@ impl Renderer {
             // DLACZEGO: `draw_oriented_box` quad winding runs `p0 -> p1` right-to-left from an
             // external viewer's perspective (preserving CCW outward normal), so assigning `u=1`
             // on `p0/p3` and `u=0` on `p1/p2` displays asymmetric Minecraft skins un-mirrored.
-            let v0 = Vertex::new(p0, (1.0, 1.0), shade);
-            let v1 = Vertex::new(p1, (0.0, 1.0), shade);
-            let v2 = Vertex::new(p2, (0.0, 0.0), shade);
-            let v3 = Vertex::new(p3, (1.0, 0.0), shade);
+            let (sky_light, block_light) = self.entity_light_override.unwrap_or((1.0, 0.0));
+            let mut v0 = Vertex::new(p0, (1.0, 1.0), shade);
+            let mut v1 = Vertex::new(p1, (0.0, 1.0), shade);
+            let mut v2 = Vertex::new(p2, (0.0, 0.0), shade);
+            let mut v3 = Vertex::new(p3, (1.0, 0.0), shade);
+            for v in [&mut v0, &mut v1, &mut v2, &mut v3] {
+                v.sky_light = sky_light;
+                v.block_light = block_light;
+            }
 
             self.raster_skin_triangle(v0, v1, v2, rect, part.is_overlay, skin, hurt_tint, view_proj);
             self.raster_skin_triangle(v0, v2, v3, rect, part.is_overlay, skin, hurt_tint, view_proj);

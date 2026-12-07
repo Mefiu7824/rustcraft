@@ -9,14 +9,48 @@ use crate::features::entities::item::{
 use crate::features::physics::STANDING_EYE_OFFSET;
 use crate::features::player::ItemStack;
 use crate::features::rendering::{
-    compute_offhand_held_pose, emit_player_model_parts, PlayerBoxPart,
+    compute_offhand_held_pose, emit_player_model_parts, PlayerBoxPart, DEFAULT_ENTITY_LIGHT,
 };
 use crate::graphics::atlas::TextureId;
 use crate::graphics::camera::Camera;
 use crate::world::BlockId;
 
-use super::entities::{entity_lit_color, hurt_tint_bytes};
+use super::entities::{entity_lit_color_with_light, hurt_tint_bytes};
 use super::EntityQuadSink;
+
+/// Emits a 6-face textured box specified directly by its `half` extents with explicit sky/block light.
+#[allow(clippy::too_many_arguments)]
+pub fn append_cube_half_lit(
+    batch: &mut impl EntityQuadSink,
+    center: Vec3,
+    right: Vec3,
+    up: Vec3,
+    forward: Vec3,
+    half: [f32; 3],
+    top_tex: TextureId,
+    bot_tex: TextureId,
+    side_tex: TextureId,
+    daylight: f32,
+    brightness: f32,
+    entity_light: (f32, f32),
+    tint: [u8; 4],
+) {
+    let corner = |x: f32, y: f32, z: f32| -> Vec3 {
+        center + right * (x * half[0]) + up * (y * half[1]) + forward * (z * half[2])
+    };
+    let faces = [
+        (corner(-1.0, 1.0, 1.0), corner(1.0, 1.0, 1.0), corner(1.0, 1.0, -1.0), corner(-1.0, 1.0, -1.0), top_tex, 1.00),
+        (corner(-1.0, -1.0, -1.0), corner(1.0, -1.0, -1.0), corner(1.0, -1.0, 1.0), corner(-1.0, -1.0, 1.0), bot_tex, 0.55),
+        (corner(-1.0, -1.0, 1.0), corner(1.0, -1.0, 1.0), corner(1.0, 1.0, 1.0), corner(-1.0, 1.0, 1.0), side_tex, 0.85),
+        (corner(1.0, -1.0, -1.0), corner(-1.0, -1.0, -1.0), corner(-1.0, 1.0, -1.0), corner(1.0, 1.0, -1.0), side_tex, 0.85),
+        (corner(-1.0, -1.0, -1.0), corner(-1.0, -1.0, 1.0), corner(-1.0, 1.0, 1.0), corner(-1.0, 1.0, -1.0), side_tex, 0.70),
+        (corner(1.0, -1.0, 1.0), corner(1.0, -1.0, -1.0), corner(1.0, 1.0, -1.0), corner(1.0, 1.0, 1.0), side_tex, 0.70),
+    ];
+    for (c0, c1, c2, c3, tex, shade) in faces {
+        let color = entity_lit_color_with_light(shade, entity_light.0, entity_light.1, daylight, brightness);
+        batch.push_textured_quad(c0, c1, c2, c3, tex, color, tint);
+    }
+}
 
 /// Emits a 6-face textured box specified directly by its `half` extents.
 #[allow(clippy::too_many_arguments)]
@@ -34,31 +68,32 @@ pub fn append_cube_half(
     brightness: f32,
     tint: [u8; 4],
 ) {
-    let corner = |x: f32, y: f32, z: f32| -> Vec3 {
-        center + right * (x * half[0]) + up * (y * half[1]) + forward * (z * half[2])
-    };
-    let faces = [
-        (corner(-1.0, 1.0, 1.0), corner(1.0, 1.0, 1.0), corner(1.0, 1.0, -1.0), corner(-1.0, 1.0, -1.0), top_tex, 1.00),
-        (corner(-1.0, -1.0, -1.0), corner(1.0, -1.0, -1.0), corner(1.0, -1.0, 1.0), corner(-1.0, -1.0, 1.0), bot_tex, 0.55),
-        (corner(-1.0, -1.0, 1.0), corner(1.0, -1.0, 1.0), corner(1.0, 1.0, 1.0), corner(-1.0, 1.0, 1.0), side_tex, 0.85),
-        (corner(1.0, -1.0, -1.0), corner(-1.0, -1.0, -1.0), corner(-1.0, 1.0, -1.0), corner(1.0, 1.0, -1.0), side_tex, 0.85),
-        (corner(-1.0, -1.0, -1.0), corner(-1.0, -1.0, 1.0), corner(-1.0, 1.0, 1.0), corner(-1.0, 1.0, -1.0), side_tex, 0.70),
-        (corner(1.0, -1.0, 1.0), corner(1.0, -1.0, -1.0), corner(1.0, 1.0, -1.0), corner(1.0, 1.0, 1.0), side_tex, 0.70),
-    ];
-    for (c0, c1, c2, c3, tex, shade) in faces {
-        let color = entity_lit_color(shade, daylight, brightness);
-        batch.push_textured_quad(c0, c1, c2, c3, tex, color, tint);
-    }
+    append_cube_half_lit(
+        batch,
+        center,
+        right,
+        up,
+        forward,
+        half,
+        top_tex,
+        bot_tex,
+        side_tex,
+        daylight,
+        brightness,
+        DEFAULT_ENTITY_LIGHT,
+        tint,
+    );
 }
 
-/// Emits visible faces of a full-extent `PlayerBoxPart` (`part.size` is full width/height/depth).
-pub fn append_oriented_box(
+/// Emits visible faces of a full-extent `PlayerBoxPart` with explicit `(sky_light, block_light)`.
+pub fn append_oriented_box_lit(
     batch: &mut impl EntityQuadSink,
     part: &PlayerBoxPart,
     hurt_tint: f32,
     camera_pos: Vec3,
     daylight: f32,
     brightness: f32,
+    entity_light: (f32, f32),
 ) {
     let half = Vec3::new(part.size.x * 0.5, part.size.y * 0.5, part.size.z * 0.5);
     let tint = hurt_tint_bytes(hurt_tint);
@@ -82,13 +117,25 @@ pub fn append_oriented_box(
         if (center - camera_pos).dot(normal) >= 0.0 {
             continue;
         }
-        let color = entity_lit_color(shade, daylight, brightness);
+        let color = entity_lit_color_with_light(shade, entity_light.0, entity_light.1, daylight, brightness);
         batch.push_textured_quad(p0, p1, p2, p3, tex, color, tint);
     }
 }
 
+/// Emits visible faces of a full-extent `PlayerBoxPart` (`part.size` is full width/height/depth).
+pub fn append_oriented_box(
+    batch: &mut impl EntityQuadSink,
+    part: &PlayerBoxPart,
+    hurt_tint: f32,
+    camera_pos: Vec3,
+    daylight: f32,
+    brightness: f32,
+) {
+    append_oriented_box_lit(batch, part, hurt_tint, camera_pos, daylight, brightness, DEFAULT_ENTITY_LIGHT);
+}
+
 #[allow(clippy::too_many_arguments)]
-pub fn append_item_3d_oriented(
+pub fn append_item_3d_oriented_lit(
     batch: &mut impl EntityQuadSink,
     block: BlockId,
     pos: Vec3,
@@ -98,9 +145,10 @@ pub fn append_item_3d_oriented(
     scale: f32,
     daylight: f32,
     brightness: f32,
+    entity_light: (f32, f32),
 ) {
     let mut emit_part = |part_pos: Vec3, r: Vec3, u: Vec3, f: Vec3, half: [f32; 3], tex: TextureId| {
-        append_cube_half(batch, part_pos, r, u, f, half, tex, tex, tex, daylight, brightness, [0; 4]);
+        append_cube_half_lit(batch, part_pos, r, u, f, half, tex, tex, tex, daylight, brightness, entity_light, [0; 4]);
     };
 
     if block == BlockId::Torch {
@@ -137,7 +185,7 @@ pub fn append_item_3d_oriented(
     ) {
         let half = 0.35 * scale * 0.5;
         let tex = block.texture_id(BlockFace::Top);
-        let color = entity_lit_color(0.95, daylight, brightness);
+        let color = entity_lit_color_with_light(0.95, entity_light.0, entity_light.1, daylight, brightness);
         let p0 = pos + (right - forward) * half - up * half;
         let p1 = pos + (-right + forward) * half - up * half;
         let p2 = pos + (-right + forward) * half + up * half;
@@ -153,7 +201,48 @@ pub fn append_item_3d_oriented(
         let top_tex = block.texture_id(BlockFace::Top);
         let bot_tex = block.texture_id(BlockFace::Bottom);
         let side_tex = block.texture_id(BlockFace::North);
-        append_cube_half(batch, pos, right, up, forward, [half, half, half], top_tex, bot_tex, side_tex, daylight, brightness, [0; 4]);
+        append_cube_half_lit(batch, pos, right, up, forward, [half, half, half], top_tex, bot_tex, side_tex, daylight, brightness, entity_light, [0; 4]);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn append_item_3d_oriented(
+    batch: &mut impl EntityQuadSink,
+    block: BlockId,
+    pos: Vec3,
+    right: Vec3,
+    up: Vec3,
+    forward: Vec3,
+    scale: f32,
+    daylight: f32,
+    brightness: f32,
+) {
+    append_item_3d_oriented_lit(batch, block, pos, right, up, forward, scale, daylight, brightness, DEFAULT_ENTITY_LIGHT);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn append_player_model_lit(
+    batch: &mut impl EntityQuadSink,
+    feet_pos: Vec3,
+    yaw: f32,
+    pitch: f32,
+    walk_phase: f32,
+    swing_progress: f32,
+    is_sneaking: bool,
+    hurt_tint: f32,
+    held_block: Option<BlockId>,
+    armor: &[Option<ItemStack>; 4],
+    camera_pos: Vec3,
+    daylight: f32,
+    brightness: f32,
+    entity_light: (f32, f32),
+) {
+    let held_pose = emit_player_model_parts(
+        feet_pos, yaw, pitch, walk_phase, swing_progress, is_sneaking, held_block, armor,
+        |part| append_oriented_box_lit(batch, &part, hurt_tint, camera_pos, daylight, brightness, entity_light),
+    );
+    if let Some(held) = held_pose {
+        append_item_3d_oriented_lit(batch, held.block, held.pos, held.right, held.up, held.forward, 0.85, daylight, brightness, entity_light);
     }
 }
 
@@ -173,25 +262,23 @@ pub fn append_player_model(
     daylight: f32,
     brightness: f32,
 ) {
-    let held_pose = emit_player_model_parts(
-        feet_pos, yaw, pitch, walk_phase, swing_progress, is_sneaking, held_block, armor,
-        |part| append_oriented_box(batch, &part, hurt_tint, camera_pos, daylight, brightness),
+    append_player_model_lit(
+        batch, feet_pos, yaw, pitch, walk_phase, swing_progress, is_sneaking, hurt_tint,
+        held_block, armor, camera_pos, daylight, brightness, DEFAULT_ENTITY_LIGHT,
     );
-    if let Some(held) = held_pose {
-        append_item_3d_oriented(batch, held.block, held.pos, held.right, held.up, held.forward, 0.85, daylight, brightness);
-    }
 }
 
-pub fn append_remote_player(
+pub fn append_remote_player_lit(
     batch: &mut impl EntityQuadSink,
     player: &crate::net::RemotePlayer,
     camera_pos: Vec3,
     daylight: f32,
     brightness: f32,
+    entity_light: (f32, f32),
 ) {
     let feet_pos = Vec3::new(player.pos.x, player.pos.y - STANDING_EYE_OFFSET, player.pos.z);
     let hurt_tint = if player.hurt_timer > 0.0 { 0.65 } else { 0.0 };
-    append_player_model(
+    append_player_model_lit(
         batch,
         feet_pos,
         player.yaw,
@@ -205,6 +292,7 @@ pub fn append_remote_player(
         camera_pos,
         daylight,
         brightness,
+        entity_light,
     );
     if let Some(off) = compute_offhand_held_pose(
         feet_pos,
@@ -213,7 +301,7 @@ pub fn append_remote_player(
         player.is_sneaking,
         player.offhand_item,
     ) {
-        append_item_3d_oriented(
+        append_item_3d_oriented_lit(
             batch,
             off.block,
             off.pos,
@@ -223,8 +311,19 @@ pub fn append_remote_player(
             0.75,
             daylight,
             brightness,
+            entity_light,
         );
     }
+}
+
+pub fn append_remote_player(
+    batch: &mut impl EntityQuadSink,
+    player: &crate::net::RemotePlayer,
+    camera_pos: Vec3,
+    daylight: f32,
+    brightness: f32,
+) {
+    append_remote_player_lit(batch, player, camera_pos, daylight, brightness, DEFAULT_ENTITY_LIGHT);
 }
 
 #[allow(clippy::too_many_arguments)]

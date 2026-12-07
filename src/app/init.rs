@@ -286,6 +286,7 @@ impl RustCraftApp {
             damage_tilt_timer: 0.0,
             damage_tilt_dir: 1.0,
             biome_filter_tint: initial_biome_tint,
+            entity_light_cache: Default::default(),
             debug_lines: (0..11).map(|_| String::with_capacity(96)).collect(),
             debug_right_lines: (0..14).map(|_| String::with_capacity(96)).collect(),
             profiler: FrameProfiler::default(),

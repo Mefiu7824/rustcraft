@@ -345,6 +345,7 @@ impl GxmRenderer {
             last_subchunks_rendered: 0,
             last_subchunks_culled: 0,
             last_timings: crate::core::profiler::ExternalRenderTimings::default(),
+            entity_light_cache: Default::default(),
         }
     }
 }

@@ -55,25 +55,34 @@ pub fn settings_audio_rects(width: usize, height: usize) -> [(i32, i32, i32, i32
     settings_column_rects(width, height, 30, 8, 6)
 }
 
-pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 16] {
+pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 17] {
     let start_y = settings_tab_top(height) + 24 + 10;
-    let bottom = (height as i32 - 38).max(start_y + 8 * 12);
-    let row_gap = if bottom - start_y >= 220 { 6 } else { 3 };
-    let row_h = ((bottom - start_y - row_gap * 7) / 8).clamp(12, 34);
+    let bottom = (height as i32 - 38).max(start_y + 9 * 10 + 8 * 2);
+    let row_gap = if bottom - start_y >= 240 { 6 } else { 2 };
+    let row_h = ((bottom - start_y - row_gap * 8) / 9).clamp(10, 32);
     let total_w = (width as i32 - 24).clamp(16, 860);
     let col_gap = if total_w >= 480 { 10 } else { 6 };
     let item_w = ((total_w - col_gap) / 2).max(1);
     let left_x = (width as i32 - (item_w * 2 + col_gap)) / 2;
 
     std::array::from_fn(|i| {
-        let col = i / 8;
-        let row = i % 8;
-        (
-            left_x + col as i32 * (item_w + col_gap),
-            start_y + row as i32 * (row_h + row_gap),
-            item_w,
-            row_h,
-        )
+        if i == 16 {
+            (
+                left_x,
+                start_y + 8 * (row_h + row_gap),
+                item_w * 2 + col_gap,
+                row_h,
+            )
+        } else {
+            let col = i / 8;
+            let row = i % 8;
+            (
+                left_x + col as i32 * (item_w + col_gap),
+                start_y + row as i32 * (row_h + row_gap),
+                item_w,
+                row_h,
+            )
+        }
     })
 }
 
@@ -85,7 +94,7 @@ pub fn settings_debug_rects(width: usize, height: usize) -> [(i32, i32, i32, i32
     settings_column_rects(width, height, 30, 8, 8)
 }
 
-pub fn settings_option_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 16] {
+pub fn settings_option_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 17] {
     settings_graphics_rects(width, height)
 }
 
@@ -368,7 +377,7 @@ fn format_fov_option(fov_deg: f32) -> String {
     t("settings.fov").replace("{:.0}", &val).replace("{}", &val)
 }
 
-fn build_graphics_options(settings: &GameSettings) -> [String; 16] {
+fn build_graphics_options(settings: &GameSettings) -> [String; 17] {
     let on_str = t("settings.on");
     let off_str = t("settings.off");
     let msaa_str = match settings.msaa {
@@ -407,6 +416,7 @@ fn build_graphics_options(settings: &GameSettings) -> [String; 16] {
         t_fmt("settings.force_unicode_font", &[if settings.force_unicode_font { on_str } else { off_str }]),
         t_fmt("settings.fullscreen", &[if settings.fullscreen { on_str } else { off_str }]),
         t_fmt("settings.worldmap_tiles", &[if settings.worldmap_tile_mode { on_str } else { off_str }]),
+        t_fmt("settings.entity_lighting", &[if settings.entity_lighting { on_str } else { off_str }]),
         t("settings.save_and_back").to_string(),
     ]
 }
@@ -532,7 +542,7 @@ pub fn draw_settings_menu(
         let options = build_graphics_options(settings);
         let rects = settings_graphics_rects(width, height);
         for (i, (label, &rect)) in options.iter().zip(rects.iter()).enumerate() {
-            draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 15, mouse_pos);
+            draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 16, mouse_pos);
         }
     } else if active_tab == 1 {
         let options = build_audio_options(settings);

@@ -55,6 +55,7 @@ pub struct GxmFrameParams<'a> {
     pub clouds_enabled: bool,
     pub chunk_anim: bool,
     pub brightness: f32,
+    pub entity_lighting: bool,
     pub total_time: f32,
     pub biome_tint: [f32; 3],
     pub damage_tilt_timer: f32,
@@ -201,6 +202,7 @@ impl GxmRenderer {
                     fog_col,
                     daylight,
                     brightness: params.brightness,
+                    entity_lighting: params.entity_lighting,
                     total_time: params.total_time,
                     is_occluded,
                 };

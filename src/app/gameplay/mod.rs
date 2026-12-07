@@ -98,7 +98,7 @@ impl RustCraftApp {
             &mut cur_profiler,
             out,
         );
-        let effective_camera = self.render_playing_scene(collect_profiling, &mut cur_profiler);
+        let effective_camera = self.render_playing_scene(dt, collect_profiling, &mut cur_profiler);
         self.render_playing_hud_and_debug(
             dt,
             input,

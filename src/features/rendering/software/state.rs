@@ -66,6 +66,7 @@ impl Renderer {
             brightness: 0.50,
             current_daylight: 1.0,
             current_fog_color: [0.75, 0.85, 1.0],
+            entity_light_override: None,
             last_draw_calls: 0,
             last_triangles_rendered: 0,
             last_triangles_culled: 0,

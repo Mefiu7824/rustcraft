@@ -143,7 +143,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#26 Smooth the time of day (sun/moon jump every second)**
   - Target: sun, moon, sky color and ambient light are driven by a continuously interpolated time value, not by the once-per-second world time. On clients advance time locally every frame at the game's time rate and gently correct toward the server value on sync packets; snap only on large jumps (sleeping, `/time set`).
 
-- [ ] **#27 Entities aren't lit like blocks — add a graphics toggle**
+- [x] **#27 Entities aren't lit like blocks — add a graphics toggle**
   - Target: entities (mobs, players, dropped items…) use the light level (sky + block light) at their position, matching block lighting and the day/night brightness curve. Add a graphics setting ("Entity lighting"), **enabled by default**, persisted, localized (en/pl). Implement in both renderers; when disabled, entities render as today. Sample light per entity (not per vertex) and smooth it over a few frames to avoid flicker at block boundaries.
 
 - [ ] **#28 Doors are full blocks instead of thin**

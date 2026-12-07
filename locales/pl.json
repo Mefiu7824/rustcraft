@@ -123,6 +123,7 @@
   "settings.clouds": "CHMURY: {}",
   "settings.particles": "CZASTECZKI: {}",
   "settings.chunk_anim": "ANIMACJA CHUNKOW: {}",
+  "settings.entity_lighting": "OSWIETLENIE ENCJI: {}",
   "settings.fov": "POLE WIDZENIA (FOV): < {:.0} DEG >",
   "settings.brightness": "JASNOSC: < {} >",
   "settings.brightness_moody": "MROCZNA",

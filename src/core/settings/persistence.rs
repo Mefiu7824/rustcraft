@@ -201,6 +201,7 @@ impl GameSettings {
                     (String::new(), bytes.len())
                 };
                 let invert_scroll = bytes.get(invert_scroll_offset).copied().unwrap_or(0) != 0;
+                let entity_lighting = bytes.get(invert_scroll_offset + 1).copied().unwrap_or(1) != 0;
 
         Some(Self {
             language,
@@ -245,6 +246,7 @@ impl GameSettings {
             minimap_spawn_protection,
             skin_file,
             skin_slim,
+            entity_lighting,
         })
     }
 
@@ -330,6 +332,7 @@ impl GameSettings {
         bytes.push(op_pw_len);
         bytes.extend_from_slice(&op_pw_bytes[..op_pw_len as usize]);
         bytes.push(u8::from(self.invert_scroll));
+        bytes.push(u8::from(self.entity_lighting));
         bytes
     }
 

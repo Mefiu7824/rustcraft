@@ -17,7 +17,10 @@ pub use armor_textures::{armor_overlay_skin, ArmorMaterial};
 pub use atlas::{Texture, TextureAtlas, TextureId, TextureRenderPass, TEX_SIZE};
 pub use chest_model::{emit_chest_lid_boxes, ChestBox};
 pub use font::{draw_text, measure_text, GLYPH_H, GLYPH_W};
-pub use lighting::{chunk_spawn_y_offset, compute_entity_light_rgb};
+pub use lighting::{
+    chunk_spawn_y_offset, compute_entity_light_rgb, sample_entity_light_target,
+    EntityLightCache, DEFAULT_ENTITY_LIGHT,
+};
 pub use player_parts::{
     compute_offhand_held_pose, emit_player_model_parts, PlayerBoxPart, PlayerHeldItemPose,
 };

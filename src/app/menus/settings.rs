@@ -93,7 +93,7 @@ impl RustCraftApp {
         }
 
         let max_opts = match self.settings_tab {
-            0 => 16,
+            0 => 17,
             1 => 8,
             2 => 12,
             3 => 7,
@@ -273,6 +273,10 @@ impl RustCraftApp {
                             crate::log_info!("SETTINGS", "World map tile mode toggled to {}", self.settings.worldmap_tile_mode);
                         }
                         15 => {
+                            self.settings.entity_lighting = !self.settings.entity_lighting;
+                            crate::log_info!("SETTINGS", "Entity lighting toggled to {}", self.settings.entity_lighting);
+                        }
+                        16 => {
                             if is_click {
                                 let _ = self.settings.save();
                                 crate::log_info!("SETTINGS", "Saved settings and returned to {:?}", prev);

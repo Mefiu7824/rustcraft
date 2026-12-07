@@ -18,10 +18,11 @@ use crate::world::World;
 
 use crate::features::rendering::gpu_batch::{
     append_arrows, append_block_break_cracks, append_chest_lid, append_clouds,
-    append_dropped_item_3d, append_fishing_bobber, append_hand_3d, append_item_shadow,
-    append_lightning_bolts, append_mob, append_offhand_3d, append_particles,
-    append_player_model, append_precipitation, append_remote_player, append_tnt,
+    append_dropped_item_3d_lit, append_fishing_bobber, append_hand_3d, append_item_shadow,
+    append_lightning_bolts, append_mob_lit, append_offhand_3d, append_particles,
+    append_player_model_lit, append_precipitation, append_remote_player_lit, append_tnt_lit,
 };
+use crate::features::rendering::{sample_entity_light_target, DEFAULT_ENTITY_LIGHT};
 use super::entities::EntityBatch;
 use super::ffi::*;
 use super::renderer::GxmRenderer;
@@ -56,6 +57,7 @@ pub(super) struct WorldEntitiesInput<'a> {
     pub(super) fog_col: [f32; 3],
     pub(super) daylight: f32,
     pub(super) brightness: f32,
+    pub(super) entity_lighting: bool,
     pub(super) total_time: f32,
     pub(super) is_occluded: bool,
 }
@@ -79,12 +81,22 @@ impl GxmRenderer {
             )
         };
         let mut batch = EntityBatch::new(vb_base, ib_base, Self::MAX_ENTITY_VERTS, Self::MAX_ENTITY_INDICES);
+        self.entity_light_cache.begin_frame();
+        const VITA_LIGHT_DT: f32 = 1.0 / 60.0;
+        let mut sample_light = |key: u64, pos: Vec3, h: f32| -> (f32, f32) {
+            if !input.entity_lighting {
+                return DEFAULT_ENTITY_LIGHT;
+            }
+            let target = sample_entity_light_target(input.world, pos, h);
+            self.entity_light_cache.sample(key, target, VITA_LIGHT_DT, true)
+        };
 
         let a1_start = 0usize;
         if !input.is_occluded && input.camera_perspective != CameraPerspective::FirstPerson {
             let hurt_tint = if input.damage_tilt_timer > 0.0 { 0.65 } else { 0.0 };
             let held = input.held_block.map(crate::world::BlockId::from_u8);
-            append_player_model(
+            let light = sample_light(0, input.player_feet_pos, 0.6);
+            append_player_model_lit(
                 &mut batch,
                 input.player_feet_pos,
                 input.player_yaw,
@@ -98,23 +110,32 @@ impl GxmRenderer {
                 input.camera.position,
                 input.daylight,
                 input.brightness,
+                light,
             );
         }
         if let Some(rps) = input.remote_players {
             let active_dim = input.world.active_dimension.to_u8();
-            for rp in rps.values() {
+            for (&id, rp) in rps {
                 if rp.is_dead || rp.dimension != active_dim {
                     continue;
                 }
-                append_remote_player(&mut batch, rp, input.camera.position, input.daylight, input.brightness);
+                let feet_pos = Vec3::new(
+                    rp.pos.x,
+                    rp.pos.y - crate::features::physics::STANDING_EYE_OFFSET,
+                    rp.pos.z,
+                );
+                let light = sample_light((1u64 << 60) | id as u64, feet_pos, 0.6);
+                append_remote_player_lit(&mut batch, rp, input.camera.position, input.daylight, input.brightness, light);
             }
         }
         if !input.is_occluded {
             for mob in input.mobs {
-                append_mob(&mut batch, mob, input.camera.position, input.daylight, input.brightness);
+                let light = sample_light((2u64 << 60) | mob.id as u64, mob.pos, (mob.kind.height() * 0.5).min(0.8));
+                append_mob_lit(&mut batch, mob, input.camera.position, input.daylight, input.brightness, light);
             }
-            for tnt in &input.world.primed_tnts {
-                append_tnt(&mut batch, tnt, input.camera.position, input.daylight, input.brightness);
+            for (tnt_idx, tnt) in input.world.primed_tnts.iter().enumerate() {
+                let light = sample_light((5u64 << 60) | tnt_idx as u64, tnt.pos, 0.5);
+                append_tnt_lit(&mut batch, tnt, input.camera.position, input.daylight, input.brightness, light);
             }
             let chest_max_dist_sq = 96.0_f32 * 96.0_f32;
             for &pos in &input.world.chest_positions {
@@ -137,7 +158,8 @@ impl GxmRenderer {
                 }
             }
             for item in input.items {
-                append_dropped_item_3d(&mut batch, item, input.daylight, input.brightness);
+                let light = sample_light((3u64 << 60) | item.id as u64, item.position, 0.2);
+                append_dropped_item_3d_lit(&mut batch, item, input.daylight, input.brightness, light);
             }
         }
         let a1_end = batch.i_count;

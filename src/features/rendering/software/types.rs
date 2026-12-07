@@ -94,6 +94,7 @@ pub struct Renderer {
     pub brightness: f32,
     pub current_daylight: f32,
     pub current_fog_color: [f32; 3],
+    pub entity_light_override: Option<(f32, f32)>,
     pub last_draw_calls: u32,
     pub last_triangles_rendered: u32,
     pub last_triangles_culled: u32,

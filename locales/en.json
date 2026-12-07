@@ -126,6 +126,7 @@
   "settings.clouds": "CLOUDS: {}",
   "settings.particles": "PARTICLES: {}",
   "settings.chunk_anim": "CHUNK ANIMATION: {}",
+  "settings.entity_lighting": "ENTITY LIGHTING: {}",
   "settings.fov": "FOV: < {:.0} DEG >",
   "settings.brightness": "BRIGHTNESS: < {} >",
   "settings.brightness_moody": "MOODY",

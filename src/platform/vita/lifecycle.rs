@@ -178,6 +178,7 @@ pub fn run_vita_app() {
                 clouds_enabled: app.settings.clouds,
                 chunk_anim: app.settings.chunk_anim,
                 brightness: app.settings.brightness,
+                entity_lighting: app.settings.entity_lighting,
                 total_time: app.total_time,
                 biome_tint: app.biome_filter_tint,
                 damage_tilt_timer: app.damage_tilt_timer,
