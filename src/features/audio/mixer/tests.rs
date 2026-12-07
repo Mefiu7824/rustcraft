@@ -87,3 +87,63 @@ fn rain_gain_attenuates_and_silences_active_rain_voices() {
     assert!(!mixer.voices[0].active, "Rain voice should fade out and deactivate when silenced");
     assert!(mixer.voices[1].active, "Non-rain SFX voice must remain active");
 }
+
+#[test]
+fn rate_limits_retriggers_and_caps_simultaneous_voices_and_summed_gain() {
+    use crate::features::audio::sound::SoundId;
+
+    let sample = SoundSample::new(vec![0.2; 48_000], 48_000, 1);
+    let mut mixer = AudioMixer::new(48_000);
+
+    // 1. Burst retriggers within the same mix frame (0ms apart) activate only 1 voice.
+    for _ in 0..10 {
+        mixer.play_sample_with_id(
+            &sample,
+            SoundCategory::Sfx,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            false,
+            Some(SoundId::BreakStone),
+        );
+    }
+    assert_eq!(mixer.active_voice_count(), 1);
+
+    // Single voice peak amplitude matches an untagged single voice (no attenuation).
+    let mut single_out = [0.0; 256];
+    mixer.mix_interleaved_stereo(&mut single_out);
+    let single_peak = single_out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!((single_peak - 0.2).abs() < 1e-4, "single normal voice must not get quieter (got {single_peak})");
+
+    // 2. Retriggers spaced past MIN_SOUND_RETRIGGER_SECS cap active voices to MAX_VOICES_PER_SOUND_ID.
+    let mut mixer2 = AudioMixer::new(48_000);
+    let step_frames = ((MIN_SOUND_RETRIGGER_SECS + 0.01) * 48_000.0).ceil() as usize;
+    let mut step_buf = vec![0.0f32; step_frames * 2];
+    for _ in 0..8 {
+        mixer2.play_sample_with_id(
+            &sample,
+            SoundCategory::Sfx,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            false,
+            Some(SoundId::ItemPop),
+        );
+        mixer2.mix_interleaved_stereo(&mut step_buf);
+    }
+    assert_eq!(mixer2.active_voice_count(), MAX_VOICES_PER_SOUND_ID);
+
+    // 3. 4 overlapping voices at volume=1.0 are scaled down by MAX_OVERLAP_SUMMED_GAIN_PER_SOUND_ID.
+    let mut overlap_out = [0.0; 256];
+    mixer2.mix_interleaved_stereo(&mut overlap_out);
+    let overlap_peak = overlap_out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    let expected_cap = 0.2 * MAX_OVERLAP_SUMMED_GAIN_PER_SOUND_ID;
+    assert!(
+        overlap_peak <= expected_cap + 1e-3,
+        "4 overlapping voices must be safety-capped near {expected_cap}, got {overlap_peak}"
+    );
+}

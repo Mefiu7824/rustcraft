@@ -134,7 +134,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 
 ## E. Visual, audio & feel polish
 
-- [ ] **#24 Very fast looping sounds are way too loud**
+- [x] **#24 Very fast looping sounds are way too loud**
   - Target: in the audio mixer (`src/features/audio/`) rate-limit per sound id: a minimum interval between plays of the same sound and/or a maximum number of simultaneous voices per sound id, plus a global safety limit on the summed gain of near-identical overlapping voices. Cases: many mobs, rapid block breaking, item pickup spam. Thresholds are constants; single normal sounds must not get quieter.
 
 - [ ] **#25 Furnace and chest UIs still use old colored icons instead of the new 3D block models**

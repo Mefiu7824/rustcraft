@@ -5,4 +5,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub use state::{AudioMixer, MAX_VOICES, Voice};
+pub use state::{
+    AudioMixer, MAX_OVERLAP_SUMMED_GAIN_PER_SOUND_ID, MAX_VOICES, MAX_VOICES_PER_SOUND_ID,
+    MIN_SOUND_RETRIGGER_SECS, Voice,
+};

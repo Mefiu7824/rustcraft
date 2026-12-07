@@ -98,7 +98,7 @@ fn apply_command_to_mixer(
         } => {
             if let Some(sample) = soundbank.get(&sound_id) {
                 if spatial {
-                    mixer.play_spatial_sample(
+                    mixer.play_spatial_sample_with_id(
                         sample,
                         sound_id.category(),
                         volume,
@@ -109,12 +109,13 @@ fn apply_command_to_mixer(
                         rolloff,
                         occlusion,
                         looping,
+                        Some(sound_id),
                     );
                 } else if sound_id == SoundId::Rain {
                     mixer.play_rain_sample(sample, volume, pitch, 1.0);
                 } else {
                     let angle = (pan.clamp(-1.0, 1.0) + 1.0) * (std::f32::consts::PI * 0.25);
-                    mixer.play_sample(
+                    mixer.play_sample_with_id(
                         sample,
                         sound_id.category(),
                         volume,
@@ -123,6 +124,7 @@ fn apply_command_to_mixer(
                         angle.sin(),
                         1.0,
                         looping,
+                        Some(sound_id),
                     );
                 }
             }

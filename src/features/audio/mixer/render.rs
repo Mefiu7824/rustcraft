@@ -2,18 +2,21 @@
 
 use crate::features::audio::sound::SoundCategory;
 
-use super::state::{AudioMixer, MAX_VOICES, REVERB_COMB_DELAYS};
+use super::state::{
+    AudioMixer, MAX_OVERLAP_SUMMED_GAIN_PER_SOUND_ID, MAX_VOICES, REVERB_COMB_DELAYS,
+};
 
 impl AudioMixer {
     pub fn mix_interleaved_stereo(&mut self, output: &mut [f32]) {
         output.fill(0.0);
 
+        let frame_count = output.len() / 2;
+        self.mixed_frames = self.mixed_frames.saturating_add(frame_count as u64);
+
         let master_vol = self.category_volumes[0];
         if master_vol <= 0.0001 {
             return;
         }
-
-        let frame_count = output.len() / 2;
         let mut active_indices = [0usize; MAX_VOICES];
         let mut active_count = 0;
 
@@ -26,6 +29,29 @@ impl AudioMixer {
 
         if active_count == 0 && self.reverb_tail_samples == 0 {
             return;
+        }
+
+        let mut overlap_scale = [1.0f32; MAX_VOICES];
+        for &i in &active_indices[..active_count] {
+            let vi = &self.voices[i];
+            let Some(sid) = vi.sound_id else {
+                continue;
+            };
+            if vi.is_rain || vi.category == SoundCategory::Music {
+                continue;
+            }
+            let mut same_count = 0usize;
+            let mut sum_gain = 0.0f32;
+            for &j in &active_indices[..active_count] {
+                let vj = &self.voices[j];
+                if vj.sound_id == Some(sid) {
+                    same_count += 1;
+                    sum_gain += vj.target_left.abs().max(vj.target_right.abs());
+                }
+            }
+            if same_count > 1 && sum_gain > MAX_OVERLAP_SUMMED_GAIN_PER_SOUND_ID {
+                overlap_scale[i] = MAX_OVERLAP_SUMMED_GAIN_PER_SOUND_ID / sum_gain;
+            }
         }
 
         if self.reverb_send_left.len() < frame_count {
@@ -129,8 +155,9 @@ impl AudioMixer {
                     1.0
                 };
 
-                let eff_l = left_gain * cat_vol * fade_mult;
-                let eff_r = right_gain * cat_vol * fade_mult;
+                let scale = overlap_scale[v_idx];
+                let eff_l = left_gain * cat_vol * fade_mult * scale;
+                let eff_r = right_gain * cat_vol * fade_mult * scale;
 
                 let mixed_l = s_l * eff_l;
                 let mixed_r = s_r * eff_r;

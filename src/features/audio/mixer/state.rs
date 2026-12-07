@@ -1,12 +1,19 @@
 //! Stan głosów polifonicznych (`Voice`), kradzież głosów wg priorytetu oraz linie opóźniające pogłosu.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::core::math::Vec3;
-use crate::features::audio::sound::{SoundCategory, SoundSample};
+use crate::features::audio::sound::{SoundCategory, SoundId, SoundSample};
 use crate::features::audio::spatial::AudioListener;
 
 pub const MAX_VOICES: usize = 64;
+/// Minimum interval (seconds) between retriggers of the same `SoundId` to prevent rapid-loop amplification.
+pub const MIN_SOUND_RETRIGGER_SECS: f64 = 0.045;
+/// Maximum simultaneous non-music/non-rain voices permitted per `SoundId`.
+pub const MAX_VOICES_PER_SOUND_ID: usize = 4;
+/// Safety ceiling on summed gain across overlapping voices sharing a `SoundId`.
+pub const MAX_OVERLAP_SUMMED_GAIN_PER_SOUND_ID: f32 = 1.25;
 pub(super) const REVERB_COMB_DELAYS: [f32; 8] = [
     0.0297, 0.0371, 0.0411, 0.0437, 0.0311, 0.0353, 0.0399, 0.0441,
 ];
@@ -72,6 +79,7 @@ pub struct Voice {
     pub filter_state: f32,
     pub channels: u16,
     pub is_rain: bool,
+    pub sound_id: Option<SoundId>,
     pub(super) spatial_source: Option<SpatialSource>,
 }
 
@@ -96,6 +104,7 @@ impl Default for Voice {
             filter_state: 0.0,
             channels: 1,
             is_rain: false,
+            sound_id: None,
             spatial_source: None,
         }
     }
@@ -106,6 +115,8 @@ pub struct AudioMixer {
     pub(super) category_volumes: [f32; 5],
     pub(super) output_sample_rate: u32,
     pub(super) age_counter: u64,
+    pub(super) mixed_frames: u64,
+    pub(super) last_play_frame: HashMap<SoundId, u64>,
     pub(super) reverb_combs: [ReverbDelay; 8],
     pub(super) reverb_allpasses: [ReverbDelay; 4],
     pub(super) reverb_send_left: Vec<f32>,
@@ -139,6 +150,7 @@ impl AudioMixer {
             filter_state: 0.0,
             channels: 1,
             is_rain: false,
+            sound_id: None,
             spatial_source: None,
         };
 
@@ -148,6 +160,8 @@ impl AudioMixer {
             category_volumes: [1.0, 1.0, 1.0, 1.0, 1.0],
             output_sample_rate,
             age_counter: 0,
+            mixed_frames: 0,
+            last_play_frame: HashMap::new(),
             reverb_combs: std::array::from_fn(|i| {
                 ReverbDelay::new(output_sample_rate, REVERB_COMB_DELAYS[i])
             }),
@@ -206,6 +220,32 @@ impl AudioMixer {
         filter_alpha: f32,
         looping: bool,
     ) {
+        self.play_sample_with_id(
+            sample,
+            category,
+            volume,
+            pitch,
+            left_pan_gain,
+            right_pan_gain,
+            filter_alpha,
+            looping,
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn play_sample_with_id(
+        &mut self,
+        sample: &SoundSample,
+        category: SoundCategory,
+        volume: f32,
+        pitch: f32,
+        left_pan_gain: f32,
+        right_pan_gain: f32,
+        filter_alpha: f32,
+        looping: bool,
+        sound_id: Option<SoundId>,
+    ) {
         self.play_sample_inner(
             sample,
             category,
@@ -217,6 +257,7 @@ impl AudioMixer {
             looping,
             false,
             None,
+            sound_id,
         );
     }
 
@@ -239,6 +280,7 @@ impl AudioMixer {
             false,
             true,
             None,
+            Some(SoundId::Rain),
         );
     }
 
@@ -260,6 +302,7 @@ impl AudioMixer {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn play_spatial_sample(
         &mut self,
         sample: &SoundSample,
@@ -272,6 +315,27 @@ impl AudioMixer {
         rolloff: f32,
         occlusion: f32,
         looping: bool,
+    ) {
+        self.play_spatial_sample_with_id(
+            sample, category, volume, pitch, position, min_dist, max_dist, rolloff, occlusion,
+            looping, None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn play_spatial_sample_with_id(
+        &mut self,
+        sample: &SoundSample,
+        category: SoundCategory,
+        volume: f32,
+        pitch: f32,
+        position: Vec3,
+        min_dist: f32,
+        max_dist: f32,
+        rolloff: f32,
+        occlusion: f32,
+        looping: bool,
+        sound_id: Option<SoundId>,
     ) {
         let source = SpatialSource {
             position,
@@ -295,6 +359,7 @@ impl AudioMixer {
             looping,
             false,
             Some(source),
+            sound_id,
         );
     }
 
@@ -333,7 +398,39 @@ impl AudioMixer {
         looping: bool,
         is_rain: bool,
         spatial_source: Option<SpatialSource>,
+        sound_id: Option<SoundId>,
     ) {
+        let rate_limit_id = sound_id.filter(|_| !is_rain && category != SoundCategory::Music);
+        let mut forced_same_id_slot = None;
+        if let Some(sid) = rate_limit_id {
+            let min_gap_frames =
+                (MIN_SOUND_RETRIGGER_SECS * self.output_sample_rate as f64).round() as u64;
+            if let Some(&prev) = self.last_play_frame.get(&sid) {
+                if self.mixed_frames.saturating_sub(prev) < min_gap_frames {
+                    return;
+                }
+            }
+            self.last_play_frame.insert(sid, self.mixed_frames);
+
+            let mut same_count = 0usize;
+            let mut replace_slot = None;
+            let mut replace_score = f32::MAX;
+            for (i, v) in self.voices.iter().enumerate() {
+                if v.active && v.fade_out_samples == 0 && v.sound_id == Some(sid) {
+                    same_count += 1;
+                    let score = (v.left_gain + v.right_gain) * 10.0
+                        - (self.age_counter.saturating_sub(v.age) as f32 * 0.01);
+                    if score < replace_score {
+                        replace_score = score;
+                        replace_slot = Some(i);
+                    }
+                }
+            }
+            if same_count >= MAX_VOICES_PER_SOUND_ID {
+                forced_same_id_slot = replace_slot;
+            }
+        }
+
         self.age_counter = self.age_counter.wrapping_add(1);
         let step = (pitch.clamp(0.1, 4.0) as f64)
             * (sample.sample_rate as f64 / self.output_sample_rate as f64);
@@ -349,23 +446,25 @@ impl AudioMixer {
             SoundCategory::Master => 15,
         };
 
-        let mut best_slot = None;
+        let mut best_slot = forced_same_id_slot;
         let mut lowest_score = f32::MAX;
 
-        for (i, v) in self.voices.iter().enumerate() {
-            if !v.active {
-                best_slot = Some(i);
-                break;
-            }
-            if v.category == SoundCategory::Music && category != SoundCategory::Music {
-                continue;
-            }
-            let score = (v.priority as f32 * 50.0)
-                + (v.left_gain + v.right_gain) * 10.0
-                + (self.age_counter.saturating_sub(v.age) as f32 * 0.001);
-            if score < lowest_score {
-                lowest_score = score;
-                best_slot = Some(i);
+        if best_slot.is_none() {
+            for (i, v) in self.voices.iter().enumerate() {
+                if !v.active {
+                    best_slot = Some(i);
+                    break;
+                }
+                if v.category == SoundCategory::Music && category != SoundCategory::Music {
+                    continue;
+                }
+                let score = (v.priority as f32 * 50.0)
+                    + (v.left_gain + v.right_gain) * 10.0
+                    + (self.age_counter.saturating_sub(v.age) as f32 * 0.001);
+                if score < lowest_score {
+                    lowest_score = score;
+                    best_slot = Some(i);
+                }
             }
         }
 
@@ -389,6 +488,7 @@ impl AudioMixer {
         v.priority = new_priority;
         v.channels = sample.channels;
         v.is_rain = is_rain;
+        v.sound_id = sound_id;
         v.spatial_source = spatial_source;
     }
 
