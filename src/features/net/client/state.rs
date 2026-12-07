@@ -451,7 +451,8 @@ impl NetworkClient {
         if !self.is_connected {
             return;
         }
-        if block == BlockId::Air.to_u8() || block == BlockId::Water.to_u8() {
+        let is_break = block == BlockId::Air.to_u8() || block == BlockId::Water.to_u8();
+        if is_break {
             self.flush_pending_mining(true);
         }
         let _ = self.send_packet(&ClientPacket::BlockChange {
@@ -461,6 +462,14 @@ impl NetworkClient {
             block,
             dimension,
         });
+        if is_break {
+            // DLACZEGO: Po zakończeniu kopania kolejnego bloku (np. diamentowym kilofem) kolejne
+            // `StartMining` dla sąsiedniego lub odtworzonego bloku musi wyjść natychmiast bez 50 ms
+            // opóźnienia coalescingu, inaczej serwer zmierzy 0 ms między StartMining a BlockChange.
+            self.last_sent_mining_target = None;
+            self.pending_mining_state = None;
+            self.last_mining_packet_sent = 0.0;
+        }
     }
 
     pub fn send_portal_ignite(&mut self, dimension: u8, pos: crate::core::math::IVec3) {

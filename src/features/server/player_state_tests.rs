@@ -1330,6 +1330,58 @@ fn eating_state_validates_replicates_on_change_and_clears_on_consume_or_slot_swi
     )));
 }
 
+#[test]
+fn out_of_range_block_change_reverts_client_and_fast_diamond_stone_mining_succeeds() {
+    let mut core = test_core();
+    core.config.spawn_protection = 0;
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 1, 0);
+    let far_pos = IVec3::new(16, 50, 8);
+    let near_pos = IVec3::new(10, 50, 8);
+    core.world.set_block(DimensionId::Overworld, far_pos, BlockId::Stone);
+    core.world.set_block(DimensionId::Overworld, near_pos, BlockId::Stone);
+    core.add_player(1, "Miner".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+    core.players.get_mut(&1).unwrap().inventory.hotbar[0] =
+        Some(ItemStack::new(BlockId::DiamondPickaxe, 1));
+    core.drain_outgoing();
+
+    // 1. Out-of-range block break must be rejected AND emit corrective ServerPacket::BlockChange.
+    let err = core.handle_block_change(1, 0, far_pos.x, far_pos.y, far_pos.z, BlockId::Air.to_u8());
+    assert!(err.is_err());
+    let revert_out = core.drain_outgoing();
+    assert!(revert_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::BlockChange { x, y, z, block, .. })
+            if *x == far_pos.x && *y == far_pos.y && *z == far_pos.z && *block == BlockId::Stone.to_u8()
+    )));
+
+    // 2. 0ms instamine of Stone with DiamondPickaxe must still be rejected and reverted.
+    core.handle_start_mining(1, 0, near_pos.x, near_pos.y, near_pos.z);
+    assert!(core
+        .handle_block_change(1, 0, near_pos.x, near_pos.y, near_pos.z, BlockId::Air.to_u8())
+        .is_err());
+    assert_eq!(
+        core.world.get_block(DimensionId::Overworld, near_pos),
+        BlockId::Stone
+    );
+    let fast_out = core.drain_outgoing();
+    assert!(fast_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::BlockChange { x, y, z, block, .. })
+            if *x == near_pos.x && *y == near_pos.y && *z == near_pos.z && *block == BlockId::Stone.to_u8()
+    )));
+
+    // 3. Single server tick (0.05s) on 0.15s DiamondPickaxe Stone break must succeed smoothly.
+    core.handle_start_mining(1, 0, near_pos.x, near_pos.y, near_pos.z);
+    core.tick(0.05);
+    core.handle_block_change(1, 0, near_pos.x, near_pos.y, near_pos.z, BlockId::Air.to_u8())
+        .expect("single-tick diamond pickaxe stone break should succeed");
+    assert_eq!(
+        core.world.get_block(DimensionId::Overworld, near_pos),
+        BlockId::Air
+    );
+}
+
 
 
 

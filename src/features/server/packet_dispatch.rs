@@ -260,8 +260,22 @@ impl ServerCore {
                     p.action_burst_count = p.action_burst_count.saturating_add(1);
                     if p.action_burst_count > max_actions {
                         p.flood_strikes = p.flood_strikes.saturating_add(1);
-                        if p.flood_strikes >= DEFAULT_MAX_FLOOD_STRIKES {
+                        let flood_kick = p.flood_strikes >= DEFAULT_MAX_FLOOD_STRIKES;
+                        let player_world_id = p.world_id;
+                        if flood_kick {
                             return Err("Action packet flood detected");
+                        }
+                        if let ClientPacket::BlockChange { x, y, z, dimension, .. } = packet {
+                            let dim = DimensionId::from_u8(dimension);
+                            let pos = IVec3::new(x, y, z);
+                            let prev_block = self.get_block_in_world(player_world_id, pos);
+                            super::inventory_use::revert_client_block(
+                                self,
+                                player_id,
+                                dim,
+                                pos,
+                                prev_block,
+                            );
                         }
                         return Ok(());
                     }

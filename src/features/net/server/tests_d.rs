@@ -758,3 +758,35 @@ fn rapid_disconnect_reconnect_clears_and_resets_observer_remote_player() {
     mover2.disconnect();
     observer.disconnect();
 }
+
+#[test]
+fn breaking_block_resets_mining_target_for_immediate_next_start_mining() {
+    let server = EmbeddedServer::start(
+        0,
+        EmbeddedServerState {
+            seed: 133742,
+            time_of_day: 120.0,
+            spawn_pos: (8.5, 56.0, 8.5),
+            blocks: Vec::new(),
+            mobs: Vec::new(),
+            ..Default::default()
+        },
+    )
+    .expect("embedded server should start");
+    let mut client = connect_and_wait_chunk(server.port, "FastDigger");
+
+    client.send_start_mining(0, 9, 55, 8);
+    assert_eq!(client.last_sent_mining_target, Some((0, 9, 55, 8)));
+
+    // Breaking a block immediately clears mining cooldown state so the next StartMining
+    // (on the adjacent block or re-mined position) dispatches without 50ms coalescing delay.
+    client.send_block_change(9, 55, 8, BlockId::Air.to_u8(), 0);
+    assert_eq!(client.last_sent_mining_target, None);
+    assert_eq!(client.pending_mining_state, None);
+
+    client.send_start_mining(0, 10, 55, 8);
+    assert_eq!(client.last_sent_mining_target, Some((0, 10, 55, 8)));
+    assert_eq!(client.pending_mining_state, None);
+
+    client.disconnect();
+}

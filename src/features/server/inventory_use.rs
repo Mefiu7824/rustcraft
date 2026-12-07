@@ -19,7 +19,11 @@ pub(super) fn revert_client_block(
     pos: IVec3,
     prev_block: BlockId,
 ) {
-    let prev_meta = core.world.get_fluid_meta(dim, pos);
+    let prev_meta = core
+        .players
+        .get(&player_id)
+        .map(|p| core.get_fluid_meta_in_world(p.world_id, pos))
+        .unwrap_or_else(|| core.world.get_fluid_meta(dim, pos));
     core.emit(ServerOutgoing::ToPlayer(
         player_id,
         ServerPacket::BlockChange {
@@ -253,13 +257,16 @@ pub(super) fn validate_block_change(
             return Err("Unbreakable block");
         }
         if expected > 0.08 {
+            // DLACZEGO: Serwer tyka z krokiem 0.05 s (20 Hz), więc bardzo szybkie bloki kopane
+            // diamentowym kilofem (np. 0.15 s) mogą legalnie wypaść po 1–2 tickach między pakietami.
+            const MINING_TICK_SLACK_SECS: f64 = 0.05;
+            let min_elapsed = ((expected as f64) * 0.65 - MINING_TICK_SLACK_SECS).max(0.01);
             let valid_timer = mining_state.is_some_and(|(m_dim, m_pos, started)| {
-                m_dim == dim
-                    && m_pos == pos
-                    && (core.sim_time - started) >= (expected as f64) * 0.65
+                m_dim == dim && m_pos == pos && (core.sim_time - started) >= min_elapsed
             });
             if !valid_timer {
                 revert_client_block(core, player_id, dim, pos, prev_block);
+                clear_player_mining_progress(core, player_id);
                 return Err("Mining completed too fast");
             }
         }

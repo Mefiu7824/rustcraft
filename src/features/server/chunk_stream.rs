@@ -282,14 +282,16 @@ pub(super) fn handle_block_change(
     } else {
         MAX_BLOCK_INTERACT_RANGE_SQ
     };
-    if dx * dx + dy * dy + dz * dz > max_range_sq {
-        return Err("Block change out of range");
-    }
-
     let dim = DimensionId::from_u8(dimension);
     let pos = IVec3::new(x, y, z);
     let prev_block = core.get_block_in_world(player_world_id, pos);
     let prev_meta = core.get_fluid_meta_in_world(player_world_id, pos);
+    if dx * dx + dy * dy + dz * dz > max_range_sq {
+        super::inventory_use::revert_client_block(core, player_id, dim, pos, prev_block);
+        super::inventory_use::clear_player_mining_progress(core, player_id);
+        return Err("Block change out of range");
+    }
+
     let new_block = BlockId::from_u8(block);
     if prev_block == new_block {
         return Ok(());

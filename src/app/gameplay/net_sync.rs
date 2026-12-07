@@ -218,12 +218,7 @@ impl RustCraftApp {
     pub(super) fn flush_playing_actions_and_tick_session(&mut self, dt: f32, out: &mut AppOutput) {
         let network_block_changes: Vec<_> = self.world.take_network_changes().collect();
         if let Some(client) = &mut self.net_client {
-            if client.is_connected
-                && network_block_changes.iter().any(|&(_, _, b)| {
-                    let blk = crate::features::blocks::BlockId::from_u8(b);
-                    blk.is_stairs() || blk == crate::features::blocks::BlockId::Bed
-                })
-            {
+            if client.is_connected && !network_block_changes.is_empty() {
                 client.send_position(
                     self.camera.position,
                     self.camera.yaw,
@@ -233,6 +228,7 @@ impl RustCraftApp {
                     self.player.is_blocking,
                     self.world.active_dimension.to_u8(),
                 );
+                client.last_move_sent = crate::platform::system::monotonic_seconds();
             }
             for (dim, pos, block) in network_block_changes {
                 client.send_block_change(pos.x, pos.y, pos.z, block, dim.to_u8());

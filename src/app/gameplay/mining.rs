@@ -47,11 +47,16 @@ impl RustCraftApp {
             .map(|s| s.block);
         let dmg = held_tool.map(|b| b.attack_damage()).unwrap_or(1.5);
         let mut entity_hit = false;
-        let block_hit = self.world.raycast(self.camera.position, forward, 8.0);
+        let block_reach = if self.player.gamemode == GameMode::Creative {
+            7.0
+        } else {
+            5.8
+        };
+        let block_hit = self.world.raycast(self.camera.position, forward, block_reach);
         if let Some(hit) = &block_hit {
             self.record_discovered_block(self.world.get_block(hit.block_pos));
         }
-        let block_distance = block_hit.as_ref().map_or(8.0, |hit| hit.distance);
+        let block_distance = block_hit.as_ref().map_or(block_reach, |hit| hit.distance);
         let entity_reach = 4.2_f32.min((block_distance - 0.001).max(0.0));
         let portal_distance = self
             .world

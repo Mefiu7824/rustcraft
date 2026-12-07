@@ -314,6 +314,12 @@ impl RustCraftApp {
                 );
                 self.worldmap.invalidate_chunk(dimension, x >> 4, z >> 4);
                 if dimension == current_dim {
+                    if self.break_target == Some(pos)
+                        && !matches!(new_block, BlockId::Air | BlockId::Water | BlockId::Lava)
+                    {
+                        self.break_target = None;
+                        self.break_progress = 0.0;
+                    }
                     let broken_open = matches!(self.state, GameState::Chest { pos: p } if p == pos && new_block != BlockId::Chest)
                         || matches!(self.state, GameState::Furnace { pos: p } if p == pos && !matches!(new_block, BlockId::Furnace | BlockId::FurnaceLit));
                     if broken_open {
