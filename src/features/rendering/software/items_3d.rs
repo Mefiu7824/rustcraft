@@ -5,7 +5,7 @@ use crate::core::BlockFace;
 use crate::core::math::{Mat4, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::entities::item::{
-    emit_arrow_boxes, emit_bed_boxes, emit_feather_boxes, emit_meat_boxes,
+    emit_arrow_boxes, emit_bed_boxes, emit_feather_boxes, emit_leather_boxes, emit_meat_boxes,
     emit_procedural_tool_boxes, emit_torch_boxes,
 };
 use crate::features::meshing::{Triangle, Vertex};
@@ -77,6 +77,28 @@ impl Renderer {
                 feather_right,
                 feather_up,
                 feather_forward,
+                half,
+                tex,
+                view_proj,
+            );
+        });
+    }
+
+    pub fn draw_leather_3d(
+        &mut self,
+        pos: Vec3,
+        leather_right: Vec3,
+        leather_up: Vec3,
+        leather_forward: Vec3,
+        scale: f32,
+        view_proj: &Mat4,
+    ) {
+        emit_leather_boxes(pos, leather_right, leather_up, scale, |part_pos, half, tex| {
+            self.draw_cube_3d(
+                part_pos,
+                leather_right,
+                leather_up,
+                leather_forward,
                 half,
                 tex,
                 view_proj,
@@ -171,6 +193,18 @@ impl Renderer {
                 feather_up,
                 forward,
                 scale * 1.1,
+                view_proj,
+            );
+        } else if block == BlockId::Leather {
+            let tilt_angle = 0.18f32;
+            let leather_up = (up * tilt_angle.cos() + right * tilt_angle.sin()).normalized();
+            let leather_right = (right * tilt_angle.cos() - up * tilt_angle.sin()).normalized();
+            self.draw_leather_3d(
+                pos,
+                leather_right,
+                leather_up,
+                forward,
+                scale * 1.05,
                 view_proj,
             );
         } else if matches!(

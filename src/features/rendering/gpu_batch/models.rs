@@ -3,7 +3,7 @@
 use crate::core::math::Vec3;
 use crate::core::BlockFace;
 use crate::features::entities::item::{
-    emit_arrow_boxes, emit_bed_boxes, emit_feather_boxes, emit_meat_boxes,
+    emit_arrow_boxes, emit_bed_boxes, emit_feather_boxes, emit_leather_boxes, emit_meat_boxes,
     emit_procedural_tool_boxes, emit_torch_boxes, orthonormal_held_basis,
 };
 use crate::features::physics::STANDING_EYE_OFFSET;
@@ -177,6 +177,13 @@ pub fn append_item_3d_oriented_lit(
         let f_right = (right * tilt.cos() - up * tilt.sin()).normalized();
         emit_feather_boxes(pos, f_right, f_up, scale * 1.1, |p, half, tex| {
             emit_part(p, f_right, f_up, forward, half, tex);
+        });
+    } else if block == BlockId::Leather {
+        let tilt = 0.18f32;
+        let l_up = (up * tilt.cos() + right * tilt.sin()).normalized();
+        let l_right = (right * tilt.cos() - up * tilt.sin()).normalized();
+        emit_leather_boxes(pos, l_right, l_up, scale * 1.05, |p, half, tex| {
+            emit_part(p, l_right, l_up, forward, half, tex);
         });
     } else if matches!(
         block,
@@ -391,6 +398,16 @@ pub fn append_hand_3d(
         let origin = hand_pos + forward * (0.10 + attack * 0.10) + up * (0.10 - attack * 0.08);
         emit_feather_boxes(origin, f_right, f_up, 1.0, |p, half, tex| {
             append_cube_half(batch, p, f_right, f_up, f_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
+        });
+    } else if block == BlockId::Leather {
+        let sp = attack * 0.45;
+        let (l_right, l_up, l_fwd) = orthonormal_held_basis(
+            up * (1.0 - sp * 0.25) + forward * (0.55 + sp) - right * 0.10,
+            right * 0.95 + up * 0.12,
+        );
+        let origin = hand_pos + forward * (0.10 + attack * 0.10) + up * (0.08 - attack * 0.08);
+        emit_leather_boxes(origin, l_right, l_up, 1.05, |p, half, tex| {
+            append_cube_half(batch, p, l_right, l_up, l_fwd, half, tex, tex, tex, daylight, brightness, [0; 4]);
         });
     } else if block == BlockId::Arrow {
         let a_up = (up * 0.65 + forward * 0.76 - right * 0.08).normalized();

@@ -152,7 +152,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#29 Slightly smoother stair step-up/down**
   - Target: when stepping up or down a stair/slab, smooth only the *camera* height over a few frames so it's less jerky — "lightly", not floaty. Collision stays exact and server-authoritative; no extra input lag; no smoothing for real jumps/falls.
 
-- [ ] **#30 Leather item renders as a 3D planks model**
+- [x] **#30 Leather item renders as a 3D planks model**
   - Target: the `Leather` item renders as a flat item sprite with a proper leather icon in inventory, hotbar, hand and as a dropped item. Check the texture index mapping; leather armor pieces must be unaffected.
 
 - [ ] **#31 Furnace border too similar to stone**

@@ -154,6 +154,7 @@ const fn build_face_textures() -> [FaceTexturePattern; VANILLA_BLOCK_COUNT] {
     set!(B::Bed, TopSides(T::BedTop, T::BedSide));
     set!(B::Ladder, Uniform(T::Ladder));
     set!(B::Bone, Uniform(T::Bone));
+    set!(B::Leather, Uniform(T::LeatherArmor));
     set!(B::Gunpowder, Uniform(T::Gunpowder));
     set!(B::Farmland, TopBottomSides(T::Farmland, T::Dirt, T::FarmlandSide));
     set!(B::FarmlandWet, TopBottomSides(T::FarmlandWet, T::Dirt, T::FarmlandSide));

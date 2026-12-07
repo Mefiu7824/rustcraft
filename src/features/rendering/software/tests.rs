@@ -311,3 +311,41 @@ fn entity_light_override_darkens_unlit_and_illuminates_near_torch() {
         "entity_light=(0,0.9) must warmly light mob even at night (torch={torch_luma}, dark={dark_luma})"
     );
 }
+
+#[test]
+fn leather_item_uses_flat_leather_sprite_and_leaves_armor_intact() {
+    use crate::core::BlockFace;
+    use crate::features::entities::item::emit_leather_boxes;
+    use crate::features::rendering::ArmorMaterial;
+
+    assert_eq!(
+        BlockId::Leather.texture_id(BlockFace::Top),
+        TextureId::LeatherArmor
+    );
+    assert_eq!(
+        BlockId::Leather.texture_id(BlockFace::North),
+        TextureId::LeatherArmor
+    );
+
+    let mut parts = Vec::new();
+    emit_leather_boxes(
+        Vec3::zero(),
+        Vec3::new(1.0, 0.0, 0.0),
+        Vec3::new(0.0, 1.0, 0.0),
+        1.0,
+        |_, half, tex| parts.push((half, tex)),
+    );
+    assert!(!parts.is_empty());
+    assert!(parts.iter().any(|&(_, tex)| tex == TextureId::LeatherArmor));
+    assert!(parts.iter().all(|&(half, tex)| half[2] < 0.02 && tex != TextureId::Planks));
+
+    for armor in [
+        BlockId::LeatherHelmet,
+        BlockId::LeatherChestplate,
+        BlockId::LeatherLeggings,
+        BlockId::LeatherBoots,
+    ] {
+        assert_eq!(ArmorMaterial::from_block(armor), Some(ArmorMaterial::Leather));
+    }
+    assert_eq!(ArmorMaterial::from_block(BlockId::Leather), None);
+}

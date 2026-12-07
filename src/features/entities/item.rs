@@ -319,6 +319,29 @@ pub fn emit_feather_boxes<F>(
     emit(pos + feather_up * (0.155 * scale), [0.012 * scale, 0.018 * scale, 0.004 * scale], feather_tex);
 }
 
+/// Emits flat 3D box parts `(center, half_extents, texture)` shaped like a stretched leather hide.
+pub fn emit_leather_boxes<F>(
+    pos: Vec3,
+    right: Vec3,
+    up: Vec3,
+    scale: f32,
+    mut emit: F,
+) where
+    F: FnMut(Vec3, [f32; 3], TextureId),
+{
+    let hide = TextureId::LeatherArmor;
+    let trim = TextureId::WoodSide;
+    let z_half = 0.006 * scale;
+
+    emit(pos, [0.105 * scale, 0.095 * scale, z_half], hide);
+    emit(pos + up * (0.108 * scale), [0.052 * scale, 0.026 * scale, z_half], hide);
+    emit(pos - right * (0.115 * scale) + up * (0.085 * scale), [0.032 * scale, 0.030 * scale, z_half], hide);
+    emit(pos + right * (0.115 * scale) + up * (0.085 * scale), [0.032 * scale, 0.030 * scale, z_half], hide);
+    emit(pos - right * (0.108 * scale) - up * (0.095 * scale), [0.028 * scale, 0.032 * scale, z_half], hide);
+    emit(pos + right * (0.108 * scale) - up * (0.095 * scale), [0.028 * scale, 0.032 * scale, z_half], hide);
+    emit(pos - up * (0.020 * scale), [0.042 * scale, 0.014 * scale, 0.007 * scale], trim);
+}
+
 /// Emits 3D box parts `(center, half_extents, texture)` for an arrow item/projectile.
 pub fn emit_arrow_boxes<F>(pos: Vec3, arrow_up: Vec3, scale: f32, mut emit: F)
 where

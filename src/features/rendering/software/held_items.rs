@@ -121,6 +121,23 @@ impl Renderer {
                     1.0,
                     view_proj,
                 );
+            } else if block == BlockId::Leather {
+                let swing_pitch = attack * 0.45;
+                let (leather_right, leather_up, leather_forward) = orthonormal_held_basis(
+                    up * (1.0 - swing_pitch * 0.25) + forward * (0.55 + swing_pitch) - right * 0.10,
+                    right * 0.95 + up * 0.12,
+                );
+                let leather_origin =
+                    hand_pos + forward * (0.10 + attack * 0.10) + up * (0.08 - attack * 0.08);
+
+                self.draw_leather_3d(
+                    leather_origin,
+                    leather_right,
+                    leather_up,
+                    leather_forward,
+                    1.05,
+                    view_proj,
+                );
             } else if block == BlockId::Arrow {
                 let arrow_up = (up * 0.65 + forward * 0.76 - right * 0.08).normalized();
                 let arrow_right = (right + arrow_up * 0.08).normalized();
