@@ -212,25 +212,23 @@ impl Renderer {
         let moon_dir = -sun_dir;
 
         if sun_dir.y > -0.25 {
-            let sun_pos = camera.position + sun_dir * 120.0;
-            self.draw_celestial_billboard(sun_pos, 22.0, [1.0, 0.95, 0.65], camera, view_proj);
+            self.draw_celestial_billboard(sun_dir, 22.0, [1.0, 0.95, 0.65], camera, view_proj);
         }
 
         if moon_dir.y > -0.25 {
-            let moon_pos = camera.position + moon_dir * 120.0;
-            self.draw_celestial_billboard(moon_pos, 16.0, [0.92, 0.95, 1.0], camera, view_proj);
+            self.draw_celestial_billboard(moon_dir, 16.0, [0.92, 0.95, 1.0], camera, view_proj);
         }
 
         let daylight = self.current_daylight;
         if daylight < 0.65 {
             let star_alpha = ((0.65 - daylight) / 0.50).clamp(0.0, 1.0);
-            self.draw_stars(camera, view_proj, star_alpha);
+            self.draw_stars(view_proj, star_alpha);
         }
     }
 
     fn draw_celestial_billboard(
         &mut self,
-        pos: Vec3,
+        dir: Vec3,
         size: f32,
         color: [f32; 3],
         camera: &Camera,
@@ -238,18 +236,18 @@ impl Renderer {
     ) {
         let right = camera.right_flat();
         let up = Vec3::new(0.0, 1.0, 0.0);
-        let h = size * 0.5;
+        let h = (size * 0.5) / 120.0;
 
         let corners = [
-            pos - right * h - up * h,
-            pos + right * h - up * h,
-            pos + right * h + up * h,
-            pos - right * h + up * h,
+            dir - right * h - up * h,
+            dir + right * h - up * h,
+            dir + right * h + up * h,
+            dir - right * h + up * h,
         ];
 
         let mut pts = [(0.0f32, 0.0f32); 4];
-        for (i, &p) in corners.iter().enumerate() {
-            let c = view_proj.transform_point(p);
+        for (i, &d) in corners.iter().enumerate() {
+            let c = view_proj.transform_direction(d);
             if c[3] <= 1e-4 {
                 return;
             }
@@ -293,7 +291,7 @@ impl Renderer {
         }
     }
 
-    fn draw_stars(&mut self, camera: &Camera, view_proj: &Mat4, star_alpha: f32) {
+    fn draw_stars(&mut self, view_proj: &Mat4, star_alpha: f32) {
         if star_alpha <= 0.01 {
             return;
         }
@@ -310,9 +308,8 @@ impl Renderer {
             let z = phi.sin() * r;
 
             let star_dir = Vec3::new(x, y, z).normalized();
-            let star_world = camera.position + star_dir * 100.0;
-            let c = view_proj.transform_point(star_world);
-            if c[3] <= 0.1 {
+            let c = view_proj.transform_direction(star_dir);
+            if c[3] <= 0.001 {
                 continue;
             }
             let inv_w = 1.0 / c[3];

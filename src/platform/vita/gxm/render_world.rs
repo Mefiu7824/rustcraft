@@ -283,7 +283,7 @@ unsafe fn render_early_z_sky(
         sceGxmSetFrontDepthWriteEnable(ctx, SCE_GXM_DEPTH_WRITE_DISABLED);
         sceGxmSetBackDepthWriteEnable(ctx, SCE_GXM_DEPTH_WRITE_DISABLED);
 
-        let inv_vp = mvp.inverse().unwrap_or_else(Mat4::identity);
+        let inv_vp = mvp.sky_ray_matrix();
         let moon_dir = -sun_dir;
         let mut buf: *mut core::ffi::c_void = core::ptr::null_mut();
         sceGxmReserveFragmentDefaultUniformBuffer(ctx, &mut buf);

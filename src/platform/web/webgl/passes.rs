@@ -44,7 +44,7 @@ impl WebGl2Renderer {
         let aspect = self.width as f32 / self.height as f32;
         let proj = app.camera.projection_matrix(aspect);
         let view_proj = proj.mul(&cam.view_matrix());
-        let inv_view_proj = view_proj.inverse().unwrap_or_else(Mat4::identity);
+        let inv_view_proj = view_proj.sky_ray_matrix();
 
         let is_occluded = app.world.is_view_fully_occluded(cam.position, cam.yaw, cam.pitch);
         let (visible, visible_tris, culled_tris) = self.chunks.sync_world_chunks(
@@ -231,7 +231,6 @@ impl WebGl2Renderer {
             self.gl.depth_mask(false);
             self.gl.use_program(Some(&self.sky_prog));
             self.gl.uniform_matrix4fv_with_f32_array(self.sky_inv_vp.as_ref(), false, &inv_view_proj.m);
-            self.gl.uniform3f(self.sky_cam_pos.as_ref(), cam_pos.x, cam_pos.y, cam_pos.z);
             self.gl.uniform4f(self.sky_top.as_ref(), sky_top[0], sky_top[1], sky_top[2], daylight);
             self.gl.uniform4f(self.sky_bot.as_ref(), sky_bottom[0], sky_bottom[1], sky_bottom[2], if is_rether { 1.0 } else { 0.0 });
             self.gl.uniform3f(self.sky_sun.as_ref(), sun_dir.x, sun_dir.y, sun_dir.z);
@@ -331,7 +330,7 @@ impl WebGl2Renderer {
                     m[2][0], m[2][1], m[2][2], m[2][3], m[3][0], m[3][1], m[3][2], m[3][3],
                 ],
             };
-            let inv_vp = vp.inverse().unwrap_or_else(Mat4::identity);
+            let inv_vp = vp.sky_ray_matrix();
 
             let q = pv.quad_verts;
             let quad_verts: [[f32; 3]; 6] = [

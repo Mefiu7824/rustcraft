@@ -72,7 +72,6 @@ pub struct WebGl2Renderer {
 
     pub(super) sky_prog: WebGlProgram,
     pub(super) sky_inv_vp: Option<WebGlUniformLocation>,
-    pub(super) sky_cam_pos: Option<WebGlUniformLocation>,
     pub(super) sky_top: Option<WebGlUniformLocation>,
     pub(super) sky_bot: Option<WebGlUniformLocation>,
     pub(super) sky_sun: Option<WebGlUniformLocation>,
@@ -150,7 +149,6 @@ impl WebGl2Renderer {
 
         let sky_prog = shaders::compile_program(&gl, shaders::SKY_VERT, shaders::SKY_FRAG)?;
         let sky_inv_vp = gl.get_uniform_location(&sky_prog, "u_inv_view_proj");
-        let sky_cam_pos = gl.get_uniform_location(&sky_prog, "u_camera_pos");
         let sky_top = gl.get_uniform_location(&sky_prog, "u_sky_top");
         let sky_bot = gl.get_uniform_location(&sky_prog, "u_sky_bot");
         let sky_sun = gl.get_uniform_location(&sky_prog, "u_sun_dir");
@@ -211,7 +209,6 @@ impl WebGl2Renderer {
             terrain_trans: (p_trans, l_trans),
             sky_prog,
             sky_inv_vp,
-            sky_cam_pos,
             sky_top,
             sky_bot,
             sky_sun,

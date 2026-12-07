@@ -210,7 +210,7 @@ impl VulkanContext {
             0.0
         };
 
-        let inv_view_proj_mat = view_proj.inverse().unwrap_or_else(Mat4::identity);
+        let inv_view_proj_mat = view_proj.sky_ray_matrix();
         let moon_dir = -sun_dir;
 
         let globals = Globals {
@@ -284,7 +284,7 @@ impl VulkanContext {
                     pv.virtual_view_proj[3][3],
                 ],
             };
-            let inv_vp = vp_mat.inverse().unwrap_or_else(Mat4::identity);
+            let inv_vp = vp_mat.sky_ray_matrix();
             let p_globals = Globals {
                 view_proj: pv.virtual_view_proj,
                 inv_view_proj: mat4_cols(&inv_vp),

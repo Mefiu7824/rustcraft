@@ -68,8 +68,7 @@ impl Camera {
     }
 
     pub fn view_matrix(&self) -> Mat4 {
-        let target = self.position + self.forward();
-        Mat4::look_at(self.position, target, self.rolled_up())
+        Mat4::look_to(self.position, self.forward(), self.rolled_up())
     }
 
     pub fn view_matrix_with_tilt(&self, shake_offset: Vec3, roll_rad: f32) -> Mat4 {

@@ -13,9 +13,7 @@ float4 main(
     uniform float4   uMoonDir
 ) : COLOR
 {
-    float4 world_h = mul(float4(oNdc.x, oNdc.y, 1.0f, 1.0f), uInvViewProj);
-    float3 world_pos = world_h.xyz / world_h.w;
-    float3 ray_dir = normalize(world_pos - uCameraPosAndDaylight.xyz);
+    float3 ray_dir = normalize(mul(float4(oNdc.x, oNdc.y, 1.0f, 1.0f), uInvViewProj).xyz);
 
     float t = saturate(ray_dir.y * 0.8f + 0.2f);
     float3 col = lerp(uSkyBot.rgb, uSkyTop.rgb, t);

@@ -112,6 +112,7 @@ impl RustCraftApp {
 
         if self.net_client.as_ref().is_some_and(|c| c.is_connected) {
             let is_creative = self.player.gamemode == crate::gameplay::player::GameMode::Creative;
+            self.world.tick_client_time(dt);
             self.world.weather.tick_client_visuals(dt);
             self.world.update_with_simulation_centers(
                 self.camera.position,

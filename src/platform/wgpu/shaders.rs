@@ -145,10 +145,7 @@ struct SkyFragmentOutput {
 
 @fragment
 fn sky_fragment(input: SkyOutput) -> SkyFragmentOutput {
-    let clip = vec4<f32>(input.ndc.x, input.ndc.y, 1.0, 1.0);
-    let world_h = globals.inv_view_proj * clip;
-    let world_pos = world_h.xyz / world_h.w;
-    let ray_dir = normalize(world_pos - globals.camera_position.xyz);
+    let ray_dir = normalize((globals.inv_view_proj * vec4<f32>(input.ndc.x, input.ndc.y, 1.0, 1.0)).xyz);
 
     let t = clamp(ray_dir.y * 0.8 + 0.2, 0.0, 1.0);
     var col = mix(globals.sky_bot.xyz, globals.sky_top.xyz, t);

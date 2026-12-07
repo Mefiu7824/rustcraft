@@ -163,7 +163,6 @@ precision highp float;
 in vec2 v_ndc;
 
 uniform mat4 u_inv_view_proj;
-uniform vec3 u_camera_pos;
 uniform vec4 u_sky_top;     // (r, g, b, daylight)
 uniform vec4 u_sky_bot;     // (r, g, b, is_rether)
 uniform vec3 u_sun_dir;
@@ -172,9 +171,7 @@ uniform vec3 u_moon_dir;
 out vec4 frag_color;
 
 void main() {
-    vec4 world_h = u_inv_view_proj * vec4(v_ndc, 1.0, 1.0);
-    vec3 world_pos = world_h.xyz / world_h.w;
-    vec3 ray_dir = normalize(world_pos - u_camera_pos);
+    vec3 ray_dir = normalize((u_inv_view_proj * vec4(v_ndc, 1.0, 1.0)).xyz);
 
     float t = clamp(ray_dir.y * 0.8 + 0.2, 0.0, 1.0);
     vec3 col = mix(u_sky_bot.rgb, u_sky_top.rgb, t);

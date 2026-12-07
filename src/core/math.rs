@@ -193,9 +193,9 @@ impl Mat4 {
         Mat4 { m }
     }
 
-    /// Right-handed look-at view matrix.
-    pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Self {
-        let f = (target - eye).normalized(); // forward
+    /// Right-handed view matrix from eye position and forward direction (avoids `(eye + dir) - eye` float jitter).
+    pub fn look_to(eye: Vec3, forward_dir: Vec3, up: Vec3) -> Self {
+        let f = forward_dir.normalized(); // forward
         let s = f.cross(up).normalized(); // right
         let u = s.cross(f); // recomputed up
 
@@ -222,6 +222,11 @@ impl Mat4 {
         m[15] = 1.0;
 
         Mat4 { m }
+    }
+
+    /// Right-handed look-at view matrix.
+    pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Self {
+        Self::look_to(eye, target - eye, up)
     }
 
     /// Multiply two column-major matrices: result = self * other
@@ -255,6 +260,69 @@ impl Mat4 {
             m[2] * x + m[6] * y + m[10] * z + m[14],
             m[3] * x + m[7] * y + m[11] * z + m[15],
         ]
+    }
+
+    /// Transform a direction vector (x,y,z,0) without translation offset.
+    #[inline(always)]
+    pub fn transform_direction(&self, d: Vec3) -> [f32; 4] {
+        let m = &self.m;
+        [
+            m[0] * d.x + m[4] * d.y + m[8] * d.z,
+            m[1] * d.x + m[5] * d.y + m[9] * d.z,
+            m[2] * d.x + m[6] * d.y + m[10] * d.z,
+            m[3] * d.x + m[7] * d.y + m[11] * d.z,
+        ]
+    }
+
+    /// Invert the 3x3 direction projection rows (X, Y, W) of a view-projection matrix in `f64`,
+    /// returning a translation-free matrix mapping `(ndc_x, ndc_y, 1.0, 1.0)` to a world sky ray.
+    ///
+    /// DLACZEGO: Inverting full `view_proj` and unprojecting `z = 1.0` then subtracting `camera_position`
+    /// causes catastrophic `f32` cancellation in world-space `ray_dir`, making sky stars jitter when moving.
+    pub fn sky_ray_matrix(&self) -> Self {
+        let m = &self.m;
+        let (a00, a01, a02) = (m[0] as f64, m[4] as f64, m[8] as f64);
+        let (a10, a11, a12) = (m[1] as f64, m[5] as f64, m[9] as f64);
+        let (a20, a21, a22) = (m[3] as f64, m[7] as f64, m[11] as f64);
+
+        let c00 = a11 * a22 - a12 * a21;
+        let c01 = a02 * a21 - a01 * a22;
+        let c02 = a01 * a12 - a02 * a11;
+
+        let c10 = a12 * a20 - a10 * a22;
+        let c11 = a00 * a22 - a02 * a20;
+        let c12 = a02 * a10 - a00 * a12;
+
+        let c20 = a10 * a21 - a11 * a20;
+        let c21 = a01 * a20 - a00 * a21;
+        let c22 = a00 * a11 - a01 * a10;
+
+        let det = a00 * c00 + a01 * c10 + a02 * c20;
+        if det.abs() < 1e-12 {
+            return Self::identity();
+        }
+        let inv_det = 1.0 / det;
+
+        Self {
+            m: [
+                (c00 * inv_det) as f32,
+                (c10 * inv_det) as f32,
+                (c20 * inv_det) as f32,
+                0.0,
+                (c01 * inv_det) as f32,
+                (c11 * inv_det) as f32,
+                (c21 * inv_det) as f32,
+                0.0,
+                (c02 * inv_det) as f32,
+                (c12 * inv_det) as f32,
+                (c22 * inv_det) as f32,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+            ],
+        }
     }
 
     /// Invert this 4x4 column-major matrix. Returns None if determinant is zero.
@@ -355,6 +423,47 @@ mod tests {
                 let expected = if row == col { 1.0 } else { 0.0 };
                 let val = combined.m[col * 4 + row];
                 assert!((val - expected).abs() < 1e-5, "Expected {expected} at ({row}, {col}), got {val}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_sky_ray_matrix_is_translation_invariant_and_accurate() {
+        let proj = Mat4::perspective(70.0_f32.to_radians(), 16.0 / 9.0, 0.05, 2500.0);
+        let mut proj_gxm = Mat4::identity();
+        let f = 1.0 / (70.0_f32.to_radians() / 2.0).tan();
+        proj_gxm.m[0] = f / (16.0 / 9.0);
+        proj_gxm.m[5] = f;
+        proj_gxm.m[10] = 400.0 / (0.05 - 400.0);
+        proj_gxm.m[11] = -1.0;
+        proj_gxm.m[14] = (400.0 * 0.05) / (0.05 - 400.0);
+        proj_gxm.m[15] = 0.0;
+
+        let forward = Vec3::new(0.73f32.cos() * 0.35f32.cos(), 0.35f32.sin(), 0.73f32.sin() * 0.35f32.cos()).normalized();
+        let up = Vec3::new(0.1, 1.0, 0.05).normalized();
+
+        for p in [proj, proj_gxm] {
+            let sky_origin = p.mul(&Mat4::look_to(Vec3::zero(), forward, up)).sky_ray_matrix();
+            for eye in [
+                Vec3::new(200.1, 50.0, -300.1),
+                Vec3::new(100_000.5, 50.0, -100_000.25),
+            ] {
+                let vp = p.mul(&Mat4::look_to(eye, forward, up));
+                let sky_moved = vp.sky_ray_matrix();
+                assert_eq!(
+                    sky_moved.m, sky_origin.m,
+                    "sky_ray_matrix must be bit-for-bit independent of camera position"
+                );
+                for (nx, ny) in [(0.0, 0.0), (0.3, 0.4), (-0.95, 0.85), (1.0, -1.0)] {
+                    let ray_raw = sky_moved.transform_point(Vec3::new(nx, ny, 1.0));
+                    let ray_dir = Vec3::new(ray_raw[0], ray_raw[1], ray_raw[2]).normalized();
+                    let re_clip = vp.transform_direction(ray_dir);
+                    assert!(re_clip[3] > 0.0);
+                    let rx = re_clip[0] / re_clip[3];
+                    let ry = re_clip[1] / re_clip[3];
+                    assert!((rx - nx).abs() < 1e-5, "rx={rx} vs nx={nx}");
+                    assert!((ry - ny).abs() < 1e-5, "ry={ry} vs ny={ny}");
+                }
             }
         }
     }

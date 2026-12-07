@@ -13,7 +13,7 @@ use super::world_state::World;
 
 /// Threshold (world seconds) above which an authoritative time jump snaps immediately (sleep, `/time set`).
 pub const TIME_SYNC_SNAP_THRESHOLD: f32 = 10.0;
-const TIME_SYNC_BLEND_RATE: f32 = 6.0;
+const TIME_SYNC_BLEND_RATE: f32 = 3.5;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct TimeSyncSmoother {
@@ -85,16 +85,9 @@ impl World {
         if let Some(prev) = self.time_smoother.prev_server {
             if self.time_smoother.since_last_sync >= 0.25 {
                 let server_delta = wrapped_time_delta(prev, server_t);
-                if server_delta.abs() < 0.02 {
-                    self.time_smoother.rate = 0.0;
-                } else {
-                    let measured = server_delta / self.time_smoother.since_last_sync;
-                    if (measured - 1.0).abs() <= 0.5 {
-                        self.time_smoother.rate = 1.0;
-                    } else if measured > 0.0 {
-                        self.time_smoother.rate = measured.clamp(0.0, 4.0);
-                    }
-                }
+                // DLACZEGO: ServerCore popycha czas dokładnie z prędkością 1.0 lub 0.0 (zamrożony cykl);
+                // wyliczanie `measured = server_delta / since_last_sync` zawyżało `rate` do 4x po przycince klatki.
+                self.time_smoother.rate = if server_delta.abs() < 0.02 { 0.0 } else { 1.0 };
             }
         }
         self.time_smoother.target = Some(server_t);
@@ -525,5 +518,16 @@ mod tests {
             "frozen world time should settle back to 200.0, got {}",
             world.time_of_day
         );
+    }
+
+    #[test]
+    fn frame_spike_while_moving_does_not_overshoot_time_rate() {
+        let mut world = World::new_client(DimensionId::Overworld);
+        world.set_authoritative_time(120.0);
+        // Simulate a chunk-load spike (dt clamped to 0.25 inside tick_client_time).
+        world.tick_client_time(0.5);
+        world.tick_client_time(0.5);
+        world.apply_server_time_sync(122.0);
+        assert_eq!(world.time_smoother.rate, 1.0);
     }
 }
