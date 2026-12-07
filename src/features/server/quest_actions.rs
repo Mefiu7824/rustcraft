@@ -51,11 +51,22 @@ impl ServerCore {
         kind: MobKind,
         pos: Vec3,
     ) {
+        let mut unlocked_ach = false;
         let progress = self.players.get_mut(&player_id).and_then(|player| {
+            if kind == MobKind::Spider
+                && player
+                    .achievement_progress
+                    .unlock_direct(crate::features::player::AchievementId::Arachnophobia)
+                    .is_some()
+            {
+                player.dirty.mark(super::replication::PlayerDirty::ACHIEVEMENTS);
+                unlocked_ach = true;
+            }
             let before = player.quest_progress.clone();
             player.quest_progress.record_mob_killed(kind);
             (player.quest_progress != before).then(|| player.quest_progress.encode())
         });
+        let _ = unlocked_ach;
         if let Some(data) = progress {
             self.emit(ServerOutgoing::ToPlayer(
                 player_id,

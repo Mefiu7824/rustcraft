@@ -356,3 +356,34 @@ fn villager_trading_toggle_and_setspawn_features_sync() {
     assert_eq!(broadcast_spawn, Some((16, 42, -19)));
 }
 
+#[test]
+fn p4_06_arachnophobia_unlocks_on_spider_kill_replicates_and_persists() {
+    use crate::core::math::Vec3;
+    use crate::features::entities::MobKind;
+    use crate::features::world::DimensionId;
+
+    let mut core = make_core(ServerCoreConfig::default());
+    core.add_player(1, "Hunter".to_string(), Some(0), true, (8.5, 40.0, 8.5), 0);
+    core.drain_outgoing();
+
+    // Killing a non-spider mob does not unlock Arachnophobia.
+    core.record_mob_killed(1, DimensionId::Overworld, MobKind::Zombie, Vec3::new(9.0, 40.0, 8.5));
+    core.tick(0.05);
+    assert!(!core.players[&1].achievement_progress.is_unlocked(AchievementId::Arachnophobia));
+    core.drain_outgoing();
+
+    // Killing a spider unlocks Arachnophobia authoritatively, replicates, and persists.
+    core.record_mob_killed(1, DimensionId::Overworld, MobKind::Spider, Vec3::new(9.0, 40.0, 8.5));
+    core.tick(0.05);
+    let out = core.drain_outgoing();
+    assert!(core.players[&1].achievement_progress.is_unlocked(AchievementId::Arachnophobia));
+    assert!(out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::AchievementProgressSync { .. })
+    )));
+
+    let encoded = core.players[&1].achievement_progress.encode();
+    let decoded = AchievementProgress::decode(&encoded).unwrap();
+    assert!(decoded.is_unlocked(AchievementId::Arachnophobia));
+}
+

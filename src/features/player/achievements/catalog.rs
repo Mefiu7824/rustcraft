@@ -1,11 +1,13 @@
 //! Achievement catalog (`AchievementId`), dependency graph, and biome bitmask mapping.
 
+use crate::features::blocks::BlockId;
 use crate::features::world::Biome;
 
 struct AchievementSpec {
     name_key: &'static str,
     description_key: &'static str,
     prerequisites: &'static [AchievementId],
+    icon: BlockId,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,48 +24,57 @@ pub enum AchievementId {
     PathWeaver,
     SurviveFirstNight,
     OpenRetherPortal,
+    Arachnophobia,
 }
 
-const SPECS: [AchievementSpec; 11] = [
+const SPECS: [AchievementSpec; 12] = [
     AchievementSpec {
         name_key: "achievement.first_mark.name",
         description_key: "achievement.first_mark.description",
         prerequisites: &[],
+        icon: BlockId::WoodenPickaxe,
     },
     AchievementSpec {
         name_key: "achievement.builder.name",
         description_key: "achievement.builder.description",
         prerequisites: &[AchievementId::FirstMark],
+        icon: BlockId::Planks,
     },
     AchievementSpec {
         name_key: "achievement.deep_memory.name",
         description_key: "achievement.deep_memory.description",
         prerequisites: &[AchievementId::FirstMark],
+        icon: BlockId::Stone,
     },
     AchievementSpec {
         name_key: "achievement.wayfinder.name",
         description_key: "achievement.wayfinder.description",
         prerequisites: &[AchievementId::FirstMark],
+        icon: BlockId::Grass,
     },
     AchievementSpec {
         name_key: "achievement.crafter.name",
         description_key: "achievement.crafter.description",
         prerequisites: &[AchievementId::Builder],
+        icon: BlockId::CraftingTable,
     },
     AchievementSpec {
         name_key: "achievement.ore_whisperer.name",
         description_key: "achievement.ore_whisperer.description",
         prerequisites: &[AchievementId::DeepMemory],
+        icon: BlockId::DiamondOre,
     },
     AchievementSpec {
         name_key: "achievement.color_atlas.name",
         description_key: "achievement.color_atlas.description",
         prerequisites: &[AchievementId::Wayfinder],
+        icon: BlockId::EmeraldBlock,
     },
     AchievementSpec {
         name_key: "achievement.cave_guardian.name",
         description_key: "achievement.cave_guardian.description",
         prerequisites: &[AchievementId::OreWhisperer],
+        icon: BlockId::IronSword,
     },
     AchievementSpec {
         name_key: "achievement.path_weaver.name",
@@ -73,21 +84,30 @@ const SPECS: [AchievementSpec; 11] = [
             AchievementId::ColorAtlas,
             AchievementId::CaveGuardian,
         ],
+        icon: BlockId::Diamond,
     },
     AchievementSpec {
         name_key: "achievement.survive_first_night.name",
         description_key: "achievement.survive_first_night.description",
         prerequisites: &[],
+        icon: BlockId::Torch,
     },
     AchievementSpec {
         name_key: "achievement.open_rether_portal.name",
         description_key: "achievement.open_rether_portal.description",
         prerequisites: &[],
+        icon: BlockId::Obsidian,
+    },
+    AchievementSpec {
+        name_key: "achievement.arachnophobia.name",
+        description_key: "achievement.arachnophobia.description",
+        prerequisites: &[],
+        icon: BlockId::SpiderEye,
     },
 ];
 
 impl AchievementId {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::FirstMark,
         Self::Builder,
         Self::DeepMemory,
@@ -99,6 +119,7 @@ impl AchievementId {
         Self::PathWeaver,
         Self::SurviveFirstNight,
         Self::OpenRetherPortal,
+        Self::Arachnophobia,
     ];
 
     #[inline]
@@ -112,6 +133,10 @@ impl AchievementId {
 
     pub fn description_key(self) -> &'static str {
         self.spec().description_key
+    }
+
+    pub fn icon_block(self) -> BlockId {
+        self.spec().icon
     }
 
     pub(super) fn prerequisites(self) -> &'static [Self] {

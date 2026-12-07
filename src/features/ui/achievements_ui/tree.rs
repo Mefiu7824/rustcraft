@@ -1,7 +1,9 @@
 //! Renderowanie drzewa osiągnięć gracza oraz powiadomień (toastów) o zdobytym osiągnięciu.
 
+use crate::features::blocks::BlockId;
 use crate::features::player::{AchievementId, AchievementProgress};
 use crate::features::ui::draw::{pack_color, set_px};
+use crate::features::ui::inventory::draw_item_icon;
 use crate::features::ui::widgets::{Rect, Toast, UiCanvas};
 
 const LINKS: [(usize, usize); 10] = [
@@ -22,7 +24,7 @@ fn node_position(index: usize, width: usize) -> (i32, i32, i32, i32) {
     let gap = 12;
     let left = (width as i32 - (card_width * 3 + gap * 2)) / 2;
     let col = match index {
-        1 | 4 | 9 => 0,
+        1 | 4 | 9 | 11 => 0,
         2 | 5 | 7 => 1,
         3 | 6 | 10 => 2,
         _ => 1,
@@ -119,10 +121,13 @@ pub fn draw_achievement_tree(
         ui.fill_alpha(card_rect, bg, 0.96);
         ui.border(card_rect, 2, accent);
 
+        let icon_y = y + (card_height - 20) / 2;
+        draw_item_icon(ui.buffer, ui.width, ui.height, id.icon_block(), x + 8, icon_y, 20);
+
         let title = crate::core::i18n::t(id.name_key());
         ui.text(
             title,
-            x + 10,
+            x + 34,
             y + 7,
             1,
             1,
@@ -133,9 +138,9 @@ pub fn draw_achievement_tree(
             },
         );
         let description = crate::core::i18n::t(id.description_key());
-        let max_chars = ((card_width - 20) / 6).max(1) as usize;
+        let max_chars = ((card_width - 44) / 6).max(1) as usize;
         let description: String = description.chars().take(max_chars).collect();
-        ui.text_white(&description, x + 10, y + 21, 1, 1);
+        ui.text_white(&description, x + 34, y + 21, 1, 1);
 
         let (current, goal) = progress.counts_for(id);
         let status = if unlocked {
@@ -150,7 +155,7 @@ pub fn draw_achievement_tree(
         let line: String = line.chars().take(max_chars).collect();
         ui.text(
             &line,
-            x + 10,
+            x + 34,
             y + 37,
             1,
             1,
@@ -180,6 +185,7 @@ pub fn draw_achievement_toast(
     height: usize,
     title: &str,
     description: &str,
+    icon: Option<BlockId>,
 ) {
     let mut ui = UiCanvas::new(buffer, width, height);
     ui.toast_card(Toast {
@@ -187,7 +193,7 @@ pub fn draw_achievement_toast(
         title,
         subtitle: description,
         accent_color: pack_color(0.96, 0.72, 0.22),
-        icon: None,
+        icon,
         y: 18,
     });
 }

@@ -543,6 +543,8 @@
   "achievement.survive_first_night.description": "Przetrwaj do wschodu slonca po pierwszej nocy",
   "achievement.open_rether_portal.name": "Brama Zaru",
   "achievement.open_rether_portal.description": "Otworz obsydianowy portal do Retheru",
+  "achievement.arachnophobia.name": "Arachnofobia",
+  "achievement.arachnophobia.description": "Pokonaj swojego pierwszego pajaka",
   "settings.worldmap_tiles": "SILNIK KAFELKOW MAPY: {}",
   "settings.worldmap_grid": "SIATKA CHUNKOW MAPY: {}",
   "settings.minimap_spawn_protection": "STREFA SPAWNU NA MINIMAPIE: {}",

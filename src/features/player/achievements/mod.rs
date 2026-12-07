@@ -121,6 +121,10 @@ impl AchievementProgress {
                 u32::from(self.is_unlocked(AchievementId::OpenRetherPortal)),
                 1,
             ),
+            AchievementId::Arachnophobia => (
+                u32::from(self.is_unlocked(AchievementId::Arachnophobia)),
+                1,
+            ),
         }
     }
 

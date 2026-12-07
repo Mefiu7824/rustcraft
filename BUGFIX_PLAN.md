@@ -174,7 +174,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#35 `C` key → OptiFine-style zoom instead of sneak**
   - Target: remove `C` as a sneak alias (sneak stays on Left Shift). Holding `C` zooms: smooth FOV change (ease in/out), mouse sensitivity reduced proportionally, mouse wheel adjusts zoom while held, smooth return on release. Rebindable "Zoom" control; update README. Gamepad/touch controls unaffected.
 
-- [ ] **#36 Achievement "Arachnophobia"**
+- [x] **#36 Achievement "Arachnophobia"**
   - Target: new achievement unlocked when the player kills their first spider (server-authoritative, works in multiplayer, persists in saves). Add toast, achievement list entry, icon and `en`/`pl` strings (suggested PL name: "Arachnofobia").
 
 ---

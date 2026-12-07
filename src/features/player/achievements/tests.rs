@@ -104,19 +104,28 @@ fn direct_achievements_unlock_once_merge_cleanly_and_roundtrip() {
         server.unlock_direct(AchievementId::OpenRetherPortal),
         Some(AchievementId::OpenRetherPortal)
     );
+    assert_eq!(
+        server.unlock_direct(AchievementId::Arachnophobia),
+        Some(AchievementId::Arachnophobia)
+    );
+    assert_eq!(server.unlock_direct(AchievementId::Arachnophobia), None);
     assert_eq!(server.counts_for(AchievementId::SurviveFirstNight), (1, 1));
     assert_eq!(server.counts_for(AchievementId::OpenRetherPortal), (1, 1));
+    assert_eq!(server.counts_for(AchievementId::Arachnophobia), (1, 1));
+    assert_eq!(AchievementId::Arachnophobia.icon_block(), BlockId::SpiderEye);
 
     let encoded = server.encode();
     let decoded = AchievementProgress::decode(&encoded).unwrap();
     assert!(decoded.is_unlocked(AchievementId::SurviveFirstNight));
     assert!(decoded.is_unlocked(AchievementId::OpenRetherPortal));
+    assert!(decoded.is_unlocked(AchievementId::Arachnophobia));
 
     let mut client = AchievementProgress::default();
     client.record_mined(BlockId::Stone);
     let newly = client.merge_from(&decoded);
     assert!(newly.contains(&AchievementId::SurviveFirstNight));
     assert!(newly.contains(&AchievementId::OpenRetherPortal));
+    assert!(newly.contains(&AchievementId::Arachnophobia));
     assert!(client.is_unlocked(AchievementId::FirstMark));
     assert!(client.merge_from(&decoded).is_empty());
 }

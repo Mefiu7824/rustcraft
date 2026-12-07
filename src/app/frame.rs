@@ -550,6 +550,7 @@ impl RustCraftApp {
                 self.height,
                 crate::core::i18n::t(id.name_key()),
                 crate::core::i18n::t(id.description_key()),
+                Some(id.icon_block()),
             );
         }
         if let Some((quest_idx, _)) = self.quest_toast {

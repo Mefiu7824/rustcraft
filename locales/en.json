@@ -552,6 +552,8 @@
   "achievement.survive_first_night.description": "Survive until sunrise after the first night",
   "achievement.open_rether_portal.name": "Gate of Embers",
   "achievement.open_rether_portal.description": "Ignite an obsidian portal to the Rether",
+  "achievement.arachnophobia.name": "Arachnophobia",
+  "achievement.arachnophobia.description": "Defeat your first spider",
   "settings.worldmap_tiles": "WORLDMAP TILE ENGINE: {}",
   "settings.worldmap_grid": "WORLDMAP CHUNK GRID: {}",
   "settings.minimap_spawn_protection": "MINIMAP SPAWN PROTECTION: {}",
