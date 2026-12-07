@@ -137,7 +137,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#24 Very fast looping sounds are way too loud**
   - Target: in the audio mixer (`src/features/audio/`) rate-limit per sound id: a minimum interval between plays of the same sound and/or a maximum number of simultaneous voices per sound id, plus a global safety limit on the summed gain of near-identical overlapping voices. Cases: many mobs, rapid block breaking, item pickup spam. Thresholds are constants; single normal sounds must not get quieter.
 
-- [ ] **#25 Furnace and chest UIs still use old colored icons instead of the new 3D block models**
+- [x] **#25 Furnace and chest UIs still use old colored icons instead of the new 3D block models**
   - Target: all item/block icons in every container UI (furnace, chest, crafting table, inventory, creative picker, trading, hotbar) use the same new 3D/isometric item renderer. Find the legacy flat-color icon path and remove or redirect it so one icon pipeline remains.
 
 - [ ] **#26 Smooth the time of day (sun/moon jump every second)**

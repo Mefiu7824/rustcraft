@@ -1,8 +1,7 @@
 //! Układ slotów oraz renderowanie okien skrzyni (`ChestData`) i pieca (`FurnaceData`).
 
-use crate::features::blocks::Face;
 use crate::features::player::{ItemStack, Player};
-use crate::features::ui::draw::pack_color;
+use crate::features::ui::inventory::draw_item_icon;
 use crate::features::ui::widgets::{Grid, Rect, UiCanvas};
 use crate::features::world::{ChestData, FurnaceData, SMELT_DURATION};
 
@@ -190,17 +189,7 @@ pub fn draw_slot(
     ui.bevel_border(r, 2, pack_rgb(20, 20, 22), pack_rgb(90, 90, 100));
 
     if let Some(st) = stack {
-        let col = st.block.face_color(Face::Top);
-        let icon_col = pack_color(col[0], col[1], col[2]);
-        let pad = 6;
-        ui.fill(r.inset(pad), icon_col);
-
-        let side_col = st.block.face_color(Face::North);
-        let icon_side = pack_color(side_col[0], side_col[1], side_col[2]);
-        ui.fill(
-            Rect::new(x + pad, y + size - pad - 4, size - pad * 2, 4),
-            icon_side,
-        );
+        draw_centered_item_icon(ui.buffer, ui.width, ui.height, st.block, x, y, size);
 
         if st.count > 1 {
             let count_str = format!("{}", st.count);
@@ -273,11 +262,14 @@ pub(super) fn draw_container_cursor_and_tooltip(
     if let Some(held) = held_item {
         let hx = mx as i32 - SLOT_SIZE / 2;
         let hy = my as i32 - SLOT_SIZE / 2;
-        let col = held.block.face_color(Face::Top);
-        let icon_col = pack_color(col[0], col[1], col[2]);
-        ui.fill(
-            Rect::new(hx + 4, hy + 4, SLOT_SIZE - 8, SLOT_SIZE - 8),
-            icon_col,
+        draw_centered_item_icon(
+            ui.buffer,
+            ui.width,
+            ui.height,
+            held.block,
+            hx,
+            hy,
+            SLOT_SIZE,
         );
         if held.count > 1 {
             let count_str = format!("{}", held.count);
@@ -537,4 +529,107 @@ pub fn draw_furnace_ui(
         hovered_item,
         cursor_pos,
     );
+}
+
+#[inline]
+fn draw_centered_item_icon(
+    framebuffer: &mut [u32],
+    fb_w: usize,
+    fb_h: usize,
+    block: crate::features::blocks::BlockId,
+    slot_x: i32,
+    slot_y: i32,
+    slot_size: i32,
+) {
+    let icon_size = (slot_size - 6).max(16);
+    let ix = slot_x + (slot_size - icon_size) / 2;
+    let iy = slot_y + (slot_size - icon_size) / 2;
+    draw_item_icon(framebuffer, fb_w, fb_h, block, ix, iy, icon_size);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::blocks::BlockId;
+    use std::collections::HashSet;
+
+    fn extract_rect(fb: &[u32], w: usize, rx: i32, ry: i32, rw: i32, rh: i32) -> Vec<u32> {
+        let mut out = Vec::with_capacity((rw * rh) as usize);
+        for y in ry..(ry + rh) {
+            let row = (y as usize) * w;
+            for x in rx..(rx + rw) {
+                out.push(fb[row + x as usize]);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn draw_slot_matches_shared_3d_item_icon_pipeline() {
+        let w = 64usize;
+        let h = 64usize;
+        let slot_x = 12;
+        let slot_y = 12;
+
+        for block in [BlockId::Furnace, BlockId::Grass] {
+            let mut slot_fb = vec![0u32; w * h];
+            draw_slot(
+                &mut slot_fb,
+                w,
+                h,
+                slot_x,
+                slot_y,
+                SLOT_SIZE,
+                Some(ItemStack::new(block, 1)),
+                false,
+            );
+
+            let mut expected_fb = vec![0u32; w * h];
+            draw_slot(&mut expected_fb, w, h, slot_x, slot_y, SLOT_SIZE, None, false);
+            let icon_size = (SLOT_SIZE - 6).max(16);
+            let ix = slot_x + (SLOT_SIZE - icon_size) / 2;
+            let iy = slot_y + (SLOT_SIZE - icon_size) / 2;
+            draw_item_icon(&mut expected_fb, w, h, block, ix, iy, icon_size);
+
+            assert_eq!(slot_fb, expected_fb, "slot icon diverged for {block:?}");
+
+            let icon_pixels = extract_rect(&slot_fb, w, ix, iy, icon_size, icon_size);
+            let unique_colors: HashSet<u32> = icon_pixels.into_iter().collect();
+            assert!(
+                unique_colors.len() > 3,
+                "expected textured 3D icon for {block:?}, got only {} colors",
+                unique_colors.len()
+            );
+        }
+    }
+
+    #[test]
+    fn container_cursor_matches_shared_3d_item_icon_pipeline() {
+        let w = 64usize;
+        let h = 64usize;
+        let mx = 32.0f32;
+        let my = 32.0f32;
+        let block = BlockId::Chest;
+
+        let mut cursor_fb = vec![0xFF101010u32; w * h];
+        {
+            let mut ui = UiCanvas::new(&mut cursor_fb, w, h);
+            draw_container_cursor_and_tooltip(
+                &mut ui,
+                Some(ItemStack::new(block, 1)),
+                None,
+                Some((mx, my)),
+            );
+        }
+
+        let mut expected_fb = vec![0xFF101010u32; w * h];
+        let hx = mx as i32 - SLOT_SIZE / 2;
+        let hy = my as i32 - SLOT_SIZE / 2;
+        let icon_size = (SLOT_SIZE - 6).max(16);
+        let ix = hx + (SLOT_SIZE - icon_size) / 2;
+        let iy = hy + (SLOT_SIZE - icon_size) / 2;
+        draw_item_icon(&mut expected_fb, w, h, block, ix, iy, icon_size);
+
+        assert_eq!(cursor_fb, expected_fb);
+    }
 }

@@ -1,10 +1,10 @@
 //! Układ slotów oraz renderowanie interfejsu handlu z osadnikami (`VillagerProfession`, `TradeOffer`).
 
-use crate::features::blocks::{BlockId, Face};
+use crate::features::blocks::BlockId;
 use crate::features::player::{
     Player, TradeOffer, VillagerProfession, count_item_in_player,
 };
-use crate::features::ui::draw::pack_color;
+use crate::features::ui::inventory::draw_item_icon;
 use crate::features::ui::widgets::{Grid, Rect, UiCanvas};
 
 use super::chest_furnace::{
@@ -129,17 +129,31 @@ pub fn draw_villager_trade_ui(
         let dot_col = if can_afford { pack_rgb(46, 204, 113) } else { pack_rgb(200, 60, 60) };
         ui.fill(Rect::new(list_x + 4, row_y + 12, 6, 8), dot_col);
 
-        let col_a = trade.cost_a.block.face_color(Face::Top);
-        ui.fill(Rect::new(list_x + 14, row_y + 6, 20, 20), pack_color(col_a[0], col_a[1], col_a[2]));
+        draw_item_icon(
+            ui.buffer,
+            ui.width,
+            ui.height,
+            trade.cost_a.block,
+            list_x + 14,
+            row_y + 6,
+            20,
+        );
         let count_a_str = format!("{}", trade.cost_a.count);
         ui.text_white(&count_a_str, list_x + 36, row_y + 10, 1, 1);
 
         let arrow_x = if trade.cost_b.is_some() { list_x + 95 } else { list_x + 80 };
         ui.text("->", arrow_x, row_y + 10, 1, 1, 0xFFFFFF);
 
-        let col_r = trade.result.block.face_color(Face::Top);
         let res_x = arrow_x + 22;
-        ui.fill(Rect::new(res_x, row_y + 6, 20, 20), pack_color(col_r[0], col_r[1], col_r[2]));
+        draw_item_icon(
+            ui.buffer,
+            ui.width,
+            ui.height,
+            trade.result.block,
+            res_x,
+            row_y + 6,
+            20,
+        );
         let count_r_str = format!("{}", trade.result.count);
         ui.text_white(&count_r_str, res_x + 24, row_y + 10, 1, 1);
     }
