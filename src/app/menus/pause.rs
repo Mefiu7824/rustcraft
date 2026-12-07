@@ -233,6 +233,7 @@ impl RustCraftApp {
                         self.server_world_spawn_xz = (8, 8);
                         self.server_world_border = crate::core::WorldBorder::default();
                         self.server_nametag_distance = 100.0;
+                        self.server_show_player_health = false;
                         self.multiplayer_is_connecting = false;
                         self.pending_network_events.clear();
                         let placeholder =
@@ -273,6 +274,7 @@ impl RustCraftApp {
                         self.server_world_spawn_xz = (8, 8);
                         self.server_world_border = crate::core::WorldBorder::default();
                         self.server_nametag_distance = 100.0;
+                        self.server_show_player_health = false;
                         self.permission_level = 4;
                         self.allow_fly = false;
                         self.stop_host_multiplayer();
@@ -356,6 +358,7 @@ impl RustCraftApp {
                 self.server_world_spawn_xz = (8, 8);
                 self.server_world_border = crate::core::WorldBorder::default();
                 self.server_nametag_distance = 100.0;
+                self.server_show_player_health = false;
                 self.permission_level = 4;
                 self.allow_fly = false;
                 self.stop_host_multiplayer();

@@ -590,6 +590,7 @@ impl_packet_codec! {
     0xBA => PlayerEquipmentSync { player_id, main_hand, offhand, armor },
     0xBB => WorldBorderSync { size, center_x, center_z },
     0xBC => NametagConfigSync { nametag_distance, show_player_health },
+    0xBD => PlayerHealthSync { player_id, health, max_health },
 }
 
 pub fn encode_player_data_record(data: &PlayerData) -> Vec<u8> {

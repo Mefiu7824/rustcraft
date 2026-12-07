@@ -984,3 +984,20 @@ fn nametag_distance_property_parses_and_falls_back_on_invalid() {
         assert_eq!(cfg.nametag_distance, 100.0);
     }
 }
+
+#[test]
+fn show_player_health_property_parses_and_falls_back_on_invalid() {
+    use super::properties::parse_and_migrate_properties;
+
+    let (defaults, _, warnings) = parse_and_migrate_properties("motd=hi\n");
+    assert!(warnings.is_empty());
+    assert!(!defaults.show_player_health);
+
+    let (enabled, _, w_en) = parse_and_migrate_properties("show-player-health=true\n");
+    assert!(w_en.is_empty());
+    assert!(enabled.show_player_health);
+
+    let (invalid, _, w_bad) = parse_and_migrate_properties("show-player-health=sometimes\n");
+    assert_eq!(w_bad.len(), 1);
+    assert!(!invalid.show_player_health);
+}

@@ -152,6 +152,8 @@ impl NetworkClient {
                         .retain(|id, _| players.iter().any(|p| p.id == *id));
                     self.pending_equipment
                         .retain(|id, _| players.iter().any(|p| p.id == *id));
+                    self.pending_health
+                        .retain(|id, _| players.iter().any(|p| p.id == *id));
                     self.player_list = players;
                 }
                 Ok(ServerPacket::PlayerJoined { id, nickname }) => {
@@ -169,6 +171,8 @@ impl NetworkClient {
                         });
                         let eq = self.pending_equipment.remove(&id).unwrap_or([0; 6]);
                         let (held_item, offhand_item, armor) = decode_remote_equipment(eq);
+                        let (health, max_health) =
+                            self.pending_health.remove(&id).unwrap_or((20.0, 20.0));
                         self.remote_players.insert(
                             id,
                             RemotePlayer {
@@ -190,6 +194,8 @@ impl NetworkClient {
                                 held_item,
                                 offhand_item,
                                 armor,
+                                health,
+                                max_health,
                             },
                         );
                     }
@@ -197,6 +203,7 @@ impl NetworkClient {
                 Ok(ServerPacket::PlayerLeft { id, .. }) => {
                     self.remote_players.remove(&id);
                     self.pending_equipment.remove(&id);
+                    self.pending_health.remove(&id);
                     self.player_list.retain(|p| p.id != id);
                     events.push(NetworkEvent::PlayerLeft { id });
                 }
@@ -232,6 +239,8 @@ impl NetworkClient {
                                 .unwrap_or_else(|| format!("Player{}", u.id));
                             let eq = self.pending_equipment.remove(&u.id).unwrap_or([0; 6]);
                             let (held_item, offhand_item, armor) = decode_remote_equipment(eq);
+                            let (health, max_health) =
+                                self.pending_health.remove(&u.id).unwrap_or((20.0, 20.0));
                             self.remote_players.insert(
                                 u.id,
                                 RemotePlayer {
@@ -253,6 +262,8 @@ impl NetworkClient {
                                     held_item,
                                     offhand_item,
                                     armor,
+                                    health,
+                                    max_health,
                                 },
                             );
                         }
@@ -712,6 +723,24 @@ impl NetworkClient {
                             nametag_distance,
                             show_player_health,
                         });
+                    }
+                }
+                Ok(ServerPacket::PlayerHealthSync {
+                    player_id,
+                    health,
+                    max_health,
+                }) => {
+                    if Some(player_id) != self.local_id
+                        && health.is_finite()
+                        && max_health.is_finite()
+                        && max_health > 0.0
+                    {
+                        if let Some(rp) = self.remote_players.get_mut(&player_id) {
+                            rp.health = health;
+                            rp.max_health = max_health;
+                        } else {
+                            self.pending_health.insert(player_id, (health, max_health));
+                        }
                     }
                 }
                 Err(err) => {

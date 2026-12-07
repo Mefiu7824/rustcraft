@@ -407,6 +407,7 @@ impl RustCraftApp {
                     nametag_distance,
                     show_player_health,
                 }),
+                NetworkEvent::PlayerHealthSync { .. } => None,
                 NetworkEvent::AchievementProgressSync { data } => {
                     Some(ServerPacket::AchievementProgressSync { data })
                 }

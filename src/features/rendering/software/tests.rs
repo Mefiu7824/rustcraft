@@ -158,6 +158,8 @@ fn offhand_pose_and_remote_player_equipment_render_visible_pixels() {
             held_item: held,
             offhand_item: offhand,
             armor,
+            health: 20.0,
+            max_health: 20.0,
         }
     };
 
@@ -210,4 +212,41 @@ fn nametag_distance_alpha_fades_smoothly_and_disables_at_zero() {
     assert!(mid_near > mid_far && mid_far > 0.0 && mid_near < 1.0);
     assert_eq!(super::nametag_distance_alpha(100.0, 100.0), 0.0);
     assert_eq!(super::nametag_distance_alpha(150.0, 100.0), 0.0);
+}
+
+#[test]
+fn overhead_health_bar_renders_with_nametag_and_respects_alpha() {
+    use crate::core::math::Mat4;
+    use crate::features::player::Camera;
+
+    let mut cam = Camera::new(Vec3::new(0.0, 1.5, 4.0));
+    cam.yaw = -std::f32::consts::FRAC_PI_2;
+    cam.pitch = 0.0;
+    let proj = Mat4::perspective(60.0f32.to_radians(), 160.0 / 120.0, 0.1, 32.0);
+    let vp = proj.mul(&cam.view_matrix());
+    let feet = Vec3::new(0.0, -0.5, 0.0);
+
+    let mut r_name = super::Renderer::new(160, 120);
+    r_name.color_buffer.fill(0);
+    r_name.draw_floating_nametag_ex(feet, "Bob", 1.0, None, &vp);
+
+    let mut r_hp = super::Renderer::new(160, 120);
+    r_hp.color_buffer.fill(0);
+    r_hp.draw_floating_nametag_ex(feet, "Bob", 1.0, Some((10.0, 20.0)), &vp);
+
+    let extra_pixels = r_name
+        .color_buffer
+        .iter()
+        .zip(r_hp.color_buffer.iter())
+        .filter(|&(&a, &b)| a != b)
+        .count();
+    assert!(
+        extra_pixels > 40,
+        "overhead health bar must draw extra pixels below nametag (diff={extra_pixels})"
+    );
+
+    let mut r_hidden = super::Renderer::new(160, 120);
+    r_hidden.color_buffer.fill(0);
+    r_hidden.draw_floating_nametag_ex(feet, "Bob", 0.0, Some((10.0, 20.0)), &vp);
+    assert!(r_hidden.color_buffer.iter().all(|&px| px == 0));
 }

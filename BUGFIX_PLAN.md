@@ -127,7 +127,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#22 Configurable nametag distance with fade**
   - Target: option `nametag-distance` (blocks, default **100**, `0` disables nametags). Nametags fade smoothly with distance (alpha based, like Minecraft) rather than popping. The server sends the value to clients. Respect #19 (no nametags through portals).
 
-- [ ] **#23 Toggleable health bar under player nametags** — Depends on: #22
+- [x] **#23 Toggleable health bar under player nametags** — Depends on: #22
   - Target: option `show-player-health` (default `false`). When enabled, remote players' nametags show a small health bar below the name, with the same distance and fade as #22. Replicate health to observers only when it changes.
 
 ---

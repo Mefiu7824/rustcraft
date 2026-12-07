@@ -100,6 +100,7 @@ pub struct ServerCoreConfig {
     pub sleep_percentage: u8,
     pub world_border: crate::core::WorldBorder,
     pub nametag_distance: f32,
+    pub show_player_health: bool,
     pub anticheat: AnticheatConfig,
 }
 
@@ -144,6 +145,7 @@ impl Default for ServerCoreConfig {
             sleep_percentage: 50,
             world_border: crate::core::WorldBorder::default(),
             nametag_distance: 100.0,
+            show_player_health: false,
             anticheat: AnticheatConfig::default(),
         }
     }
@@ -239,6 +241,7 @@ pub struct ServerPlayer {
     pub skin_hash: Option<[u8; 32]>,
     pub last_skin_upload_time: f64,
     pub last_replicated_equipment: [u8; 6],
+    pub last_replicated_health: (u16, u16),
     pub action_window_start: f64,
     pub action_burst_count: u16,
     pub flood_strikes: u8,
@@ -522,6 +525,7 @@ impl ServerCore {
         let _ = self.dispatch_event(&mut tick_event);
         self.flush_api_sync();
         self.broadcast_changed_equipment();
+        self.broadcast_changed_health();
         flush_replication(self);
     }
 
@@ -634,6 +638,7 @@ impl ServerCore {
             skin_hash: None,
             last_skin_upload_time: -100.0,
             last_replicated_equipment: [0; 6],
+            last_replicated_health: (200, 200),
             action_window_start: self.sim_time,
             action_burst_count: 0,
             flood_strikes: 0,

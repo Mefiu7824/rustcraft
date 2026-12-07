@@ -158,6 +158,7 @@ pub struct ServerConfig {
     pub sleep_percentage: u8,
     pub world_border: crate::core::WorldBorder,
     pub nametag_distance: f32,
+    pub show_player_health: bool,
     pub anticheat: crate::features::server::AnticheatConfig,
 }
 
@@ -212,6 +213,7 @@ impl Default for ServerConfig {
             sleep_percentage: 50,
             world_border: crate::core::WorldBorder::default(),
             nametag_distance: 100.0,
+            show_player_health: false,
             anticheat: crate::features::server::AnticheatConfig::default(),
         }
     }
@@ -320,6 +322,7 @@ impl ServerConfig {
             sleep_percentage: self.sleep_percentage,
             world_border: self.world_border,
             nametag_distance: self.nametag_distance,
+            show_player_health: self.show_player_health,
             anticheat: self.anticheat,
         }
     }

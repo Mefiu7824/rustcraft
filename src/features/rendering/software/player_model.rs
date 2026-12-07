@@ -172,11 +172,71 @@ impl Renderer {
         alpha: f32,
         view_proj: &Mat4,
     ) {
+        self.draw_floating_nametag_ex(feet_pos, nickname, alpha, None, view_proj);
+    }
+
+    /// Projects and draws a floating player nametag and optional overhead health bar `(hp, max_hp)`.
+    pub fn draw_floating_nametag_ex(
+        &mut self,
+        feet_pos: Vec3,
+        nickname: &str,
+        alpha: f32,
+        health_bar: Option<(f32, f32)>,
+        view_proj: &Mat4,
+    ) {
+        let alpha = alpha.clamp(0.0, 1.0);
         if alpha <= 0.01 {
             return;
         }
         let tag_pos = feet_pos + Vec3::new(0.0, 2.22, 0.0);
         self.draw_floating_lines_alpha(tag_pos, &[nickname.to_string()], alpha, view_proj);
+        if let Some((hp, max_hp)) = health_bar {
+            if max_hp > 0.0 && hp.is_finite() && max_hp.is_finite() {
+                let clip = view_proj.transform_point(tag_pos);
+                if clip[3] > 0.2 {
+                    let ndc_x = clip[0] / clip[3];
+                    let ndc_y = clip[1] / clip[3];
+                    if (-1.15..=1.15).contains(&ndc_x) && (-1.15..=1.15).contains(&ndc_y) {
+                        let sx = ((ndc_x * 0.5 + 0.5) * self.width as f32) as i32;
+                        let base_sy = ((1.0 - (ndc_y * 0.5 + 0.5)) * self.height as f32) as i32;
+                        let ratio = (hp / max_hp).clamp(0.0, 1.0);
+                        let fill_w = (ratio * 36.0).round() as i32;
+                        let frame_bg = crate::ui::draw::pack_color(0.0, 0.0, 0.0);
+                        let fill_color = if ratio > 0.5 {
+                            crate::ui::draw::pack_color(0.22, 0.86, 0.28)
+                        } else if ratio >= 0.25 {
+                            crate::ui::draw::pack_color(0.95, 0.80, 0.16)
+                        } else {
+                            crate::ui::draw::pack_color(0.92, 0.22, 0.20)
+                        };
+                        crate::ui::draw::fill_rect_alpha(
+                            &mut self.color_buffer,
+                            self.width,
+                            self.height,
+                            sx - 19,
+                            base_sy + 5,
+                            38,
+                            5,
+                            frame_bg,
+                            0.65 * alpha,
+                        );
+                        if fill_w > 0 {
+                            crate::ui::draw::fill_rect_alpha(
+                                &mut self.color_buffer,
+                                self.width,
+                                self.height,
+                                sx - 18,
+                                base_sy + 6,
+                                fill_w,
+                                3,
+                                fill_color,
+                                alpha,
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Projects and draws one or more centered floating 3D billboard text lines (supporting `&0..&f` color codes).
@@ -261,7 +321,7 @@ impl Renderer {
         camera: &Camera,
         view_proj: &Mat4,
     ) {
-        self.draw_remote_player_with_skin_and_tag(player, skin, 1.0, camera, view_proj);
+        self.draw_remote_player_with_skin_and_tag(player, skin, 1.0, false, camera, view_proj);
     }
 
     pub fn draw_remote_player_with_skin_and_tag(
@@ -269,6 +329,7 @@ impl Renderer {
         player: &crate::net::RemotePlayer,
         skin: Option<&RustcraftSkin>,
         nametag_alpha: f32,
+        show_health_bar: bool,
         camera: &Camera,
         view_proj: &Mat4,
     ) {
@@ -294,7 +355,14 @@ impl Renderer {
             view_proj,
         );
         if nametag_alpha > 0.01 {
-            self.draw_floating_nametag_alpha(feet_pos, &player.nickname, nametag_alpha, view_proj);
+            let health_bar = show_health_bar.then_some((player.health, player.max_health));
+            self.draw_floating_nametag_ex(
+                feet_pos,
+                &player.nickname,
+                nametag_alpha,
+                health_bar,
+                view_proj,
+            );
         }
         if let Some(off) = compute_offhand_held_pose(
             feet_pos,

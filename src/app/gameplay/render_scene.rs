@@ -125,10 +125,14 @@ impl RustCraftApp {
                             dist,
                             self.server_nametag_distance,
                         );
-                        self.renderer.draw_floating_nametag_alpha(
+                        let health_bar = self
+                            .server_show_player_health
+                            .then_some((rp.health, rp.max_health));
+                        self.renderer.draw_floating_nametag_ex(
                             feet_pos,
                             &rp.nickname,
                             alpha,
+                            health_bar,
                             &view_proj,
                         );
                     }
@@ -450,6 +454,7 @@ impl RustCraftApp {
                     rp,
                     skin,
                     nametag_alpha,
+                    self.server_show_player_health,
                     &overlay_cam,
                     &overlay_vp,
                 );

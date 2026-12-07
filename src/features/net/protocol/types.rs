@@ -526,4 +526,10 @@ pub enum ServerPacket {
         nametag_distance: f32,
         show_player_health: bool,
     },
+    /// Synchronizes another player's health to observers on join and whenever health changes.
+    PlayerHealthSync {
+        player_id: u32,
+        health: f32,
+        max_health: f32,
+    },
 }

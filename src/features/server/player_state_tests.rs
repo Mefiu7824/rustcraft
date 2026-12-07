@@ -1187,6 +1187,74 @@ fn world_border_enforces_movement_blocks_and_mobs() {
     assert!(mob.pos.x <= 16.0, "mob X={} must be clamped inside border", mob.pos.x);
 }
 
+#[test]
+fn player_health_sync_respects_flag_and_emits_on_change_only() {
+    let mut core_off = test_core();
+    core_off.config.show_player_health = false;
+    core_off.on_player_join(1, "A".into(), None, false, false, false, &[]);
+    core_off.on_player_join(2, "B".into(), None, false, false, false, &[]);
+    let _ = core_off.drain_outgoing();
+    core_off.players.get_mut(&1).unwrap().health = 10.0;
+    core_off.tick(0.05);
+    assert!(
+        !core_off
+            .drain_outgoing()
+            .iter()
+            .any(|ev| matches!(ev, ServerOutgoing::Broadcast(ServerPacket::PlayerHealthSync { .. }))),
+        "show-player-health=false must emit zero PlayerHealthSync broadcasts"
+    );
+
+    let mut core = test_core();
+    core.config.show_player_health = true;
+    core.on_player_join(1, "Alice".into(), None, false, false, false, &[]);
+    core.players.get_mut(&1).unwrap().health = 15.0;
+    let _ = core.drain_outgoing();
+
+    // Joining player Bob receives Alice's current health on join.
+    core.on_player_join(2, "Bob".into(), None, false, false, false, &[]);
+    let join_out = core.drain_outgoing();
+    assert!(join_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            2,
+            ServerPacket::PlayerHealthSync {
+                player_id: 1,
+                health,
+                ..
+            }
+        ) if (*health - 15.0).abs() < 1e-4
+    )));
+
+    // Changing Alice's health broadcasts PlayerHealthSync once on next tick.
+    core.players.get_mut(&1).unwrap().health = 11.5;
+    core.tick(0.05);
+    let hurt_out = core.drain_outgoing();
+    let syncs: Vec<_> = hurt_out
+        .iter()
+        .filter(|ev| matches!(ev, ServerOutgoing::Broadcast(ServerPacket::PlayerHealthSync { player_id: 1, .. })))
+        .collect();
+    assert_eq!(syncs.len(), 1);
+    assert!(matches!(
+        syncs[0],
+        ServerOutgoing::Broadcast(ServerPacket::PlayerHealthSync {
+            player_id: 1,
+            health,
+            ..
+        }) if (*health - 11.5).abs() < 1e-4
+    ));
+
+    // Unchanged ticks emit zero PlayerHealthSync packets.
+    core.tick(0.05);
+    core.tick(0.05);
+    assert!(
+        !core
+            .drain_outgoing()
+            .iter()
+            .any(|ev| matches!(ev, ServerOutgoing::Broadcast(ServerPacket::PlayerHealthSync { .. }))),
+        "unchanged ticks must not re-broadcast PlayerHealthSync"
+    );
+}
+
 
 
 

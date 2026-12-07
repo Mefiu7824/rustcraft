@@ -283,6 +283,7 @@ pub struct RustCraftApp {
     pub server_world_spawn_xz: (i32, i32),
     pub server_world_border: crate::core::WorldBorder,
     pub server_nametag_distance: f32,
+    pub server_show_player_health: bool,
     pub local_skin: Option<crate::features::player::RustcraftSkin>,
     pub local_skin_png: Option<Vec<u8>>,
     pub remote_player_skins: std::collections::HashMap<u32, crate::features::player::RustcraftSkin>,

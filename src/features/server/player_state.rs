@@ -11,6 +11,14 @@ use crate::features::world::DimensionId;
 use super::core::{ServerCore, ServerOutgoing};
 
 #[inline]
+fn quantized_health_pair(health: f32, max_health: f32) -> (u16, u16) {
+    (
+        (health.max(0.0) * 10.0).round() as u16,
+        (max_health.max(1.0) * 10.0).round() as u16,
+    )
+}
+
+#[inline]
 fn equipment_packet(player_id: u32, eq: [u8; 6]) -> ServerPacket {
     ServerPacket::PlayerEquipmentSync {
         player_id,
@@ -75,6 +83,63 @@ impl ServerCore {
         }
         for (pid, eq) in updates {
             self.emit(ServerOutgoing::Broadcast(equipment_packet(pid, eq)));
+        }
+    }
+
+    pub(super) fn sync_health_on_join(&mut self, joiner_id: u32) {
+        if !self.config.show_player_health {
+            return;
+        }
+        let existing: Vec<(u32, f32, f32)> = self
+            .players
+            .iter()
+            .filter(|(&pid, _)| pid != joiner_id)
+            .map(|(&pid, p)| (pid, p.health, p.max_health))
+            .collect();
+        for (pid, health, max_health) in existing {
+            self.emit(ServerOutgoing::ToPlayer(
+                joiner_id,
+                ServerPacket::PlayerHealthSync {
+                    player_id: pid,
+                    health,
+                    max_health,
+                },
+            ));
+        }
+        let joiner_health = self.players.get_mut(&joiner_id).map(|joiner| {
+            joiner.last_replicated_health = quantized_health_pair(joiner.health, joiner.max_health);
+            (joiner.health, joiner.max_health)
+        });
+        if let Some((health, max_health)) = joiner_health {
+            self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerHealthSync {
+                player_id: joiner_id,
+                health,
+                max_health,
+            }));
+        }
+    }
+
+    pub(crate) fn broadcast_changed_health(&mut self) {
+        if !self.config.show_player_health {
+            return;
+        }
+        let has_remote_observer = self.players.values().any(|p| !p.is_local);
+        let mut updates = Vec::new();
+        for p in self.players.values_mut() {
+            let q = quantized_health_pair(p.health, p.max_health);
+            if q != p.last_replicated_health {
+                p.last_replicated_health = q;
+                if has_remote_observer {
+                    updates.push((p.id, p.health, p.max_health));
+                }
+            }
+        }
+        for (player_id, health, max_health) in updates {
+            self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerHealthSync {
+                player_id,
+                health,
+                max_health,
+            }));
         }
     }
 

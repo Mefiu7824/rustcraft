@@ -531,6 +531,12 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         comments: &["Maximum distance in blocks for player nametags with smooth fade (0 = disabled; default 100)."],
         is_secret: false,
     },
+    PropertySpec {
+        key: "show-player-health",
+        default_value: "false",
+        comments: &["Show a small health bar beneath remote players' nametags (true/false; default false)."],
+        is_secret: false,
+    },
 ];
 
 pub fn render_default_properties() -> String {
@@ -1009,6 +1015,13 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                 _ => warnings.push(format!(
                     "Invalid nametag-distance='{}' (expected 0-10000); using default {}",
                     val, defaults.nametag_distance
+                )),
+            },
+            "show-player-health" => match parse_bool_strict(val) {
+                Some(v) => cfg.show_player_health = v,
+                None => warnings.push(format!(
+                    "Invalid show-player-health='{}'; using default {}",
+                    val, defaults.show_player_health
                 )),
             },
             _ => {}

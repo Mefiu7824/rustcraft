@@ -637,11 +637,12 @@ impl RustCraftApp {
             }
             ServerPacket::NametagConfigSync {
                 nametag_distance,
-                show_player_health: _,
+                show_player_health,
             } => {
                 if nametag_distance.is_finite() && nametag_distance >= 0.0 {
                     self.server_nametag_distance = nametag_distance;
                 }
+                self.server_show_player_health = show_player_health;
             }
             ServerPacket::WorldMapTileData {
                 dimension,

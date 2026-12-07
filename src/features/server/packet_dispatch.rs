@@ -139,7 +139,7 @@ impl ServerCore {
             },
             ServerPacket::NametagConfigSync {
                 nametag_distance: self.config.nametag_distance,
-                show_player_health: false,
+                show_player_health: self.config.show_player_health,
             },
         ] {
             self.emit(ServerOutgoing::ToPlayer(id, pkt));
@@ -195,6 +195,7 @@ impl ServerCore {
         if !is_local {
             super::skins::send_existing_skins_to_joiner(self, id);
             self.sync_equipment_on_join(id);
+            self.sync_health_on_join(id);
             self.emit(ServerOutgoing::Broadcast(ServerPacket::PlayerJoined {
                 id,
                 nickname: nickname.clone(),
