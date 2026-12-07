@@ -732,7 +732,12 @@ fn server_enforces_reach_bounds_and_action_packet_flood_protection() {
     for _ in 0..45 {
         let res = core.handle_client_packet(
             1,
-            crate::features::net::protocol::ClientPacket::PickupItem { item_id: 999999 },
+            crate::features::net::protocol::ClientPacket::InteractBlock {
+                dimension: 0,
+                x: 16,
+                y: 41,
+                z: 8,
+            },
             None,
             false,
         );

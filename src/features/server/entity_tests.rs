@@ -597,3 +597,91 @@ fn village_population_spawns_villagers_and_iron_golem_once() {
     assert_eq!(villagers_after, villagers);
     assert_eq!(golems_after, 1);
 }
+
+#[test]
+fn dropped_items_merge_up_to_max_stack_and_respect_caps() {
+    use super::entities::MAX_ITEMS_PER_CHUNK;
+
+    let mut core = test_core();
+    let pos = Vec3::new(8.5, 50.0, 8.5);
+    // Nearby identical stackables merge into one stack up to 64
+    for _ in 0..70 {
+        core.entities
+            .spawn_item(DimensionId::Overworld, pos, Vec3::zero(), BlockId::Dirt, 1);
+    }
+    core.entities.merge_nearby_items();
+    assert_eq!(core.entities.items.len(), 2);
+    assert_eq!(core.entities.items[0].count, 64);
+    assert_eq!(core.entities.items[1].count, 6);
+
+    // Tools (max_durability > 0) do not merge beyond 1
+    core.entities.items.clear();
+    for _ in 0..5 {
+        core.entities.spawn_item(
+            DimensionId::Overworld,
+            pos,
+            Vec3::zero(),
+            BlockId::DiamondPickaxe,
+            1,
+        );
+    }
+    assert_eq!(core.entities.items.len(), 5);
+    assert!(core.entities.items.iter().all(|it| it.count == 1));
+
+    // Per-chunk cap despawns oldest items first
+    core.entities.items.clear();
+    for i in 0..(MAX_ITEMS_PER_CHUNK + 20) {
+        if let Some(last) = core.entities.items.last_mut() {
+            last.age += 1.0;
+        }
+        core.entities.spawn_item(
+            DimensionId::Overworld,
+            Vec3::new(8.5 + (i % 4) as f32 * 0.1, 50.0, 8.5),
+            Vec3::zero(),
+            BlockId::DiamondPickaxe,
+            1,
+        );
+    }
+    assert_eq!(core.entities.items.len(), MAX_ITEMS_PER_CHUNK);
+}
+
+#[test]
+fn full_inventory_pickup_spam_never_kicks() {
+    use crate::features::net::protocol::ClientPacket;
+    use crate::features::player::ItemStack;
+
+    let mut core = test_core();
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    core.add_player(1, "FullInv".into(), Some(0), false, (8.5, 50.0, 8.5), 0);
+
+    {
+        let player = core.players.get_mut(&1).unwrap();
+        for slot in &mut player.inventory.hotbar {
+            *slot = Some(ItemStack::new(BlockId::Stone, 64));
+        }
+        for slot in &mut player.inventory.main {
+            *slot = Some(ItemStack::new(BlockId::Stone, 64));
+        }
+        assert!(!player.inventory.can_accept(BlockId::Dirt));
+    }
+
+    let mut ids = Vec::new();
+    for i in 0..200 {
+        let id = core.entities.spawn_item(
+            DimensionId::Overworld,
+            Vec3::new(8.5, 50.0, 8.5),
+            Vec3::zero(),
+            BlockId::DiamondPickaxe,
+            1,
+        );
+        if let Some(it) = core.entities.items.iter_mut().find(|it| it.id == id) {
+            it.pickup_delay = 0.0;
+        }
+        ids.push(id + (i as u32 * 0));
+    }
+
+    for id in ids {
+        let res = core.handle_client_packet(1, ClientPacket::PickupItem { item_id: id }, None, false);
+        assert_eq!(res, Ok(()), "full-inventory pickup spam must never kick");
+    }
+}

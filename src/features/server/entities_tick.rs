@@ -113,6 +113,7 @@ pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
         return;
     }
     core.entities.sync_accum += dt;
+    core.entities.item_sync_accum += dt;
     let periodic = core.entities.sync_accum >= 0.1;
     if periodic {
         core.entities.sync_accum = 0.0;
@@ -127,8 +128,9 @@ pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
             core.emit(ServerOutgoing::Broadcast(ServerPacket::MobSnapshot { mobs }));
         }
     }
-    if periodic || core.entities.items_dirty {
+    if periodic || (core.entities.items_dirty && core.entities.item_sync_accum >= 0.05) {
         core.entities.items_dirty = false;
+        core.entities.item_sync_accum = 0.0;
         let items = core.entities.item_sync_entries();
         core.emit(ServerOutgoing::Broadcast(ServerPacket::ItemSync { items }));
     }
@@ -512,7 +514,11 @@ fn tick_items(core: &mut ServerCore, dt: f32) {
             let nearest = core
                 .players
                 .values()
-                .filter(|p| !p.is_dead && p.dimension == dim.to_u8())
+                .filter(|p| {
+                    !p.is_dead
+                        && p.dimension == dim.to_u8()
+                        && p.inventory.can_accept(items[i].block)
+                })
                 .map(|p| Vec3::new(p.x, p.y - 0.8, p.z))
                 .min_by(|a, b| (*a - pos).length_sq().total_cmp(&(*b - pos).length_sq()));
             if let Some(target) = nearest {
@@ -571,6 +577,11 @@ fn tick_items(core: &mut ServerCore, dt: f32) {
     }
 
     core.entities.items = items;
+    core.entities.item_merge_accum += dt;
+    if core.entities.item_merge_accum >= 0.25 {
+        core.entities.item_merge_accum = 0.0;
+        core.entities.merge_nearby_items();
+    }
     for (dim, pos) in burn_events {
         emit_world_event(core, WORLD_EVENT_LAVA_BURN, dim, pos, 0);
     }

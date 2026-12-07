@@ -57,6 +57,15 @@ impl<'a> MobWorldView for ServerWorldView<'a> {
     }
 }
 
+pub const ITEM_MERGE_RADIUS_SQ: f32 = 1.5 * 1.5;
+pub const MAX_ITEMS_PER_CHUNK: usize = 64;
+pub const MAX_TOTAL_WORLD_ITEMS: usize = 512;
+
+#[inline]
+pub(super) fn item_max_stack(block: BlockId) -> u8 {
+    if block.max_durability() > 0 { 1 } else { 64 }
+}
+
 #[derive(Clone, Debug)]
 pub struct ServerItemEntity {
     pub id: u32,
@@ -96,6 +105,8 @@ pub struct ServerEntities {
     next_item_id: u32,
     next_arrow_id: u32,
     pub(super) sync_accum: f32,
+    pub(super) item_sync_accum: f32,
+    pub(super) item_merge_accum: f32,
     pub(super) mobs_dirty: bool,
     pub(super) items_dirty: bool,
     pub(super) arrows_dirty: bool,
@@ -116,6 +127,8 @@ impl ServerEntities {
             next_item_id: 1,
             next_arrow_id: 1,
             sync_accum: 0.0,
+            item_sync_accum: 0.05,
+            item_merge_accum: 0.0,
             mobs_dirty: false,
             items_dirty: false,
             arrows_dirty: false,
@@ -212,6 +225,35 @@ impl ServerEntities {
         block: BlockId,
         count: u8,
     ) -> u32 {
+        let mut remaining = count.max(1);
+        let max_stack = item_max_stack(block);
+        if max_stack > 1 {
+            let allow_immediate_merge = self.items.len() >= 16;
+            let mut merged_id = None;
+            for it in &mut self.items {
+                if it.dimension == dim
+                    && it.block == block
+                    && it.count < max_stack
+                    && (allow_immediate_merge || it.age >= 0.2)
+                    && (it.pos - pos).length_sq() <= ITEM_MERGE_RADIUS_SQ
+                {
+                    let take = remaining.min(max_stack - it.count);
+                    it.count += take;
+                    it.age = 0.0;
+                    remaining -= take;
+                    self.items_dirty = true;
+                    merged_id = Some(it.id);
+                    if remaining == 0 {
+                        return it.id;
+                    }
+                }
+            }
+            if remaining == 0 {
+                if let Some(id) = merged_id {
+                    return id;
+                }
+            }
+        }
         let id = self.next_item_id.max(1);
         self.next_item_id = id.wrapping_add(1).max(1);
         self.items.push(ServerItemEntity {
@@ -220,12 +262,101 @@ impl ServerEntities {
             pos,
             vel,
             block,
-            count: count.max(1),
+            count: remaining,
             pickup_delay: 1.0,
             age: 0.0,
         });
         self.items_dirty = true;
+        self.enforce_item_caps(dim, pos);
         id
+    }
+
+    pub(super) fn enforce_item_caps(&mut self, dim: DimensionId, pos: Vec3) {
+        let cx = (pos.x.floor() as i32) >> 4;
+        let cz = (pos.z.floor() as i32) >> 4;
+        loop {
+            let chunk_count = self
+                .items
+                .iter()
+                .filter(|it| {
+                    it.dimension == dim
+                        && ((it.pos.x.floor() as i32) >> 4) == cx
+                        && ((it.pos.z.floor() as i32) >> 4) == cz
+                })
+                .count();
+            if chunk_count <= MAX_ITEMS_PER_CHUNK {
+                break;
+            }
+            if let Some((idx, _)) = self
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, it)| {
+                    it.dimension == dim
+                        && ((it.pos.x.floor() as i32) >> 4) == cx
+                        && ((it.pos.z.floor() as i32) >> 4) == cz
+                })
+                .max_by(|(_, a), (_, b)| a.age.total_cmp(&b.age).then_with(|| b.id.cmp(&a.id)))
+            {
+                self.items.remove(idx);
+                self.items_dirty = true;
+            } else {
+                break;
+            }
+        }
+        while self.items.len() > MAX_TOTAL_WORLD_ITEMS {
+            if let Some((idx, _)) = self
+                .items
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| a.age.total_cmp(&b.age).then_with(|| b.id.cmp(&a.id)))
+            {
+                self.items.remove(idx);
+                self.items_dirty = true;
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub fn merge_nearby_items(&mut self) -> bool {
+        let mut merged = false;
+        let len = self.items.len();
+        for i in 0..len {
+            if self.items[i].count == 0 {
+                continue;
+            }
+            let max_stack = item_max_stack(self.items[i].block);
+            if max_stack <= 1 || self.items[i].count >= max_stack {
+                continue;
+            }
+            for j in (i + 1)..len {
+                if self.items[j].count == 0
+                    || self.items[j].dimension != self.items[i].dimension
+                    || self.items[j].block != self.items[i].block
+                    || self.items[j].count >= max_stack
+                {
+                    continue;
+                }
+                if (self.items[i].pos - self.items[j].pos).length_sq() <= ITEM_MERGE_RADIUS_SQ {
+                    let take = self.items[j].count.min(max_stack - self.items[i].count);
+                    self.items[i].count += take;
+                    self.items[j].count -= take;
+                    self.items[i].age = self.items[i].age.min(self.items[j].age);
+                    self.items[i].pickup_delay =
+                        self.items[i].pickup_delay.max(self.items[j].pickup_delay);
+                    merged = true;
+                    if self.items[i].count >= max_stack {
+                        break;
+                    }
+                }
+            }
+        }
+        if merged {
+            self.items.retain(|it| it.count > 0);
+            self.items_dirty = true;
+        }
+        merged
     }
 
     pub fn mob_snapshot_entries(&self) -> Vec<MobSyncEntry> {

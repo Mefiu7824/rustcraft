@@ -255,4 +255,27 @@ impl Inventory {
     pub fn add_item(&mut self, block: BlockId, count: u8) -> u8 {
         self.add_stack(ItemStack::new(block, count))
     }
+
+    /// Returns `true` if the inventory can accept at least 1 item of `block`.
+    pub fn can_accept(&self, block: BlockId) -> bool {
+        if block == BlockId::Air {
+            return false;
+        }
+        let max_stack: u8 = if block.max_durability() > 0 { 1 } else { 64 };
+        for slot in self.hotbar.iter().chain(self.main.iter()) {
+            match slot {
+                None => return true,
+                Some(existing)
+                    if max_stack > 1
+                        && existing.block == block
+                        && existing.meta_id == 0
+                        && existing.count < max_stack =>
+                {
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
 }

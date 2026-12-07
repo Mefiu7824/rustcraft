@@ -34,15 +34,24 @@ impl RustCraftApp {
         let player_center = self.camera.position - Vec3::new(0.0, 0.8, 0.0);
         let mut item_pickups = Vec::new();
         for item in &self.items {
-            if item.pickup_delay <= 0.0 && (item.position - player_center).length_sq() < 3.24 {
+            if item.pickup_delay <= 0.0
+                && (item.position - player_center).length_sq() < 3.24
+                && self.player.inventory.can_accept(item.block)
+            {
                 item_pickups.push(item.id);
+                if item_pickups.len() >= 8 {
+                    break;
+                }
             }
         }
         let mut arrow_pickups = Vec::new();
-        if !is_creative {
+        if !is_creative && self.player.inventory.can_accept(BlockId::Arrow) {
             for arrow in &self.arrows {
                 if arrow.in_ground && (arrow.position - player_center).length_sq() < 2.5 {
                     arrow_pickups.push(arrow.id);
+                    if arrow_pickups.len() >= 8 {
+                        break;
+                    }
                 }
             }
         }

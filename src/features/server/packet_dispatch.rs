@@ -192,8 +192,6 @@ impl ServerCore {
             ClientPacket::BlockChange { .. }
                 | ClientPacket::InteractBlock { .. }
                 | ClientPacket::DropItem { .. }
-                | ClientPacket::PickupItem { .. }
-                | ClientPacket::PickupArrow { .. }
                 | ClientPacket::SpawnMob { .. }
                 | ClientPacket::PortalIgniteRequest { .. }
                 | ClientPacket::ShootArrow { .. }
