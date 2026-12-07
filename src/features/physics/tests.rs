@@ -150,3 +150,92 @@ fn stair_collision_matches_oriented_upper_step() {
     assert!(stair_collides(4, 10, 4, STAIR_FACING_NORTH, Vec3::new(4.2, 10.1, 4.6), Vec3::new(4.8, 10.4, 4.9)));
 }
 
+#[test]
+fn closed_and_open_doors_use_thin_hinge_collision_and_raycast() {
+    use crate::core::math::IVec3;
+    use crate::features::blocks::DOOR_THICKNESS;
+
+    let mut world = World::new();
+    let mut chunk = Chunk::new(
+        0,
+        0,
+        vec![0; CHUNK_SIZE_X as usize * CHUNK_SIZE_Y as usize * CHUNK_SIZE_Z as usize],
+        false,
+    );
+    // East-West wall at z=6 with doorway at x=5 (y=10 bottom, y=11 top), plus target stone behind.
+    for y in 10..=11 {
+        chunk.set_local(4, y, 6, BlockId::Planks);
+        chunk.set_local(6, y, 6, BlockId::Planks);
+        chunk.set_local(5, y, 6, BlockId::Door);
+    }
+    chunk.set_local(5, 10, 8, BlockId::Stone);
+    world.chunks.insert((0, 0), chunk);
+
+    // Closed E/W door sits along z = [6.0, 6.0 + DOOR_THICKNESS] on both halves.
+    assert!(box_collides(
+        &world,
+        Vec3::new(5.2, 10.1, 6.02),
+        Vec3::new(5.8, 11.8, 6.15),
+    ));
+    // Empty 13/16 inside the doorway voxel (z >= 6.25) is free to stand in!
+    assert!(!box_collides(
+        &world,
+        Vec3::new(5.2, 10.0, 6.30),
+        Vec3::new(5.8, 11.8, 6.90),
+    ));
+
+    // Upper half uses identical thin closed slab alignment.
+    let (top_min, top_max) = block_bounds(&world, IVec3::new(5, 11, 6));
+    assert!((top_max.z - top_min.z - DOOR_THICKNESS).abs() < 1e-5);
+    assert!((top_min.z - 6.0).abs() < 1e-5);
+
+    // Ray aimed through z=6 from the +Z side hits the thin closed leaf around z = 6.1875.
+    let closed_hit = raycast_world(
+        &world,
+        Vec3::new(5.5, 10.5, 5.0),
+        Vec3::new(0.0, 0.0, 1.0),
+        5.0,
+    )
+    .expect("should hit closed door leaf");
+    assert_eq!(closed_hit.block_pos, IVec3::new(5, 10, 6));
+    assert_eq!(closed_hit.normal, IVec3::new(0, 0, -1));
+
+    // Open both halves: hinge leaf swings to x = [5.0, 5.0 + DOOR_THICKNESS].
+    world.set_block(IVec3::new(5, 10, 6), BlockId::DoorOpen);
+    world.set_block(IVec3::new(5, 11, 6), BlockId::DoorOpen);
+
+    // Player walking centered through x = [5.25, 5.85] passes freely through open doorway!
+    assert!(!box_collides(
+        &world,
+        Vec3::new(5.25, 10.0, 5.7),
+        Vec3::new(5.85, 11.8, 6.9),
+    ));
+    // Collides with the thin open leaf at x = 5.05 (both bottom and top halves).
+    assert!(box_collides(
+        &world,
+        Vec3::new(5.02, 11.1, 6.3),
+        Vec3::new(5.15, 11.9, 6.8),
+    ));
+
+    // Ray through doorway center (x=5.5) misses open leaf and hits Stone behind at (5, 10, 8).
+    let through_hit = raycast_world(
+        &world,
+        Vec3::new(5.5, 10.5, 5.0),
+        Vec3::new(0.0, 0.0, 1.0),
+        5.0,
+    )
+    .expect("ray should pass through open doorway");
+    assert_eq!(through_hit.block_pos, IVec3::new(5, 10, 8));
+
+    // Ray aimed at open hinge leaf (x=5.08) hits the open door itself.
+    let leaf_hit = raycast_world(
+        &world,
+        Vec3::new(5.08, 11.5, 5.0),
+        Vec3::new(0.0, 0.0, 1.0),
+        5.0,
+    )
+    .expect("ray aimed at swung door leaf should hit door");
+    assert_eq!(leaf_hit.block_pos, IVec3::new(5, 11, 6));
+    assert_eq!(leaf_hit.normal, IVec3::new(0, 0, -1));
+}
+

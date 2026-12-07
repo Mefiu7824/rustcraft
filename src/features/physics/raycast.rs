@@ -2,6 +2,7 @@
 //! Shared between player block targeting, third-person camera collision, and audio occlusion.
 
 use crate::core::math::{IVec3, Vec3};
+use crate::features::blocks::{door_aabb, BlockId};
 use crate::features::world::World;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -9,6 +10,53 @@ pub struct RaycastHit {
     pub block_pos: IVec3,
     pub normal: IVec3,
     pub distance: f32,
+}
+
+/// Ray-AABB intersection returning `(t, outward_face_normal)` for front-facing entry (`t >= 0`).
+pub fn ray_aabb_intersect_with_normal(
+    origin: Vec3,
+    dir: Vec3,
+    min: Vec3,
+    max: Vec3,
+) -> Option<(f32, IVec3)> {
+    let slab = |o: f32, d: f32, bmin: f32, bmax: f32| -> Option<(f32, f32, i32)> {
+        if d.abs() < 1e-8 {
+            if o < bmin || o > bmax {
+                None
+            } else {
+                Some((-f32::INFINITY, f32::INFINITY, 0))
+            }
+        } else {
+            let inv = 1.0 / d;
+            let t0 = (bmin - o) * inv;
+            let t1 = (bmax - o) * inv;
+            if t0 <= t1 {
+                Some((t0, t1, -1))
+            } else {
+                Some((t1, t0, 1))
+            }
+        }
+    };
+
+    let (tx0, tx1, nx) = slab(origin.x, dir.x, min.x, max.x)?;
+    let (ty0, ty1, ny) = slab(origin.y, dir.y, min.y, max.y)?;
+    let (tz0, tz1, nz) = slab(origin.z, dir.z, min.z, max.z)?;
+
+    let mut t_enter = tx0;
+    let mut normal = IVec3::new(nx, 0, 0);
+    if ty0 > t_enter {
+        t_enter = ty0;
+        normal = IVec3::new(0, ny, 0);
+    }
+    if tz0 > t_enter {
+        t_enter = tz0;
+        normal = IVec3::new(0, 0, nz);
+    }
+    let t_exit = tx1.min(ty1).min(tz1);
+    if t_exit < 0.0 || t_enter > t_exit || t_enter < 0.0 {
+        return None;
+    }
+    Some((t_enter, normal))
 }
 
 pub(crate) fn traverse_voxels<T>(
@@ -68,9 +116,20 @@ pub fn raycast_world(world: &World, origin: Vec3, dir: Vec3, max_dist: f32) -> O
         return None;
     }
     traverse_voxels(origin, dir, max_dist, |pos, normal, distance| {
-        world
-            .get_block(pos)
-            .is_targetable()
+        let b = world.get_block(pos);
+        if matches!(b, BlockId::Door | BlockId::DoorOpen) {
+            let (dmin, dmax) = door_aabb(pos.x, pos.y, pos.z, b == BlockId::DoorOpen, |qx, qy, qz| {
+                world.get_block(IVec3::new(qx, qy, qz))
+            });
+            return ray_aabb_intersect_with_normal(origin, dir, dmin, dmax)
+                .filter(|&(t, _)| t <= max_dist)
+                .map(|(t, n)| RaycastHit {
+                    block_pos: pos,
+                    normal: n,
+                    distance: t,
+                });
+        }
+        b.is_targetable()
             .then_some(RaycastHit { block_pos: pos, normal, distance })
     })
 }
@@ -82,7 +141,16 @@ pub fn raycast_camera_collision(world: &World, origin: Vec3, dir: Vec3, max_dist
         return max_dist;
     }
     traverse_voxels(origin, dir, max_dist, |pos, _, traveled| {
-        world.get_block(pos).is_solid().then(|| (traveled - 0.25).max(0.25))
+        let b = world.get_block(pos);
+        if matches!(b, BlockId::Door | BlockId::DoorOpen) {
+            let (dmin, dmax) = door_aabb(pos.x, pos.y, pos.z, b == BlockId::DoorOpen, |qx, qy, qz| {
+                world.get_block(IVec3::new(qx, qy, qz))
+            });
+            return ray_aabb_intersect_with_normal(origin, dir, dmin, dmax)
+                .filter(|&(t, _)| t <= max_dist)
+                .map(|(t, _)| (t - 0.25).max(0.25));
+        }
+        b.is_solid().then(|| (traveled - 0.25).max(0.25))
     })
     .unwrap_or(max_dist)
 }

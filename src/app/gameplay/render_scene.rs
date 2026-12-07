@@ -401,8 +401,13 @@ impl RustCraftApp {
 
             if let Some(target) = self.break_target {
                 if self.break_progress > 0.0 {
-                    self.renderer
-                        .draw_block_break_cracks(target, self.break_progress, &overlay_vp);
+                    let (bmin, bmax) = crate::features::physics::block_bounds(&self.world, target);
+                    self.renderer.draw_block_break_cracks_bounds(
+                        bmin,
+                        bmax,
+                        self.break_progress,
+                        &overlay_vp,
+                    );
                 }
             }
             for &(dim, pos, stage) in self.remote_break_progress.values() {
@@ -411,8 +416,9 @@ impl RustCraftApp {
                     && (self.break_target != Some(pos) || self.break_progress <= 0.0)
                 {
                     let progress = ((stage.saturating_sub(1)) as f32 + 0.5) / 10.0;
+                    let (bmin, bmax) = crate::features::physics::block_bounds(&self.world, pos);
                     self.renderer
-                        .draw_block_break_cracks(pos, progress, &overlay_vp);
+                        .draw_block_break_cracks_bounds(bmin, bmax, progress, &overlay_vp);
                 }
             }
 

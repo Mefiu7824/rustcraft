@@ -1,7 +1,8 @@
 //! Player AABB movement resolver, crouch edge-clamping, auto-stepping, and penetration recovery.
 //! Integrates displacement vectors against voxel geometry and updates `eye_pos` / `vertical_velocity`.
 
-use crate::core::math::Vec3;
+use crate::core::math::{IVec3, Vec3};
+use crate::features::blocks::BlockId;
 use crate::features::world::{Chunk, World, CHUNK_SIZE_Y};
 
 use super::aabb::box_collides;
@@ -97,38 +98,59 @@ pub fn resolve_block_penetration(
             }
 
             if let Some(chunk) = cached_chunk {
+                let p_min = Vec3::new(center_x - half, feet.y, center_z - half);
+                let p_max = Vec3::new(center_x + half, feet.y + height, center_z + half);
                 for y in y0..=y1 {
-                    if chunk.get_local(lx, y, lz).is_solid() {
-                        solid_count += 1;
-                        let bx_min = x as f32;
-                        let bx_max = x as f32 + 1.0;
-                        let bz_min = z as f32;
-                        let bz_max = z as f32 + 1.0;
-                        let by_max = y as f32 + 1.0;
-
-                        let overlap_y = by_max - feet.y;
-                        if overlap_y > 0.0 && overlap_y <= 1.35 {
-                            ground_push_y = ground_push_y.max(overlap_y);
+                    let b = chunk.get_local(lx, y, lz);
+                    let is_door = matches!(b, BlockId::Door | BlockId::DoorOpen);
+                    if !is_door && !b.is_solid() {
+                        continue;
+                    }
+                    let (bx_min, bx_max, by_max, bz_min, bz_max) = if is_door {
+                        let (dmin, dmax) = crate::features::blocks::door_aabb(
+                            x,
+                            y,
+                            z,
+                            b == BlockId::DoorOpen,
+                            |qx, qy, qz| world.get_block(IVec3::new(qx, qy, qz)),
+                        );
+                        if !super::aabb::aabb_overlaps(p_min, p_max, dmin, dmax) {
+                            continue;
                         }
+                        (dmin.x, dmax.x, dmax.y, dmin.z, dmax.z)
+                    } else {
+                        (
+                            x as f32,
+                            x as f32 + 1.0,
+                            y as f32 + if b.is_half_block() { 0.5 } else { 1.0 },
+                            z as f32,
+                            z as f32 + 1.0,
+                        )
+                    };
+                    solid_count += 1;
 
-                        let d_left = (center_x + half) - bx_min;
-                        let d_right = bx_max - (center_x - half);
-                        let d_front = (center_z + half) - bz_min;
-                        let d_back = bz_max - (center_z - half);
+                    let overlap_y = by_max - feet.y;
+                    if overlap_y > 0.0 && overlap_y <= 1.35 {
+                        ground_push_y = ground_push_y.max(overlap_y);
+                    }
 
-                        let push_x = if d_left < d_right { -d_left } else { d_right };
-                        let push_z = if d_front < d_back { -d_front } else { d_back };
+                    let d_left = (center_x + half) - bx_min;
+                    let d_right = bx_max - (center_x - half);
+                    let d_front = (center_z + half) - bz_min;
+                    let d_back = bz_max - (center_z - half);
 
-                        if push_x.abs() < min_push_dist && push_x.abs() > 0.0001 {
-                            min_push_dist = push_x.abs();
-                            best_push_x = push_x;
-                            best_push_z = 0.0;
-                        }
-                        if push_z.abs() < min_push_dist && push_z.abs() > 0.0001 {
-                            min_push_dist = push_z.abs();
-                            best_push_z = push_z;
-                            best_push_x = 0.0;
-                        }
+                    let push_x = if d_left < d_right { -d_left } else { d_right };
+                    let push_z = if d_front < d_back { -d_front } else { d_back };
+
+                    if push_x.abs() < min_push_dist && push_x.abs() > 0.0001 {
+                        min_push_dist = push_x.abs();
+                        best_push_x = push_x;
+                        best_push_z = 0.0;
+                    }
+                    if push_z.abs() < min_push_dist && push_z.abs() > 0.0001 {
+                        min_push_dist = push_z.abs();
+                        best_push_z = push_z;
+                        best_push_x = 0.0;
                     }
                 }
             }

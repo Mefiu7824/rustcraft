@@ -168,6 +168,19 @@ pub fn append_block_break_cracks(
     daylight: f32,
     brightness: f32,
 ) {
+    let min = Vec3::new(target.x as f32, target.y as f32, target.z as f32);
+    let max = Vec3::new(target.x as f32 + 1.0, target.y as f32 + 1.0, target.z as f32 + 1.0);
+    append_block_break_cracks_bounds(batch, min, max, progress, daylight, brightness);
+}
+
+pub fn append_block_break_cracks_bounds(
+    batch: &mut impl EntityQuadSink,
+    min: Vec3,
+    max: Vec3,
+    progress: f32,
+    daylight: f32,
+    brightness: f32,
+) {
     if progress <= 0.0 {
         return;
     }
@@ -175,12 +188,12 @@ pub fn append_block_break_cracks(
     let crack_tex = TextureId::destroy_stage(stage);
     let color = entity_lit_color(1.0, daylight, brightness);
     let eps = 0.003f32;
-    let x0 = target.x as f32 - eps;
-    let x1 = target.x as f32 + 1.0 + eps;
-    let y0 = target.y as f32 - eps;
-    let y1 = target.y as f32 + 1.0 + eps;
-    let z0 = target.z as f32 - eps;
-    let z1 = target.z as f32 + 1.0 + eps;
+    let x0 = min.x - eps;
+    let x1 = max.x + eps;
+    let y0 = min.y - eps;
+    let y1 = max.y + eps;
+    let z0 = min.z - eps;
+    let z1 = max.z + eps;
 
     let faces = [
         (Vec3::new(x0, y1, z1), Vec3::new(x1, y1, z1), Vec3::new(x1, y1, z0), Vec3::new(x0, y1, z0)),

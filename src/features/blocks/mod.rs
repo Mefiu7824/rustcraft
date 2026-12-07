@@ -17,6 +17,7 @@ pub use id::{ArmorSlot, BlockId, Face};
 pub use registry::{BlockProperties, BlockRegistry};
 pub use spec::{
     bed_facing_from_offset, bed_facing_offset, bed_halves_are_paired, bed_mate_offset, bed_meta,
-    decode_bed_meta, stair_facing_from_yaw, BlockSpec, MiningCategory, BED_META_HEAD,
-    BED_META_VALID, STAIR_FACING_EAST, STAIR_FACING_NORTH, STAIR_FACING_SOUTH, STAIR_FACING_WEST,
+    decode_bed_meta, door_aabb, stair_facing_from_yaw, BlockSpec, MiningCategory, BED_META_HEAD,
+    BED_META_VALID, DOOR_THICKNESS, STAIR_FACING_EAST, STAIR_FACING_NORTH, STAIR_FACING_SOUTH,
+    STAIR_FACING_WEST,
 };

@@ -8,6 +8,7 @@ use crate::features::entities::{MobKind, MobPlayerContext, MobWorldView};
 use crate::features::net::protocol::{
     ServerPacket, WORLD_EVENT_BOW_SHOOT, WORLD_EVENT_DEATH_POOF, WORLD_EVENT_LAVA_BURN,
 };
+use crate::features::blocks::door_aabb;
 use crate::features::physics::{stair_collides, GRAVITY};
 use crate::features::world::{
     village_in_region, DimensionId, WorldGeneratorType, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z,
@@ -49,6 +50,22 @@ pub(super) fn box_collides_server_world(
             if let Some(sc) = cached {
                 for y in y0..=y1 {
                     let b = sc.chunk.get_local(lx, y, lz);
+                    if matches!(b, BlockId::Door | BlockId::DoorOpen) {
+                        let (dmin, dmax) =
+                            door_aabb(x, y, z, b == BlockId::DoorOpen, |qx, qy, qz| {
+                                world.get_block(dim, IVec3::new(qx, qy, qz))
+                            });
+                        if min.x < dmax.x
+                            && max.x > dmin.x
+                            && min.y < dmax.y
+                            && max.y > dmin.y
+                            && min.z < dmax.z
+                            && max.z > dmin.z
+                        {
+                            return true;
+                        }
+                        continue;
+                    }
                     if !b.is_solid() {
                         continue;
                     }
@@ -87,7 +104,26 @@ pub(super) fn raycast_server_world_dist(
     while traveled < max_dist {
         pos += step_dir;
         traveled += 0.2;
-        if world.get_block(dim, pos.floor_to_ivec()).is_solid() {
+        let cell = pos.floor_to_ivec();
+        let blk = world.get_block(dim, cell);
+        if matches!(blk, BlockId::Door | BlockId::DoorOpen) {
+            let (dmin, dmax) = door_aabb(
+                cell.x,
+                cell.y,
+                cell.z,
+                blk == BlockId::DoorOpen,
+                |qx, qy, qz| world.get_block(dim, IVec3::new(qx, qy, qz)),
+            );
+            if pos.x >= dmin.x
+                && pos.x <= dmax.x
+                && pos.y >= dmin.y
+                && pos.y <= dmax.y
+                && pos.z >= dmin.z
+                && pos.z <= dmax.z
+            {
+                return (traveled - 0.25).max(0.25);
+            }
+        } else if blk.is_solid() {
             return (traveled - 0.25).max(0.25);
         }
     }

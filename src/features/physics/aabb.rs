@@ -3,7 +3,7 @@
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::{
-    BlockId, STAIR_FACING_EAST, STAIR_FACING_SOUTH, STAIR_FACING_WEST,
+    door_aabb, BlockId, STAIR_FACING_EAST, STAIR_FACING_SOUTH, STAIR_FACING_WEST,
 };
 use crate::features::world::{World, CHUNK_SIZE_Y};
 
@@ -75,7 +75,34 @@ pub fn stair_collides(bx: i32, by: i32, bz: i32, meta: u8, min: Vec3, max: Vec3)
     false
 }
 
-/// Checks whether the world-space AABB `[min, max]` collides with any solid, stair, or half-block voxel.
+#[inline]
+pub(super) fn aabb_overlaps(a_min: Vec3, a_max: Vec3, b_min: Vec3, b_max: Vec3) -> bool {
+    a_min.x < b_max.x
+        && a_max.x > b_min.x
+        && a_min.y < b_max.y
+        && a_max.y > b_min.y
+        && a_min.z < b_max.z
+        && a_max.z > b_min.z
+}
+
+/// Returns the world-space selection/crack AABB `(min, max)` for the block at `pos`.
+pub fn block_bounds(world: &World, pos: IVec3) -> (Vec3, Vec3) {
+    let b = world.get_block(pos);
+    if matches!(b, BlockId::Door | BlockId::DoorOpen) {
+        return door_aabb(pos.x, pos.y, pos.z, b == BlockId::DoorOpen, |qx, qy, qz| {
+            world.get_block(IVec3::new(qx, qy, qz))
+        });
+    }
+    let min = Vec3::new(pos.x as f32, pos.y as f32, pos.z as f32);
+    let max_y = if b.is_half_block() {
+        pos.y as f32 + 0.5
+    } else {
+        pos.y as f32 + 1.0
+    };
+    (min, Vec3::new(pos.x as f32 + 1.0, max_y, pos.z as f32 + 1.0))
+}
+
+/// Checks whether the world-space AABB `[min, max]` collides with any solid, stair, door, or half-block voxel.
 pub fn box_collides(world: &World, min: Vec3, max: Vec3) -> bool {
     let eps = 1e-4;
     let (x0, x1) = (min.x.floor() as i32, (max.x - eps).floor() as i32);
@@ -96,6 +123,16 @@ pub fn box_collides(world: &World, min: Vec3, max: Vec3) -> bool {
             if let Some(chunk) = cached_chunk {
                 for y in y0..=y1 {
                     let b = chunk.get_local(lx, y, lz);
+                    if matches!(b, BlockId::Door | BlockId::DoorOpen) {
+                        let (dmin, dmax) =
+                            door_aabb(x, y, z, b == BlockId::DoorOpen, |qx, qy, qz| {
+                                world.get_block(IVec3::new(qx, qy, qz))
+                            });
+                        if aabb_overlaps(min, max, dmin, dmax) {
+                            return true;
+                        }
+                        continue;
+                    }
                     if !b.is_solid() {
                         continue;
                     }

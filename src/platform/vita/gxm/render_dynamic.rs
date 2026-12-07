@@ -17,7 +17,7 @@ use crate::net::RemotePlayer;
 use crate::world::World;
 
 use crate::features::rendering::gpu_batch::{
-    append_arrows, append_block_break_cracks, append_chest_lid, append_clouds,
+    append_arrows, append_block_break_cracks_bounds, append_chest_lid, append_clouds,
     append_dropped_item_3d_lit, append_fishing_bobber, append_hand_3d, append_item_shadow,
     append_lightning_bolts, append_mob_lit, append_offhand_3d, append_particles,
     append_player_model_lit, append_precipitation, append_remote_player_lit, append_tnt_lit,
@@ -194,7 +194,8 @@ impl GxmRenderer {
                 append_item_shadow(&mut batch, item, input.world, input.daylight, input.brightness);
             }
             if let Some(target) = input.break_target {
-                append_block_break_cracks(&mut batch, target, input.break_progress, input.daylight, input.brightness);
+                let (bmin, bmax) = crate::features::physics::block_bounds(input.world, target);
+                append_block_break_cracks_bounds(&mut batch, bmin, bmax, input.break_progress, input.daylight, input.brightness);
             }
             for &(dim, pos, stage) in input.remote_break_progress.values() {
                 if dim == input.world.active_dimension
@@ -202,7 +203,8 @@ impl GxmRenderer {
                     && (input.break_target != Some(pos) || input.break_progress <= 0.0)
                 {
                     let progress = ((stage.saturating_sub(1)) as f32 + 0.5) / 10.0;
-                    append_block_break_cracks(&mut batch, pos, progress, input.daylight, input.brightness);
+                    let (bmin, bmax) = crate::features::physics::block_bounds(input.world, pos);
+                    append_block_break_cracks_bounds(&mut batch, bmin, bmax, progress, input.daylight, input.brightness);
                 }
             }
         }

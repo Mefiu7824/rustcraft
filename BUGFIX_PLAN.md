@@ -146,7 +146,7 @@ Tasks are numbered strictly by priority: security/stability first, then gameplay
 - [x] **#27 Entities aren't lit like blocks — add a graphics toggle**
   - Target: entities (mobs, players, dropped items…) use the light level (sky + block light) at their position, matching block lighting and the day/night brightness curve. Add a graphics setting ("Entity lighting"), **enabled by default**, persisted, localized (en/pl). Implement in both renderers; when disabled, entities render as today. Sample light per entity (not per vertex) and smooth it over a few frames to avoid flicker at block boundaries.
 
-- [ ] **#28 Doors are full blocks instead of thin**
+- [x] **#28 Doors are full blocks instead of thin**
   - Target: doors have a thin collision box, hitbox (raycast/outline) and mesh (~3/16 of a block thick), on the hinge side according to facing and open/closed state, for both halves. Update mesher, physics AABB, raycasting and selection outline; keep village-generated doors and saved data working.
 
 - [ ] **#29 Slightly smoother stair step-up/down**

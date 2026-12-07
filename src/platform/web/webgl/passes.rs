@@ -15,7 +15,7 @@ use crate::features::entities::mob::Mob;
 use crate::features::meshing::NUM_SUBCHUNKS;
 #[cfg(target_arch = "wasm32")]
 use crate::features::rendering::gpu_batch::{
-    append_arrows, append_block_break_cracks, append_chest_lid, append_clouds,
+    append_arrows, append_block_break_cracks_bounds, append_chest_lid, append_clouds,
     append_dropped_item_3d, append_dropped_item_3d_lit, append_fishing_bobber, append_hand_3d,
     append_item_shadow, append_lightning_bolts, append_mob, append_mob_lit, append_offhand_3d,
     append_particles, append_player_model, append_player_model_lit, append_precipitation,
@@ -569,7 +569,8 @@ impl WebGl2Renderer {
                 append_item_shadow(&mut self.entity_batch, item, &app.world, daylight, brightness);
             }
             if let Some(target) = app.break_target {
-                append_block_break_cracks(&mut self.entity_batch, target, app.break_progress, daylight, brightness);
+                let (bmin, bmax) = crate::features::physics::block_bounds(&app.world, target);
+                append_block_break_cracks_bounds(&mut self.entity_batch, bmin, bmax, app.break_progress, daylight, brightness);
             }
             for &(dim, pos, stage) in app.remote_break_progress.values() {
                 if dim == app.world.active_dimension
@@ -577,7 +578,8 @@ impl WebGl2Renderer {
                     && (app.break_target != Some(pos) || app.break_progress <= 0.0)
                 {
                     let progress = ((stage.saturating_sub(1)) as f32 + 0.5) / 10.0;
-                    append_block_break_cracks(&mut self.entity_batch, pos, progress, daylight, brightness);
+                    let (bmin, bmax) = crate::features::physics::block_bounds(&app.world, pos);
+                    append_block_break_cracks_bounds(&mut self.entity_batch, bmin, bmax, progress, daylight, brightness);
                 }
             }
         }

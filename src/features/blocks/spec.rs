@@ -463,6 +463,68 @@ pub fn bed_mate_offset(facing: u8, is_head: bool) -> (i32, i32) {
     }
 }
 
+/// Door leaf thickness (`3/16` of a block), shared between meshing, physics AABB, and raycasting.
+pub const DOOR_THICKNESS: f32 = 0.1875;
+
+/// Computes the world-space thin AABB `(min, max)` for a door half (`BlockId::Door` or `DoorOpen`).
+/// Preserves neighbor-wall alignment, vertical pairing for upper halves, and double-door hinge mirroring.
+pub fn door_aabb(
+    wx: i32,
+    wy: i32,
+    wz: i32,
+    is_open: bool,
+    get_block: impl Fn(i32, i32, i32) -> BlockId,
+) -> (crate::core::math::Vec3, crate::core::math::Vec3) {
+    let below = get_block(wx, wy - 1, wz);
+    let base_wy = if matches!(below, BlockId::Door | BlockId::DoorOpen) {
+        wy - 1
+    } else {
+        wy
+    };
+    let is_door_nb = |dx: i32, dz: i32| {
+        matches!(
+            get_block(wx + dx, base_wy, wz + dz),
+            BlockId::Door | BlockId::DoorOpen
+        )
+    };
+    let is_wall_nb = |dx: i32, dz: i32| {
+        let b = get_block(wx + dx, base_wy, wz + dz);
+        b.is_solid() || matches!(b, BlockId::Door | BlockId::DoorOpen)
+    };
+    let ns_wall = is_wall_nb(0, -1) || is_wall_nb(0, 1);
+    let ew_wall = is_wall_nb(-1, 0) || is_wall_nb(1, 0);
+    let wall_along_z = ns_wall && !ew_wall;
+    let span_z = is_open ^ wall_along_z;
+
+    // DLACZEGO: W podwójnych drzwiach drugie skrzydło powinno mieć zawias po przeciwnej stronie,
+    // aby po otwarciu oba skrzydła przylegały do framug zamiast stawać na środku przejścia.
+    let mirror_hinge = if !wall_along_z {
+        is_door_nb(-1, 0) && !is_door_nb(1, 0)
+    } else {
+        is_door_nb(0, -1) && !is_door_nb(0, 1)
+    };
+
+    let x = wx as f32;
+    let y = wy as f32;
+    let z = wz as f32;
+    let (x0, x1, z0, z1) = if !span_z {
+        if mirror_hinge && is_open {
+            (x, x + 1.0, z + 1.0 - DOOR_THICKNESS, z + 1.0)
+        } else {
+            (x, x + 1.0, z, z + DOOR_THICKNESS)
+        }
+    } else if mirror_hinge && is_open {
+        (x + 1.0 - DOOR_THICKNESS, x + 1.0, z, z + 1.0)
+    } else {
+        (x, x + DOOR_THICKNESS, z, z + 1.0)
+    };
+
+    (
+        crate::core::math::Vec3::new(x0, y, z0),
+        crate::core::math::Vec3::new(x1, y + 1.0, z1),
+    )
+}
+
 /// Returns true iff two bed halves with explicit metadata point directly at each other as foot+head.
 #[inline]
 pub fn bed_halves_are_paired(meta_a: u8, offset_a_to_b: (i32, i32), meta_b: u8) -> bool {
