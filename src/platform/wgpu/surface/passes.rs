@@ -147,6 +147,35 @@ impl WgpuSurfaceRenderer {
             }
         }
 
+        // 1. Prune ALL caches (arena, staged mesh_cache, pending_mesh_keys, spawn_times) whenever
+        // chunks were unloaded (e.g. render distance decreased) so unloaded chunks cannot sneak
+        // from `mesh_cache` into `chunk_arena` or stay stuck in `pending_mesh_keys`.
+        if world.chunk_unload_version != self.synced_unload_version
+            || world.chunks.len() < self.last_world_chunk_count
+            || self.chunk_arena.entries().len() > world.chunks.len()
+        {
+            self.mesh_cache.retain(|k, _| world.chunks.contains_key(k));
+            self.pending_mesh_keys
+                .retain(|k| world.chunks.contains_key(k));
+            self.chunk_spawn_times
+                .retain(|k, _| world.chunks.contains_key(k));
+            self.unloaded_keys.clear();
+            for &key in self.chunk_arena.keys() {
+                if !world.chunks.contains_key(&key) {
+                    self.unloaded_keys.push(key);
+                }
+            }
+            for &key in &self.unloaded_keys {
+                if let Some(old) = self.gpu_mesh_tris.remove(&key) {
+                    self.total_gpu_mesh_tris =
+                        self.total_gpu_mesh_tris.saturating_sub(old as usize);
+                }
+            }
+            self.synced_unload_version = world.chunk_unload_version;
+        }
+        self.last_world_chunk_count = world.chunks.len();
+
+        // 2. Drain completed meshes from background workers (discarding any unloaded chunks).
         for (dim, key, tris) in self.async_mesher.drain_completed() {
             if dim == world.active_dimension {
                 self.pending_mesh_keys.remove(&key);
@@ -158,60 +187,65 @@ impl WgpuSurfaceRenderer {
                         self.chunk_spawn_times.entry(key).or_insert(total_time);
                     }
                 }
-            } else {
+            } else if dim == world.other_dim.dimension {
                 self.portal_pending_mesh_keys.remove(&key);
-                self.portal_mesh_cache.insert(key, tris);
-                if chunk_anim {
-                    self.portal_chunk_spawn_times.entry(key).or_insert(total_time);
+                if world.other_dim.chunks.contains_key(&key) {
+                    self.portal_mesh_cache.insert(key, tris);
+                    if chunk_anim {
+                        self.portal_chunk_spawn_times.entry(key).or_insert(total_time);
+                    }
                 }
             }
         }
 
-        if world.chunk_unload_version != self.synced_unload_version
-            || world.chunks.len() < self.last_world_chunk_count
-        {
-            self.unloaded_keys.clear();
-            for &key in self.chunk_arena.keys() {
-                if !world.chunks.contains_key(&key) {
-                    self.unloaded_keys.push(key);
-                }
-            }
-            for &key in &self.unloaded_keys {
-                self.mesh_cache.remove(&key);
-                self.pending_mesh_keys.remove(&key);
-                self.chunk_spawn_times.remove(&key);
-                if let Some(old) = self.gpu_mesh_tris.remove(&key) {
-                    self.total_gpu_mesh_tris =
-                        self.total_gpu_mesh_tris.saturating_sub(old as usize);
-                }
-            }
-            self.synced_unload_version = world.chunk_unload_version;
-        }
-        self.last_world_chunk_count = world.chunks.len();
+        // 3. Submit bounded background meshing jobs, nearest-first (matching `software/world.rs`).
+        const MAX_IN_FLIGHT_MESH_JOBS: usize = 48;
+        const MAX_NEW_MESH_JOBS_PER_FRAME: usize = 24;
+        const MAX_GPU_STAGED_MESHES: usize = 64;
 
-        let cam_cx = (cam_pos.x / 16.0).floor() as i32;
-        let cam_cz = (cam_pos.z / 16.0).floor() as i32;
-        self.dirty_candidates.clear();
-        for (&key, chunk) in &world.chunks {
-            let needs_initial = !self.chunk_arena.contains_key(&key)
-                && !self.mesh_cache.contains_key(&key)
-                && !self.pending_mesh_keys.contains(&key);
-            if chunk.dirty || needs_initial {
-                let dx = (key.0 - cam_cx) as i64;
-                let dz = (key.1 - cam_cz) as i64;
+        let allow_new_unmeshed = self.mesh_cache.len() < MAX_GPU_STAGED_MESHES;
+        let job_budget = MAX_IN_FLIGHT_MESH_JOBS
+            .saturating_sub(self.pending_mesh_keys.len())
+            .min(MAX_NEW_MESH_JOBS_PER_FRAME);
+
+        if job_budget > 0 {
+            let cam_cx = (cam_pos.x / 16.0).floor() as i32;
+            let cam_cz = (cam_pos.z / 16.0).floor() as i32;
+            self.dirty_candidates.clear();
+            for (&key, chunk) in &world.chunks {
+                if self.pending_mesh_keys.contains(&key) {
+                    continue;
+                }
+                let is_dirty = chunk.dirty;
+                let needs_initial =
+                    !self.chunk_arena.contains_key(&key) && !self.mesh_cache.contains_key(&key);
+                if is_dirty || (allow_new_unmeshed && needs_initial) {
+                    let dx = (key.0 - cam_cx) as i64;
+                    let dz = (key.1 - cam_cz) as i64;
+                    self.dirty_candidates
+                        .push((!is_dirty, dx * dx + dz * dz, key));
+                }
+            }
+            if self.dirty_candidates.len() > job_budget {
                 self.dirty_candidates
-                    .push((!chunk.dirty, dx * dx + dz * dz, key));
+                    .select_nth_unstable_by_key(job_budget, |&(not_dirty, dist_sq, _)| {
+                        (not_dirty, dist_sq)
+                    });
+                self.dirty_candidates.truncate(job_budget);
             }
-        }
-        self.dirty_candidates
-            .sort_unstable_by_key(|&(not_dirty, dist_sq, _)| (not_dirty, dist_sq));
-        for &(_, _, key) in self.dirty_candidates.iter().take(24) {
-            if let Some(chunk) = world.chunks.get_mut(&key) {
-                chunk.dirty = false;
-            }
-            if let Some(job) = world.create_mesh_job(key) {
-                self.pending_mesh_keys.insert(key);
-                self.async_mesher.submit_job(job);
+            self.dirty_candidates
+                .sort_unstable_by_key(|&(not_dirty, dist_sq, _)| (not_dirty, dist_sq));
+            for &(_, _, key) in &self.dirty_candidates {
+                if let Some(chunk) = world.chunks.get_mut(&key) {
+                    chunk.dirty = false;
+                }
+                if let Some(job) = world.create_mesh_job(key) {
+                    if self.async_mesher.submit_job(job) {
+                        self.pending_mesh_keys.insert(key);
+                    } else if let Some(chunk) = world.chunks.get_mut(&key) {
+                        chunk.dirty = true;
+                    }
+                }
             }
         }
 
@@ -274,11 +308,29 @@ impl WgpuSurfaceRenderer {
             }
         }
 
+        let mut portal_unloaded = Vec::new();
+        for &key in self.portal_arena.keys() {
+            if !world.other_dim.chunks.contains_key(&key) {
+                portal_unloaded.push(key);
+            }
+        }
+        if !portal_unloaded.is_empty() {
+            self.portal_mesh_cache
+                .retain(|k, _| world.other_dim.chunks.contains_key(k));
+            self.portal_pending_mesh_keys
+                .retain(|k| world.other_dim.chunks.contains_key(k));
+            self.portal_chunk_spawn_times
+                .retain(|k, _| world.other_dim.chunks.contains_key(k));
+            for &key in &portal_unloaded {
+                self.portal_gpu_mesh_tris.remove(&key);
+            }
+        }
+
         let uploaded = self.portal_arena.upload_dirty_chunks(
             &self.device,
             &self.queue,
             &mut self.portal_mesh_cache,
-            &[],
+            &portal_unloaded,
             portal_cam,
             8,
         );

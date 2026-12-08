@@ -241,4 +241,26 @@ fn gpu_compute_frustum_culler_executes_and_compacts_draws() {
     let counts: &[u32] = bytemuck::cast_slice(&data);
     assert_eq!(counts[0], 2, "Expected 2 visible opaque chunks (1 behind camera culled)");
     assert_eq!(counts[1], 1, "Expected 1 visible cutout chunk");
+    drop(data);
+    readback.unmap();
+
+    // Simulate render distance decrease: remove chunk (0, -3) and re-sync metadata
+    let reduced = vec![entries[0], entries[1]];
+    culler.sync_metadata(&device, &queue, &reduced, true, false, 0.0, &spawn_times, &mut offsets);
+    let mut enc2 = device.create_command_encoder(&::wgpu::CommandEncoderDescriptor::default());
+    culler.dispatch(&queue, &mut enc2, &vp, reduced.len() as u32, false, 0, 0);
+    enc2.copy_buffer_to_buffer(&culler.draw_counts, 0, &readback, 0, 8);
+    queue.submit(Some(enc2.finish()));
+
+    let slice2 = readback.slice(..);
+    let (tx2, rx2) = std::sync::mpsc::channel();
+    slice2.map_async(::wgpu::MapMode::Read, move |res| {
+        let _ = tx2.send(res);
+    });
+    device.poll(::wgpu::Maintain::Wait);
+    rx2.recv().unwrap().unwrap();
+    let data2 = slice2.get_mapped_range();
+    let counts2: &[u32] = bytemuck::cast_slice(&data2);
+    assert_eq!(counts2[0], 1, "Expected 1 visible opaque chunk after render distance shrink");
+    assert_eq!(counts2[1], 1, "Expected 1 visible cutout chunk after render distance shrink");
 }

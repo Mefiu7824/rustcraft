@@ -285,7 +285,7 @@ impl WgpuSurfaceRenderer {
                 required_features |= ::wgpu::Features::MULTI_DRAW_INDIRECT_COUNT;
             }
 
-            let max_buffer_size = limits.max_buffer_size.min(256 * 1024 * 1024);
+            let max_buffer_size = limits.max_buffer_size.min(512 * 1024 * 1024);
             let mut required_limits =
                 ::wgpu::Limits::downlevel_defaults().using_resolution(limits.clone());
             required_limits.max_texture_array_layers = limits.max_texture_array_layers;
