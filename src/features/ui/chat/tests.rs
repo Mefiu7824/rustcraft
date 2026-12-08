@@ -460,3 +460,61 @@ fn effect_command_applies_scales_ticks_and_clears_jump_boost() {
     chat.execute_command("/effect clear", &mut ctx);
     assert_eq!(ctx.player.jump_boost_amplifier, None);
 }
+
+#[test]
+fn system_message_parses_clickable_buttons_and_click_queues_command() {
+    let mut chat = ChatState::new();
+    chat.add_system_message(
+        "[Server] Click: [[ACCEPT|/tpaccept Alex]] [[DENY|/tpdeny Alex]] [[BAD|say hi]]",
+    );
+    assert_eq!(chat.messages.len(), 1);
+    let msg = &chat.messages[0];
+    assert_eq!(
+        msg.text,
+        "[Server] Click: [ACCEPT] [DENY] [[BAD|say hi]]"
+    );
+    assert_eq!(msg.actions.len(), 2);
+    assert_eq!(msg.actions[0].command, "/tpaccept Alex");
+    assert_eq!(msg.actions[0].color, pack_color(0.35, 1.0, 0.45));
+    assert_eq!(msg.actions[1].command, "/tpdeny Alex");
+    assert_eq!(msg.actions[1].color, pack_color(1.0, 0.40, 0.40));
+
+    let chars: Vec<char> = msg.text.chars().collect();
+    let accept_slice: String = chars[msg.actions[0].char_start..msg.actions[0].char_end]
+        .iter()
+        .collect();
+    let deny_slice: String = chars[msg.actions[1].char_start..msg.actions[1].char_end]
+        .iter()
+        .collect();
+    assert_eq!(accept_slice, "[ACCEPT]");
+    assert_eq!(deny_slice, "[DENY]");
+    let accept_start = msg.actions[0].char_start;
+    let deny_start = msg.actions[1].char_start;
+
+    chat.open("");
+    let line_y = 200 - 18 - 3 - 11;
+
+    // Click center of [ACCEPT]
+    let accept_prefix: String = chars[..accept_start].iter().collect();
+    let accept_x = 8 + font::measure_text(&accept_prefix, 1, 1) + font::measure_text(&accept_slice, 1, 1) / 2;
+    let mut input = crate::app::InputState {
+        mouse_pos: Some((accept_x as f32, line_y as f32)),
+        mouse_left: true,
+        ..Default::default()
+    };
+    chat.update_text_selection(&input, 640, 200);
+    input.mouse_left = false;
+    chat.update_text_selection(&input, 640, 200);
+    assert_eq!(chat.take_pending_command().as_deref(), Some("/tpaccept Alex"));
+    assert!(chat.take_pending_command().is_none());
+
+    // Click center of [DENY]
+    let deny_prefix: String = chars[..deny_start].iter().collect();
+    let deny_x = 8 + font::measure_text(&deny_prefix, 1, 1) + font::measure_text(&deny_slice, 1, 1) / 2;
+    input.mouse_pos = Some((deny_x as f32, line_y as f32));
+    input.mouse_left = true;
+    chat.update_text_selection(&input, 640, 200);
+    input.mouse_left = false;
+    chat.update_text_selection(&input, 640, 200);
+    assert_eq!(chat.take_pending_command().as_deref(), Some("/tpdeny Alex"));
+}

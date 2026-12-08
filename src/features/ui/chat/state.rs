@@ -8,12 +8,22 @@ use crate::features::ui::draw::pack_color;
 use crate::features::world::World;
 use crate::platform::clipboard::{get_clipboard, set_clipboard};
 
+/// Interactive clickable command button embedded within a system [`ChatMessage`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatActionSpan {
+    pub char_start: usize,
+    pub char_end: usize,
+    pub command: String,
+    pub color: u32,
+}
+
 #[derive(Clone, Debug)]
 pub struct ChatMessage {
     pub text: String,
     pub color: u32,
     pub age: f32,
     pub link_path: Option<String>,
+    pub actions: Vec<ChatActionSpan>,
 }
 
 pub enum ChatAction {
@@ -62,6 +72,7 @@ pub struct ChatState {
     pub(super) input_selection_anchor: usize,
     pub(super) context_menu: Option<ChatContextMenu>,
     pub(super) pending_open_link: Option<String>,
+    pub(super) pending_command: Option<String>,
     pub(super) selecting_text: bool,
     pub(super) selecting_input: bool,
     pub(super) was_mouse_left: bool,
@@ -107,6 +118,7 @@ impl ChatState {
             input_selection_anchor: 0,
             context_menu: None,
             pending_open_link: None,
+            pending_command: None,
             selecting_text: false,
             selecting_input: false,
             was_mouse_left: false,
@@ -180,6 +192,25 @@ impl ChatState {
             color,
             age: 0.0,
             link_path: None,
+            actions: Vec::new(),
+        });
+        if self.messages.len() > 100 {
+            self.messages.remove(0);
+        }
+    }
+
+    /// Parses inline `[[LABEL|/command ...]]` tokens from a trusted system message into
+    /// clickable [`ChatActionSpan`] buttons and adds the message to chat history.
+    pub fn add_system_message(&mut self, text: impl Into<String>) {
+        let raw = text.into();
+        let (visible_text, actions) = parse_system_actions(&raw);
+        crate::log_info!("Chat", "{}", visible_text);
+        self.messages.push(ChatMessage {
+            text: visible_text,
+            color: pack_color(1.0, 1.0, 0.4),
+            age: 0.0,
+            link_path: None,
+            actions,
         });
         if self.messages.len() > 100 {
             self.messages.remove(0);
@@ -200,6 +231,7 @@ impl ChatState {
             color,
             age: 0.0,
             link_path: Some(path),
+            actions: Vec::new(),
         });
         if self.messages.len() > 100 {
             self.messages.remove(0);
@@ -208,6 +240,10 @@ impl ChatState {
 
     pub fn take_pending_open_link(&mut self) -> Option<String> {
         self.pending_open_link.take()
+    }
+
+    pub fn take_pending_command(&mut self) -> Option<String> {
+        self.pending_command.take()
     }
 
     pub fn add_info(&mut self, text: impl Into<String>) {
@@ -529,4 +565,55 @@ impl ChatState {
             .cloned()
             .collect()
     }
+}
+
+/// Parses inline `[[LABEL|/command ...]]` tokens from trusted system messages into
+/// `[LABEL]` display text plus clickable [`ChatActionSpan`] metadata.
+pub(super) fn parse_system_actions(raw: &str) -> (String, Vec<ChatActionSpan>) {
+    let mut visible = String::with_capacity(raw.len());
+    let mut actions = Vec::new();
+    let mut rest = raw;
+
+    while let Some(open_idx) = rest.find("[[") {
+        visible.push_str(&rest[..open_idx]);
+        let after_open = &rest[open_idx + 2..];
+        let Some(close_idx) = after_open.find("]]") else {
+            visible.push_str(&rest[open_idx..]);
+            return (visible, actions);
+        };
+        let token = &after_open[..close_idx];
+        let parsed = token.split_once('|').and_then(|(label, cmd)| {
+            let label = label.trim();
+            let cmd = cmd.trim();
+            (!label.is_empty() && cmd.starts_with('/') && cmd.len() > 1).then_some((label, cmd))
+        });
+
+        if let Some((label, cmd)) = parsed {
+            let char_start = visible.chars().count();
+            let display_label = format!("[{label}]");
+            let char_end = char_start + display_label.chars().count();
+            visible.push_str(&display_label);
+
+            let label_upper = label.to_ascii_uppercase();
+            let color = if label_upper.contains("ACCEPT") {
+                pack_color(0.35, 1.0, 0.45)
+            } else if label_upper.contains("DENY") {
+                pack_color(1.0, 0.40, 0.40)
+            } else {
+                pack_color(0.40, 0.88, 1.0)
+            };
+            actions.push(ChatActionSpan {
+                char_start,
+                char_end,
+                command: cmd.to_string(),
+                color,
+            });
+        } else {
+            visible.push_str(&rest[open_idx..open_idx + 2 + close_idx + 2]);
+        }
+        rest = &after_open[close_idx + 2..];
+    }
+
+    visible.push_str(rest);
+    (visible, actions)
 }

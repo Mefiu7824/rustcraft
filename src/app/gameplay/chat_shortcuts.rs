@@ -138,6 +138,9 @@ impl RustCraftApp {
                     .add_error(format!("Could not open folder '{}': {}", folder, err));
             }
         }
+        if let Some(cmd) = self.chat.take_pending_command() {
+            self.send_session_chat(&cmd);
+        }
 
         if !self.chat.is_open && self.controls.is_just_pressed(Action::Screenshot) {
             self.screenshot_requested = true;

@@ -130,7 +130,18 @@ impl ChatState {
             if self.selecting_text {
                 if let (Some(anchor), Some(focus)) = (self.selection_anchor, self.selection_focus) {
                     if anchor == focus {
-                        if let Some(link) = self
+                        if let Some(cmd) = self.messages.get(anchor.0).and_then(|msg| {
+                            msg.actions
+                                .iter()
+                                .find(|span| {
+                                    anchor.1 >= span.char_start && anchor.1 <= span.char_end
+                                })
+                                .map(|span| span.command.clone())
+                        }) {
+                            self.pending_command = Some(cmd);
+                            self.selection_anchor = None;
+                            self.selection_focus = None;
+                        } else if let Some(link) = self
                             .messages
                             .get(anchor.0)
                             .and_then(|msg| msg.link_path.clone())

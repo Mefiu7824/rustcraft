@@ -10,4 +10,4 @@ mod state;
 mod tests;
 
 pub use commands::{parse_block_id, parse_vanilla_block_id};
-pub use state::{ChatAction, ChatMessage, ChatState, CommandContext};
+pub use state::{ChatAction, ChatActionSpan, ChatMessage, ChatState, CommandContext};

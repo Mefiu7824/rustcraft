@@ -66,6 +66,20 @@ impl ChatState {
                 if msg.link_path.is_some() {
                     ui.fill(Rect::new(base_x, y + 8, text_w, 1), msg.color);
                 }
+                if !msg.actions.is_empty() {
+                    let chars: Vec<char> = msg.text.chars().collect();
+                    for span in &msg.actions {
+                        if span.char_start < span.char_end && span.char_end <= chars.len() {
+                            let prefix: String = chars[..span.char_start].iter().collect();
+                            let label: String = chars[span.char_start..span.char_end].iter().collect();
+                            let sx = base_x + font::measure_text(&prefix, 1, 1);
+                            let sw = font::measure_text(&label, 1, 1);
+                            ui.fill_alpha(Rect::new(sx - 1, y - 1, sw + 2, 10), span.color, 0.16);
+                            ui.text(&label, sx, y, 1, 1, span.color);
+                            ui.fill(Rect::new(sx, y + 8, sw, 1), span.color);
+                        }
+                    }
+                }
             }
         }
 

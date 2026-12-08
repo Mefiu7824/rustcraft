@@ -332,7 +332,7 @@ impl RustCraftApp {
             }
             ServerPacket::ChatMessage { sender, text, is_system } => {
                 if is_system {
-                    self.chat.add_info(format!("[{sender}] {text}"));
+                    self.chat.add_system_message(format!("[{sender}] {text}"));
                 } else if let Some((prefix, color)) = self
                     .resolve_player_id_by_name(&sender)
                     .and_then(|pid| self.player_teams.get(&pid))
