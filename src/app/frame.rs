@@ -437,19 +437,22 @@ impl RustCraftApp {
             )
     }
 
-    /// Encodes and delivers a requested profiler screenshot from an `XRGB` pixel buffer.
-    pub fn submit_profiler_screenshot(&self, xrgb_pixels: &[u32]) {
+    #[inline]
+    pub fn needs_profiler_screenshot(&self) -> bool {
+        self.profiler_server
+            .as_ref()
+            .is_some_and(|s| s.is_screenshot_requested())
+    }
+
+    /// Encodes and delivers a requested profiler screenshot from an `XRGB` pixel buffer of `(w, h)`.
+    pub fn submit_profiler_screenshot_sized(&self, xrgb_pixels: &[u32], width: usize, height: usize) {
         let Some(ref server) = self.profiler_server else {
             return;
         };
         if !server.is_screenshot_requested() {
             return;
         }
-        let bmp_bytes = crate::core::profiler_server::encode_bmp(
-            xrgb_pixels,
-            self.width,
-            self.height,
-        );
+        let bmp_bytes = crate::core::profiler_server::encode_bmp(xrgb_pixels, width, height);
         let bpos = self.camera.position.floor_to_ivec();
         let biome = self.world.biome_name_at(bpos.x, bpos.z).to_string();
         let game_state_str = match &self.state {
@@ -478,8 +481,8 @@ impl RustCraftApp {
 
         server.set_screenshot(crate::core::profiler_server::ScreenshotData {
             bmp_bytes,
-            width: self.width,
-            height: self.height,
+            width,
+            height,
             timestamp_ms: now_ms,
             fps: self.profiler.fps.max(self.fps_display),
             player_pos: [
@@ -491,6 +494,11 @@ impl RustCraftApp {
             game_state: game_state_str.to_string(),
             gamemode: self.player.gamemode.name().to_string(),
         });
+    }
+
+    /// Encodes and delivers a requested profiler screenshot from an `XRGB` pixel buffer.
+    pub fn submit_profiler_screenshot(&self, xrgb_pixels: &[u32]) {
+        self.submit_profiler_screenshot_sized(xrgb_pixels, self.width, self.height);
     }
 
     fn handle_profiler_screenshot(&self) {

@@ -2,6 +2,7 @@
 //! Uses a single-buffer VRAM chunk arena + GPU compute frustum culling (`multi_draw_indirect`).
 
 mod arena;
+mod capture;
 mod cull;
 mod entities;
 mod passes;
@@ -29,6 +30,7 @@ use super::types::{VulkanContext, TEXTURE_LAYER_COUNT};
 pub struct WgpuSurfaceRenderer {
     surface: ::wgpu::Surface<'static>,
     surface_config: ::wgpu::SurfaceConfiguration,
+    surface_copy_src: bool,
     supported_present_modes: Vec<::wgpu::PresentMode>,
     pub(super) device: ::wgpu::Device,
     pub(super) queue: ::wgpu::Queue,
@@ -350,10 +352,15 @@ impl WgpuSurfaceRenderer {
             init_result.ok_or(last_error)?;
         let format = pick_surface_format(&caps.formats);
         let present_mode = pick_present_mode(&caps.present_modes, fps_limit);
+        let surface_copy_src = caps.usages.contains(::wgpu::TextureUsages::COPY_SRC);
         let sw = surface_width.max(1);
         let sh = surface_height.max(1);
+        let mut usage = ::wgpu::TextureUsages::RENDER_ATTACHMENT;
+        if surface_copy_src {
+            usage |= ::wgpu::TextureUsages::COPY_SRC;
+        }
         let surface_config = ::wgpu::SurfaceConfiguration {
-            usage: ::wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage,
             format,
             width: sw,
             height: sh,
@@ -433,6 +440,7 @@ impl WgpuSurfaceRenderer {
         Ok(Self {
             surface,
             surface_config,
+            surface_copy_src,
             supported_present_modes: caps.present_modes,
             device,
             queue,
@@ -608,13 +616,128 @@ impl WgpuSurfaceRenderer {
             .texture
             .create_view(&::wgpu::TextureViewDescriptor::default());
 
-        if app.uses_live_3d_scene() {
-            self.render_3d_scene_and_hud(app, &surface_view);
-        } else {
-            self.render_2d_only(app, &surface_view);
+        let want_f2 = app.screenshot_requested;
+        let want_prof = app.needs_profiler_screenshot();
+        let want_thumb = app.uses_live_3d_scene()
+            && (app.thumbnail_capture_requested
+                || (app.last_clean_thumbnail.is_none() && self.chunk_arena.len() > 0));
+        let any_capture = want_f2 || want_prof || want_thumb;
+
+        if !any_capture {
+            if app.uses_live_3d_scene() {
+                self.render_3d_scene_and_hud(app, &surface_view, None);
+            } else {
+                self.render_2d_only(app, &surface_view);
+            }
+            frame.present();
+            return;
         }
 
-        frame.present();
+        let sw = self.surface_width;
+        let sh = self.surface_height;
+        let fmt = self.surface_config.format;
+
+        if self.surface_copy_src {
+            if app.uses_live_3d_scene() {
+                let thumb_tex = want_thumb.then_some(&frame.texture);
+                self.render_3d_scene_and_hud(app, &surface_view, thumb_tex);
+            } else {
+                self.render_2d_only(app, &surface_view);
+            }
+            if want_f2 || want_prof {
+                if let Some(px) =
+                    capture::readback_texture_xrgb(&self.device, &self.queue, &frame.texture, sw, sh, fmt)
+                {
+                    if want_f2 {
+                        app.screenshot_requested = false;
+                        app.save_f2_screenshot_from_pixels(&px, sw as usize, sh as usize, None);
+                    }
+                    if want_prof {
+                        app.submit_profiler_screenshot_sized(&px, sw as usize, sh as usize);
+                    }
+                }
+            }
+            frame.present();
+        } else {
+            // Fallback for rare swapchains without COPY_SRC: render capture frame to transient texture, then blit.
+            let temp_tex = self.device.create_texture(&::wgpu::TextureDescriptor {
+                label: Some("RustCraft capture fallback target"),
+                size: ::wgpu::Extent3d {
+                    width: sw,
+                    height: sh,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: ::wgpu::TextureDimension::D2,
+                format: fmt,
+                usage: ::wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | ::wgpu::TextureUsages::COPY_SRC
+                    | ::wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let temp_view = temp_tex.create_view(&::wgpu::TextureViewDescriptor::default());
+            if app.uses_live_3d_scene() {
+                self.render_3d_scene_and_hud(app, &temp_view, want_thumb.then_some(&temp_tex));
+            } else {
+                self.render_2d_only(app, &temp_view);
+            }
+            if want_f2 || want_prof {
+                if let Some(px) =
+                    capture::readback_texture_xrgb(&self.device, &self.queue, &temp_tex, sw, sh, fmt)
+                {
+                    if want_f2 {
+                        app.screenshot_requested = false;
+                        app.save_f2_screenshot_from_pixels(&px, sw as usize, sh as usize, None);
+                    }
+                    if want_prof {
+                        app.submit_profiler_screenshot_sized(&px, sw as usize, sh as usize);
+                    }
+                }
+            }
+            let blit_bg = create_overlay_bind_group(
+                &self.device,
+                &self.pipes.overlay_bind_layout,
+                &self.pipes.overlay_uniform_buffer,
+                &temp_view,
+                &self.pipes.hud_sampler,
+            );
+            let ov = OverlayUniforms {
+                params0: [0.0; 4],
+                params1: [0.0; 4],
+                biome_color: [1.0; 4],
+                hud_flags: [1, 0, 0, 0],
+            };
+            self.queue.write_buffer(
+                &self.pipes.overlay_uniform_buffer,
+                (4 * pipelines::UNIFORM_STRIDE) as u64,
+                bytemuck::bytes_of(&ov),
+            );
+            let mut enc = self
+                .device
+                .create_command_encoder(&::wgpu::CommandEncoderDescriptor::default());
+            {
+                let mut pass = enc.begin_render_pass(&::wgpu::RenderPassDescriptor {
+                    label: Some("RustCraft capture fallback blit"),
+                    color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
+                        view: &surface_view,
+                        resolve_target: None,
+                        ops: ::wgpu::Operations {
+                            load: ::wgpu::LoadOp::Clear(::wgpu::Color::BLACK),
+                            store: ::wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.pipes.hud_opaque);
+                pass.set_bind_group(0, &blit_bg, &[(4 * pipelines::UNIFORM_STRIDE) as u32]);
+                pass.draw(0..3, 0..1);
+            }
+            self.queue.submit(Some(enc.finish()));
+            frame.present();
+        }
     }
 }
 

@@ -390,6 +390,7 @@ impl WgpuSurfaceRenderer {
         &mut self,
         app: &mut RustCraftApp,
         surface_view: &::wgpu::TextureView,
+        pre_hud_thumbnail_tex: Option<&::wgpu::Texture>,
     ) {
         let is_menu_backdrop = !matches!(app.state, GameState::Playing);
         let cam = if is_menu_backdrop {
@@ -962,7 +963,7 @@ impl WgpuSurfaceRenderer {
         // Pass 3: Post-FX, Biome Tint, and 2D HUD overlay
         {
             let mut pass = encoder.begin_render_pass(&::wgpu::RenderPassDescriptor {
-                label: Some("RustCraft surface overlay pass"),
+                label: Some("RustCraft surface postfx pass"),
                 color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
                     view: surface_view,
                     resolve_target: None,
@@ -995,12 +996,58 @@ impl WgpuSurfaceRenderer {
                 pass.set_bind_group(0, &self.overlay_bind_group, &[UNIFORM_STRIDE as u32]);
                 pass.draw(0..3, 0..1);
             }
-            pass.set_pipeline(&self.pipes.hud_alpha);
-            pass.set_bind_group(0, &self.overlay_bind_group, &[(4 * UNIFORM_STRIDE) as u32]);
-            pass.draw(0..3, 0..1);
+            if pre_hud_thumbnail_tex.is_none() {
+                pass.set_pipeline(&self.pipes.hud_alpha);
+                pass.set_bind_group(0, &self.overlay_bind_group, &[(4 * UNIFORM_STRIDE) as u32]);
+                pass.draw(0..3, 0..1);
+            }
         }
 
         self.queue.submit(Some(encoder.finish()));
+
+        // On-demand clean 3D save thumbnail capture (before HUD / Pause Menu is drawn on top!)
+        if let Some(thumb_tex) = pre_hud_thumbnail_tex {
+            app.thumbnail_capture_requested = false;
+            if let Some(px) = super::capture::readback_texture_xrgb(
+                &self.device,
+                &self.queue,
+                thumb_tex,
+                self.surface_width,
+                self.surface_height,
+                self.surface_config.format,
+            ) {
+                app.last_clean_thumbnail = Some(crate::world::storage::capture_thumbnail(
+                    &px,
+                    self.surface_width as usize,
+                    self.surface_height as usize,
+                ));
+            }
+            let mut hud_enc =
+                self.device
+                    .create_command_encoder(&::wgpu::CommandEncoderDescriptor {
+                        label: Some("RustCraft surface post-thumb HUD pass"),
+                    });
+            {
+                let mut pass = hud_enc.begin_render_pass(&::wgpu::RenderPassDescriptor {
+                    label: Some("RustCraft surface HUD pass"),
+                    color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
+                        view: surface_view,
+                        resolve_target: None,
+                        ops: ::wgpu::Operations {
+                            load: ::wgpu::LoadOp::Load,
+                            store: ::wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.pipes.hud_alpha);
+                pass.set_bind_group(0, &self.overlay_bind_group, &[(4 * UNIFORM_STRIDE) as u32]);
+                pass.draw(0..3, 0..1);
+            }
+            self.queue.submit(Some(hud_enc.finish()));
+        }
 
         let mut visible_tris = 0usize;
         let mut visible_chunks = 0u32;

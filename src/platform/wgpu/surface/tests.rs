@@ -353,3 +353,84 @@ fn multi_slab_arena_expands_and_evicts_distant_chunks_without_poisoning() {
     assert!(!arena.contains_key(&(0, 60)));
     assert_eq!(arena.get(&(0, 1)).unwrap().1.opaque.vertex_count, 30);
 }
+
+#[test]
+fn on_demand_capture_reads_unaligned_bgra_texture_into_xrgb() {
+    use super::capture::readback_texture_xrgb;
+
+    let instance = ::wgpu::Instance::default();
+    let Some(adapter) = pollster::block_on(instance.request_adapter(
+        &::wgpu::RequestAdapterOptions {
+            power_preference: ::wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        },
+    )) else {
+        return;
+    };
+    let Ok((device, queue)) = pollster::block_on(adapter.request_device(
+        &::wgpu::DeviceDescriptor {
+            label: Some("Capture test device"),
+            required_features: ::wgpu::Features::empty(),
+            required_limits: ::wgpu::Limits::downlevel_defaults()
+                .using_resolution(adapter.limits()),
+        },
+        None,
+    )) else {
+        return;
+    };
+
+    // Odd dimensions (73x19) exercise WGPU's 256-byte row alignment stripping.
+    let (w, h) = (73u32, 19u32);
+    let tex = device.create_texture(&::wgpu::TextureDescriptor {
+        label: Some("test capture bgra"),
+        size: ::wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: ::wgpu::TextureDimension::D2,
+        format: ::wgpu::TextureFormat::Bgra8Unorm,
+        usage: ::wgpu::TextureUsages::COPY_DST | ::wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let mut bgra = Vec::with_capacity((w * h * 4) as usize);
+    for i in 0..(w * h) {
+        let r = ((i * 3 + 17) & 0xFF) as u8;
+        let g = ((i * 7 + 41) & 0xFF) as u8;
+        let b = ((i * 11 + 89) & 0xFF) as u8;
+        bgra.extend_from_slice(&[b, g, r, 255]);
+    }
+    queue.write_texture(
+        ::wgpu::ImageCopyTexture {
+            texture: &tex,
+            mip_level: 0,
+            origin: ::wgpu::Origin3d::ZERO,
+            aspect: ::wgpu::TextureAspect::All,
+        },
+        &bgra,
+        ::wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(w * 4),
+            rows_per_image: Some(h),
+        },
+        ::wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+
+    let pixels = readback_texture_xrgb(&device, &queue, &tex, w, h, ::wgpu::TextureFormat::Bgra8Unorm)
+        .expect("readback should succeed");
+    assert_eq!(pixels.len(), (w * h) as usize);
+    for (i, &px) in pixels.iter().enumerate() {
+        let idx = i as u32;
+        let r = (idx * 3 + 17) & 0xFF;
+        let g = (idx * 7 + 41) & 0xFF;
+        let b = (idx * 11 + 89) & 0xFF;
+        assert_eq!(px, (r << 16) | (g << 8) | b);
+    }
+}

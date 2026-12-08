@@ -202,6 +202,8 @@ impl RustCraftApp {
                     self.width,
                     self.height,
                 ));
+            } else {
+                self.thumbnail_capture_requested = true;
             }
             self.state = GameState::Paused;
             out.request_release_mouse = true;

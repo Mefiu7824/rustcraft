@@ -43,6 +43,8 @@ impl RustCraftApp {
                 self.width,
                 self.height,
             ));
+        } else {
+            self.thumbnail_capture_requested = true;
         }
         self.state = GameState::Paused;
         self.clear_held_gameplay_inputs();

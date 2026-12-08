@@ -205,13 +205,19 @@ impl RustCraftApp {
             }
         }
 
-        if self.screenshot_requested {
+        if self.screenshot_requested && !self.direct_gpu_3d {
             self.screenshot_requested = false;
             self.save_f2_screenshot(input.window_size);
         }
     }
 
-    fn save_f2_screenshot(&mut self, window_size: Option<(usize, usize)>) {
+    pub fn save_f2_screenshot_from_pixels(
+        &mut self,
+        pixels: &[u32],
+        src_w: usize,
+        src_h: usize,
+        target_size: Option<(usize, usize)>,
+    ) {
         let dir = std::path::PathBuf::from("screenshots");
         if let Err(err) = std::fs::create_dir_all(&dir) {
             self.chat
@@ -221,13 +227,9 @@ impl RustCraftApp {
         let ms = crate::platform::system::unix_timestamp_millis();
         let filename = format!("screenshot_{}_{:03}.bmp", ms / 1000, ms % 1000);
         let file_path = dir.join(&filename);
-        let (target_w, target_h) = window_size.unwrap_or((self.width, self.height));
+        let (target_w, target_h) = target_size.unwrap_or((src_w, src_h));
         let bmp = crate::core::profiler_server::encode_bmp_scaled(
-            self.renderer.pixel_buffer(),
-            self.width,
-            self.height,
-            target_w,
-            target_h,
+            pixels, src_w, src_h, target_w, target_h,
         );
         match std::fs::write(&file_path, &bmp) {
             Ok(()) => {
@@ -247,6 +249,12 @@ impl RustCraftApp {
                     .add_error(format!("Failed to save screenshot: {}", err));
             }
         }
+    }
+
+    fn save_f2_screenshot(&mut self, window_size: Option<(usize, usize)>) {
+        let (w, h) = (self.width, self.height);
+        let pixels = self.renderer.pixel_buffer().to_vec();
+        self.save_f2_screenshot_from_pixels(&pixels, w, h, window_size);
     }
 
     fn finalize_frame_profiler(
