@@ -118,6 +118,7 @@ pub struct WorldMapState {
     pub show_chunk_grid: bool,
     pub max_zoom_out: u8,
     pub full_visibility: bool,
+    pub is_remote_stream: bool,
 }
 
 impl WorldMapState {
@@ -154,6 +155,7 @@ impl WorldMapState {
             show_chunk_grid: true,
             max_zoom_out: 3,
             full_visibility: false,
+            is_remote_stream: false,
         }
     }
 

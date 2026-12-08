@@ -108,6 +108,8 @@ impl LocalServerSession {
             auto_save_interval_secs: 300,
             skeleton_arrows_pickup: true,
             arrow_despawn_seconds: 30.0,
+            worldmap_full_visibility: true,
+            worldmap_max_zoom_out: crate::features::ui::minimap::MAX_TILE_ZOOM_OUT,
             ..ServerCoreConfig::default()
         };
         let mut core = ServerCore::new(

@@ -125,6 +125,8 @@ impl RustCraftApp {
                 } else {
                     None
                 };
+                let is_remote_stream = self.is_multiplayer
+                    && self.net_client.as_ref().is_some_and(|c| c.is_connected);
                 crate::ui::minimap::draw_minimap_with_tiles(
                     &mut self.renderer.color_buffer,
                     self.width,
@@ -138,6 +140,7 @@ impl RustCraftApp {
                     self.settings.worldmap_chunk_grid,
                     self.server_worldmap_max_zoom_out,
                     spawn_protection,
+                    is_remote_stream,
                 );
             }
         }

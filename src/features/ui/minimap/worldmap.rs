@@ -180,7 +180,7 @@ pub fn draw_worldmap(
         let dim = world.active_dimension.to_u8();
         state.tile_cache.poll_completed();
         let (_pz, visible_keys) = visible_worldmap_tiles(state, dim, buf_w, buf_h);
-        if !world.is_remote_world {
+        if !state.is_remote_stream {
             state.tile_cache.schedule_local_visible(world, &visible_keys);
         }
         state.tile_cache.touch_tiles(&visible_keys);

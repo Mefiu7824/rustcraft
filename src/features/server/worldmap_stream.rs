@@ -6,8 +6,7 @@ use std::collections::HashMap;
 use crate::features::net::protocol::ServerPacket;
 use crate::features::ui::minimap::{
     compress_tile_rgb, extract_chunk_surface, render_tile_from_surfaces,
-    sample_procedural_surface_color, ChunkSurfaceSlice, TileKey, MAX_TILE_ZOOM_OUT, TILE_PIXELS,
-    TILE_SIZE, UNEXPLORED_PIXEL,
+    render_tile_with_procedural_fallback, ChunkSurfaceSlice, TileKey, MAX_TILE_ZOOM_OUT,
 };
 use crate::features::world::DimensionId;
 
@@ -150,28 +149,19 @@ fn build_server_tile_pixels(
         }
     }
 
-    let (mut pixels, _) = render_tile_from_surfaces(key, &surfaces);
     if !full_visibility {
-        return pixels;
+        return render_tile_from_surfaces(key, &surfaces).0;
     }
 
     // DLACZEGO: Przy `worldmap-full-visibility=true` brakujace jeszcze chunki na dysku/RAM
     // wypelniamy deterministyczna probka terenu z seeda serwera, aby gracze widzieli cala mape
     // bez generowania i alokowania tysiecy pelnych obiektow `Chunk`.
-    let step = TileKey::blocks_per_pixel(key.zoom);
-    let (origin_x, origin_z) = key.world_origin();
-    let seed = core.world.seed;
-    let gen_type = core.world.generator_type;
-    for pz in 0..TILE_SIZE {
-        let wz = origin_z + pz as i32 * step;
-        let row = pz * TILE_SIZE;
-        for px in 0..TILE_SIZE {
-            let idx = row + px;
-            if idx < TILE_PIXELS && pixels[idx] == UNEXPLORED_PIXEL {
-                let wx = origin_x + px as i32 * step;
-                pixels[idx] = sample_procedural_surface_color(seed, gen_type, dim, wx, wz);
-            }
-        }
-    }
-    pixels
+    render_tile_with_procedural_fallback(
+        key,
+        &surfaces,
+        core.world.seed,
+        core.world.generator_type,
+        dim,
+    )
+    .0
 }

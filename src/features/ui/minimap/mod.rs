@@ -17,9 +17,9 @@ pub use storage::{
 };
 pub use tiles::{
     compress_tile_rgb, decompress_tile_rgb, extract_chunk_surface, pyramid_zoom_for_scale,
-    render_tile_from_surfaces, sample_procedural_surface_color, ChunkSurfaceSlice, TileData,
-    TileKey, WorldMapTileCache, MAX_CACHED_TILES, MAX_TILE_ZOOM_OUT, TILE_PIXELS, TILE_RGB_BYTES,
-    TILE_SIZE, UNEXPLORED_PIXEL,
+    render_tile_from_surfaces, render_tile_with_procedural_fallback,
+    sample_procedural_surface_color, ChunkSurfaceSlice, TileData, TileKey, WorldMapTileCache,
+    MAX_CACHED_TILES, MAX_TILE_ZOOM_OUT, TILE_PIXELS, TILE_RGB_BYTES, TILE_SIZE, UNEXPLORED_PIXEL,
 };
 pub use types::{
     MinimapMode, MinimapState, WAYPOINT_COLORS, Waypoint, WorldMapContextMenu, WorldMapState,

@@ -247,6 +247,32 @@ pub fn render_tile_from_surfaces(
     (pixels, has_content)
 }
 
+/// Rasterizes one `TILE_SIZE x TILE_SIZE` tile from pre-extracted chunk slices,
+/// filling any missing chunks with deterministic procedural surface terrain from the world seed.
+pub fn render_tile_with_procedural_fallback(
+    key: TileKey,
+    surfaces: &HashMap<(i32, i32), ChunkSurfaceSlice>,
+    seed: u32,
+    gen_type: WorldGeneratorType,
+    dim: DimensionId,
+) -> (Vec<u32>, bool) {
+    let (mut pixels, _) = render_tile_from_surfaces(key, surfaces);
+    let step = TileKey::blocks_per_pixel(key.zoom);
+    let (origin_x, origin_z) = key.world_origin();
+    for pz in 0..TILE_SIZE {
+        let wz = origin_z + pz as i32 * step;
+        let row = pz * TILE_SIZE;
+        for px in 0..TILE_SIZE {
+            let idx = row + px;
+            if idx < TILE_PIXELS && pixels[idx] == UNEXPLORED_PIXEL {
+                let wx = origin_x + px as i32 * step;
+                pixels[idx] = sample_procedural_surface_color(seed, gen_type, dim, wx, wz);
+            }
+        }
+    }
+    (pixels, true)
+}
+
 /// Compresses a `TILE_SIZE x TILE_SIZE` ARGB pixel buffer into zlib-deflated RGB24 bytes.
 pub fn compress_tile_rgb(pixels: &[u32]) -> Vec<u8> {
     let mut raw = Vec::with_capacity(TILE_RGB_BYTES);
@@ -290,6 +316,7 @@ pub fn decompress_tile_rgb(compressed: &[u8]) -> Result<(Vec<u32>, bool), &'stat
 struct TileRenderJob {
     key: TileKey,
     surfaces: HashMap<(i32, i32), ChunkSurfaceSlice>,
+    procedural: Option<(u32, WorldGeneratorType, DimensionId)>,
 }
 
 struct TileRenderResult {
@@ -335,7 +362,16 @@ impl WorldMapTileCache {
                     // aby nie wywlaszczac glownej petli renderowania GXM na rdzeniu 0.
                     crate::platform::threading::configure_background_decoder_affinity();
                     while let Ok(job) = job_rx.recv() {
-                        let (pixels, has_content) = render_tile_from_surfaces(job.key, &job.surfaces);
+                        let (pixels, has_content) = match job.procedural {
+                            Some((seed, gen_type, dim)) => render_tile_with_procedural_fallback(
+                                job.key,
+                                &job.surfaces,
+                                seed,
+                                gen_type,
+                                dim,
+                            ),
+                            None => render_tile_from_surfaces(job.key, &job.surfaces),
+                        };
                         if res_tx
                             .send(TileRenderResult {
                                 key: job.key,
@@ -460,13 +496,23 @@ impl WorldMapTileCache {
                 let Some(job) = self.sync_queue.pop_front() else {
                     break;
                 };
-                let (pixels, has_content) = render_tile_from_surfaces(job.key, &job.surfaces);
+                let (pixels, has_content) = match job.procedural {
+                    Some((seed, gen_type, dim)) => render_tile_with_procedural_fallback(
+                        job.key,
+                        &job.surfaces,
+                        seed,
+                        gen_type,
+                        dim,
+                    ),
+                    None => render_tile_from_surfaces(job.key, &job.surfaces),
+                };
                 self.insert_tile(job.key, pixels, has_content);
             }
         }
     }
 
-    /// Schedules missing or dirty visible tiles for asynchronous local rendering from `world.chunks`.
+    /// Schedules missing or dirty visible tiles for asynchronous local rendering from `world.chunks`
+    /// with procedural seed-based fallback for chunks outside player render distance.
     pub fn schedule_local_visible(&mut self, world: &World, keys: &[TileKey]) {
         for &key in keys {
             if self.in_flight.len() >= MAX_PENDING_WORKER_JOBS {
@@ -486,13 +532,13 @@ impl WorldMapTileCache {
                     }
                 }
             }
-            if surfaces.is_empty() && !self.tiles.contains_key(&key) {
-                // Avoid spinning jobs on totally unloaded local regions until a chunk arrives.
-                continue;
-            }
             self.dirty_tiles.remove(&key);
             self.in_flight.insert(key);
-            let job = TileRenderJob { key, surfaces };
+            let job = TileRenderJob {
+                key,
+                surfaces,
+                procedural: Some((world.seed, world.generator_type, world.active_dimension)),
+            };
             if let Some(tx) = &self.worker_tx {
                 if tx.send(job).is_err() {
                     self.in_flight.remove(&key);
@@ -615,5 +661,59 @@ mod tests {
         );
         assert!(content_z2);
         assert_ne!(px_z2[0], UNEXPLORED_PIXEL);
+    }
+
+    #[test]
+    fn procedural_fallback_renders_distant_tiles_and_preserves_loaded_surfaces() {
+        let mut chunk = Chunk::generate_superflat(0, 0);
+        chunk.set_local(3, 10, 3, BlockId::GoldBlock);
+        let slice = extract_chunk_surface(&chunk, None);
+        let expected_gold_px = slice.colors[(3 << 4) | 3];
+        let mut map = HashMap::new();
+        map.insert((0, 0), slice);
+
+        let (mixed, has_mixed) = render_tile_with_procedural_fallback(
+            TileKey { dim: 0, zoom: 0, tx: 0, tz: 0 },
+            &map,
+            133742,
+            WorldGeneratorType::Default,
+            DimensionId::Overworld,
+        );
+        assert!(has_mixed);
+        assert_eq!(mixed[3 * TILE_SIZE + 3], expected_gold_px);
+        assert_ne!(mixed[32 * TILE_SIZE + 32], UNEXPLORED_PIXEL);
+
+        let (distant, has_distant) = render_tile_with_procedural_fallback(
+            TileKey { dim: 0, zoom: 2, tx: 50, tz: -50 },
+            &HashMap::new(),
+            133742,
+            WorldGeneratorType::Default,
+            DimensionId::Overworld,
+        );
+        assert!(has_distant);
+        assert!(distant.iter().all(|&p| p != UNEXPLORED_PIXEL));
+    }
+
+    #[test]
+    fn schedule_local_visible_generates_distant_tiles_even_with_no_loaded_chunks() {
+        let mut world = World::new_client(DimensionId::Overworld);
+        world.seed = 999111;
+        let mut cache = WorldMapTileCache::new(64);
+        let distant_key = TileKey { dim: 0, zoom: 3, tx: 25, tz: -18 };
+
+        cache.schedule_local_visible(&world, &[distant_key]);
+        for _ in 0..50 {
+            cache.poll_completed();
+            if cache.peek_tile(distant_key).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        let tile = cache
+            .peek_tile(distant_key)
+            .expect("distant tile should be generated without loaded chunks");
+        assert!(tile.has_content);
+        assert!(tile.pixels.iter().all(|&p| p != UNEXPLORED_PIXEL));
     }
 }

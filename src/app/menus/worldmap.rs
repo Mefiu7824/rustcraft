@@ -20,6 +20,8 @@ impl RustCraftApp {
             .server_worldmap_max_zoom_out
             .min(crate::ui::minimap::MAX_TILE_ZOOM_OUT);
         self.worldmap.full_visibility = self.server_worldmap_full_visibility;
+        self.worldmap.is_remote_stream =
+            self.is_multiplayer && self.net_client.as_ref().is_some_and(|c| c.is_connected);
 
         let mouse_pos = input.mouse_pos;
         let left_down = input.mouse_left || input.gp_btn_south;

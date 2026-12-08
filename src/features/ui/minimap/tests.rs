@@ -159,6 +159,7 @@ fn test_minimap_spawn_protection_overlay_draws_amber_border() {
         false,
         3,
         None,
+        false,
     );
     draw_minimap_with_tiles(
         &mut buf_on,
@@ -173,6 +174,7 @@ fn test_minimap_spawn_protection_overlay_draws_amber_border() {
         false,
         3,
         Some((8, 8, 12)),
+        false,
     );
 
     let border_pixels = buf_on.iter().filter(|&&px| px == 0xFFFF_C833).count();

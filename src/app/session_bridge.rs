@@ -131,9 +131,9 @@ impl RustCraftApp {
         self.worldmap.tile_cache.clear();
         self.worldmap.invalidate_cache();
         self.worldmap.max_zoom_out = 4;
-        self.worldmap.full_visibility = false;
+        self.worldmap.full_visibility = true;
         self.server_enable_worldmap = true;
-        self.server_worldmap_full_visibility = false;
+        self.server_worldmap_full_visibility = true;
         self.server_worldmap_max_zoom_out = 4;
         self.net_client = None;
         self.is_multiplayer = false;

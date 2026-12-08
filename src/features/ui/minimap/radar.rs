@@ -124,6 +124,7 @@ pub fn draw_minimap(
         true,
         3,
         None,
+        false,
     );
 }
 
@@ -141,6 +142,7 @@ pub fn draw_minimap_with_tiles(
     show_chunk_grid: bool,
     max_zoom_out: u8,
     spawn_protection: Option<(i32, i32, u16)>,
+    is_remote_stream: bool,
 ) {
     if state.mode == MinimapMode::Hidden {
         return;
@@ -185,7 +187,7 @@ pub fn draw_minimap_with_tiles(
                     visible.push(TileKey { dim, zoom: pyramid_zoom, tx, tz });
                 }
             }
-            if !world.is_remote_world {
+            if !is_remote_stream {
                 tiles.schedule_local_visible(world, &visible);
             }
             tiles.touch_tiles(&visible);
