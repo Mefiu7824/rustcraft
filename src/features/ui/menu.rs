@@ -10,13 +10,15 @@ use super::widgets::{Button, Rect, UiCanvas, VStack};
 /// Calculates layout rectangles for the 4 main menu buttons `[(x, y, width, height); 4]`.
 pub fn main_menu_button_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 4] {
     let start_y = height as i32 / 2 - 15;
-    VStack::centered(width, start_y, 380, 10).array(40)
+    let btn_w = (width as i32 - 32).clamp(200, 380);
+    VStack::centered(width, start_y, btn_w, 10).array(40)
 }
 
 /// Bounding rectangle for the clickable nickname display badge.
 pub fn main_menu_nickname_rect(width: usize, height: usize) -> (i32, i32, i32, i32) {
     let start_y = height as i32 / 2 - 15;
-    Rect::centered_x(width, start_y - 38, 380, 28).to_tuple()
+    let badge_w = (width as i32 - 32).clamp(200, 380);
+    Rect::centered_x(width, start_y - 38, badge_w, 28).to_tuple()
 }
 
 /// Draws the procedural pixel-art voxel logo on the main menu.
@@ -80,8 +82,9 @@ pub fn draw_main_menu(
     let cx = ui.cx();
 
     ui.fill(ui.screen_rect(), pack_color(0.06, 0.07, 0.09));
+    let panel_w = (width as i32 - 20).clamp(220, 480);
     ui.fill_alpha(
-        Rect::centered_x(width, 25, 480, 480),
+        Rect::centered_x(width, 25, panel_w, 480),
         pack_color(0.02, 0.03, 0.05),
         0.75,
     );
@@ -196,4 +199,34 @@ pub fn draw_main_menu(
         1,
         pack_color(0.52, 0.58, 0.68),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{main_menu_button_rects, main_menu_nickname_rect};
+    use crate::features::ui::create_world::create_world_rects;
+    use crate::features::ui::multiplayer_menu::multiplayer_menu_rects;
+    use crate::features::ui::save_select::{save_bottom_button_rects, save_card_rects};
+
+    fn assert_all_in_bounds(rects: &[(i32, i32, i32, i32)], width: usize, label: &str) {
+        for (i, &(x, _y, w, h)) in rects.iter().enumerate() {
+            assert!(w > 0 && h > 0, "{label}[{i}] non-positive size: ({w}, {h})");
+            assert!(
+                x >= 0 && x + w <= width as i32,
+                "{label}[{i}] overflows width {width}: x={x}, w={w}"
+            );
+        }
+    }
+
+    #[test]
+    fn menu_layouts_stay_within_4_3_and_portrait_viewports() {
+        for (w, h) in [(720usize, 540usize), (540, 720), (540, 960)] {
+            assert_all_in_bounds(&main_menu_button_rects(w, h), w, "main_menu_buttons");
+            assert_all_in_bounds(&[main_menu_nickname_rect(w, h)], w, "main_menu_nick");
+            assert_all_in_bounds(&save_card_rects(w), w, "save_cards");
+            assert_all_in_bounds(&save_bottom_button_rects(w, h), w, "save_bottom");
+            assert_all_in_bounds(&multiplayer_menu_rects(w, h), w, "multiplayer");
+            assert_all_in_bounds(&create_world_rects(w, h), w, "create_world");
+        }
+    }
 }

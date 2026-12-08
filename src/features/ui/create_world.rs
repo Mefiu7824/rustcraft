@@ -12,7 +12,7 @@ pub fn create_world_rects(width: usize, height: usize) -> [(i32, i32, i32, i32);
     let cx = width as i32 / 2;
     let _ = height;
 
-    let input_w = 460;
+    let input_w = (width as i32 - 24).clamp(240, 460);
     let input_h = 32;
     let x_left = cx - input_w / 2;
 
@@ -23,13 +23,13 @@ pub fn create_world_rects(width: usize, height: usize) -> [(i32, i32, i32, i32);
     let y_quests = 312;
     let y_bottom = 398;
 
-    let seed_input_w = 320;
-    let seed_btn_w = 130;
+    let seed_btn_w = (input_w / 3).clamp(80, 130);
+    let seed_input_w = input_w - seed_btn_w - 10;
     let seed_btn_x = x_left + seed_input_w + 10;
 
-    let btn_w = 220;
-    let btn_h = 42;
     let btn_gap = 20;
+    let btn_w = ((input_w - btn_gap) / 2).max(80);
+    let btn_h = 42;
 
     [
         (x_left, y_name, input_w, input_h),
@@ -71,7 +71,8 @@ pub fn draw_create_world_menu(
         0.65,
     );
 
-    let panel = Rect::centered_x(width, 14, 540, 480);
+    let panel_w = (width as i32 - 12).clamp(260, 540);
+    let panel = Rect::centered_x(width, 14, panel_w, 480);
     ui.modal_panel(
         panel,
         pack_color(0.10, 0.12, 0.16),

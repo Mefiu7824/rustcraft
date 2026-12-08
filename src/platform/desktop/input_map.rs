@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window};
 
-use crate::app::{InputState, HEIGHT, WIDTH};
+use crate::app::InputState;
 use crate::core::controls::KeyCode;
 
 use super::gamepad::{GamepadEvents, GamepadState};
@@ -107,6 +107,7 @@ pub(super) fn collect_keys_down(window: &Window, mouse_capture: &MouseCapture) -
 pub(super) fn build_input_state(
     window: &Window,
     win_size: (usize, usize),
+    render_size: (usize, usize),
     mouse_capture: &MouseCapture,
     last_mouse: &mut Option<(f32, f32)>,
     gp: GamepadState,
@@ -114,8 +115,8 @@ pub(super) fn build_input_state(
 ) -> InputState {
     let raw_mouse_pos = window.get_mouse_pos(MouseMode::Pass);
     let mouse_pos = raw_mouse_pos.map(|(mx, my)| {
-        let fx = if win_size.0 > 0 { mx * (WIDTH as f32) / (win_size.0 as f32) } else { mx };
-        let fy = if win_size.1 > 0 { my * (HEIGHT as f32) / (win_size.1 as f32) } else { my };
+        let fx = if win_size.0 > 0 { mx * (render_size.0 as f32) / (win_size.0 as f32) } else { mx };
+        let fy = if win_size.1 > 0 { my * (render_size.1 as f32) / (win_size.1 as f32) } else { my };
         (fx, fy)
     });
 

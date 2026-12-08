@@ -12,32 +12,34 @@ pub const MULTIPLAYER_RECT_COUNT: usize = 7 + MAX_LAN_SERVERS_DISPLAY;
 /// Calculates layout bounding boxes for interactive multiplayer menu elements.
 pub fn multiplayer_menu_rects(
     width: usize,
-    _height: usize,
+    height: usize,
 ) -> [(i32, i32, i32, i32); MULTIPLAYER_RECT_COUNT] {
     let cx = width as i32 / 2;
-    let card_w = 600;
+    let card_w = (width as i32 - 24).clamp(240, 600);
     let x_left = cx - card_w / 2;
 
     let y_nick = 66;
-    let nick_input_w = 420;
-    let rand_btn_w = 160;
-    let rand_btn_x = x_left + nick_input_w + 20;
+    let rand_btn_w = (card_w / 4).clamp(80, 160);
+    let nick_input_w = card_w - rand_btn_w - 12;
+    let rand_btn_x = x_left + nick_input_w + 12;
 
     let y_op_pw = 112;
     let y_addr = 158;
     let addr_input_w = card_w;
 
-    let y_bottom = 468;
-    let btn_w = 190;
-    let btn_h = 40;
-    let btn_gap = 15;
-    let btn0_x = cx - 300;
-    let btn1_x = btn0_x + btn_w + btn_gap;
-    let btn2_x = btn1_x + btn_w + btn_gap;
-
     let lan_start_y = 216;
     let lan_h = 48;
     let lan_gap = 5;
+
+    let btn_h = 40;
+    let btn_gap = 12;
+    let btn_w = ((card_w - btn_gap * 2) / 3).max(60);
+    let btn0_x = cx - (btn_w * 3 + btn_gap * 2) / 2;
+    let btn1_x = btn0_x + btn_w + btn_gap;
+    let btn2_x = btn1_x + btn_w + btn_gap;
+    let y_bottom = (height as i32 - 66)
+        .max(lan_start_y + 4 * (lan_h + lan_gap) + 8)
+        .min(height as i32 - btn_h - 18);
 
     [
         (x_left, y_nick, nick_input_w, 28),
@@ -75,8 +77,9 @@ pub fn draw_multiplayer_menu(
     let cx = ui.cx();
 
     ui.fill(ui.screen_rect(), pack_color(0.05, 0.06, 0.08));
+    let panel_w = (width as i32 - 12).clamp(260, 650);
     ui.modal_panel(
-        Rect::centered_x(width, 12, 650, 514),
+        Rect::centered_x(width, 12, panel_w, (height as i32 - 26).clamp(480, 514)),
         pack_color(0.02, 0.03, 0.05),
         0.88,
         pack_color(0.25, 0.30, 0.45),

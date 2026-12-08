@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use minifb::{CursorStyle, Window, WindowOptions};
 
-use crate::app::{GameState, RustCraftApp, HEIGHT, WIDTH};
+use crate::app::{compute_render_dimensions, GameState, RustCraftApp, HEIGHT, WIDTH};
 use crate::cli::{parse_log_enabled, parse_profiler_enabled, parse_renderer_choice, parse_seed};
 use crate::core::{init_crash_reporter, init_logger, set_crash_context, CrashReporterConfig};
 
@@ -131,6 +131,8 @@ pub fn run_desktop_app() {
     let _ = window.set_cursor_style(CursorStyle::Crosshair);
 
     let mut win_size = window.get_size();
+    let (rw, rh) = compute_render_dimensions(win_size.0, win_size.1);
+    app.resize(rw, rh);
     let mut mouse_capture = MouseCapture::new(&window, win_size.0 as i32, win_size.1 as i32);
     mouse_capture.set_captured(false);
 
@@ -174,12 +176,15 @@ pub fn run_desktop_app() {
                 cur_size.1
             );
             win_size = cur_size;
+            let (rw, rh) = compute_render_dimensions(win_size.0, win_size.1);
+            app.resize(rw, rh);
             mouse_capture.resize(win_size.0 as i32, win_size.1 as i32);
         }
 
         let input = build_input_state(
             &window,
             win_size,
+            (app.width, app.height),
             &mouse_capture,
             &mut last_mouse,
             gp,
@@ -224,7 +229,7 @@ pub fn run_desktop_app() {
         }
 
         window
-            .update_with_buffer(app.pixel_buffer(), WIDTH, HEIGHT)
+            .update_with_buffer(app.pixel_buffer(), app.width, app.height)
             .expect("Failed to update window pixel buffer");
 
         frame_count += 1;

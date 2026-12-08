@@ -15,12 +15,15 @@ pub const MAX_SAVE_SLOTS: usize = 32;
 
 /// Calculates bounding rectangles for visible save slot cards.
 pub fn save_card_rects(width: usize) -> [(i32, i32, i32, i32); VISIBLE_SAVE_ROWS] {
-    VStack::centered(width, 75, 680, 10).array(70)
+    let card_w = (width as i32 - 32).clamp(240, 680);
+    VStack::centered(width, 75, card_w, 10).array(70)
 }
 
 /// Calculates bounding rectangles for the 4 bottom action buttons (Play, New, Delete, Back).
 pub fn save_bottom_button_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 4] {
-    HStack::centered_row(width, height as i32 - 62, 160, 36, 4, 12).array(160)
+    let gap = 12;
+    let btn_w = ((width as i32 - 24 - gap * 3) / 4).clamp(64, 160);
+    HStack::centered_row(width, height as i32 - 62, btn_w, 36, 4, gap).array(btn_w)
 }
 
 /// Draws the full Save Select screen with thumbnail previews and slot metadata.
@@ -212,8 +215,9 @@ pub fn draw_save_select_menu(
     }
 
     let sb_h = (VISIBLE_SAVE_ROWS as i32) * 80 - 10;
+    let sb_x = card_rects[0].0 + card_rects[0].2 + 8;
     ui.scrollbar(
-        Rect::new(cx + 340 + 8, 75, 6, sb_h),
+        Rect::new(sb_x, 75, 6, sb_h),
         VISIBLE_SAVE_ROWS,
         MAX_SAVE_SLOTS,
         scroll_offset,

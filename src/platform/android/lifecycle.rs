@@ -62,13 +62,7 @@ pub(super) fn resume_audio(ctx: &mut AndroidGameContext) {
 
 pub(super) fn compute_render_dimensions(width: i32, height: i32) -> (usize, usize) {
     if width > 0 && height > 0 {
-        let scale = (width as f32 / WIDTH as f32)
-            .max(height as f32 / HEIGHT as f32)
-            .max(1.0);
-        (
-            (width as f32 / scale).round().max(1.0) as usize,
-            (height as f32 / scale).round().max(1.0) as usize,
-        )
+        crate::app::compute_render_dimensions(width as usize, height as usize)
     } else {
         (WIDTH, HEIGHT)
     }
@@ -378,8 +372,10 @@ mod tests {
 
     #[test]
     fn render_dimensions_preserve_logical_ui_scale_on_high_density_surfaces() {
-        assert_eq!(compute_render_dimensions(2340, 1080), (960, 443));
+        assert_eq!(compute_render_dimensions(2340, 1080), (1170, 540));
         assert_eq!(compute_render_dimensions(1920, 1080), (960, 540));
+        assert_eq!(compute_render_dimensions(1024, 768), (720, 540));
+        assert_eq!(compute_render_dimensions(1080, 1920), (540, 960));
         assert_eq!(compute_render_dimensions(720, 400), (720, 400));
         assert_eq!(compute_render_dimensions(0, 1080), (WIDTH, HEIGHT));
     }

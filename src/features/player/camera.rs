@@ -79,6 +79,31 @@ impl Camera {
     }
 
     pub fn projection_matrix(&self, aspect: f32) -> Mat4 {
-        Mat4::perspective(self.fov_y, aspect, 0.05, 2500.0)
+        let effective_fov_y = if aspect > 0.0 && aspect < 1.0 {
+            // DLACZEGO: W orientacji pionowej (aspect < 1.0) staly fov_y zweza kat widzenia poziomego;
+            // rozszerzamy pionowy FOV, aby zachowac szerokosc pola widzenia bez tunelowania.
+            (2.0 * ((self.fov_y * 0.5).tan() / aspect).atan()).min(115.0_f32.to_radians())
+        } else {
+            self.fov_y
+        };
+        Mat4::perspective(effective_fov_y, aspect, 0.05, 2500.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Camera;
+    use crate::core::math::Vec3;
+
+    #[test]
+    fn portrait_aspect_widens_vertical_fov_while_landscape_preserves_fov_y() {
+        let cam = Camera::new(Vec3::zero());
+        let proj_land = cam.projection_matrix(16.0 / 9.0);
+        let proj_square = cam.projection_matrix(1.0);
+        let proj_port = cam.projection_matrix(9.0 / 16.0);
+
+        // m[5] = 1 / tan(fov_y / 2); smaller m[5] means wider vertical FOV.
+        assert!((proj_land.m[5] - proj_square.m[5]).abs() < 1e-5);
+        assert!(proj_port.m[5] < proj_land.m[5]);
     }
 }

@@ -11,6 +11,24 @@ pub const WIDTH: usize = 960;
 /// Default framebuffer render height.
 pub const HEIGHT: usize = 540;
 
+/// Computes logical render buffer dimensions that preserve the physical window's aspect ratio
+/// while keeping the logical UI readable across 4:3, 16:9, ultrawide, square, and portrait screens.
+pub fn compute_render_dimensions(phys_w: usize, phys_h: usize) -> (usize, usize) {
+    if phys_w == 0 || phys_h == 0 {
+        return (WIDTH, HEIGHT);
+    }
+    let short_phys = phys_w.min(phys_h) as f32;
+    let long_phys = phys_w.max(phys_h) as f32;
+    const MAX_LONG_SIDE: f32 = 1280.0;
+    let scale = (short_phys / HEIGHT as f32)
+        .max(long_phys / MAX_LONG_SIDE)
+        .max(1.0);
+    (
+        (phys_w as f32 / scale).round().max(1.0) as usize,
+        (phys_h as f32 / scale).round().max(1.0) as usize,
+    )
+}
+
 /// Maximum number of selectable world save slots.
 pub const MAX_SAVE_SLOTS: u8 = 32;
 
@@ -239,4 +257,28 @@ pub struct FishingBobber {
     pub bite_timer: f32,
     pub bite_window: f32,
     pub splash_timer: f32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{compute_render_dimensions, HEIGHT, WIDTH};
+
+    #[test]
+    fn compute_render_dimensions_handles_all_aspect_ratios_and_orientations() {
+        assert_eq!(compute_render_dimensions(0, 1080), (WIDTH, HEIGHT));
+        assert_eq!(compute_render_dimensions(1080, 0), (WIDTH, HEIGHT));
+        assert_eq!(compute_render_dimensions(960, 540), (960, 540));
+        // 4:3
+        assert_eq!(compute_render_dimensions(1024, 768), (720, 540));
+        assert_eq!(compute_render_dimensions(800, 600), (720, 540));
+        assert_eq!(compute_render_dimensions(640, 480), (640, 480));
+        // 16:9, 19.5:9, 21:9
+        assert_eq!(compute_render_dimensions(1920, 1080), (960, 540));
+        assert_eq!(compute_render_dimensions(2340, 1080), (1170, 540));
+        assert_eq!(compute_render_dimensions(2560, 1080), (1280, 540));
+        // Portrait 9:16, 3:4 & Square 1:1
+        assert_eq!(compute_render_dimensions(1080, 1920), (540, 960));
+        assert_eq!(compute_render_dimensions(768, 1024), (540, 720));
+        assert_eq!(compute_render_dimensions(1080, 1080), (540, 540));
+    }
 }
