@@ -202,6 +202,7 @@ impl GameSettings {
                 };
                 let invert_scroll = bytes.get(invert_scroll_offset).copied().unwrap_or(0) != 0;
                 let entity_lighting = bytes.get(invert_scroll_offset + 1).copied().unwrap_or(1) != 0;
+                let discord_rich_presence = bytes.get(invert_scroll_offset + 2).copied().unwrap_or(1) != 0;
 
         Some(Self {
             language,
@@ -247,6 +248,7 @@ impl GameSettings {
             skin_file,
             skin_slim,
             entity_lighting,
+            discord_rich_presence,
         })
     }
 
@@ -333,6 +335,7 @@ impl GameSettings {
         bytes.extend_from_slice(&op_pw_bytes[..op_pw_len as usize]);
         bytes.push(u8::from(self.invert_scroll));
         bytes.push(u8::from(self.entity_lighting));
+        bytes.push(u8::from(self.discord_rich_presence));
         bytes
     }
 

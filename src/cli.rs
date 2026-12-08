@@ -1,6 +1,9 @@
 //! Command-line argument parsing and random seed generation for RustCraft.
 
-const USAGE: &str = "Usage: rustcraft [--renderer software|vulkan|opengl] [--seed NUMBER] [--profiler] [--autotest] [-log] [--server] [--relay-server] [--relay-port PORT] [--port PORT] [--connect ADDR] [--sentry-dsn DSN] [--no-sentry] [--crash-test] [--max-ram SIZE] [--hard-ram-limit]";
+const USAGE: &str = "Usage: rustcraft [--renderer software|vulkan|opengl] [--seed NUMBER] [--profiler] [--autotest] [-log] [--server] [--relay-server] [--relay-port PORT] [--port PORT] [--connect ADDR] [--sentry-dsn DSN] [--no-sentry] [--discord-client-id ID] [--no-discord] [--crash-test] [--max-ram SIZE] [--hard-ram-limit]";
+
+/// Official RustCraft Discord Application ID (Client ID) used for Desktop Rich Presence.
+pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1579979253251051632";
 
 /// Parses command-line arguments to determine the desired rendering backend.
 ///
@@ -46,6 +49,8 @@ pub fn parse_renderer_choice_from_args(args: &[String]) -> &'static str {
             "--connect" => index += 1,
             "--sentry-dsn" => index += 1,
             "--no-sentry" | "--disable-sentry" => {},
+            "--discord-client-id" => index += 1,
+            "--no-discord" | "--disable-discord" => {},
             "--crash-test" | "--test-panic" => {},
             "--max-ram" | "--max-memory" => index += 1,
             "--hard-ram-limit" => {},
@@ -191,6 +196,43 @@ pub fn parse_sentry_disabled() -> bool {
     std::env::args().any(|arg| arg == "--no-sentry" || arg == "--disable-sentry")
 }
 
+/// Resolves the Discord Application ID from `--discord-client-id <ID>`,
+/// `RUSTCRAFT_DISCORD_CLIENT_ID` runtime/compile-time env var, or `DEFAULT_DISCORD_CLIENT_ID`.
+pub fn parse_discord_client_id() -> String {
+    let args: Vec<String> = std::env::args().collect();
+    parse_discord_client_id_from_args(&args)
+}
+
+/// Internal helper for resolving Discord Application ID from an argument slice.
+pub fn parse_discord_client_id_from_args(args: &[String]) -> String {
+    for i in 1..args.len() {
+        if args[i] == "--discord-client-id" {
+            if let Some(val) = args.get(i + 1) {
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    return trimmed.to_string();
+                }
+            }
+        }
+    }
+    if let Ok(env_id) = std::env::var("RUSTCRAFT_DISCORD_CLIENT_ID") {
+        let trimmed = env_id.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    option_env!("RUSTCRAFT_DISCORD_CLIENT_ID")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_DISCORD_CLIENT_ID)
+        .to_string()
+}
+
+/// Parses whether Discord Rich Presence is explicitly disabled via `--no-discord` or `--disable-discord`.
+pub fn parse_discord_disabled() -> bool {
+    std::env::args().any(|arg| arg == "--no-discord" || arg == "--disable-discord")
+}
+
 /// Parses whether a test panic was requested via `--crash-test` or `--test-panic`.
 pub fn parse_crash_test() -> bool {
     std::env::args().any(|arg| arg == "--crash-test" || arg == "--test-panic")
@@ -261,5 +303,27 @@ mod tests {
         assert_eq!(parse_renderer_choice_from_args(&["rustcraft".to_string(), "--renderer".to_string(), "gl".to_string()]), "opengl");
         assert_eq!(parse_renderer_choice_from_args(&["rustcraft".to_string(), "--opengl".to_string()]), "opengl");
         assert_eq!(parse_renderer_choice_from_args(&["rustcraft".to_string(), "--gl".to_string()]), "opengl");
+        assert_eq!(
+            parse_renderer_choice_from_args(&[
+                "rustcraft".to_string(),
+                "--discord-client-id".to_string(),
+                "1579979253251051632".to_string(),
+                "--no-discord".to_string(),
+            ]),
+            "vulkan"
+        );
+    }
+
+    #[test]
+    fn test_parse_discord_client_id_override_and_default() {
+        assert_eq!(DEFAULT_DISCORD_CLIENT_ID, "1579979253251051632");
+        assert_eq!(
+            parse_discord_client_id_from_args(&[
+                "rustcraft".to_string(),
+                "--discord-client-id".to_string(),
+                "999888777".to_string(),
+            ]),
+            "999888777"
+        );
     }
 }

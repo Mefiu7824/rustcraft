@@ -489,6 +489,10 @@ impl RustCraftApp {
             current_world_id: 0,
             holograms: std::collections::HashMap::new(),
             npc_skins: std::collections::HashMap::new(),
+            discord_poll_timer: 0.0,
+            discord_session_kind: super::DiscordSessionKind::Menu,
+            discord_session_start_secs: (crate::platform::system::unix_timestamp_millis() / 1000) as i64,
+            last_discord_snapshot: None,
         };
         if autotest_enabled {
             let autotest_world = World::new_with_seed(seed);

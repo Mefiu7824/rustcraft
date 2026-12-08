@@ -576,6 +576,23 @@
   "sleep.progress": "{}/{} graczy śpi (potrzeba {}, aby pominąć noc).",
   "sleep.skipped": "Przesypianie nocy ({}/{} graczy śpi).",
   "world_border.reached": "Dotarłeś do granicy świata.",
-  "world_border.cannot_edit": "Nie możesz modyfikować bloków poza granicą świata."
+  "world_border.cannot_edit": "Nie możesz modyfikować bloków poza granicą świata.",
+  "settings.discord_rpc": "DISCORD RICH PRESENCE: {}",
+  "settings.discord_rpc_pc_only": "DISCORD RICH PRESENCE (TYLKO PC)",
+  "discord.main_menu": "W menu głównym",
+  "discord.singleplayer_mode": "Singleplayer • {}",
+  "discord.singleplayer_paused": "Singleplayer • Pauza",
+  "discord.multiplayer_server": "Gra na serwerze multiplayer",
+  "discord.multiplayer_server_player_one": "Na serwerze multiplayer (1 gracz)",
+  "discord.multiplayer_server_players": "Na serwerze multiplayer ({} graczy)",
+  "discord.multiplayer_hosting": "Hostuje świat multiplayer",
+  "discord.multiplayer_hosting_players": "Hostuje multiplayer ({} graczy)",
+  "discord.multiplayer_connecting": "Łączenie z serwerem...",
+  "discord.dimension_overworld": "Overworld",
+  "discord.dimension_rether": "Rether",
+  "discord.gamemode_survival": "Przetrwanie",
+  "discord.gamemode_creative": "Kreatywny",
+  "discord.gamemode_adventure": "Przygoda",
+  "discord.gamemode_spectator": "Obserwator"
 }
 

@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod containers;
+pub mod discord;
 mod frame;
 pub mod gameplay;
 mod gamepad_ui;
@@ -16,6 +17,7 @@ mod session_bridge_tests;
 mod text_input;
 pub mod types;
 
+pub use discord::{DiscordActivitySnapshot, DiscordSessionKind};
 pub use types::*;
 
 use crate::core::controls::{Action, ControlsManager};
@@ -181,7 +183,7 @@ pub struct RustCraftApp {
     pub settings_rects: [(i32, i32, i32, i32); 17],
     pub settings_audio_rects: [(i32, i32, i32, i32); 8],
     pub settings_controls_rects: [(i32, i32, i32, i32); 12],
-    pub settings_debug_rects: [(i32, i32, i32, i32); 7],
+    pub settings_debug_rects: [(i32, i32, i32, i32); 8],
     pub settings_skins_rects: [(i32, i32, i32, i32); crate::ui::SKIN_BROWSER_RECT_COUNT],
     pub skin_browser_files: Vec<crate::ui::SkinBrowserEntry>,
     pub skin_browser_page: usize,
@@ -305,4 +307,8 @@ pub struct RustCraftApp {
     pub current_world_id: u16,
     pub holograms: std::collections::HashMap<u32, crate::features::net::protocol::HologramEntry>,
     pub npc_skins: std::collections::HashMap<[u8; 32], crate::features::player::RustcraftSkin>,
+    pub(crate) discord_poll_timer: f32,
+    pub(crate) discord_session_kind: DiscordSessionKind,
+    pub(crate) discord_session_start_secs: i64,
+    pub(crate) last_discord_snapshot: Option<DiscordActivitySnapshot>,
 }

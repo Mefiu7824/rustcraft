@@ -247,6 +247,7 @@ pub struct AppOutput {
     pub title: String,
     pub rumble_request: Option<RumbleRequest>,
     pub cursor_visible: Option<bool>,
+    pub discord_activity: Option<super::DiscordActivitySnapshot>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

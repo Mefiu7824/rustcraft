@@ -96,7 +96,7 @@ impl RustCraftApp {
             0 => 17,
             1 => 8,
             2 => 12,
-            3 => 7,
+            3 => 8,
             _ => crate::ui::SKIN_BROWSER_RECT_COUNT,
         };
 
@@ -475,6 +475,17 @@ impl RustCraftApp {
                             );
                         }
                         6 => {
+                            if crate::platform::capabilities().supports_discord_rpc {
+                                self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
+                                self.settings.toggle_discord_rich_presence();
+                                crate::log_info!(
+                                    "SETTINGS",
+                                    "Discord Rich Presence toggled to {}",
+                                    self.settings.discord_rich_presence
+                                );
+                            }
+                        }
+                        7 => {
                             if is_click {
                                 self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                                 let _ = self.settings.save();

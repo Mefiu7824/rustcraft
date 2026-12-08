@@ -244,5 +244,9 @@ impl GameSettings {
     pub fn toggle_minimap_spawn_protection(&mut self) {
         self.minimap_spawn_protection = !self.minimap_spawn_protection;
     }
+
+    pub fn toggle_discord_rich_presence(&mut self) {
+        self.discord_rich_presence = !self.discord_rich_presence;
+    }
 }
 

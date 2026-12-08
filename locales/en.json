@@ -585,6 +585,23 @@
   "sleep.progress": "{}/{} players sleeping ({} needed to skip the night).",
   "sleep.skipped": "Sleeping through the night ({}/{} players sleeping).",
   "world_border.reached": "You have reached the world border.",
-  "world_border.cannot_edit": "You cannot modify blocks outside the world border."
+  "world_border.cannot_edit": "You cannot modify blocks outside the world border.",
+  "settings.discord_rpc": "DISCORD RICH PRESENCE: {}",
+  "settings.discord_rpc_pc_only": "DISCORD RICH PRESENCE (PC ONLY)",
+  "discord.main_menu": "In Main Menu",
+  "discord.singleplayer_mode": "Singleplayer • {}",
+  "discord.singleplayer_paused": "Singleplayer • Paused",
+  "discord.multiplayer_server": "Playing on a Multiplayer Server",
+  "discord.multiplayer_server_player_one": "Multiplayer Server (1 player)",
+  "discord.multiplayer_server_players": "Multiplayer Server ({} players)",
+  "discord.multiplayer_hosting": "Hosting a Multiplayer World",
+  "discord.multiplayer_hosting_players": "Hosting Multiplayer ({} players)",
+  "discord.multiplayer_connecting": "Connecting to a Server...",
+  "discord.dimension_overworld": "Overworld",
+  "discord.dimension_rether": "Rether",
+  "discord.gamemode_survival": "Survival",
+  "discord.gamemode_creative": "Creative",
+  "discord.gamemode_adventure": "Adventure",
+  "discord.gamemode_spectator": "Spectator"
 }
 

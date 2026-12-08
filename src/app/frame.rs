@@ -64,6 +64,7 @@ impl RustCraftApp {
             title: String::new(),
             rumble_request: None,
             cursor_visible: None,
+            discord_activity: None,
         };
 
         let mouse_moved = match (bot_input.mouse_pos, self.last_mouse_pos) {
@@ -378,6 +379,7 @@ impl RustCraftApp {
         if !input.is_mouse_captured && !matches!(self.state, GameState::Playing) {
             out.cursor_visible = Some(!self.is_gamepad_active);
         }
+        out.discord_activity = self.poll_discord_presence(dt);
 
         out
     }

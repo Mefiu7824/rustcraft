@@ -9,6 +9,7 @@ use crate::app::{compute_render_dimensions, GameState, RustCraftApp, HEIGHT, WID
 use crate::cli::{parse_log_enabled, parse_profiler_enabled, parse_renderer_choice, parse_seed};
 use crate::core::{init_crash_reporter, init_logger, set_crash_context, CrashReporterConfig};
 
+use super::discord::DiscordPresenceController;
 use super::gamepad::GamepadManager;
 use super::input_map::build_input_state;
 use super::mouse_capture::{self, MouseCapture};
@@ -130,6 +131,10 @@ pub fn run_desktop_app() {
         app.connect_to_server(&connect_addr);
     }
     let mut gamepad_mgr = GamepadManager::new();
+    let mut discord_rpc = DiscordPresenceController::new(
+        crate::cli::parse_discord_client_id(),
+        crate::cli::parse_discord_disabled(),
+    );
 
     mouse_capture::maximize_window(&window);
     let mut current_target_fps = app.settings.fps_limit;
@@ -256,6 +261,10 @@ pub fn run_desktop_app() {
         );
         let out = app.update_and_render(dt, &input);
 
+        if let Some(ref activity) = out.discord_activity {
+            discord_rpc.update(activity);
+        }
+
         if let Some(r) = out.rumble_request {
             if app.settings.vibration {
                 gamepad_mgr.rumble(r.strong, r.weak, r.duration_ms);
@@ -317,6 +326,7 @@ pub fn run_desktop_app() {
         }
     }
 
+    drop(discord_rpc);
     drop(direct_surface);
     crate::log_info!("MAIN", "RustCraft window closed, exiting cleanly");
 }
