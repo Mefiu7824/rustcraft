@@ -240,6 +240,21 @@ impl ServerWorld {
                 .insert((cx, cz), ServerChunk::from_chunk(chunk, false, tick));
             return true;
         }
+        if crate::platform::threading::has_external_chunk_workers() {
+            if self.pending_gen.contains(&(dim, cx, cz)) {
+                return false;
+            }
+            if crate::platform::threading::submit_external_chunk_gen(
+                dim.to_u8(),
+                cx,
+                cz,
+                self.seed,
+                self.generator_type.to_u8(),
+            ) {
+                self.pending_gen.insert((dim, cx, cz));
+            }
+            return false;
+        }
         if *sync_budget > 0 {
             *sync_budget -= 1;
             let chunk =
@@ -254,8 +269,25 @@ impl ServerWorld {
 
     pub fn poll_generated_chunks(&mut self, max_per_tick: usize) -> usize {
         let drained = self.workers.poll_chunk_results(max_per_tick);
-        let count = drained.len();
+        let mut count = drained.len();
         let tick = self.tick_counter;
+        for ext in crate::platform::threading::poll_external_chunk_gen(max_per_tick) {
+            let dim = DimensionId::from_u8(ext.dim);
+            let key = (ext.cx, ext.cz);
+            self.pending_gen.remove(&(dim, key.0, key.1));
+            let chunk = Chunk::from_arcs_with_fluid_meta(
+                key.0,
+                key.1,
+                Arc::new(ext.blocks),
+                Arc::new(ext.biomes),
+                ext.fluid_meta.map(Arc::new),
+                false,
+            );
+            self.dim_map_mut(dim)
+                .entry(key)
+                .or_insert_with(|| ServerChunk::from_chunk(chunk, false, tick));
+            count += 1;
+        }
         for item in drained {
             match item {
                 ChunkWorkerResult::Loaded {

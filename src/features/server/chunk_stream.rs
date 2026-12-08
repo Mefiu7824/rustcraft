@@ -54,7 +54,12 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
     let do_unload_sweep = core.world.tick_counter % 200 == 0;
     let player_ids: Vec<u32> = core.players.keys().copied().collect();
     let mut all_needed: HashSet<(DimensionId, i32, i32)> = HashSet::new();
-    let mut sync_budget = 4usize;
+    // Keep single-threaded fallback budget at 1 chunk/tick to prevent 100ms+ UI freezes if workers are unavailable.
+    let mut sync_budget = if crate::platform::capabilities().supports_threads {
+        4usize
+    } else {
+        1usize
+    };
 
     for pid in player_ids {
         let (px_world, py_world, pz_world, px, pz, fwd_x, fwd_z, pdim, world_id, eff_r, is_local, current_loaded) = {

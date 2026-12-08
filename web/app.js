@@ -1,11 +1,16 @@
 // RustCraft WASM Frontend Glue: Chrome/Firefox Pointer Lock, Auto-Fullscreen, Audio, Gamepad, and IndexedDB Storage.
 import init, {
   WebGame,
+  deliver_wasm_generated_chunk,
+  deliver_wasm_meshed_chunk,
+  drain_pending_wasm_gen_jobs,
   get_storage_file_bytes,
   get_storage_file_modified_secs,
   has_pending_storage_ops,
   preload_storage_file,
+  set_wasm_workers_enabled,
   take_next_storage_op,
+  take_next_wasm_mesh_job,
 } from './pkg/rustcraft.js';
 import { initGamepadListeners, pollGamepads, triggerRumble } from './gamepad.js';
 import { WebAudioPlayer } from './audio.js';
@@ -116,6 +121,96 @@ function flushWebStorageAsync() {
 
 function flushWebStorage() {
   void flushWebStorageAsync();
+}
+
+// --- Parallel WASM Web Worker Pool (Off-Main-Thread Terrain Gen & Meshing) ---
+
+const wasmWorkerPool = [];
+let readyWasmWorkers = 0;
+
+function initWasmWorkerPool() {
+  if (typeof Worker === 'undefined') return;
+  const hw = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
+  const count = Math.max(2, Math.min(4, hw - 1));
+
+  for (let i = 0; i < count; i++) {
+    try {
+      const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      const slot = { worker, ready: false, inFlight: 0 };
+      worker.onmessage = (e) => {
+        const msg = e.data;
+        if (!msg) return;
+        if (msg.type === 'ready') {
+          slot.ready = true;
+          readyWasmWorkers++;
+          if (readyWasmWorkers === 1) {
+            set_wasm_workers_enabled(true);
+            if (rendererSubtitle && usingWebGL) {
+              rendererSubtitle.textContent = `WASM Web Edition • WebGL2 GPU • ${count} Web Workers • Web Audio`;
+            }
+          }
+          return;
+        }
+        slot.inFlight = Math.max(0, slot.inFlight - 1);
+        if (msg.type === 'gen_done' && msg.payload) {
+          deliver_wasm_generated_chunk(new Uint8Array(msg.payload));
+        } else if (msg.type === 'mesh_done' && msg.payload) {
+          deliver_wasm_meshed_chunk(new Uint8Array(msg.payload));
+        }
+      };
+      worker.onerror = (err) => {
+        slot.inFlight = Math.max(0, slot.inFlight - 1);
+        console.warn('RustCraft Web Worker error:', err);
+      };
+      wasmWorkerPool.push(slot);
+    } catch (err) {
+      console.warn('Web Workers unavailable, using budgeted main-thread fallback:', err);
+      break;
+    }
+  }
+}
+
+function pickLeastBusyWorker() {
+  let best = null;
+  for (let i = 0; i < wasmWorkerPool.length; i++) {
+    const s = wasmWorkerPool[i];
+    if (!s.ready) continue;
+    if (best === null || s.inFlight < best.inFlight) {
+      best = s;
+      if (s.inFlight === 0) break;
+    }
+  }
+  return best;
+}
+
+function pumpWasmWorkerJobs() {
+  if (readyWasmWorkers === 0) return;
+
+  const genFlat = drain_pending_wasm_gen_jobs();
+  for (let i = 0; i + 4 < genFlat.length; i += 5) {
+    const target = pickLeastBusyWorker();
+    if (!target) break;
+    target.inFlight++;
+    target.worker.postMessage({
+      type: 'gen',
+      dim: genFlat[i],
+      cx: genFlat[i + 1],
+      cz: genFlat[i + 2],
+      seed: genFlat[i + 3] >>> 0,
+      genType: genFlat[i + 4],
+    });
+  }
+
+  for (let m = 0; m < 12; m++) {
+    const meshJob = take_next_wasm_mesh_job();
+    if (!meshJob) break;
+    const target = pickLeastBusyWorker();
+    if (!target) break;
+    target.inFlight++;
+    // Copy slice out of linear WASM heap into a standalone transferable ArrayBuffer
+    const jobCopy = meshJob.slice().buffer;
+    target.worker.postMessage({ type: 'mesh', job: jobCopy }, [jobCopy]);
+  }
 }
 
 function parseBoolParam(params, key) {
@@ -1246,6 +1341,7 @@ function frameLoop(now) {
       }
 
       updatePointerLockPrompt();
+      pumpWasmWorkerJobs();
       flushWebStorage();
     } catch (err) {
       console.error('Error in RustCraft WASM game loop:', err);
@@ -1282,6 +1378,7 @@ async function start() {
     const musicInitPromise = musicPlayer.init();
     const wasmExports = await init();
     wasmMemory = wasmExports.memory;
+    initWasmWorkerPool();
 
     const savedFiles = await webStorage.init();
     await musicInitPromise;

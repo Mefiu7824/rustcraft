@@ -5,6 +5,7 @@ pub mod input;
 pub mod net;
 pub mod storage;
 pub mod webgl;
+pub mod workers;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
