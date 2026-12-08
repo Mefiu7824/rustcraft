@@ -8,6 +8,7 @@ use rayon::prelude::*;
 use crate::core::math::Vec3;
 use crate::features::meshing::Triangle;
 use crate::features::rendering::atlas::TextureRenderPass;
+use crate::features::rendering::software::FrustumPlanes;
 
 use super::super::types::{GpuVertex, VulkanContext};
 
@@ -301,7 +302,8 @@ impl ChunkVertexArena {
         span
     }
 
-    /// Uploads up to `max_uploads` nearest dirty chunks from `mesh_cache` into the mega-buffer.
+    /// Uploads up to `max_uploads` highest-priority dirty chunks (near player & in-frustum first).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn upload_dirty_chunks(
         &mut self,
         device: &::wgpu::Device,
@@ -309,6 +311,7 @@ impl ChunkVertexArena {
         mesh_cache: &mut HashMap<(i32, i32), Vec<Triangle>>,
         unloaded_keys: &[(i32, i32)],
         camera_pos: Vec3,
+        frustum: Option<&FrustumPlanes>,
         max_uploads: usize,
     ) -> Vec<((i32, i32), u32)> {
         for key in unloaded_keys {
@@ -325,7 +328,15 @@ impl ChunkVertexArena {
             keys.select_nth_unstable_by_key(max_uploads, |&(cx, cz)| {
                 let dx = (cx - cam_cx) as i64;
                 let dz = (cz - cam_cz) as i64;
-                dx * dx + dz * dz
+                let d_sq = dx * dx + dz * dz;
+                let tier = if d_sq <= 9 {
+                    0u8
+                } else if frustum.map_or(true, |f| f.chunk_visible((cx, cz))) {
+                    1u8
+                } else {
+                    2u8
+                };
+                (tier, d_sq)
             });
             keys.truncate(max_uploads);
         }

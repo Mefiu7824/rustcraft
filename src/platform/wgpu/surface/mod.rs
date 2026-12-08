@@ -60,7 +60,7 @@ pub struct WgpuSurfaceRenderer {
     pub(super) visible_keys: Vec<(i32, i32)>,
     pub(super) portal_visible_keys: Vec<(i32, i32)>,
     pub(super) unloaded_keys: Vec<(i32, i32)>,
-    pub(super) dirty_candidates: Vec<(bool, i64, (i32, i32))>,
+    pub(super) dirty_candidates: Vec<(u8, i64, (i32, i32))>,
     pub(super) synced_unload_version: u64,
     pub(super) last_world_chunk_count: usize,
     pub(super) last_world_dim: DimensionId,

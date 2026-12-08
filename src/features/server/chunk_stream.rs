@@ -19,6 +19,27 @@ const MAX_CREATIVE_BLOCK_INTERACT_RANGE_SQ: f32 = 7.5 * 7.5;
 const PORTAL_PRESTREAM_RANGE_SQ: f32 = 48.0 * 48.0;
 const PORTAL_PRESTREAM_RADIUS: i32 = 3;
 
+/// 3-tier chunk streaming priority:
+/// - Tier 0: immediate 360° bubble (`d_sq <= 9`, within 3 chunks) — always loads first.
+/// - Tier 1: chunks in the forward look cone (`dot >= 0.25`) — nearest-first ahead of the player.
+/// - Tier 2: side & behind-the-back chunks — streamed after forward chunks.
+#[inline]
+pub(crate) fn chunk_stream_priority(dx: i32, dz: i32, fwd_x: f32, fwd_z: f32) -> (u8, i64) {
+    let d_sq = (dx as i64) * (dx as i64) + (dz as i64) * (dz as i64);
+    if d_sq <= 9 {
+        return (0, d_sq);
+    }
+    let inv_d = 1.0 / (d_sq as f32).sqrt();
+    let dot = (dx as f32 * fwd_x + dz as f32 * fwd_z) * inv_d;
+    if dot >= 0.25 {
+        let weighted = (d_sq as f32 * (1.0 + (1.0 - dot) * 0.5)) as i64;
+        (1, weighted)
+    } else {
+        let weighted = (d_sq as f32 * (1.0 + (1.0 - dot) * 1.5)) as i64;
+        (2, weighted)
+    }
+}
+
 pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
     core.world.tick_counter = core.world.tick_counter.wrapping_add(1);
     core.world.poll_generated_chunks(128);
@@ -35,7 +56,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
     let mut sync_budget = 4usize;
 
     for pid in player_ids {
-        let (px_world, py_world, pz_world, px, pz, pdim, world_id, eff_r, is_local, current_loaded) = {
+        let (px_world, py_world, pz_world, px, pz, fwd_x, fwd_z, pdim, world_id, eff_r, is_local, current_loaded) = {
             let Some(p) = core.players.get(&pid) else {
                 continue;
             };
@@ -46,6 +67,8 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                 p.z,
                 (p.x.floor() as i32) >> 4,
                 (p.z.floor() as i32) >> 4,
+                p.yaw.cos(),
+                p.yaw.sin(),
                 DimensionId::from_u8(p.dimension),
                 p.world_id,
                 eff_r,
@@ -131,7 +154,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                         all_needed.insert(key);
                     }
                     if !current_loaded.contains(&key) {
-                        missing.push((d_sq, key));
+                        missing.push((chunk_stream_priority(dx, dz, fwd_x, fwd_z), key));
                     }
                 }
             }
@@ -148,14 +171,14 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                                 all_needed.insert(key);
                             }
                             if !current_loaded.contains(&key) && portal_queued.insert(key) {
-                                missing.push((d_sq + 1, key));
+                                missing.push(((1u8, (d_sq + 1) as i64), key));
                             }
                         }
                     }
                 }
             }
         }
-        missing.sort_unstable_by_key(|(d_sq, _)| *d_sq);
+        missing.sort_unstable_by_key(|(prio, _)| *prio);
 
         // DLACZEGO: Przy dużych dystansach renderowania (48-128 chunków) lokalny serwer przesyła
         // zero-copy `Arc`, więc skalujemy limit wysyłki i ograniczamy kolejkę in-flight workerów,
@@ -453,4 +476,32 @@ pub(super) fn handle_block_change(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chunk_stream_priority;
+
+    #[test]
+    fn chunk_priority_favors_near_bubble_then_forward_cone_over_behind() {
+        // Looking North (-Z): yaw = -PI/2 -> fwd = (0.0, -1.0)
+        let (fwd_x, fwd_z) = (0.0_f32, -1.0_f32);
+
+        let near_behind = chunk_stream_priority(0, 2, fwd_x, fwd_z);
+        let front_near = chunk_stream_priority(0, -6, fwd_x, fwd_z);
+        let front_far = chunk_stream_priority(0, -24, fwd_x, fwd_z);
+        let behind_mid = chunk_stream_priority(0, 6, fwd_x, fwd_z);
+        let side_mid = chunk_stream_priority(6, 0, fwd_x, fwd_z);
+
+        assert_eq!(near_behind.0, 0, "Immediate <=3 chunk bubble must be tier 0");
+        assert_eq!(front_near.0, 1, "Forward chunk must be tier 1");
+        assert_eq!(front_far.0, 1, "Far forward chunk must still be tier 1");
+        assert_eq!(behind_mid.0, 2, "Behind-player chunk must be tier 2");
+        assert_eq!(side_mid.0, 2, "Perpendicular side chunk must be tier 2");
+
+        assert!(near_behind < front_near);
+        assert!(front_near < front_far);
+        assert!(front_far < behind_mid);
+        assert!(side_mid < behind_mid);
+    }
 }

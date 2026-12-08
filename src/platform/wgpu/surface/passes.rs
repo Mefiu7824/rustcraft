@@ -116,6 +116,7 @@ impl WgpuSurfaceRenderer {
         &mut self,
         world: &mut World,
         cam_pos: Vec3,
+        frustum: &FrustumPlanes,
         chunk_anim: bool,
         total_time: f32,
     ) {
@@ -217,24 +218,34 @@ impl WgpuSurfaceRenderer {
                     continue;
                 }
                 let is_dirty = chunk.dirty;
-                let needs_initial =
-                    !self.chunk_arena.contains_key(&key) && !self.mesh_cache.contains_key(&key);
+                let in_arena = self.chunk_arena.contains_key(&key);
+                let needs_initial = !in_arena && !self.mesh_cache.contains_key(&key);
                 if is_dirty || (allow_new_unmeshed && needs_initial) {
                     let dx = (key.0 - cam_cx) as i64;
                     let dz = (key.1 - cam_cz) as i64;
-                    self.dirty_candidates
-                        .push((!is_dirty, dx * dx + dz * dz, key));
+                    let d_sq = dx * dx + dz * dz;
+                    // Tier 0: immediate 360° around player or local block edits on loaded chunks.
+                    // Tier 1: chunks inside the camera frustum (nearest first).
+                    // Tier 2: off-screen / behind-the-back chunks (nearest first).
+                    let tier = if (is_dirty && in_arena) || d_sq <= 9 {
+                        0u8
+                    } else if frustum.chunk_visible(key) {
+                        1u8
+                    } else {
+                        2u8
+                    };
+                    self.dirty_candidates.push((tier, d_sq, key));
                 }
             }
             if self.dirty_candidates.len() > job_budget {
                 self.dirty_candidates
-                    .select_nth_unstable_by_key(job_budget, |&(not_dirty, dist_sq, _)| {
-                        (not_dirty, dist_sq)
+                    .select_nth_unstable_by_key(job_budget, |&(tier, dist_sq, _)| {
+                        (tier, dist_sq)
                     });
                 self.dirty_candidates.truncate(job_budget);
             }
             self.dirty_candidates
-                .sort_unstable_by_key(|&(not_dirty, dist_sq, _)| (not_dirty, dist_sq));
+                .sort_unstable_by_key(|&(tier, dist_sq, _)| (tier, dist_sq));
             for &(_, _, key) in &self.dirty_candidates {
                 if let Some(chunk) = world.chunks.get_mut(&key) {
                     chunk.dirty = false;
@@ -255,6 +266,7 @@ impl WgpuSurfaceRenderer {
             &mut self.mesh_cache,
             &self.unloaded_keys,
             cam_pos,
+            Some(frustum),
             16,
         );
         self.unloaded_keys.clear();
@@ -332,6 +344,7 @@ impl WgpuSurfaceRenderer {
             &mut self.portal_mesh_cache,
             &portal_unloaded,
             portal_cam,
+            None,
             8,
         );
         for (key, tri_count) in uploaded {
@@ -358,9 +371,8 @@ impl WgpuSurfaceRenderer {
         let inv_view_proj = view_proj.sky_ray_matrix();
         let chunk_anim = app.settings.chunk_anim;
 
-        self.sync_chunks(&mut app.world, cam.position, chunk_anim, app.total_time);
-
         let frustum = FrustumPlanes::from_view_proj(&view_proj);
+        self.sync_chunks(&mut app.world, cam.position, &frustum, chunk_anim, app.total_time);
         let is_occluded = app
             .world
             .is_view_fully_occluded(cam.position, cam.yaw, cam.pitch);
