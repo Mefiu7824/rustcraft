@@ -1,6 +1,8 @@
 //! Direct-to-surface WGPU renderer (`wgpu::Surface`) eliminating GPU→CPU framebuffer readback.
-//! Renders terrain, portals, entities, post-FX, and HUD directly onto the desktop swapchain.
+//! Uses a single-buffer VRAM chunk arena + GPU compute frustum culling (`multi_draw_indirect`).
 
+mod arena;
+mod cull;
 mod entities;
 mod passes;
 mod pipelines;
@@ -15,11 +17,13 @@ use crate::features::meshing::{AsyncMesher, Triangle};
 use crate::features::rendering::atlas::TextureAtlas;
 use crate::features::world::DimensionId;
 
+use arena::ChunkVertexArena;
+use cull::GpuFrustumCuller;
 use entities::{WgpuEntityBatch, WgpuEntityBuffers};
 use pipelines::{OverlayUniforms, SurfacePipelines};
-use super::types::{GpuChunk, VulkanContext, TEXTURE_LAYER_COUNT};
+use super::types::{VulkanContext, TEXTURE_LAYER_COUNT};
 
-/// Desktop direct-surface WGPU renderer (zero readback, native window resolution 3D + HUD overlay).
+/// Desktop direct-surface WGPU renderer (zero readback, mega-buffer arena, GPU compute culling).
 pub struct WgpuSurfaceRenderer {
     surface: ::wgpu::Surface<'static>,
     surface_config: ::wgpu::SurfaceConfiguration,
@@ -33,6 +37,7 @@ pub struct WgpuSurfaceRenderer {
     pipes: SurfacePipelines,
     entity_batch: WgpuEntityBatch,
     entity_buffers: WgpuEntityBuffers,
+    culler: Option<GpuFrustumCuller>,
 
     pub(super) surface_width: u32,
     pub(super) surface_height: u32,
@@ -41,8 +46,8 @@ pub struct WgpuSurfaceRenderer {
     pub(super) instance_capacity: usize,
 
     pub(super) async_mesher: AsyncMesher,
-    pub(super) chunk_buffers: HashMap<(i32, i32), GpuChunk>,
-    pub(super) portal_chunk_buffers: HashMap<(i32, i32), GpuChunk>,
+    chunk_arena: ChunkVertexArena,
+    portal_arena: ChunkVertexArena,
     pub(super) mesh_cache: HashMap<(i32, i32), Vec<Triangle>>,
     pub(super) portal_mesh_cache: HashMap<(i32, i32), Vec<Triangle>>,
     pub(super) gpu_mesh_tris: HashMap<(i32, i32), u32>,
@@ -263,15 +268,51 @@ impl WgpuSurfaceRenderer {
                 continue;
             }
 
+            let adapter_features = adapter.features();
+            let has_compute = limits.max_storage_buffers_per_shader_stage >= 4
+                && limits.max_compute_invocations_per_workgroup >= 64
+                && limits.max_compute_workgroup_size_x >= 64;
+            let has_mdi = has_compute
+                && adapter_features.contains(::wgpu::Features::MULTI_DRAW_INDIRECT);
+            let has_mdi_count = has_mdi
+                && adapter_features.contains(::wgpu::Features::MULTI_DRAW_INDIRECT_COUNT);
+
+            let mut required_features = ::wgpu::Features::empty();
+            if has_mdi {
+                required_features |= ::wgpu::Features::MULTI_DRAW_INDIRECT;
+            }
+            if has_mdi_count {
+                required_features |= ::wgpu::Features::MULTI_DRAW_INDIRECT_COUNT;
+            }
+
+            let max_buffer_size = limits.max_buffer_size.min(256 * 1024 * 1024);
             let mut required_limits =
                 ::wgpu::Limits::downlevel_defaults().using_resolution(limits.clone());
             required_limits.max_texture_array_layers = limits.max_texture_array_layers;
-            required_limits.max_buffer_size = limits.max_buffer_size.min(256 * 1024 * 1024);
+            required_limits.max_buffer_size = max_buffer_size;
+            if has_mdi {
+                required_limits.max_storage_buffers_per_shader_stage =
+                    limits.max_storage_buffers_per_shader_stage.min(8).max(4);
+                required_limits.max_compute_workgroup_storage_size =
+                    limits.max_compute_workgroup_storage_size.min(16384);
+                required_limits.max_compute_invocations_per_workgroup =
+                    limits.max_compute_invocations_per_workgroup.min(256).max(64);
+                required_limits.max_compute_workgroup_size_x =
+                    limits.max_compute_workgroup_size_x.min(256).max(64);
+                required_limits.max_compute_workgroup_size_y =
+                    limits.max_compute_workgroup_size_y.min(256).max(1);
+                required_limits.max_compute_workgroup_size_z =
+                    limits.max_compute_workgroup_size_z.min(64).max(1);
+                required_limits.max_compute_workgroups_per_dimension =
+                    limits.max_compute_workgroups_per_dimension.min(65535);
+                required_limits.max_storage_buffer_binding_size =
+                    limits.max_storage_buffer_binding_size.min(128 * 1024 * 1024);
+            }
 
             match pollster::block_on(adapter.request_device(
                 &::wgpu::DeviceDescriptor {
                     label: Some("RustCraft direct surface GPU device"),
-                    required_features: ::wgpu::Features::empty(),
+                    required_features,
                     required_limits,
                 },
                 None,
@@ -282,7 +323,16 @@ impl WgpuSurfaceRenderer {
                         last_error = "WGPU surface reported zero supported formats".to_owned();
                         continue;
                     }
-                    init_result = Some((surface, caps, info, device, queue));
+                    init_result = Some((
+                        surface,
+                        caps,
+                        info,
+                        device,
+                        queue,
+                        max_buffer_size,
+                        has_mdi,
+                        has_mdi_count,
+                    ));
                     break;
                 }
                 Err(e) => {
@@ -291,7 +341,8 @@ impl WgpuSurfaceRenderer {
             }
         }
 
-        let (surface, caps, info, device, queue) = init_result.ok_or(last_error)?;
+        let (surface, caps, info, device, queue, max_buffer_size, has_mdi, has_mdi_count) =
+            init_result.ok_or(last_error)?;
         let format = pick_surface_format(&caps.formats);
         let present_mode = pick_present_mode(&caps.present_modes, fps_limit);
         let sw = surface_width.max(1);
@@ -331,21 +382,31 @@ impl WgpuSurfaceRenderer {
             &pipes.hud_sampler,
         );
         let entity_buffers = WgpuEntityBuffers::new(&device);
+        let culler = has_mdi.then(|| GpuFrustumCuller::new(&device, has_mdi_count));
+        let chunk_arena = ChunkVertexArena::new(&device, max_buffer_size);
+        let portal_arena = ChunkVertexArena::new(&device, max_buffer_size.min(64 * 1024 * 1024));
 
+        let mode_tag = if has_mdi_count {
+            "Direct + GPU Cull/MDIC"
+        } else if has_mdi {
+            "Direct + GPU Cull/MDI"
+        } else {
+            "Direct Surface"
+        };
         let backend_version = match info.backend {
-            ::wgpu::Backend::Vulkan => "Vulkan (Direct Surface)",
-            ::wgpu::Backend::Dx12 => "DirectX 12 (Direct Surface)",
-            ::wgpu::Backend::Metal => "Metal (Direct Surface)",
-            ::wgpu::Backend::Gl => "OpenGL/GLES (Direct Surface)",
-            _ => "WGPU (Direct Surface)",
-        }
-        .to_owned();
+            ::wgpu::Backend::Vulkan => format!("Vulkan ({mode_tag})"),
+            ::wgpu::Backend::Dx12 => format!("DirectX 12 ({mode_tag})"),
+            ::wgpu::Backend::Metal => format!("Metal ({mode_tag})"),
+            ::wgpu::Backend::Gl => format!("OpenGL/GLES ({mode_tag})"),
+            _ => format!("WGPU ({mode_tag})"),
+        };
 
         crate::log_info!(
             "GPU",
-            "Direct WGPU surface initialized: {} ({:?}, format={:?}, present={:?}, {}x{})",
+            "Direct WGPU surface initialized: {} ({:?}, {}, format={:?}, present={:?}, {}x{})",
             info.name,
             info.backend,
+            mode_tag,
             format,
             present_mode,
             sw,
@@ -365,14 +426,15 @@ impl WgpuSurfaceRenderer {
             pipes,
             entity_batch: WgpuEntityBatch::default(),
             entity_buffers,
+            culler,
             surface_width: sw,
             surface_height: sh,
             hud_width: hw,
             hud_height: hh,
             instance_capacity,
             async_mesher: AsyncMesher::new(),
-            chunk_buffers: HashMap::new(),
-            portal_chunk_buffers: HashMap::new(),
+            chunk_arena,
+            portal_arena,
             mesh_cache: HashMap::new(),
             portal_mesh_cache: HashMap::new(),
             gpu_mesh_tris: HashMap::new(),
@@ -492,8 +554,8 @@ impl WgpuSurfaceRenderer {
             self.synced_textures_ver = app.renderer.textures_version;
         }
         if app.renderer.mesh_cache_version != self.synced_mesh_ver {
-            self.chunk_buffers.clear();
-            self.portal_chunk_buffers.clear();
+            self.chunk_arena.clear();
+            self.portal_arena.clear();
             self.mesh_cache.clear();
             self.portal_mesh_cache.clear();
             self.gpu_mesh_tris.clear();
@@ -534,94 +596,4 @@ impl WgpuSurfaceRenderer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::entities::{WgpuEntityBatch, WgpuEntityVertex, NO_TEXTURE_LAYER};
-    use super::pipelines::{OverlayUniforms, UNIFORM_STRIDE};
-    use crate::core::math::Vec3;
-    use crate::features::rendering::gpu_batch::EntityQuadSink;
-    use crate::graphics::atlas::TextureId;
-
-    #[test]
-    fn surface_vertex_and_uniform_layouts_match_wgsl() {
-        assert_eq!(size_of::<WgpuEntityVertex>(), 32);
-        assert_eq!(size_of::<OverlayUniforms>(), 64);
-        assert!(size_of::<OverlayUniforms>() <= UNIFORM_STRIDE);
-    }
-
-    #[test]
-    fn entity_batch_emits_indexed_quads() {
-        let mut batch = WgpuEntityBatch::default();
-        batch.push_textured_quad(
-            Vec3::new(0.0, 0.0, 0.0),
-            Vec3::new(1.0, 0.0, 0.0),
-            Vec3::new(1.0, 1.0, 0.0),
-            Vec3::new(0.0, 1.0, 0.0),
-            TextureId::Stone,
-            [1.0, 1.0, 1.0, 1.0],
-            [0, 0, 0, 0],
-        );
-        batch.push_untextured_quad(
-            Vec3::new(0.0, 0.0, 1.0),
-            Vec3::new(1.0, 0.0, 1.0),
-            Vec3::new(1.0, 1.0, 1.0),
-            Vec3::new(0.0, 1.0, 1.0),
-            [0.5, 0.5, 0.5, 0.5],
-        );
-        assert_eq!(batch.verts.len(), 8);
-        assert_eq!(batch.indices, vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
-        assert_eq!(batch.verts[0].texture_layer, TextureId::Stone.layer());
-        assert_eq!(batch.verts[4].texture_layer, NO_TEXTURE_LAYER);
-    }
-
-    #[test]
-    fn surface_pipelines_build_and_validate() {
-        let instance = ::wgpu::Instance::default();
-        let Some(adapter) = pollster::block_on(instance.request_adapter(
-            &::wgpu::RequestAdapterOptions {
-                power_preference: ::wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-            },
-        )) else {
-            return;
-        };
-        let limits = adapter.limits();
-        let mut required_limits =
-            ::wgpu::Limits::downlevel_defaults().using_resolution(limits.clone());
-        required_limits.max_texture_array_layers = limits.max_texture_array_layers;
-        let Ok((device, _queue)) = pollster::block_on(adapter.request_device(
-            &::wgpu::DeviceDescriptor {
-                label: Some("Surface pipeline test device"),
-                required_features: ::wgpu::Features::empty(),
-                required_limits,
-            },
-            None,
-        )) else {
-            return;
-        };
-        let dummy_atlas = device.create_texture(&::wgpu::TextureDescriptor {
-            label: Some("test atlas"),
-            size: ::wgpu::Extent3d {
-                width: 16,
-                height: 16,
-                depth_or_array_layers: 2,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: ::wgpu::TextureDimension::D2,
-            format: ::wgpu::TextureFormat::Rgba8Unorm,
-            usage: ::wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let atlas_view = dummy_atlas.create_view(&::wgpu::TextureViewDescriptor {
-            dimension: Some(::wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        let _pipes = super::pipelines::SurfacePipelines::build(
-            &device,
-            &atlas_view,
-            ::wgpu::TextureFormat::Bgra8Unorm,
-            64,
-        );
-    }
-}
+mod tests;
