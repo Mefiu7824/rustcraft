@@ -1,4 +1,4 @@
-//! Direct-to-surface WGPU render passes: mega-buffer arena sync, GPU compute culling/MDI, portals, entities, and HUD.
+//! Direct-to-surface WGPU render passes: multi-slab mega-buffer sync, GPU compute culling/MDI, portals, entities, and HUD.
 
 use std::collections::HashMap;
 
@@ -11,6 +11,7 @@ use crate::features::rendering::software::FrustumPlanes;
 use crate::features::world::{DimensionId, PortalRenderView, World};
 
 use super::arena::{ChunkVertexArena, VertexSpan};
+use super::cull::GpuFrustumCuller;
 use super::entities::{collect_world_entities, EntityGlobals};
 use super::pipelines::{
     OverlayUniforms, ENTITY_UNIFORM_SLOTS, OVERLAY_UNIFORM_SLOTS, UNIFORM_STRIDE,
@@ -18,6 +19,8 @@ use super::pipelines::{
 use super::WgpuSurfaceRenderer;
 use super::super::render::mat4_cols;
 use super::super::types::Globals;
+
+type SlabSpanDraw = (usize, VertexSpan, u32);
 
 #[inline]
 fn spawn_y_offset(
@@ -44,11 +47,7 @@ fn collect_arena_draws(
     spawn_times: &HashMap<(i32, i32), f32>,
     all_offsets: &mut Vec<f32>,
     include_opaque_cutout: bool,
-) -> (
-    Vec<(VertexSpan, u32)>,
-    Vec<(VertexSpan, u32)>,
-    Vec<(VertexSpan, u32)>,
-) {
+) -> (Vec<SlabSpanDraw>, Vec<SlabSpanDraw>, Vec<SlabSpanDraw>) {
     let cam_x_i = camera.x.floor() as i64;
     let cam_z_i = camera.z.floor() as i64;
     let mut sorted: Vec<((i32, i32), i64)> = visible_keys
@@ -70,7 +69,7 @@ fn collect_arena_draws(
         opaque.reserve(sorted.len());
         cutout.reserve(sorted.len() / 2);
         for &(key, _) in &sorted {
-            if let Some(entry) = arena.get(&key) {
+            if let Some((slab_idx, entry)) = arena.get(&key) {
                 if entry.opaque.is_empty() && entry.cutout.is_empty() {
                     continue;
                 }
@@ -83,17 +82,17 @@ fn collect_arena_draws(
                     i
                 };
                 if !entry.opaque.is_empty() {
-                    opaque.push((entry.opaque, idx));
+                    opaque.push((slab_idx, entry.opaque, idx));
                 }
                 if !entry.cutout.is_empty() {
-                    cutout.push((entry.cutout, idx));
+                    cutout.push((slab_idx, entry.cutout, idx));
                 }
             }
         }
     }
 
     for &(key, _) in sorted.iter().rev() {
-        if let Some(entry) = arena.get(&key) {
+        if let Some((slab_idx, entry)) = arena.get(&key) {
             if !entry.transparent.is_empty() {
                 let y_off = spawn_y_offset(chunk_anim, total_time, spawn_times, &key);
                 let idx = if y_off == 0.0 {
@@ -103,12 +102,35 @@ fn collect_arena_draws(
                     all_offsets.push(y_off);
                     i
                 };
-                trans.push((entry.transparent, idx));
+                trans.push((slab_idx, entry.transparent, idx));
             }
         }
     }
 
     (opaque, cutout, trans)
+}
+
+fn draw_slab_spans<'a>(
+    pass: &mut ::wgpu::RenderPass<'a>,
+    arena: &'a ChunkVertexArena,
+    draws: &[SlabSpanDraw],
+    instance_capacity: usize,
+) {
+    let slabs = arena.slabs();
+    let mut bound_slab: Option<usize> = None;
+    for &(slab_idx, span, idx) in draws {
+        if (idx as usize) >= instance_capacity || slab_idx >= slabs.len() {
+            continue;
+        }
+        if bound_slab != Some(slab_idx) {
+            pass.set_vertex_buffer(0, slabs[slab_idx].buffer().slice(..));
+            bound_slab = Some(slab_idx);
+        }
+        pass.draw(
+            span.first_vertex..(span.first_vertex + span.vertex_count),
+            idx..(idx + 1),
+        );
+    }
 }
 
 impl WgpuSurfaceRenderer {
@@ -122,8 +144,8 @@ impl WgpuSurfaceRenderer {
     ) {
         if world.active_dimension != self.last_world_dim {
             std::mem::swap(&mut self.chunk_arena, &mut self.portal_arena);
-            self.chunk_arena.dirty_meta = true;
-            self.portal_arena.dirty_meta = true;
+            self.chunk_arena.mark_all_dirty();
+            self.portal_arena.mark_all_dirty();
             std::mem::swap(&mut self.chunk_spawn_times, &mut self.portal_chunk_spawn_times);
             std::mem::swap(&mut self.gpu_mesh_tris, &mut self.portal_gpu_mesh_tris);
             std::mem::swap(&mut self.mesh_cache, &mut self.portal_mesh_cache);
@@ -134,7 +156,6 @@ impl WgpuSurfaceRenderer {
             self.last_world_dim = world.active_dimension;
         }
 
-        // Prune settled chunk spawn animations so GPU metadata stops re-uploading every frame.
         if !self.chunk_spawn_times.is_empty() {
             let before = self.chunk_spawn_times.len();
             if !chunk_anim {
@@ -144,16 +165,13 @@ impl WgpuSurfaceRenderer {
                     .retain(|_, &mut t| total_time - t < 0.40);
             }
             if self.chunk_spawn_times.len() != before {
-                self.chunk_arena.dirty_meta = true;
+                self.chunk_arena.mark_all_dirty();
             }
         }
 
-        // 1. Prune ALL caches (arena, staged mesh_cache, pending_mesh_keys, spawn_times) whenever
-        // chunks were unloaded (e.g. render distance decreased) so unloaded chunks cannot sneak
-        // from `mesh_cache` into `chunk_arena` or stay stuck in `pending_mesh_keys`.
         if world.chunk_unload_version != self.synced_unload_version
             || world.chunks.len() < self.last_world_chunk_count
-            || self.chunk_arena.entries().len() > world.chunks.len()
+            || self.chunk_arena.len() > world.chunks.len()
         {
             self.mesh_cache.retain(|k, _| world.chunks.contains_key(k));
             self.pending_mesh_keys
@@ -176,7 +194,6 @@ impl WgpuSurfaceRenderer {
         }
         self.last_world_chunk_count = world.chunks.len();
 
-        // 2. Drain completed meshes from background workers (discarding any unloaded chunks).
         for (dim, key, tris) in self.async_mesher.drain_completed() {
             if dim == world.active_dimension {
                 self.pending_mesh_keys.remove(&key);
@@ -199,10 +216,14 @@ impl WgpuSurfaceRenderer {
             }
         }
 
-        // 3. Submit bounded background meshing jobs, nearest-first (matching `software/world.rs`).
-        const MAX_IN_FLIGHT_MESH_JOBS: usize = 48;
-        const MAX_NEW_MESH_JOBS_PER_FRAME: usize = 24;
-        const MAX_GPU_STAGED_MESHES: usize = 64;
+        let cam_cx = (cam_pos.x / 16.0).floor() as i32;
+        let cam_cz = (cam_pos.z / 16.0).floor() as i32;
+        self.chunk_arena.refresh_saturation_horizon(cam_cx, cam_cz);
+        let sat_limit_sq = self.chunk_arena.saturated_dist_sq;
+
+        const MAX_IN_FLIGHT_MESH_JOBS: usize = 64;
+        const MAX_NEW_MESH_JOBS_PER_FRAME: usize = 32;
+        const MAX_GPU_STAGED_MESHES: usize = 96;
 
         let allow_new_unmeshed = self.mesh_cache.len() < MAX_GPU_STAGED_MESHES;
         let job_budget = MAX_IN_FLIGHT_MESH_JOBS
@@ -210,23 +231,23 @@ impl WgpuSurfaceRenderer {
             .min(MAX_NEW_MESH_JOBS_PER_FRAME);
 
         if job_budget > 0 {
-            let cam_cx = (cam_pos.x / 16.0).floor() as i32;
-            let cam_cz = (cam_pos.z / 16.0).floor() as i32;
             self.dirty_candidates.clear();
             for (&key, chunk) in &world.chunks {
                 if self.pending_mesh_keys.contains(&key) {
                     continue;
                 }
+                let dx = (key.0 - cam_cx) as i64;
+                let dz = (key.1 - cam_cz) as i64;
+                let d_sq = dx * dx + dz * dz;
                 let is_dirty = chunk.dirty;
                 let in_arena = self.chunk_arena.contains_key(&key);
                 let needs_initial = !in_arena && !self.mesh_cache.contains_key(&key);
+                // When all VRAM slabs are saturated, skip meshing chunks farther than the current
+                // eviction horizon; as soon as the player moves closer, `d_sq + 32 < sat_sq` opens!
+                if !in_arena && sat_limit_sq.is_some_and(|sat_sq| d_sq + 32 >= sat_sq) {
+                    continue;
+                }
                 if is_dirty || (allow_new_unmeshed && needs_initial) {
-                    let dx = (key.0 - cam_cx) as i64;
-                    let dz = (key.1 - cam_cz) as i64;
-                    let d_sq = dx * dx + dz * dz;
-                    // Tier 0: immediate 360° around player or local block edits on loaded chunks.
-                    // Tier 1: chunks inside the camera frustum (nearest first).
-                    // Tier 2: off-screen / behind-the-back chunks (nearest first).
                     let tier = if (is_dirty && in_arena) || d_sq <= 9 {
                         0u8
                     } else if frustum.chunk_visible(key) {
@@ -260,17 +281,24 @@ impl WgpuSurfaceRenderer {
             }
         }
 
-        let uploaded = self.chunk_arena.upload_dirty_chunks(
+        let batch_res = self.chunk_arena.upload_dirty_chunks(
             &self.device,
             &self.queue,
             &mut self.mesh_cache,
             &self.unloaded_keys,
             cam_pos,
             Some(frustum),
-            16,
+            32,
         );
         self.unloaded_keys.clear();
-        for (key, tri_count) in uploaded {
+        for ev_key in batch_res.evicted {
+            self.chunk_spawn_times.remove(&ev_key);
+            if let Some(old) = self.gpu_mesh_tris.remove(&ev_key) {
+                self.total_gpu_mesh_tris =
+                    self.total_gpu_mesh_tris.saturating_sub(old as usize);
+            }
+        }
+        for (key, tri_count) in batch_res.uploaded {
             match self.gpu_mesh_tris.insert(key, tri_count) {
                 Some(old) => {
                     self.total_gpu_mesh_tris = self
@@ -315,8 +343,9 @@ impl WgpuSurfaceRenderer {
         }
         for key in to_submit.into_iter().take(8) {
             if let Some(job) = world.create_other_dim_mesh_job(key) {
-                self.portal_pending_mesh_keys.insert(key);
-                self.async_mesher.submit_job(job);
+                if self.async_mesher.submit_job(job) {
+                    self.portal_pending_mesh_keys.insert(key);
+                }
             }
         }
 
@@ -338,7 +367,7 @@ impl WgpuSurfaceRenderer {
             }
         }
 
-        let uploaded = self.portal_arena.upload_dirty_chunks(
+        let batch_res = self.portal_arena.upload_dirty_chunks(
             &self.device,
             &self.queue,
             &mut self.portal_mesh_cache,
@@ -347,7 +376,11 @@ impl WgpuSurfaceRenderer {
             None,
             8,
         );
-        for (key, tri_count) in uploaded {
+        for ev_key in batch_res.evicted {
+            self.portal_gpu_mesh_tris.remove(&ev_key);
+            self.portal_chunk_spawn_times.remove(&ev_key);
+        }
+        for (key, tri_count) in batch_res.uploaded {
             self.portal_gpu_mesh_tris.insert(key, tri_count);
             self.portal_chunk_spawn_times.entry(key).or_insert(total_time);
         }
@@ -372,7 +405,14 @@ impl WgpuSurfaceRenderer {
         let chunk_anim = app.settings.chunk_anim;
 
         let frustum = FrustumPlanes::from_view_proj(&view_proj);
-        self.sync_chunks(&mut app.world, cam.position, &frustum, chunk_anim, app.total_time);
+        self.sync_chunks(
+            &mut app.world,
+            cam.position,
+            &frustum,
+            chunk_anim,
+            app.total_time,
+        );
+
         let is_occluded = app
             .world
             .is_view_fully_occluded(cam.position, cam.yaw, cam.pitch);
@@ -382,11 +422,11 @@ impl WgpuSurfaceRenderer {
         );
         self.visible_keys.clear();
         if is_occluded {
-            if app.world.chunks.contains_key(&(cam_cx, cam_cz)) {
+            if self.chunk_arena.contains_key(&(cam_cx, cam_cz)) {
                 self.visible_keys.push((cam_cx, cam_cz));
             }
         } else {
-            for &key in app.world.chunks.keys() {
+            for &key in self.chunk_arena.keys() {
                 if frustum.chunk_visible(key) {
                     self.visible_keys.push(key);
                 }
@@ -431,25 +471,31 @@ impl WgpuSurfaceRenderer {
         self.queue
             .write_buffer(&self.pipes.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
-        // Upload HUD texture directly as Bgra8Unorm (zero CPU pixel conversion!)
         self.upload_hud_buffer(app.pixel_buffer(), app.width as u32, app.height as u32);
 
         let mut all_offsets = Vec::with_capacity(64);
         all_offsets.push(0.0);
 
-        let gpu_cull_active = self.culler.is_some();
-        if let Some(ref mut culler) = self.culler {
-            culler.sync_metadata(
-                &self.device,
-                &self.queue,
-                self.chunk_arena.entries(),
-                self.chunk_arena.dirty_meta,
-                chunk_anim,
-                app.total_time,
-                &self.chunk_spawn_times,
-                &mut all_offsets,
-            );
-            self.chunk_arena.dirty_meta = false;
+        let gpu_cull_active = self.has_mdi;
+        if gpu_cull_active {
+            let slab_count = self.chunk_arena.slabs().len();
+            while self.cullers.len() < slab_count {
+                self.cullers
+                    .push(GpuFrustumCuller::new(&self.device, self.has_mdi_count));
+            }
+            for (s_idx, slab) in self.chunk_arena.slabs_mut().iter_mut().enumerate() {
+                self.cullers[s_idx].sync_metadata(
+                    &self.device,
+                    &self.queue,
+                    &slab.entries,
+                    slab.dirty_meta,
+                    chunk_anim,
+                    app.total_time,
+                    &self.chunk_spawn_times,
+                    &mut all_offsets,
+                );
+                slab.dirty_meta = false;
+            }
         }
 
         let (opaque_draws, cutout_draws, trans_draws) = collect_arena_draws(
@@ -677,18 +723,24 @@ impl WgpuSurfaceRenderer {
                 label: Some("RustCraft direct surface frame"),
             });
 
-        // Compute Pass: GPU Frustum Culling -> Indirect Draw Commands
-        let total_arena_chunks = self.chunk_arena.entries().len() as u32;
-        if let Some(ref culler) = self.culler {
-            culler.dispatch(
-                &self.queue,
-                &mut encoder,
-                &view_proj,
-                total_arena_chunks,
-                is_occluded,
-                cam_cx,
-                cam_cz,
-            );
+        // Compute Pass: GPU Frustum Culling per VRAM slab -> Indirect Draw Commands
+        let mut active_slab_count = 0u32;
+        if gpu_cull_active {
+            for (s_idx, slab) in self.chunk_arena.slabs().iter().enumerate() {
+                let count = slab.entries.len() as u32;
+                if count > 0 {
+                    active_slab_count += 1;
+                    self.cullers[s_idx].dispatch(
+                        &self.queue,
+                        &mut encoder,
+                        &view_proj,
+                        count,
+                        is_occluded,
+                        cam_cx,
+                        cam_cz,
+                    );
+                }
+            }
         }
 
         // Pass 1: 3D World + Portals + World Entities
@@ -723,58 +775,58 @@ impl WgpuSurfaceRenderer {
                 occlusion_query_set: None,
             });
 
-            // Bind the single mega-buffer once for opaque + cutout terrain
-            pass.set_vertex_buffer(0, self.chunk_arena.buffer().slice(..));
             pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
             pass.set_bind_group(0, &self.pipes.world_bind_group, &[]);
 
-            if let Some(ref culler) = self.culler {
-                if total_arena_chunks > 0 {
+            if gpu_cull_active {
+                if active_slab_count > 0 {
                     pass.set_pipeline(&self.pipes.world_opaque);
-                    if culler.use_indirect_count {
-                        pass.multi_draw_indirect_count(
-                            &culler.opaque_cmds,
-                            0,
-                            &culler.draw_counts,
-                            0,
-                            total_arena_chunks,
-                        );
-                    } else {
-                        pass.multi_draw_indirect(&culler.opaque_cmds, 0, total_arena_chunks);
+                    for (s_idx, slab) in self.chunk_arena.slabs().iter().enumerate() {
+                        let count = slab.entries.len() as u32;
+                        if count == 0 {
+                            continue;
+                        }
+                        pass.set_vertex_buffer(0, slab.buffer().slice(..));
+                        let culler = &self.cullers[s_idx];
+                        if culler.use_indirect_count {
+                            pass.multi_draw_indirect_count(
+                                &culler.opaque_cmds,
+                                0,
+                                &culler.draw_counts,
+                                0,
+                                count,
+                            );
+                        } else {
+                            pass.multi_draw_indirect(&culler.opaque_cmds, 0, count);
+                        }
                     }
 
                     pass.set_pipeline(&self.pipes.world_cutout);
-                    if culler.use_indirect_count {
-                        pass.multi_draw_indirect_count(
-                            &culler.cutout_cmds,
-                            0,
-                            &culler.draw_counts,
-                            4,
-                            total_arena_chunks,
-                        );
-                    } else {
-                        pass.multi_draw_indirect(&culler.cutout_cmds, 0, total_arena_chunks);
+                    for (s_idx, slab) in self.chunk_arena.slabs().iter().enumerate() {
+                        let count = slab.entries.len() as u32;
+                        if count == 0 {
+                            continue;
+                        }
+                        pass.set_vertex_buffer(0, slab.buffer().slice(..));
+                        let culler = &self.cullers[s_idx];
+                        if culler.use_indirect_count {
+                            pass.multi_draw_indirect_count(
+                                &culler.cutout_cmds,
+                                0,
+                                &culler.draw_counts,
+                                4,
+                                count,
+                            );
+                        } else {
+                            pass.multi_draw_indirect(&culler.cutout_cmds, 0, count);
+                        }
                     }
                 }
             } else {
                 pass.set_pipeline(&self.pipes.world_opaque);
-                for &(span, idx) in &opaque_draws {
-                    if (idx as usize) < self.instance_capacity {
-                        pass.draw(
-                            span.first_vertex..(span.first_vertex + span.vertex_count),
-                            idx..(idx + 1),
-                        );
-                    }
-                }
+                draw_slab_spans(&mut pass, &self.chunk_arena, &opaque_draws, self.instance_capacity);
                 pass.set_pipeline(&self.pipes.world_cutout);
-                for &(span, idx) in &cutout_draws {
-                    if (idx as usize) < self.instance_capacity {
-                        pass.draw(
-                            span.first_vertex..(span.first_vertex + span.vertex_count),
-                            idx..(idx + 1),
-                        );
-                    }
-                }
+                draw_slab_spans(&mut pass, &self.chunk_arena, &cutout_draws, self.instance_capacity);
             }
 
             pass.set_pipeline(&self.pipes.world_sky);
@@ -783,19 +835,11 @@ impl WgpuSurfaceRenderer {
 
             if !trans_draws.is_empty() {
                 pass.set_pipeline(&self.pipes.world_trans);
-                pass.set_vertex_buffer(0, self.chunk_arena.buffer().slice(..));
                 pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
-                for &(span, idx) in &trans_draws {
-                    if (idx as usize) < self.instance_capacity {
-                        pass.draw(
-                            span.first_vertex..(span.first_vertex + span.vertex_count),
-                            idx..(idx + 1),
-                        );
-                    }
-                }
+                draw_slab_spans(&mut pass, &self.chunk_arena, &trans_draws, self.instance_capacity);
             }
 
-            // Seamless stencil portals (bound once from `portal_arena`)
+            // Seamless stencil portals
             for (p_idx, (p_opaque, p_cutout, p_trans)) in portal_draw_sets {
                 pass.set_stencil_reference((p_idx + 1) as u32);
 
@@ -810,16 +854,8 @@ impl WgpuSurfaceRenderer {
 
                 pass.set_pipeline(&self.pipes.portal_opaque);
                 pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
-                pass.set_vertex_buffer(0, self.portal_arena.buffer().slice(..));
                 pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
-                for &(span, idx) in &p_opaque {
-                    if (idx as usize) < self.instance_capacity {
-                        pass.draw(
-                            span.first_vertex..(span.first_vertex + span.vertex_count),
-                            idx..(idx + 1),
-                        );
-                    }
-                }
+                draw_slab_spans(&mut pass, &self.portal_arena, &p_opaque, self.instance_capacity);
 
                 let (pe_s, pe_e) = ent_ranges.portal_entities[p_idx];
                 if pe_e > pe_s {
@@ -839,32 +875,16 @@ impl WgpuSurfaceRenderer {
 
                 pass.set_pipeline(&self.pipes.portal_cutout);
                 pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
-                pass.set_vertex_buffer(0, self.portal_arena.buffer().slice(..));
                 pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
-                for &(span, idx) in &p_cutout {
-                    if (idx as usize) < self.instance_capacity {
-                        pass.draw(
-                            span.first_vertex..(span.first_vertex + span.vertex_count),
-                            idx..(idx + 1),
-                        );
-                    }
-                }
+                draw_slab_spans(&mut pass, &self.portal_arena, &p_cutout, self.instance_capacity);
 
                 pass.set_pipeline(&self.pipes.portal_sky);
                 pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
                 pass.draw(0..3, 0..1);
 
                 pass.set_pipeline(&self.pipes.portal_trans);
-                pass.set_vertex_buffer(0, self.portal_arena.buffer().slice(..));
                 pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
-                for &(span, idx) in &p_trans {
-                    if (idx as usize) < self.instance_capacity {
-                        pass.draw(
-                            span.first_vertex..(span.first_vertex + span.vertex_count),
-                            idx..(idx + 1),
-                        );
-                    }
-                }
+                draw_slab_spans(&mut pass, &self.portal_arena, &p_trans, self.instance_capacity);
             }
 
             if !self.entity_batch.indices.is_empty() {
@@ -974,7 +994,6 @@ impl WgpuSurfaceRenderer {
 
         self.queue.submit(Some(encoder.finish()));
 
-        // Update profiler/F3 stats on Renderer
         let mut visible_tris = 0usize;
         let mut visible_chunks = 0u32;
         for k in &self.visible_keys {
@@ -984,8 +1003,7 @@ impl WgpuSurfaceRenderer {
             }
         }
         app.renderer.last_draw_calls = if gpu_cull_active {
-            // 2 MDI calls (opaque + cutout) + sorted transparent chunks
-            (if total_arena_chunks > 0 { 2 } else { 0 }) + trans_draws.len() as u32
+            active_slab_count * 2 + trans_draws.len() as u32
         } else {
             visible_chunks
         };

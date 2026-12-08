@@ -86,7 +86,7 @@ impl Camera {
         } else {
             self.fov_y
         };
-        Mat4::perspective(effective_fov_y, aspect, 0.05, 2500.0)
+        Mat4::perspective(effective_fov_y, aspect, 0.05, 4096.0)
     }
 }
 

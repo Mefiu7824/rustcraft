@@ -11,8 +11,9 @@ use crate::features::world::{DimensionId, CHUNK_SIZE_Y};
 use super::core::{ServerCore, ServerOutgoing};
 
 const MAX_CHUNKS_SENT_PER_TICK_PER_PLAYER: usize = 12;
-const MAX_LOCAL_CHUNKS_SENT_PER_TICK: usize = 64;
-const MAX_PENDING_GEN_IN_FLIGHT: usize = 256;
+const MAX_LOCAL_CHUNKS_SENT_PER_TICK: usize = 96;
+const MAX_PENDING_GEN_DISTANT: usize = 48;
+const MAX_PENDING_GEN_PRIORITY: usize = 160;
 const UNLOAD_HYSTERESIS: i32 = 2;
 const MAX_BLOCK_INTERACT_RANGE_SQ: f32 = 6.5 * 6.5;
 const MAX_CREATIVE_BLOCK_INTERACT_RANGE_SQ: f32 = 7.5 * 7.5;
@@ -189,7 +190,7 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
             MAX_CHUNKS_SENT_PER_TICK_PER_PLAYER
         };
         let mut sent = 0usize;
-        for (_, (dim, cx, cz)) in missing {
+        for ((tier, _), (dim, cx, cz)) in missing {
             let (has_in_world, pending_cnt) = if is_base_world {
                 (core.world.has_chunk(dim, cx, cz), core.world.pending_gen_count())
             } else if let Some(dw) = core.worlds.get(world_id) {
@@ -198,8 +199,19 @@ pub(super) fn tick_chunk_streaming(core: &mut ServerCore) {
                 break;
             };
             if !has_in_world {
-                if pending_cnt >= MAX_PENDING_GEN_IN_FLIGHT {
-                    if sent >= max_send {
+                // DLACZEGO: Zostawiamy dużą rezerwę slotów workerów dla bliskich chunków (tier 0
+                // oraz bliski stożek przed graczem), żeby podczas lotu na RD 128 nowe chunki wokół
+                // gracza nigdy nie utknęły za kolejką 256 odległych chunków horyzontu.
+                let dx = cx - px;
+                let dz = cz - pz;
+                let is_near = tier == 0 || (tier == 1 && dx * dx + dz * dz <= 144);
+                let pending_cap = if is_near {
+                    MAX_PENDING_GEN_PRIORITY
+                } else {
+                    MAX_PENDING_GEN_DISTANT
+                };
+                if pending_cnt >= pending_cap {
+                    if sent >= max_send && !is_near {
                         break;
                     }
                     continue;

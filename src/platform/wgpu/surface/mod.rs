@@ -37,7 +37,9 @@ pub struct WgpuSurfaceRenderer {
     pipes: SurfacePipelines,
     entity_batch: WgpuEntityBatch,
     entity_buffers: WgpuEntityBuffers,
-    culler: Option<GpuFrustumCuller>,
+    cullers: Vec<GpuFrustumCuller>,
+    pub(super) has_mdi: bool,
+    pub(super) has_mdi_count: bool,
 
     pub(super) surface_width: u32,
     pub(super) surface_height: u32,
@@ -285,7 +287,7 @@ impl WgpuSurfaceRenderer {
                 required_features |= ::wgpu::Features::MULTI_DRAW_INDIRECT_COUNT;
             }
 
-            let max_buffer_size = limits.max_buffer_size.min(512 * 1024 * 1024);
+            let max_buffer_size = limits.max_buffer_size.min(256 * 1024 * 1024);
             let mut required_limits =
                 ::wgpu::Limits::downlevel_defaults().using_resolution(limits.clone());
             required_limits.max_texture_array_layers = limits.max_texture_array_layers;
@@ -382,9 +384,14 @@ impl WgpuSurfaceRenderer {
             &pipes.hud_sampler,
         );
         let entity_buffers = WgpuEntityBuffers::new(&device);
-        let culler = has_mdi.then(|| GpuFrustumCuller::new(&device, has_mdi_count));
-        let chunk_arena = ChunkVertexArena::new(&device, max_buffer_size);
-        let portal_arena = ChunkVertexArena::new(&device, max_buffer_size.min(64 * 1024 * 1024));
+        let mut cullers = Vec::new();
+        if has_mdi {
+            cullers.push(GpuFrustumCuller::new(&device, has_mdi_count));
+        }
+        // Up to 12 slabs * 256 MB = 3 GB VRAM for massive render distances (RD 64-128),
+        // with automatic farthest-chunk eviction if all slabs fill up.
+        let chunk_arena = ChunkVertexArena::new(&device, max_buffer_size, 12);
+        let portal_arena = ChunkVertexArena::new(&device, max_buffer_size.min(64 * 1024 * 1024), 1);
 
         let mode_tag = if has_mdi_count {
             "Direct + GPU Cull/MDIC"
@@ -426,7 +433,9 @@ impl WgpuSurfaceRenderer {
             pipes,
             entity_batch: WgpuEntityBatch::default(),
             entity_buffers,
-            culler,
+            cullers,
+            has_mdi,
+            has_mdi_count,
             surface_width: sw,
             surface_height: sh,
             hud_width: hw,
@@ -556,6 +565,9 @@ impl WgpuSurfaceRenderer {
         if app.renderer.mesh_cache_version != self.synced_mesh_ver {
             self.chunk_arena.clear();
             self.portal_arena.clear();
+            if self.cullers.len() > 1 {
+                self.cullers.truncate(1);
+            }
             self.mesh_cache.clear();
             self.portal_mesh_cache.clear();
             self.gpu_mesh_tris.clear();

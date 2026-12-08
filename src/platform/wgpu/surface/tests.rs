@@ -264,3 +264,73 @@ fn gpu_compute_frustum_culler_executes_and_compacts_draws() {
     assert_eq!(counts2[0], 1, "Expected 1 visible opaque chunk after render distance shrink");
     assert_eq!(counts2[1], 1, "Expected 1 visible cutout chunk after render distance shrink");
 }
+
+#[test]
+fn multi_slab_arena_expands_and_evicts_distant_chunks_without_poisoning() {
+    use crate::features::meshing::{Triangle, Vertex};
+    use super::arena::ChunkVertexArena;
+
+    let instance = ::wgpu::Instance::default();
+    let Some(adapter) = pollster::block_on(instance.request_adapter(
+        &::wgpu::RequestAdapterOptions {
+            power_preference: ::wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        },
+    )) else {
+        return;
+    };
+    let Ok((device, queue)) = pollster::block_on(adapter.request_device(
+        &::wgpu::DeviceDescriptor {
+            label: Some("Multi-slab arena test device"),
+            required_features: ::wgpu::Features::empty(),
+            required_limits: ::wgpu::Limits::downlevel_defaults()
+                .using_resolution(adapter.limits()),
+        },
+        None,
+    )) else {
+        return;
+    };
+
+    let make_tris = |n: usize| -> Vec<Triangle> {
+        let v = Vertex::new(Vec3::new(1.0, 10.0, 1.0), (0.0, 0.0), 1.0);
+        (0..n)
+            .map(|_| Triangle {
+                v0: v,
+                v1: v,
+                v2: v,
+                texture: TextureId::Stone,
+            })
+            .collect()
+    };
+
+    // 2 slabs, each capped at 64 vertices (24 * 64 = 1536 bytes).
+    // Each 10-triangle chunk = 30 verts -> aligned to 32 verts -> 2 chunks per slab (4 total).
+    let mut arena = ChunkVertexArena::new(&device, 24 * 64, 2);
+    let mut cache = HashMap::new();
+    cache.insert((0, 50), make_tris(10));
+    cache.insert((0, 60), make_tris(10));
+    cache.insert((0, 10), make_tris(10));
+    cache.insert((0, 20), make_tris(10));
+
+    let res1 = arena.upload_dirty_chunks(&device, &queue, &mut cache, &[], Vec3::zero(), None, 16);
+    assert_eq!(res1.uploaded.len(), 4);
+    assert!(res1.evicted.is_empty());
+    assert_eq!(arena.slabs().len(), 2, "Arena should have expanded to 2 slabs");
+    assert_eq!(arena.len(), 4);
+
+    // All slabs are full: an even farther chunk (0, 100) must NOT poison the arena with 0 vertices!
+    cache.insert((0, 100), make_tris(10));
+    let res2 = arena.upload_dirty_chunks(&device, &queue, &mut cache, &[], Vec3::zero(), None, 16);
+    assert!(res2.uploaded.is_empty());
+    assert!(!arena.contains_key(&(0, 100)), "Deferred far chunk must not poison arena");
+    assert!(arena.saturated_dist_sq.is_some());
+
+    // Flying / loading a nearby chunk (0, 1) must evict the farthest chunk (0, 60) and succeed!
+    cache.insert((0, 1), make_tris(10));
+    let res3 = arena.upload_dirty_chunks(&device, &queue, &mut cache, &[], Vec3::zero(), None, 16);
+    assert_eq!(res3.uploaded, vec![((0, 1), 10)]);
+    assert_eq!(res3.evicted, vec![(0, 60)]);
+    assert!(!arena.contains_key(&(0, 60)));
+    assert_eq!(arena.get(&(0, 1)).unwrap().1.opaque.vertex_count, 30);
+}
