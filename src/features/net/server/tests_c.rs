@@ -416,6 +416,7 @@ fn test_server_config_parses_faza1_properties() {
     assert!(!default_cfg.force_gamemode);
     assert_eq!(default_cfg.op_permission_level, 4);
     assert!(!default_cfg.allow_spawn_command);
+    assert!(!default_cfg.allow_back_command);
     assert_eq!(default_cfg.level_name, "world");
     assert_eq!(default_cfg.auto_save_interval_secs, 60);
     assert!(default_cfg.skeleton_arrows_pickup);
@@ -425,6 +426,7 @@ fn test_server_config_parses_faza1_properties() {
 force-gamemode=true
 op-permission-level=3
 allow-spawn-command=true
+allow-back-command=true
 level-name=anarchy_world
 auto-save-interval-secs=30
 skeleton-arrows-pickup=false
@@ -439,6 +441,7 @@ arrow-despawn-seconds=45.0
     assert!(loaded.force_gamemode);
     assert_eq!(loaded.op_permission_level, 3);
     assert!(loaded.allow_spawn_command);
+    assert!(loaded.allow_back_command);
     assert_eq!(loaded.level_name, "anarchy_world");
     assert_eq!(loaded.auto_save_interval_secs, 30);
     assert!(!loaded.skeleton_arrows_pickup);

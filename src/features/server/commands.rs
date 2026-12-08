@@ -9,7 +9,7 @@ use super::commands_admin::{
     cmd_ban, cmd_banlist, cmd_fly, cmd_gamemode, cmd_give, cmd_god, cmd_kick, cmd_op_deop,
     cmd_perms, cmd_setspawn, cmd_unban,
 };
-use super::commands_effects::{cmd_player_effect, cmd_spawnmob, cmd_tp, teleport_player};
+use super::commands_effects::{cmd_back, cmd_player_effect, cmd_spawnmob, cmd_tp, teleport_player};
 use super::commands_locate::cmd_locate;
 use super::commands_mod::execute_mod_command_server;
 use super::core::{ServerCore, ServerOutgoing};
@@ -98,7 +98,11 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
                     }
                 }
             } else {
-                for line in format_help_summary(caller_level, core.config.allow_spawn_command) {
+                for line in format_help_summary(
+                    caller_level,
+                    core.config.allow_spawn_command,
+                    core.config.allow_back_command,
+                ) {
                     core.send_system(sender_id, line);
                 }
                 if let Some(custom_line) = core.api.commands.format_help_summary_line(caller_level)
@@ -242,6 +246,7 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
             teleport_player(core, sid, sx, sy, sz, 0);
             core.send_system(Some(sid), "Teleported to spawn point");
         }
+        "back" => cmd_back(core, sender_id),
         "time" => cmd_time(core, sender_id, &caller_name, args),
         "weather" => cmd_weather(core, sender_id, args),
         "locate" => cmd_locate(core, sender_id, args),

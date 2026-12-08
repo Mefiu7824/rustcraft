@@ -48,6 +48,7 @@ impl ChatState {
                     for line in crate::features::server::format_help_summary(
                         crate::features::server::PermissionLevel::Owner,
                         true,
+                        true,
                     ) {
                         self.add_info(line);
                     }

@@ -306,6 +306,7 @@ pub(super) fn handle_player_death(
             return false;
         }
         p.is_dead = true;
+        p.last_back_location = Some((p.x, p.y, p.z, p.dimension));
         p.is_sleeping = false;
         p.sleep_bed_pos = None;
         let was_eating = p.eating_food != 0;
@@ -406,6 +407,12 @@ pub(super) fn handle_player_death(
         }));
     }
     core.send_vitals(player_id);
+    if core.config.allow_back_command {
+        core.send_system(
+            Some(player_id),
+            "Use /back to return to your death location.",
+        );
+    }
     if dim == DimensionId::Overworld.to_u8() {
         super::sim_interact::evaluate_sleep_threshold(core, None);
     }

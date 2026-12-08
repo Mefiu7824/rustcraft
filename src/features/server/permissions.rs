@@ -333,7 +333,7 @@ pub fn command_required_level(
     allow_spawn_command: bool,
 ) -> PermissionLevel {
     match cmd {
-        "help" | "?" | "list" | "tell" | "w" | "msg" | "tps" => PermissionLevel::Player,
+        "help" | "?" | "list" | "tell" | "w" | "msg" | "tps" | "back" => PermissionLevel::Player,
         "perms" => {
             if args.is_empty() {
                 PermissionLevel::Player

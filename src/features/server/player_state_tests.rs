@@ -1382,6 +1382,98 @@ fn out_of_range_block_change_reverts_client_and_fast_diamond_stone_mining_succee
     );
 }
 
+#[test]
+fn back_command_respects_config_toggle_and_returns_to_death_or_previous_teleport() {
+    let has_system_msg = |out: &[ServerOutgoing], pid: u32, needle: &str| {
+        out.iter().any(|ev| {
+            matches!(
+                ev,
+                ServerOutgoing::ToPlayer(id, ServerPacket::ChatMessage { text, is_system: true, .. })
+                    if *id == pid && text.contains(needle)
+            )
+        })
+    };
+
+    // 1. Disabled by default: /back must be rejected even after death + respawn.
+    let mut disabled = test_core();
+    assert!(!disabled.config.allow_back_command);
+    disabled.add_player(1, "Steve".into(), Some(0), false, (12.0, 50.0, -4.0), 0);
+    assert!(disabled.handle_player_death(1, crate::features::player::DeathCause::Fall));
+    assert!(disabled.handle_player_respawn(1).is_some());
+    disabled.drain_outgoing();
+    disabled.execute_command(Some(1), "/back");
+    let out = disabled.drain_outgoing();
+    assert!(has_system_msg(&out, 1, "disabled"));
+    assert!(!out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(1, ServerPacket::Teleport { .. })
+    )));
+
+    // 2. Enabled: death in Rether -> respawn in Overworld -> /back restores exact Rether death coords.
+    let mut core = test_core();
+    core.config.allow_back_command = true;
+    let _ = core.world.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+    let _ = core.world.ensure_chunk_sync(DimensionId::Rether, 2, -2);
+    core.add_player(1, "Alex".into(), Some(0), false, (40.5, 36.0, -24.5), 1);
+    core.drain_outgoing();
+
+    // No previous location yet.
+    core.execute_command(Some(1), "/back");
+    assert!(has_system_msg(&core.drain_outgoing(), 1, "No previous location"));
+
+    // Die in Rether -> records death position and notifies player.
+    assert!(core.handle_player_death(1, crate::features::player::DeathCause::Lava));
+    assert!(has_system_msg(&core.drain_outgoing(), 1, "/back"));
+
+    // Cannot /back while still dead.
+    core.execute_command(Some(1), "/back");
+    assert!(has_system_msg(&core.drain_outgoing(), 1, "respawn"));
+
+    // Respawn in Overworld -> /back teleports back to Rether death spot.
+    let respawned = core.handle_player_respawn(1).expect("respawn should succeed");
+    assert_eq!(respawned.3, 0);
+    core.drain_outgoing();
+
+    core.execute_command(Some(1), "/back");
+    let back_out = core.drain_outgoing();
+    assert!(back_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::Teleport { x, y, z, dimension, .. }
+        ) if (*x - 40.5).abs() < 1e-4
+            && (*y - 36.0).abs() < 1e-4
+            && (*z + 24.5).abs() < 1e-4
+            && *dimension == 1
+    )));
+    assert_eq!(core.players[&1].dimension, 1);
+    assert!((core.players[&1].x - 40.5).abs() < 1e-4);
+
+    // 3. Essentials-style toggle: /back again returns to the Overworld respawn spot.
+    core.execute_command(Some(1), "/back");
+    let toggle_out = core.drain_outgoing();
+    assert!(toggle_out.iter().any(|ev| matches!(
+        ev,
+        ServerOutgoing::ToPlayer(
+            1,
+            ServerPacket::Teleport { x, y, z, dimension, .. }
+        ) if (*x - respawned.0).abs() < 1e-4
+            && (*y - respawned.1).abs() < 1e-4
+            && (*z - respawned.2).abs() < 1e-4
+            && *dimension == 0
+    )));
+
+    // 4. Operator /tp -> /back restores pre-teleport position.
+    core.add_player(2, "Admin".into(), Some(1), true, (10.0, 50.0, 10.0), 0);
+    core.drain_outgoing();
+    core.execute_command(Some(2), "/tp 100 60 -50");
+    assert!((core.players[&2].x - 100.0).abs() < 1e-4);
+    core.drain_outgoing();
+    core.execute_command(Some(2), "/back");
+    assert!((core.players[&2].x - 10.0).abs() < 1e-4);
+    assert!((core.players[&2].z - 10.0).abs() < 1e-4);
+}
+
 
 
 

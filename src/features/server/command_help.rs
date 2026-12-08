@@ -42,6 +42,7 @@ pub const BUILTIN_COMMANDS: &[CommandHelpEntry] = &[
     cmd_entry!("debug", &[], PermissionLevel::Player),
     cmd_entry!("kick", &[], PermissionLevel::Moderator),
     cmd_entry!("spawn", &[], PermissionLevel::GameMaster),
+    cmd_entry!("back", &[], PermissionLevel::Player),
     cmd_entry!("gamemode", &["gm"], PermissionLevel::GameMaster),
     cmd_entry!("fly", &[], PermissionLevel::GameMaster),
     cmd_entry!("god", &[], PermissionLevel::GameMaster),
@@ -98,13 +99,20 @@ pub fn all_command_names_for_completion() -> Vec<String> {
 }
 
 /// Builds the summary `/help` output filtered to commands visible at `level`.
-pub fn format_help_summary(level: PermissionLevel, allow_spawn: bool) -> Vec<String> {
+pub fn format_help_summary(
+    level: PermissionLevel,
+    allow_spawn: bool,
+    allow_back: bool,
+) -> Vec<String> {
     let mut lines = vec![
         "Commands: /help, /list, /msg <player> <msg>, /tps, /time query, /weather query, /perms"
             .to_string(),
     ];
-    if allow_spawn {
-        lines.push("Player teleport: /spawn".to_string());
+    match (allow_spawn, allow_back) {
+        (true, true) => lines.push("Player teleport: /spawn, /back".to_string()),
+        (true, false) => lines.push("Player teleport: /spawn".to_string()),
+        (false, true) => lines.push("Player teleport: /back".to_string()),
+        (false, false) => {}
     }
     if level >= PermissionLevel::Moderator {
         lines.push("Moderator (1+): /kick <player> [reason], /perms <player>".to_string());

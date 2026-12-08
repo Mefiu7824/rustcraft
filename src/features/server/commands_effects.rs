@@ -80,6 +80,34 @@ pub(super) fn cmd_tp(core: &mut ServerCore, sender_id: Option<u32>, args: &[&str
     }
 }
 
+pub(super) fn cmd_back(core: &mut ServerCore, sender_id: Option<u32>) {
+    let Some(sid) = sender_id else {
+        core.send_system(None, "back must be run by a player.");
+        return;
+    };
+    if !core.config.allow_back_command {
+        core.send_system(Some(sid), "The /back command is disabled on this server.");
+        return;
+    }
+    let Some((is_dead, prev)) = core
+        .players
+        .get(&sid)
+        .map(|p| (p.is_dead, p.last_back_location))
+    else {
+        return;
+    };
+    if is_dead {
+        core.send_system(Some(sid), "You must respawn before using /back.");
+        return;
+    }
+    let Some((bx, by, bz, bdim)) = prev else {
+        core.send_system(Some(sid), "No previous location to return to.");
+        return;
+    };
+    teleport_player(core, sid, bx, by, bz, bdim);
+    core.send_system(Some(sid), "Teleported to previous location.");
+}
+
 pub(super) fn teleport_player(
     core: &mut ServerCore,
     player_id: u32,
@@ -89,6 +117,7 @@ pub(super) fn teleport_player(
     dimension: u8,
 ) {
     if let Some(p) = core.players.get_mut(&player_id) {
+        p.last_back_location = Some((p.x, p.y, p.z, p.dimension));
         p.x = x;
         p.y = y;
         p.z = z;
