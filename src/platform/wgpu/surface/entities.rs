@@ -1,4 +1,4 @@
-//! Transient 3D entity/cloud/weather/hand quad batcher implementing `EntityQuadSink` for WGPU.
+//! Transient 3D entity/skin/armor/cloud/weather/hand quad batcher implementing `EntityQuadSink` for WGPU.
 //! Uploads dynamic vertex/index buffers once per frame and draws sub-ranges per pass.
 
 use bytemuck::{Pod, Zeroable};
@@ -6,15 +6,17 @@ use bytemuck::{Pod, Zeroable};
 use crate::app::{CameraPerspective, RustCraftApp};
 use crate::core::math::Vec3;
 use crate::features::rendering::gpu_batch::{
-    append_arrows, append_block_break_cracks_bounds, append_chest_lid, append_clouds,
+    append_arrow_lit, append_block_break_cracks_bounds, append_chest_lid, append_clouds,
     append_dropped_item_3d_lit, append_fishing_bobber, append_hand_3d, append_item_shadow,
     append_lightning_bolts, append_mob, append_mob_lit, append_offhand_3d, append_particles,
-    append_player_model_lit, append_precipitation, append_remote_player, append_remote_player_lit,
-    append_tnt_lit, EntityQuadSink,
+    append_player_with_skin_lit, append_precipitation, append_tnt_lit, EntityQuadSink,
 };
+use crate::features::rendering::DEFAULT_ENTITY_LIGHT;
 use crate::features::world::{DimensionId, PortalRenderView};
 use crate::graphics::atlas::TextureId;
 use crate::graphics::camera::Camera;
+
+use super::skins::GpuSkinCache;
 
 pub(super) const NO_TEXTURE_LAYER: u32 = u32::MAX;
 
@@ -151,6 +153,21 @@ impl EntityQuadSink for WgpuEntityBatch {
             [0; 4],
         );
     }
+
+    #[inline(always)]
+    fn push_skin_quad(
+        &mut self,
+        c0: Vec3,
+        c1: Vec3,
+        c2: Vec3,
+        c3: Vec3,
+        uvs: [(f32, f32); 4],
+        tagged_layer: u32,
+        color: [f32; 4],
+        tint: [u8; 4],
+    ) {
+        self.push_quad_raw(c0, c1, c2, c3, uvs, tagged_layer, color, tint);
+    }
 }
 
 pub(super) struct EntityPassRanges {
@@ -228,10 +245,12 @@ impl WgpuEntityBuffers {
     }
 }
 
-/// Collects all world entities, clouds, weather, break cracks, held items, and portal entities.
+/// Collects all world entities, custom skins, armor, clouds, weather, break cracks, held items, and portal entities.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn collect_world_entities(
     batch: &mut WgpuEntityBatch,
+    skin_cache: &mut GpuSkinCache,
+    queue: &::wgpu::Queue,
     app: &mut RustCraftApp,
     cam: &Camera,
     daylight: f32,
@@ -253,14 +272,12 @@ pub(super) fn collect_world_entities(
         );
         let held = app.player.inventory.hotbar[app.player.selected_hotbar_slot as usize]
             .map(|s| s.block);
+        let offhand = app.player.inventory.offhand.map(|s| s.block);
         let swing = app.break_progress.max(app.hand_animation);
-        let hurt = if app.damage_tilt_timer > 0.0 {
-            0.65
-        } else {
-            0.0
-        };
+        let hurt = if app.damage_tilt_timer > 0.0 { 0.65 } else { 0.0 };
         let light = app.sample_entity_light(0, feet_pos, 0.6, LIGHT_DT);
-        append_player_model_lit(
+        let resolved_skin = skin_cache.resolve(queue, app.local_skin.as_ref());
+        append_player_with_skin_lit(
             batch,
             feet_pos,
             app.camera.yaw,
@@ -270,7 +287,9 @@ pub(super) fn collect_world_entities(
             app.crouch_toggled,
             hurt,
             held,
+            offhand,
             &app.player.inventory.armor,
+            resolved_skin,
             cam.position,
             daylight,
             brightness,
@@ -302,30 +321,82 @@ pub(super) fn collect_world_entities(
         .unwrap_or_default();
     for (id, feet_pos) in remote_ids {
         let light = app.sample_entity_light((1u64 << 60) | id as u64, feet_pos, 0.6, LIGHT_DT);
+        let resolved_skin = skin_cache.resolve(queue, app.remote_player_skins.get(&id));
         if let Some(rp) = app
             .net_client
             .as_ref()
             .and_then(|c| c.remote_players.get(&id))
         {
-            append_remote_player_lit(batch, rp, cam.position, daylight, brightness, light);
-        }
-    }
-
-    if !is_occluded {
-        for mob_idx in 0..app.mob_manager.mobs.len() {
-            let (id, pos, h) = {
-                let m = &app.mob_manager.mobs[mob_idx];
-                (m.id, m.pos, (m.kind.height() * 0.5).min(0.8))
-            };
-            let light = app.sample_entity_light((2u64 << 60) | id as u64, pos, h, LIGHT_DT);
-            append_mob_lit(
+            let hurt = if rp.hurt_timer > 0.0 { 0.65 } else { 0.0 };
+            append_player_with_skin_lit(
                 batch,
-                &app.mob_manager.mobs[mob_idx],
+                feet_pos,
+                rp.yaw,
+                rp.pitch,
+                rp.walk_phase,
+                0.0,
+                rp.is_sneaking,
+                hurt,
+                rp.held_item,
+                rp.offhand_item,
+                &rp.armor,
+                resolved_skin,
                 cam.position,
                 daylight,
                 brightness,
                 light,
             );
+        }
+    }
+
+    if !is_occluded {
+        for mob_idx in 0..app.mob_manager.mobs.len() {
+            let (id, pos, yaw, walk, hurt_timer, h, is_npc, skin_hash) = {
+                let m = &app.mob_manager.mobs[mob_idx];
+                (
+                    m.id,
+                    m.pos,
+                    m.yaw,
+                    m.walk_phase,
+                    m.hurt_timer,
+                    (m.kind.height() * 0.5).min(0.8),
+                    m.is_humanoid_npc(),
+                    m.skin_hash,
+                )
+            };
+            let light = app.sample_entity_light((2u64 << 60) | id as u64, pos, h, LIGHT_DT);
+            if is_npc {
+                let hurt = if hurt_timer > 0.0 { 0.65 } else { 0.0 };
+                let skin = skin_hash.and_then(|hash| app.npc_skins.get(&hash));
+                let resolved_skin = skin_cache.resolve(queue, skin);
+                append_player_with_skin_lit(
+                    batch,
+                    pos,
+                    yaw,
+                    0.0,
+                    walk,
+                    0.0,
+                    false,
+                    hurt,
+                    None,
+                    None,
+                    &[None, None, None, None],
+                    resolved_skin,
+                    cam.position,
+                    daylight,
+                    brightness,
+                    light,
+                );
+            } else {
+                append_mob_lit(
+                    batch,
+                    &app.mob_manager.mobs[mob_idx],
+                    cam.position,
+                    daylight,
+                    brightness,
+                    light,
+                );
+            }
         }
         for tnt_idx in 0..app.world.primed_tnts.len() {
             let pos = app.world.primed_tnts[tnt_idx].pos;
@@ -339,7 +410,9 @@ pub(super) fn collect_world_entities(
                 light,
             );
         }
-        let chest_max_dist_sq = 96.0_f32 * 96.0_f32;
+        let chest_max_dist_sq = (app.settings.render_distance as f32 * 16.0)
+            .min(96.0)
+            .powi(2);
         for &pos in &app.world.chest_positions {
             let d = Vec3::new(pos.x as f32 + 0.5, pos.y as f32 + 0.5, pos.z as f32 + 0.5)
                 - cam.position;
@@ -377,7 +450,17 @@ pub(super) fn collect_world_entities(
         if let Some(bobber) = &app.fishing_bobber {
             append_fishing_bobber(batch, bobber, cam);
         }
-        append_arrows(batch, &app.arrows, cam);
+        let ent_lighting = app.settings.entity_lighting;
+        for arrow_idx in 0..app.arrows.len() {
+            let (arrow_id, arrow_pos) = {
+                let a = &app.arrows[arrow_idx];
+                (a.id, a.position)
+            };
+            let light = ent_lighting.then(|| {
+                app.sample_entity_light((4u64 << 60) | arrow_id as u64, arrow_pos, 0.1, LIGHT_DT)
+            });
+            append_arrow_lit(batch, &app.arrows[arrow_idx], cam, daylight, brightness, light);
+        }
     }
     let a2_end = batch.indices.len() as u32;
 
@@ -398,8 +481,17 @@ pub(super) fn collect_world_entities(
             append_item_shadow(batch, item, &app.world, daylight, brightness);
         }
         if let Some(target) = app.break_target {
-            let (bmin, bmax) = crate::features::physics::block_bounds(&app.world, target);
-            append_block_break_cracks_bounds(batch, bmin, bmax, app.break_progress, daylight, brightness);
+            if app.break_progress > 0.0 {
+                let (bmin, bmax) = crate::features::physics::block_bounds(&app.world, target);
+                append_block_break_cracks_bounds(
+                    batch,
+                    bmin,
+                    bmax,
+                    app.break_progress,
+                    daylight,
+                    brightness,
+                );
+            }
         }
         for &(dim, pos, stage) in app.remote_break_progress.values() {
             if dim == app.world.active_dimension
@@ -446,17 +538,59 @@ pub(super) fn collect_world_entities(
     for (p_idx, pv) in portal_views.iter().take(2).enumerate() {
         let p_start = batch.indices.len() as u32;
         for mob in &app.portal_mob_manager.mobs {
-            append_mob(batch, mob, pv.virtual_camera_pos, pv.dst_daylight, brightness);
+            if mob.is_humanoid_npc() {
+                let hurt = if mob.hurt_timer > 0.0 { 0.65 } else { 0.0 };
+                let skin = mob.skin_hash.and_then(|hash| app.npc_skins.get(&hash));
+                let resolved_skin = skin_cache.resolve(queue, skin);
+                append_player_with_skin_lit(
+                    batch,
+                    mob.pos,
+                    mob.yaw,
+                    0.0,
+                    mob.walk_phase,
+                    0.0,
+                    false,
+                    hurt,
+                    None,
+                    None,
+                    &[None, None, None, None],
+                    resolved_skin,
+                    pv.virtual_camera_pos,
+                    pv.dst_daylight,
+                    brightness,
+                    DEFAULT_ENTITY_LIGHT,
+                );
+            } else {
+                append_mob(batch, mob, pv.virtual_camera_pos, pv.dst_daylight, brightness);
+            }
         }
         if let Some(client) = &app.net_client {
-            for rp in client.remote_players.values() {
+            for (&id, rp) in &client.remote_players {
                 if !rp.is_dead && rp.dimension != active_dim {
-                    append_remote_player(
+                    let feet_pos = Vec3::new(
+                        rp.pos.x,
+                        rp.pos.y - crate::features::physics::STANDING_EYE_OFFSET,
+                        rp.pos.z,
+                    );
+                    let hurt = if rp.hurt_timer > 0.0 { 0.65 } else { 0.0 };
+                    let resolved_skin = skin_cache.resolve(queue, app.remote_player_skins.get(&id));
+                    append_player_with_skin_lit(
                         batch,
-                        rp,
+                        feet_pos,
+                        rp.yaw,
+                        rp.pitch,
+                        rp.walk_phase,
+                        0.0,
+                        rp.is_sneaking,
+                        hurt,
+                        rp.held_item,
+                        rp.offhand_item,
+                        &rp.armor,
+                        resolved_skin,
                         pv.virtual_camera_pos,
                         pv.dst_daylight,
                         brightness,
+                        DEFAULT_ENTITY_LIGHT,
                     );
                 }
             }

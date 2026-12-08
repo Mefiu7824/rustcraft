@@ -26,6 +26,7 @@ pub(super) struct SurfacePipelines {
     pub(super) world_sky: ::wgpu::RenderPipeline,
     pub(super) portal_mask: ::wgpu::RenderPipeline,
     pub(super) portal_depth_clear: ::wgpu::RenderPipeline,
+    pub(super) portal_depth_restore: ::wgpu::RenderPipeline,
     pub(super) portal_opaque: ::wgpu::RenderPipeline,
     pub(super) portal_cutout: ::wgpu::RenderPipeline,
     pub(super) portal_trans: ::wgpu::RenderPipeline,
@@ -171,6 +172,7 @@ impl SurfacePipelines {
     pub(super) fn build(
         device: &::wgpu::Device,
         atlas_view: &::wgpu::TextureView,
+        skin_view: &::wgpu::TextureView,
         format: ::wgpu::TextureFormat,
         instance_capacity: usize,
     ) -> Self {
@@ -181,6 +183,14 @@ impl SurfacePipelines {
             mipmap_filter: ::wgpu::FilterMode::Linear,
             address_mode_u: ::wgpu::AddressMode::Repeat,
             address_mode_v: ::wgpu::AddressMode::Repeat,
+            ..Default::default()
+        });
+        let skin_sampler = device.create_sampler(&::wgpu::SamplerDescriptor {
+            label: Some("RustCraft surface skin sampler"),
+            mag_filter: ::wgpu::FilterMode::Nearest,
+            min_filter: ::wgpu::FilterMode::Nearest,
+            address_mode_u: ::wgpu::AddressMode::ClampToEdge,
+            address_mode_v: ::wgpu::AddressMode::ClampToEdge,
             ..Default::default()
         });
         let hud_sampler = device.create_sampler(&::wgpu::SamplerDescriptor {
@@ -380,7 +390,7 @@ impl SurfacePipelines {
             vertex: ::wgpu::VertexState {
                 module: &world_shader,
                 entry_point: "portal_quad_vertex",
-                buffers: &[portal_quad_layout],
+                buffers: &[portal_quad_layout.clone()],
             },
             fragment: Some(::wgpu::FragmentState {
                 module: &world_shader,
@@ -443,6 +453,34 @@ impl SurfacePipelines {
             multisample: Default::default(),
             multiview: None,
         });
+        let portal_depth_restore =
+            device.create_render_pipeline(&::wgpu::RenderPipelineDescriptor {
+                label: Some("Surface portal depth restore"),
+                layout: Some(&world_pl),
+                vertex: ::wgpu::VertexState {
+                    module: &world_shader,
+                    entry_point: "portal_quad_vertex",
+                    buffers: &[portal_quad_layout],
+                },
+                fragment: Some(::wgpu::FragmentState {
+                    module: &world_shader,
+                    entry_point: "portal_mask_fragment",
+                    targets: &no_color,
+                }),
+                primitive: ::wgpu::PrimitiveState {
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(::wgpu::DepthStencilState {
+                    format: ::wgpu::TextureFormat::Depth24PlusStencil8,
+                    depth_write_enabled: true,
+                    depth_compare: ::wgpu::CompareFunction::Always,
+                    stencil: portal_stencil.clone(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview: None,
+            });
 
         // Entity pipelines (dynamic uniform offset)
         let entity_bgl = device.create_bind_group_layout(&::wgpu::BindGroupLayoutDescriptor {
@@ -474,6 +512,22 @@ impl SurfacePipelines {
                     ty: ::wgpu::BindingType::Sampler(::wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                ::wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: ::wgpu::ShaderStages::FRAGMENT,
+                    ty: ::wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: ::wgpu::TextureViewDimension::D2Array,
+                        sample_type: ::wgpu::TextureSampleType::Float { filterable: true },
+                    },
+                    count: None,
+                },
+                ::wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: ::wgpu::ShaderStages::FRAGMENT,
+                    ty: ::wgpu::BindingType::Sampler(::wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let entity_uniform_buffer = device.create_buffer(&::wgpu::BufferDescriptor {
@@ -501,6 +555,14 @@ impl SurfacePipelines {
                 ::wgpu::BindGroupEntry {
                     binding: 2,
                     resource: ::wgpu::BindingResource::Sampler(&atlas_sampler),
+                },
+                ::wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: ::wgpu::BindingResource::TextureView(skin_view),
+                },
+                ::wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: ::wgpu::BindingResource::Sampler(&skin_sampler),
                 },
             ],
         });
@@ -723,6 +785,7 @@ impl SurfacePipelines {
             world_sky,
             portal_mask,
             portal_depth_clear,
+            portal_depth_restore,
             portal_opaque,
             portal_cutout,
             portal_trans,

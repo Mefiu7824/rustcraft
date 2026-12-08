@@ -565,6 +565,8 @@ impl WgpuSurfaceRenderer {
 
         let ent_ranges = collect_world_entities(
             &mut self.entity_batch,
+            &mut self.skin_cache,
+            &self.queue,
             app,
             &cam,
             daylight,
@@ -885,6 +887,12 @@ impl WgpuSurfaceRenderer {
                 pass.set_pipeline(&self.pipes.portal_trans);
                 pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
                 draw_slab_spans(&mut pass, &self.portal_arena, &p_trans, self.instance_capacity);
+
+                // Restore portal quad hardware depth so main-dimension entities behind the portal are occluded.
+                pass.set_pipeline(&self.pipes.portal_depth_restore);
+                pass.set_bind_group(0, &self.pipes.world_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.pipes.portal_quad_buffers[p_idx].slice(..));
+                pass.draw(0..6, 0..1);
             }
 
             if !self.entity_batch.indices.is_empty() {

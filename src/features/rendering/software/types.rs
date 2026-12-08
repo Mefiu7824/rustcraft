@@ -64,7 +64,7 @@ pub struct Renderer {
     pub(super) last_world_chunk_count: usize,
     pub(super) last_world_dim: DimensionId,
     pub(super) unloaded_gpu_keys: Vec<(i32, i32)>,
-    pub(super) dirty_candidates: Vec<(bool, i64, (i32, i32))>,
+    pub(super) dirty_candidates: Vec<(u8, i64, (i32, i32))>,
     pub chunk_spawn_times: HashMap<(i32, i32), f32>,
     pub total_time: f32,
     pub chunk_anim: bool,

@@ -187,6 +187,7 @@ impl Renderer {
             .saturating_sub(self.pending_mesh_keys.len())
             .min(MAX_NEW_MESH_JOBS_PER_FRAME);
 
+        let frustum = FrustumPlanes::from_view_proj(&view_proj);
         if job_budget > 0 {
             let (cam_cx, cam_cz, _, _) = World::world_to_chunk(
                 camera.position.x.floor() as i32,
@@ -198,27 +199,36 @@ impl Renderer {
                     continue;
                 }
                 let is_dirty = chunk.dirty;
-                let is_unmeshed = if gpu_active {
-                    !self.gpu_mesh_tris.contains_key(&key) && !self.mesh_cache.contains_key(&key)
+                let in_ready = if gpu_active {
+                    self.gpu_mesh_tris.contains_key(&key)
                 } else {
-                    !self.mesh_cache.contains_key(&key)
+                    self.mesh_cache.contains_key(&key)
                 };
+                let is_unmeshed = !in_ready && !self.mesh_cache.contains_key(&key);
                 if is_dirty || (allow_new_unmeshed && is_unmeshed) {
                     let dx = (key.0 - cam_cx) as i64;
                     let dz = (key.1 - cam_cz) as i64;
-                    self.dirty_candidates.push((!is_dirty, dx * dx + dz * dz, key));
+                    let d_sq = dx * dx + dz * dz;
+                    let tier = if (is_dirty && in_ready) || d_sq <= 9 {
+                        0u8
+                    } else if frustum.chunk_visible(key) {
+                        1u8
+                    } else {
+                        2u8
+                    };
+                    self.dirty_candidates.push((tier, d_sq, key));
                 }
             }
 
             if self.dirty_candidates.len() > job_budget {
                 self.dirty_candidates
-                    .select_nth_unstable_by_key(job_budget, |&(not_dirty, dist_sq, _)| {
-                        (not_dirty, dist_sq)
+                    .select_nth_unstable_by_key(job_budget, |&(tier, dist_sq, _)| {
+                        (tier, dist_sq)
                     });
                 self.dirty_candidates.truncate(job_budget);
             }
             self.dirty_candidates
-                .sort_unstable_by_key(|&(not_dirty, dist_sq, _)| (not_dirty, dist_sq));
+                .sort_unstable_by_key(|&(tier, dist_sq, _)| (tier, dist_sq));
 
             for &(_, _, key) in &self.dirty_candidates {
                 if let Some(chunk) = world.chunks.get_mut(&key) {
@@ -242,8 +252,6 @@ impl Renderer {
             self.portal_mob_tris[0].clear();
             self.portal_mob_tris[1].clear();
         }
-
-        let frustum = FrustumPlanes::from_view_proj(&view_proj);
 
         if gpu_active {
             let is_occluded =

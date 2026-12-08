@@ -7,6 +7,7 @@ mod entities;
 mod passes;
 mod pipelines;
 mod shaders;
+mod skins;
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,6 +22,7 @@ use arena::ChunkVertexArena;
 use cull::GpuFrustumCuller;
 use entities::{WgpuEntityBatch, WgpuEntityBuffers};
 use pipelines::{OverlayUniforms, SurfacePipelines};
+use skins::GpuSkinCache;
 use super::types::{VulkanContext, TEXTURE_LAYER_COUNT};
 
 /// Desktop direct-surface WGPU renderer (zero readback, mega-buffer arena, GPU compute culling).
@@ -35,6 +37,7 @@ pub struct WgpuSurfaceRenderer {
     pub(super) depth_view: ::wgpu::TextureView,
     pub(super) overlay_bind_group: ::wgpu::BindGroup,
     pipes: SurfacePipelines,
+    skin_cache: GpuSkinCache,
     entity_batch: WgpuEntityBatch,
     entity_buffers: WgpuEntityBuffers,
     cullers: Vec<GpuFrustumCuller>,
@@ -370,8 +373,15 @@ impl WgpuSurfaceRenderer {
             dimension: Some(::wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
+        let skin_cache = GpuSkinCache::new(&device, &queue);
         let instance_capacity = 4096usize;
-        let pipes = SurfacePipelines::build(&device, &atlas_view, format, instance_capacity);
+        let pipes = SurfacePipelines::build(
+            &device,
+            &atlas_view,
+            skin_cache.view(),
+            format,
+            instance_capacity,
+        );
         let depth_view = create_depth_view(&device, sw, sh);
         let hw = hud_width.max(1);
         let hh = hud_height.max(1);
@@ -431,6 +441,7 @@ impl WgpuSurfaceRenderer {
             depth_view,
             overlay_bind_group,
             pipes,
+            skin_cache,
             entity_batch: WgpuEntityBatch::default(),
             entity_buffers,
             cullers,

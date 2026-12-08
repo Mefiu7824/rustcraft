@@ -114,9 +114,28 @@ fn surface_pipelines_build_and_validate() {
         dimension: Some(::wgpu::TextureViewDimension::D2Array),
         ..Default::default()
     });
+    let dummy_skins = device.create_texture(&::wgpu::TextureDescriptor {
+        label: Some("test skins"),
+        size: ::wgpu::Extent3d {
+            width: 64,
+            height: 64,
+            depth_or_array_layers: 8,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: ::wgpu::TextureDimension::D2,
+        format: ::wgpu::TextureFormat::Rgba8Unorm,
+        usage: ::wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let skin_view = dummy_skins.create_view(&::wgpu::TextureViewDescriptor {
+        dimension: Some(::wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
     let _pipes = SurfacePipelines::build(
         &device,
         &atlas_view,
+        &skin_view,
         ::wgpu::TextureFormat::Bgra8Unorm,
         64,
     );

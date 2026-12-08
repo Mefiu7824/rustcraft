@@ -205,6 +205,8 @@ struct EntityGlobals {
 @group(0) @binding(0) var<uniform> globals: EntityGlobals;
 @group(0) @binding(1) var textures: texture_2d_array<f32>;
 @group(0) @binding(2) var texture_sampler: sampler;
+@group(0) @binding(3) var skin_textures: texture_2d_array<f32>;
+@group(0) @binding(4) var skin_sampler: sampler;
 
 struct EntityInput {
     @location(0) pos: vec3<f32>,
@@ -238,11 +240,20 @@ fn entity_vertex(input: EntityInput) -> EntityOutput {
 
 @fragment
 fn entity_fragment(input: EntityOutput) -> @location(0) vec4<f32> {
-    // DLACZEGO: Sample unconditionally before select so textureSample stays in uniform control flow.
-    let untextured = input.texture_layer == 0xffffffffu;
-    let safe_layer = select(i32(input.texture_layer), 0, untextured);
-    let sampled = textureSample(textures, texture_sampler, input.uv, safe_layer);
-    let texel = select(sampled, vec4<f32>(1.0), untextured);
+    // DLACZEGO: Sample both arrays unconditionally before select so textureSample stays in uniform control flow.
+    let raw_layer = input.texture_layer;
+    let untextured = raw_layer == 0xffffffffu;
+    let is_skin_opaque = !untextured && ((raw_layer & 0x40000000u) != 0u);
+    let is_skin_overlay = !untextured && ((raw_layer & 0x80000000u) != 0u);
+    let is_skin = is_skin_opaque || is_skin_overlay;
+
+    let safe_atlas_layer = select(i32(raw_layer), 0, untextured || is_skin);
+    let safe_skin_layer = select(0, i32(raw_layer & 0x3fffffffu), is_skin);
+    let atlas_sample = textureSample(textures, texture_sampler, input.uv, safe_atlas_layer);
+    let skin_sample = textureSample(skin_textures, skin_sampler, input.uv, safe_skin_layer);
+    let skin_texel = select(skin_sample, vec4<f32>(skin_sample.rgb, 1.0), is_skin_opaque);
+    let chosen = select(atlas_sample, skin_texel, is_skin);
+    let texel = select(chosen, vec4<f32>(1.0), untextured);
 
     if (dot(input.world_pos, globals.clip_plane.xyz) + globals.clip_plane.w < 0.0) {
         discard;
