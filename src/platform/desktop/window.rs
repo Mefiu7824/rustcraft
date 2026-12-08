@@ -107,7 +107,18 @@ pub fn run_desktop_app() {
 
     crate::log_info!("WINDOW", "Desktop window created ({}x{})", WIDTH, HEIGHT);
 
-    let mut app = RustCraftApp::new(WIDTH, HEIGHT, renderer_choice, seed);
+    let try_direct_surface = renderer_choice != "software"
+        && std::env::var("RUSTCRAFT_OFFSCREEN_GPU").is_err();
+    let mut app = RustCraftApp::new(
+        WIDTH,
+        HEIGHT,
+        if try_direct_surface {
+            "software"
+        } else {
+            renderer_choice
+        },
+        seed,
+    );
     app.profiler_enabled = profiler_enabled;
 
     if let Some(connect_addr) = crate::cli::parse_connect_addr() {
@@ -133,6 +144,56 @@ pub fn run_desktop_app() {
     let mut win_size = window.get_size();
     let (rw, rh) = compute_render_dimensions(win_size.0, win_size.1);
     app.resize(rw, rh);
+
+    // DLACZEGO: `direct_surface` holds a `wgpu::Surface<'static>` referencing `window`; it is
+    // declared after `window` and explicitly dropped before `window` exits scope.
+    let mut direct_surface = if try_direct_surface {
+        let preferred_backends = match renderer_choice {
+            "opengl" => Some(::wgpu::Backends::GL),
+            _ => None,
+        };
+        // SAFETY: `direct_surface` is explicitly dropped before `window` is closed/dropped.
+        match unsafe {
+            crate::platform::wgpu::WgpuSurfaceRenderer::new(
+                &window,
+                win_size.0 as u32,
+                win_size.1 as u32,
+                rw as u32,
+                rh as u32,
+                &app.renderer.textures,
+                preferred_backends,
+                app.settings.fps_limit,
+            )
+        } {
+            Ok(sr) => {
+                let (gpu_name, driver_info, api_name) = sr.gpu_info();
+                app.set_direct_gpu_3d(
+                    true,
+                    sr.backend_id(),
+                    api_name.to_owned(),
+                    gpu_name.to_owned(),
+                    driver_info.to_owned(),
+                );
+                Some(sr)
+            }
+            Err(err) => {
+                crate::log_warn!(
+                    "GPU",
+                    "Direct WGPU surface unavailable ({err}); falling back to offscreen GPU"
+                );
+                if let Err(fb_err) = app.renderer.enable_offscreen_gpu(renderer_choice) {
+                    crate::log_warn!(
+                        "GPU",
+                        "Offscreen GPU fallback failed ({fb_err}); using CPU software rasterizer"
+                    );
+                }
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let mut mouse_capture = MouseCapture::new(&window, win_size.0 as i32, win_size.1 as i32);
     mouse_capture.set_captured(false);
 
@@ -178,6 +239,9 @@ pub fn run_desktop_app() {
             win_size = cur_size;
             let (rw, rh) = compute_render_dimensions(win_size.0, win_size.1);
             app.resize(rw, rh);
+            if let Some(ref mut sr) = direct_surface {
+                sr.resize(win_size.0 as u32, win_size.1 as u32);
+            }
             mouse_capture.resize(win_size.0 as i32, win_size.1 as i32);
         }
 
@@ -226,11 +290,19 @@ pub fn run_desktop_app() {
             } else {
                 current_target_fps as usize
             });
+            if let Some(ref mut sr) = direct_surface {
+                sr.set_fps_limit(current_target_fps);
+            }
         }
 
-        window
-            .update_with_buffer(app.pixel_buffer(), app.width, app.height)
-            .expect("Failed to update window pixel buffer");
+        if let Some(ref mut sr) = direct_surface {
+            sr.render_frame(&mut app);
+            window.update();
+        } else {
+            window
+                .update_with_buffer(app.pixel_buffer(), app.width, app.height)
+                .expect("Failed to update window pixel buffer");
+        }
 
         frame_count += 1;
         if fps_timer.elapsed().as_secs_f32() >= 0.5 {
@@ -245,6 +317,7 @@ pub fn run_desktop_app() {
         }
     }
 
+    drop(direct_surface);
     crate::log_info!("MAIN", "RustCraft window closed, exiting cleanly");
 }
 

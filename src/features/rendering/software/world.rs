@@ -17,13 +17,13 @@ use super::types::{Renderer, ScreenTriangle, TILE_HEIGHT};
 
 /// Six Gribb-Hartmann clip-space frustum planes extracted once per frame from `view_proj`.
 #[derive(Clone, Copy)]
-pub(super) struct FrustumPlanes {
+pub struct FrustumPlanes {
     planes: [[f32; 4]; 6],
 }
 
 impl FrustumPlanes {
     #[inline]
-    pub(super) fn from_view_proj(vp: &Mat4) -> Self {
+    pub fn from_view_proj(vp: &Mat4) -> Self {
         let m = &vp.m;
         // DLACZEGO: Column-major Mat4 rows are [m[r], m[4+r], m[8+r], m[12+r]];
         // OpenGL clip space satisfies -w <= x,y,z <= w, so each inward half-space is row3 ± row_i >= 0.
@@ -61,7 +61,7 @@ impl FrustumPlanes {
     }
 
     #[inline]
-    pub(super) fn chunk_visible(&self, key: (i32, i32)) -> bool {
+    pub fn chunk_visible(&self, key: (i32, i32)) -> bool {
         let min_x = key.0 as f32 * CHUNK_SIZE_X as f32;
         let min_z = key.1 as f32 * CHUNK_SIZE_Z as f32;
         self.aabb_visible(

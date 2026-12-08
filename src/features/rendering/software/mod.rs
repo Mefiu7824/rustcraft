@@ -22,3 +22,4 @@ mod tests;
 
 pub use player_model::nametag_distance_alpha;
 pub use types::{Particle, Renderer};
+pub use world::FrustumPlanes;

@@ -150,6 +150,15 @@ impl Renderer {
         Ok(renderer)
     }
 
+    /// Initializes the offscreen WGPU fallback backend on an existing software `Renderer`.
+    pub fn enable_offscreen_gpu(&mut self, renderer_choice: &str) -> Result<(), String> {
+        self.gpu = match renderer_choice {
+            "opengl" => GpuBridge::new_opengl(self.width, self.height, &self.textures)?,
+            _ => GpuBridge::new_vulkan(self.width, self.height, &self.textures)?,
+        };
+        Ok(())
+    }
+
     pub fn set_frame_telemetry(
         &mut self,
         draw_calls: u32,

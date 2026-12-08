@@ -119,7 +119,7 @@ impl VulkanContext {
     }
 }
 
-fn upload_chunks_into(
+pub(super) fn upload_chunks_into(
     device: &::wgpu::Device,
     queue: &::wgpu::Queue,
     target_buffers: &mut HashMap<(i32, i32), GpuChunk>,

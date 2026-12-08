@@ -1,0 +1,791 @@
+//! Direct-to-surface WGPU render passes: async chunk sync, 3D world/portals/entities, post-FX, and HUD.
+
+use crate::app::{GameState, RustCraftApp};
+use crate::core::math::{Mat4, Vec3};
+use crate::features::blocks::BlockId;
+use crate::features::meshing::NUM_SUBCHUNKS;
+use crate::features::world::{DimensionId, PortalRenderView, World};
+use crate::features::rendering::software::FrustumPlanes;
+
+use super::entities::{collect_world_entities, EntityGlobals};
+use super::pipelines::{
+    OverlayUniforms, ENTITY_UNIFORM_SLOTS, OVERLAY_UNIFORM_SLOTS, UNIFORM_STRIDE,
+};
+use super::WgpuSurfaceRenderer;
+use super::super::render::{collect_draw_lists, mat4_cols};
+use super::super::types::Globals;
+use super::super::upload::upload_chunks_into;
+
+impl WgpuSurfaceRenderer {
+    pub(super) fn sync_chunks(&mut self, world: &mut World, cam_pos: Vec3, total_time: f32) {
+        if world.active_dimension != self.last_world_dim {
+            std::mem::swap(&mut self.chunk_buffers, &mut self.portal_chunk_buffers);
+            std::mem::swap(&mut self.chunk_spawn_times, &mut self.portal_chunk_spawn_times);
+            std::mem::swap(&mut self.gpu_mesh_tris, &mut self.portal_gpu_mesh_tris);
+            std::mem::swap(&mut self.mesh_cache, &mut self.portal_mesh_cache);
+            self.pending_mesh_keys.clear();
+            self.portal_pending_mesh_keys.clear();
+            self.async_mesher.invalidate_pending();
+            self.total_gpu_mesh_tris = self.gpu_mesh_tris.values().map(|&n| n as usize).sum();
+            self.last_world_dim = world.active_dimension;
+        }
+
+        for (dim, key, tris) in self.async_mesher.drain_completed() {
+            if dim == world.active_dimension {
+                self.pending_mesh_keys.remove(&key);
+                if world.chunks.contains_key(&key) {
+                    self.mesh_cache.insert(key, tris);
+                    self.chunk_spawn_times.entry(key).or_insert(total_time);
+                }
+            } else {
+                self.portal_pending_mesh_keys.remove(&key);
+                self.portal_mesh_cache.insert(key, tris);
+                self.portal_chunk_spawn_times.entry(key).or_insert(total_time);
+            }
+        }
+
+        if world.chunk_unload_version != self.synced_unload_version
+            || world.chunks.len() < self.last_world_chunk_count
+        {
+            self.unloaded_keys.clear();
+            for &key in self.chunk_buffers.keys() {
+                if !world.chunks.contains_key(&key) {
+                    self.unloaded_keys.push(key);
+                }
+            }
+            for &key in &self.unloaded_keys {
+                self.mesh_cache.remove(&key);
+                self.pending_mesh_keys.remove(&key);
+                self.chunk_spawn_times.remove(&key);
+                if let Some(old) = self.gpu_mesh_tris.remove(&key) {
+                    self.total_gpu_mesh_tris =
+                        self.total_gpu_mesh_tris.saturating_sub(old as usize);
+                }
+            }
+            self.synced_unload_version = world.chunk_unload_version;
+        }
+        self.last_world_chunk_count = world.chunks.len();
+
+        let cam_cx = (cam_pos.x / 16.0).floor() as i32;
+        let cam_cz = (cam_pos.z / 16.0).floor() as i32;
+        self.dirty_candidates.clear();
+        for (&key, chunk) in &world.chunks {
+            let needs_initial = !self.chunk_buffers.contains_key(&key)
+                && !self.mesh_cache.contains_key(&key)
+                && !self.pending_mesh_keys.contains(&key);
+            if chunk.dirty || needs_initial {
+                let dx = (key.0 - cam_cx) as i64;
+                let dz = (key.1 - cam_cz) as i64;
+                self.dirty_candidates
+                    .push((!chunk.dirty, dx * dx + dz * dz, key));
+            }
+        }
+        self.dirty_candidates
+            .sort_unstable_by_key(|&(not_dirty, dist_sq, _)| (not_dirty, dist_sq));
+        for &(_, _, key) in self.dirty_candidates.iter().take(24) {
+            if let Some(chunk) = world.chunks.get_mut(&key) {
+                chunk.dirty = false;
+            }
+            if let Some(job) = world.create_mesh_job(key) {
+                self.pending_mesh_keys.insert(key);
+                self.async_mesher.submit_job(job);
+            }
+        }
+
+        let uploaded = upload_chunks_into(
+            &self.device,
+            &self.queue,
+            &mut self.chunk_buffers,
+            &mut self.mesh_cache,
+            &self.unloaded_keys,
+            cam_pos,
+        );
+        self.unloaded_keys.clear();
+        for (key, tri_count) in uploaded {
+            match self.gpu_mesh_tris.insert(key, tri_count) {
+                Some(old) => {
+                    self.total_gpu_mesh_tris = self
+                        .total_gpu_mesh_tris
+                        .saturating_sub(old as usize)
+                        + tri_count as usize;
+                }
+                None => self.total_gpu_mesh_tris += tri_count as usize,
+            }
+        }
+    }
+
+    fn sync_portal_chunks(
+        &mut self,
+        world: &mut World,
+        portal_views: &[PortalRenderView],
+        total_time: f32,
+    ) {
+        self.portal_visible_keys.clear();
+        if portal_views.is_empty() {
+            return;
+        }
+        let portal_cam = portal_views[0].virtual_camera_pos;
+        let p_cx = (portal_cam.x / 16.0).floor() as i32;
+        let p_cz = (portal_cam.z / 16.0).floor() as i32;
+        for &key in world.other_dim.chunks.keys() {
+            let dx = key.0 - p_cx;
+            let dz = key.1 - p_cz;
+            if dx * dx + dz * dz <= 36 {
+                self.portal_visible_keys.push(key);
+            }
+        }
+
+        let mut to_submit = Vec::new();
+        for &key in &self.portal_visible_keys {
+            let missing = !self.portal_chunk_buffers.contains_key(&key)
+                && !self.portal_mesh_cache.contains_key(&key)
+                && !self.portal_pending_mesh_keys.contains(&key);
+            if missing {
+                to_submit.push(key);
+            }
+        }
+        for key in to_submit.into_iter().take(8) {
+            if let Some(job) = world.create_other_dim_mesh_job(key) {
+                self.portal_pending_mesh_keys.insert(key);
+                self.async_mesher.submit_job(job);
+            }
+        }
+
+        let uploaded = upload_chunks_into(
+            &self.device,
+            &self.queue,
+            &mut self.portal_chunk_buffers,
+            &mut self.portal_mesh_cache,
+            &[],
+            portal_cam,
+        );
+        for (key, tri_count) in uploaded {
+            self.portal_gpu_mesh_tris.insert(key, tri_count);
+            self.portal_chunk_spawn_times.entry(key).or_insert(total_time);
+        }
+    }
+
+    pub(super) fn render_3d_scene_and_hud(
+        &mut self,
+        app: &mut RustCraftApp,
+        surface_view: &::wgpu::TextureView,
+    ) {
+        let is_menu_backdrop = !matches!(app.state, GameState::Playing);
+        let cam = if is_menu_backdrop {
+            app.camera.clone()
+        } else {
+            app.last_effective_camera.clone()
+        };
+
+        let aspect = self.surface_width as f32 / self.surface_height.max(1) as f32;
+        let proj = app.camera.projection_matrix(aspect);
+        let view_proj = proj.mul(&cam.view_matrix());
+        let inv_view_proj = view_proj.sky_ray_matrix();
+
+        self.sync_chunks(&mut app.world, cam.position, app.total_time);
+
+        let frustum = FrustumPlanes::from_view_proj(&view_proj);
+        let is_occluded = app
+            .world
+            .is_view_fully_occluded(cam.position, cam.yaw, cam.pitch);
+        self.visible_keys.clear();
+        if is_occluded {
+            let (cam_cx, cam_cz, _, _) = World::world_to_chunk(
+                cam.position.x.floor() as i32,
+                cam.position.z.floor() as i32,
+            );
+            if app.world.chunks.contains_key(&(cam_cx, cam_cz)) {
+                self.visible_keys.push((cam_cx, cam_cz));
+            }
+        } else {
+            for &key in app.world.chunks.keys() {
+                if frustum.chunk_visible(key) {
+                    self.visible_keys.push(key);
+                }
+            }
+        }
+
+        let portal_views = app
+            .renderer
+            .collect_portal_views(&app.world, &cam, &proj, &view_proj);
+        self.sync_portal_chunks(&mut app.world, &portal_views, app.total_time);
+
+        let (sky_top, sky_bottom, fog_col) = app.world.sky_colors();
+        let daylight = app.world.sunlight_factor();
+        let sun_dir = app.world.sun_direction();
+        let moon_dir = -sun_dir;
+        let is_rether = app.world.active_dimension == DimensionId::Rether;
+        let fog_enabled = app.settings.fog;
+        let max_fog = if fog_enabled {
+            (app.settings.render_distance as f32 * 16.0).max(32.0)
+        } else {
+            0.0
+        };
+        let chunk_anim = app.settings.chunk_anim;
+        let brightness = app.settings.brightness;
+
+        let globals = Globals {
+            view_proj: mat4_cols(&view_proj),
+            inv_view_proj: mat4_cols(&inv_view_proj),
+            camera_position: [cam.position.x, cam.position.y, cam.position.z, 1.0],
+            camera_pitch: [cam.pitch, if fog_enabled { 1.0 } else { 0.0 }, max_fog, daylight],
+            sky_top: [sky_top[0], sky_top[1], sky_top[2], app.world.day_fraction()],
+            sky_bot: [
+                sky_bottom[0],
+                sky_bottom[1],
+                sky_bottom[2],
+                if is_rether { 1.0 } else { 0.0 },
+            ],
+            fog_color: [fog_col[0], fog_col[1], fog_col[2], brightness],
+            sun_dir: [sun_dir.x, sun_dir.y, sun_dir.z, 0.0],
+            moon_dir: [moon_dir.x, moon_dir.y, moon_dir.z, 0.0],
+            clip_plane: [0.0, 0.0, 0.0, 1.0],
+        };
+        self.queue
+            .write_buffer(&self.pipes.globals_buffer, 0, bytemuck::bytes_of(&globals));
+
+        // Upload HUD texture directly as Bgra8Unorm (zero CPU pixel conversion!)
+        self.upload_hud_buffer(app.pixel_buffer(), app.width as u32, app.height as u32);
+
+        let mut all_offsets = Vec::with_capacity(64);
+        all_offsets.push(0.0);
+        let (opaque_draws, cutout_draws, trans_draws) = collect_draw_lists(
+            &self.chunk_buffers,
+            &self.visible_keys,
+            cam.position,
+            chunk_anim,
+            app.total_time,
+            &self.chunk_spawn_times,
+            &mut all_offsets,
+        );
+
+        let mut portal_draw_sets = Vec::with_capacity(portal_views.len().min(2));
+        for (p_idx, pv) in portal_views.iter().take(2).enumerate() {
+            let vp_mat = Mat4 {
+                m: [
+                    pv.virtual_view_proj[0][0], pv.virtual_view_proj[0][1], pv.virtual_view_proj[0][2], pv.virtual_view_proj[0][3],
+                    pv.virtual_view_proj[1][0], pv.virtual_view_proj[1][1], pv.virtual_view_proj[1][2], pv.virtual_view_proj[1][3],
+                    pv.virtual_view_proj[2][0], pv.virtual_view_proj[2][1], pv.virtual_view_proj[2][2], pv.virtual_view_proj[2][3],
+                    pv.virtual_view_proj[3][0], pv.virtual_view_proj[3][1], pv.virtual_view_proj[3][2], pv.virtual_view_proj[3][3],
+                ],
+            };
+            let p_globals = Globals {
+                view_proj: pv.virtual_view_proj,
+                inv_view_proj: mat4_cols(&vp_mat.sky_ray_matrix()),
+                camera_position: [pv.virtual_camera_pos.x, pv.virtual_camera_pos.y, pv.virtual_camera_pos.z, 1.0],
+                camera_pitch: [cam.pitch, if fog_enabled { 1.0 } else { 0.0 }, max_fog, pv.dst_daylight],
+                sky_top: [pv.dst_sky_colors.0[0], pv.dst_sky_colors.0[1], pv.dst_sky_colors.0[2], app.world.day_fraction()],
+                sky_bot: [pv.dst_sky_colors.1[0], pv.dst_sky_colors.1[1], pv.dst_sky_colors.1[2], if pv.dst_is_rether { 1.0 } else { 0.0 }],
+                fog_color: [pv.dst_sky_colors.2[0], pv.dst_sky_colors.2[1], pv.dst_sky_colors.2[2], brightness],
+                sun_dir: [sun_dir.x, sun_dir.y, sun_dir.z, 0.0],
+                moon_dir: [moon_dir.x, moon_dir.y, moon_dir.z, 0.0],
+                clip_plane: pv.clip_plane,
+            };
+            self.queue.write_buffer(&self.pipes.portal_globals_buffers[p_idx], 0, bytemuck::bytes_of(&p_globals));
+            let q = pv.quad_verts;
+            let quad_verts: [[f32; 3]; 6] = [
+                [q[0].x, q[0].y, q[0].z], [q[1].x, q[1].y, q[1].z], [q[2].x, q[2].y, q[2].z],
+                [q[0].x, q[0].y, q[0].z], [q[2].x, q[2].y, q[2].z], [q[3].x, q[3].y, q[3].z],
+            ];
+            self.queue.write_buffer(&self.pipes.portal_quad_buffers[p_idx], 0, bytemuck::cast_slice(&quad_verts));
+            let draws = collect_draw_lists(
+                &self.portal_chunk_buffers,
+                &self.portal_visible_keys,
+                pv.virtual_camera_pos,
+                chunk_anim,
+                app.total_time,
+                &self.portal_chunk_spawn_times,
+                &mut all_offsets,
+            );
+            portal_draw_sets.push((p_idx, draws));
+        }
+
+        if all_offsets.len() > self.instance_capacity {
+            self.instance_capacity = all_offsets.len().next_power_of_two();
+            self.pipes.instance_buffer = self.device.create_buffer(&::wgpu::BufferDescriptor {
+                label: Some("RustCraft surface chunk instances"),
+                size: (self.instance_capacity * size_of::<f32>()) as u64,
+                usage: ::wgpu::BufferUsages::VERTEX | ::wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        self.queue
+            .write_buffer(&self.pipes.instance_buffer, 0, bytemuck::cast_slice(&all_offsets));
+
+        let ent_ranges = collect_world_entities(
+            &mut self.entity_batch,
+            app,
+            &cam,
+            daylight,
+            brightness,
+            fog_col,
+            is_occluded,
+            is_menu_backdrop,
+            &portal_views,
+        );
+        self.entity_buffers
+            .upload(&self.device, &self.queue, &self.entity_batch);
+
+        // Pack all 5 entity uniform slots in one write
+        let mut ent_uni_bytes = [0u8; UNIFORM_STRIDE * ENTITY_UNIFORM_SLOTS];
+        let write_ent_slot = |buf: &mut [u8], slot: usize, val: &EntityGlobals| {
+            let off = slot * UNIFORM_STRIDE;
+            buf[off..off + size_of::<EntityGlobals>()].copy_from_slice(bytemuck::bytes_of(val));
+        };
+        write_ent_slot(
+            &mut ent_uni_bytes,
+            0,
+            &EntityGlobals {
+                view_proj: mat4_cols(&view_proj),
+                camera_fog: [cam.position.x, cam.position.y, cam.position.z, max_fog],
+                fog_color: [fog_col[0], fog_col[1], fog_col[2], if fog_enabled { 1.0 } else { 0.0 }],
+                clip_plane: [0.0, 0.0, 0.0, 1.0],
+            },
+        );
+        write_ent_slot(
+            &mut ent_uni_bytes,
+            1,
+            &EntityGlobals {
+                view_proj: mat4_cols(&view_proj),
+                camera_fog: [cam.position.x, cam.position.y, cam.position.z, 0.0],
+                fog_color: [fog_col[0], fog_col[1], fog_col[2], 0.0],
+                clip_plane: [0.0, 0.0, 0.0, 1.0],
+            },
+        );
+        let hand_proj = Mat4::perspective(68.0_f32.to_radians(), aspect, 0.01, 20.0);
+        let hand_vp = hand_proj.mul(&cam.view_matrix());
+        write_ent_slot(
+            &mut ent_uni_bytes,
+            2,
+            &EntityGlobals {
+                view_proj: mat4_cols(&hand_vp),
+                camera_fog: [cam.position.x, cam.position.y, cam.position.z, 0.0],
+                fog_color: [0.0; 4],
+                clip_plane: [0.0, 0.0, 0.0, 1.0],
+            },
+        );
+        for (p_idx, pv) in portal_views.iter().take(2).enumerate() {
+            write_ent_slot(
+                &mut ent_uni_bytes,
+                3 + p_idx,
+                &EntityGlobals {
+                    view_proj: pv.virtual_view_proj,
+                    camera_fog: [pv.virtual_camera_pos.x, pv.virtual_camera_pos.y, pv.virtual_camera_pos.z, max_fog],
+                    fog_color: [pv.dst_sky_colors.2[0], pv.dst_sky_colors.2[1], pv.dst_sky_colors.2[2], if fog_enabled { 1.0 } else { 0.0 }],
+                    clip_plane: pv.clip_plane,
+                },
+            );
+        }
+        self.queue
+            .write_buffer(&self.pipes.entity_uniform_buffer, 0, &ent_uni_bytes);
+
+        // Pack overlay uniforms (post-FX, biome tint, HUD)
+        let block_at_cam = app.world.get_block(app.camera.position.floor_to_ivec());
+        let is_lava = block_at_cam == BlockId::Lava;
+        let is_underwater = !is_lava
+            && app.settings.underwater_fx
+            && matches!(block_at_cam, BlockId::Water | BlockId::Kelp | BlockId::Seagrass);
+        let is_burning = !is_lava && app.player.fire_timer > 0.0;
+        let damage_alpha = if app.damage_tilt_timer > 0.0 {
+            (app.damage_tilt_timer / 0.4) * 0.35
+        } else {
+            0.0
+        };
+        let low_hp = app.player.gamemode.takes_damage()
+            && app.player.health <= 2.0
+            && app.player.health > 0.0;
+        let tint = app.biome_filter_tint;
+        let do_env_fx = is_underwater || is_lava || is_burning;
+        let do_dmg_fx = damage_alpha > 0.001 || low_hp;
+        let do_biome_dark = tint[0] < 0.997 || tint[1] < 0.997 || tint[2] < 0.997;
+        let do_biome_bright = tint[0] > 1.003 || tint[1] > 1.003 || tint[2] > 1.003;
+
+        let mut ov_bytes = [0u8; UNIFORM_STRIDE * OVERLAY_UNIFORM_SLOTS];
+        let write_ov_slot = |buf: &mut [u8], slot: usize, val: &OverlayUniforms| {
+            let off = slot * UNIFORM_STRIDE;
+            buf[off..off + size_of::<OverlayUniforms>()].copy_from_slice(bytemuck::bytes_of(val));
+        };
+        write_ov_slot(
+            &mut ov_bytes,
+            0,
+            &OverlayUniforms {
+                params0: [
+                    if is_underwater { 1.0 } else { 0.0 },
+                    if is_lava { 1.0 } else { 0.0 },
+                    if is_burning { 1.0 } else { 0.0 },
+                    app.total_time,
+                ],
+                params1: [0.0, 0.0, self.surface_width as f32, self.surface_height as f32],
+                biome_color: [1.0; 4],
+                hud_flags: [0; 4],
+            },
+        );
+        write_ov_slot(
+            &mut ov_bytes,
+            1,
+            &OverlayUniforms {
+                params0: [0.0, 0.0, 0.0, app.total_time],
+                params1: [
+                    damage_alpha,
+                    if low_hp { 1.0 } else { 0.0 },
+                    self.surface_width as f32,
+                    self.surface_height as f32,
+                ],
+                biome_color: [1.0; 4],
+                hud_flags: [0; 4],
+            },
+        );
+        write_ov_slot(
+            &mut ov_bytes,
+            2,
+            &OverlayUniforms {
+                params0: [0.0; 4],
+                params1: [0.0; 4],
+                biome_color: [tint[0].clamp(0.0, 1.0), tint[1].clamp(0.0, 1.0), tint[2].clamp(0.0, 1.0), 1.0],
+                hud_flags: [0; 4],
+            },
+        );
+        write_ov_slot(
+            &mut ov_bytes,
+            3,
+            &OverlayUniforms {
+                params0: [0.0; 4],
+                params1: [0.0; 4],
+                biome_color: [(tint[0] - 1.0).clamp(0.0, 1.0), (tint[1] - 1.0).clamp(0.0, 1.0), (tint[2] - 1.0).clamp(0.0, 1.0), 1.0],
+                hud_flags: [0; 4],
+            },
+        );
+        write_ov_slot(
+            &mut ov_bytes,
+            4,
+            &OverlayUniforms {
+                params0: [0.0; 4],
+                params1: [0.0; 4],
+                biome_color: [1.0; 4],
+                hud_flags: [0, 0, 0, 0],
+            },
+        );
+        self.queue
+            .write_buffer(&self.pipes.overlay_uniform_buffer, 0, &ov_bytes);
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&::wgpu::CommandEncoderDescriptor {
+                label: Some("RustCraft direct surface frame"),
+            });
+
+        // Pass 1: 3D World + Portals + World Entities
+        {
+            let mut pass = encoder.begin_render_pass(&::wgpu::RenderPassDescriptor {
+                label: Some("RustCraft surface world pass"),
+                color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
+                    view: surface_view,
+                    resolve_target: None,
+                    ops: ::wgpu::Operations {
+                        load: ::wgpu::LoadOp::Clear(::wgpu::Color {
+                            r: fog_col[0] as f64,
+                            g: fog_col[1] as f64,
+                            b: fog_col[2] as f64,
+                            a: 1.0,
+                        }),
+                        store: ::wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(::wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_view,
+                    depth_ops: Some(::wgpu::Operations {
+                        load: ::wgpu::LoadOp::Clear(1.0),
+                        store: ::wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: Some(::wgpu::Operations {
+                        load: ::wgpu::LoadOp::Clear(0),
+                        store: ::wgpu::StoreOp::Store,
+                    }),
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+
+            pass.set_pipeline(&self.pipes.world_opaque);
+            pass.set_bind_group(0, &self.pipes.world_bind_group, &[]);
+            pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
+            for &(chunk, idx) in &opaque_draws {
+                if let Some(ref buf) = chunk.opaque {
+                    if (idx as usize) < self.instance_capacity {
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..chunk.opaque_count, idx..(idx + 1));
+                    }
+                }
+            }
+
+            pass.set_pipeline(&self.pipes.world_cutout);
+            pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
+            for &(chunk, idx) in &cutout_draws {
+                if let Some(ref buf) = chunk.cutout {
+                    if (idx as usize) < self.instance_capacity {
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..chunk.cutout_count, idx..(idx + 1));
+                    }
+                }
+            }
+
+            pass.set_pipeline(&self.pipes.world_sky);
+            pass.set_bind_group(0, &self.pipes.world_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+
+            pass.set_pipeline(&self.pipes.world_trans);
+            pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
+            for &(chunk, idx) in &trans_draws {
+                if let Some(ref buf) = chunk.transparent {
+                    if (idx as usize) < self.instance_capacity {
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..chunk.transparent_count, idx..(idx + 1));
+                    }
+                }
+            }
+
+            // Seamless stencil portals
+            for (p_idx, (p_opaque, p_cutout, p_trans)) in portal_draw_sets {
+                pass.set_stencil_reference((p_idx + 1) as u32);
+
+                pass.set_pipeline(&self.pipes.portal_mask);
+                pass.set_bind_group(0, &self.pipes.world_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.pipes.portal_quad_buffers[p_idx].slice(..));
+                pass.draw(0..6, 0..1);
+
+                pass.set_pipeline(&self.pipes.portal_depth_clear);
+                pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
+                pass.draw(0..3, 0..1);
+
+                pass.set_pipeline(&self.pipes.portal_opaque);
+                pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
+                pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
+                for &(chunk, idx) in &p_opaque {
+                    if let Some(ref buf) = chunk.opaque {
+                        if (idx as usize) < self.instance_capacity {
+                            pass.set_vertex_buffer(0, buf.slice(..));
+                            pass.draw(0..chunk.opaque_count, idx..(idx + 1));
+                        }
+                    }
+                }
+
+                let (pe_s, pe_e) = ent_ranges.portal_entities[p_idx];
+                if pe_e > pe_s {
+                    pass.set_pipeline(&self.pipes.portal_entity_opaque);
+                    pass.set_bind_group(
+                        0,
+                        &self.pipes.entity_bind_group,
+                        &[((3 + p_idx) * UNIFORM_STRIDE) as u32],
+                    );
+                    pass.set_vertex_buffer(0, self.entity_buffers.vbo.slice(..));
+                    pass.set_index_buffer(
+                        self.entity_buffers.ibo.slice(..),
+                        ::wgpu::IndexFormat::Uint32,
+                    );
+                    pass.draw_indexed(pe_s..pe_e, 0, 0..1);
+                }
+
+                pass.set_pipeline(&self.pipes.portal_cutout);
+                pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
+                pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
+                for &(chunk, idx) in &p_cutout {
+                    if let Some(ref buf) = chunk.cutout {
+                        if (idx as usize) < self.instance_capacity {
+                            pass.set_vertex_buffer(0, buf.slice(..));
+                            pass.draw(0..chunk.cutout_count, idx..(idx + 1));
+                        }
+                    }
+                }
+
+                pass.set_pipeline(&self.pipes.portal_sky);
+                pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
+                pass.draw(0..3, 0..1);
+
+                pass.set_pipeline(&self.pipes.portal_trans);
+                pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
+                for &(chunk, idx) in &p_trans {
+                    if let Some(ref buf) = chunk.transparent {
+                        if (idx as usize) < self.instance_capacity {
+                            pass.set_vertex_buffer(0, buf.slice(..));
+                            pass.draw(0..chunk.transparent_count, idx..(idx + 1));
+                        }
+                    }
+                }
+            }
+
+            // World entities (opaque + blended)
+            if !self.entity_batch.indices.is_empty() {
+                pass.set_vertex_buffer(0, self.entity_buffers.vbo.slice(..));
+                pass.set_index_buffer(
+                    self.entity_buffers.ibo.slice(..),
+                    ::wgpu::IndexFormat::Uint32,
+                );
+                let (s, e) = ent_ranges.opaque_fog;
+                if e > s {
+                    pass.set_pipeline(&self.pipes.entity_opaque);
+                    pass.set_bind_group(0, &self.pipes.entity_bind_group, &[0]);
+                    pass.draw_indexed(s..e, 0, 0..1);
+                }
+                let (s, e) = ent_ranges.opaque_nofog;
+                if e > s {
+                    pass.set_pipeline(&self.pipes.entity_opaque);
+                    pass.set_bind_group(0, &self.pipes.entity_bind_group, &[UNIFORM_STRIDE as u32]);
+                    pass.draw_indexed(s..e, 0, 0..1);
+                }
+                let (s, e) = ent_ranges.blend_fog;
+                if e > s {
+                    pass.set_pipeline(&self.pipes.entity_blend);
+                    pass.set_bind_group(0, &self.pipes.entity_bind_group, &[0]);
+                    pass.draw_indexed(s..e, 0, 0..1);
+                }
+                let (s, e) = ent_ranges.blend_nofog;
+                if e > s {
+                    pass.set_pipeline(&self.pipes.entity_blend);
+                    pass.set_bind_group(0, &self.pipes.entity_bind_group, &[UNIFORM_STRIDE as u32]);
+                    pass.draw_indexed(s..e, 0, 0..1);
+                }
+            }
+        }
+
+        // Pass 2: 1st-person hand (fresh cleared depth, preserving world color)
+        let (hs, he) = ent_ranges.hand;
+        if he > hs {
+            let mut pass = encoder.begin_render_pass(&::wgpu::RenderPassDescriptor {
+                label: Some("RustCraft surface hand pass"),
+                color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
+                    view: surface_view,
+                    resolve_target: None,
+                    ops: ::wgpu::Operations {
+                        load: ::wgpu::LoadOp::Load,
+                        store: ::wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(::wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_view,
+                    depth_ops: Some(::wgpu::Operations {
+                        load: ::wgpu::LoadOp::Clear(1.0),
+                        store: ::wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.pipes.entity_opaque);
+            pass.set_bind_group(0, &self.pipes.entity_bind_group, &[(2 * UNIFORM_STRIDE) as u32]);
+            pass.set_vertex_buffer(0, self.entity_buffers.vbo.slice(..));
+            pass.set_index_buffer(self.entity_buffers.ibo.slice(..), ::wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(hs..he, 0, 0..1);
+        }
+
+        // Pass 3: Post-FX, Biome Tint, and 2D HUD overlay
+        {
+            let mut pass = encoder.begin_render_pass(&::wgpu::RenderPassDescriptor {
+                label: Some("RustCraft surface overlay pass"),
+                color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
+                    view: surface_view,
+                    resolve_target: None,
+                    ops: ::wgpu::Operations {
+                        load: ::wgpu::LoadOp::Load,
+                        store: ::wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            if do_env_fx {
+                pass.set_pipeline(&self.pipes.postfx);
+                pass.set_bind_group(0, &self.overlay_bind_group, &[0]);
+                pass.draw(0..3, 0..1);
+            }
+            if do_biome_dark {
+                pass.set_pipeline(&self.pipes.biome_darken);
+                pass.set_bind_group(0, &self.overlay_bind_group, &[(2 * UNIFORM_STRIDE) as u32]);
+                pass.draw(0..3, 0..1);
+            }
+            if do_biome_bright {
+                pass.set_pipeline(&self.pipes.biome_brighten);
+                pass.set_bind_group(0, &self.overlay_bind_group, &[(3 * UNIFORM_STRIDE) as u32]);
+                pass.draw(0..3, 0..1);
+            }
+            if do_dmg_fx {
+                pass.set_pipeline(&self.pipes.postfx);
+                pass.set_bind_group(0, &self.overlay_bind_group, &[UNIFORM_STRIDE as u32]);
+                pass.draw(0..3, 0..1);
+            }
+            pass.set_pipeline(&self.pipes.hud_alpha);
+            pass.set_bind_group(0, &self.overlay_bind_group, &[(4 * UNIFORM_STRIDE) as u32]);
+            pass.draw(0..3, 0..1);
+        }
+
+        self.queue.submit(Some(encoder.finish()));
+
+        // Update profiler/F3 stats on Renderer
+        let mut visible_tris = 0usize;
+        let mut visible_chunks = 0u32;
+        for k in &self.visible_keys {
+            if let Some(&n) = self.gpu_mesh_tris.get(k) {
+                visible_tris += n as usize;
+                visible_chunks += 1;
+            }
+        }
+        app.renderer.last_draw_calls = visible_chunks;
+        app.renderer.last_triangles_rendered =
+            visible_tris as u32 + (self.entity_batch.indices.len() / 3) as u32;
+        app.renderer.last_triangles_culled =
+            self.total_gpu_mesh_tris.saturating_sub(visible_tris) as u32;
+        app.renderer.last_subchunks_rendered = (self.visible_keys.len() * NUM_SUBCHUNKS) as u32;
+        app.renderer.last_subchunks_culled = (app
+            .world
+            .chunks
+            .len()
+            .saturating_sub(self.visible_keys.len())
+            * NUM_SUBCHUNKS) as u32;
+    }
+
+    pub(super) fn render_2d_only(
+        &mut self,
+        app: &RustCraftApp,
+        surface_view: &::wgpu::TextureView,
+    ) {
+        self.upload_hud_buffer(app.pixel_buffer(), app.width as u32, app.height as u32);
+        let ov = OverlayUniforms {
+            params0: [0.0; 4],
+            params1: [0.0; 4],
+            biome_color: [1.0; 4],
+            hud_flags: [1, 0, 0, 0],
+        };
+        self.queue.write_buffer(
+            &self.pipes.overlay_uniform_buffer,
+            (4 * UNIFORM_STRIDE) as u64,
+            bytemuck::bytes_of(&ov),
+        );
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&::wgpu::CommandEncoderDescriptor {
+                label: Some("RustCraft surface 2D frame"),
+            });
+        {
+            let mut pass = encoder.begin_render_pass(&::wgpu::RenderPassDescriptor {
+                label: Some("RustCraft surface 2D pass"),
+                color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
+                    view: surface_view,
+                    resolve_target: None,
+                    ops: ::wgpu::Operations {
+                        load: ::wgpu::LoadOp::Clear(::wgpu::Color::BLACK),
+                        store: ::wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.pipes.hud_opaque);
+            pass.set_bind_group(0, &self.overlay_bind_group, &[(4 * UNIFORM_STRIDE) as u32]);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit(Some(encoder.finish()));
+    }
+}

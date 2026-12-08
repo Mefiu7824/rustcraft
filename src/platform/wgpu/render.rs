@@ -27,7 +27,7 @@ fn chunk_y_offset(
     }
 }
 
-fn mat4_cols(m: &Mat4) -> [[f32; 4]; 4] {
+pub(super) fn mat4_cols(m: &Mat4) -> [[f32; 4]; 4] {
     [
         [m.m[0], m.m[1], m.m[2], m.m[3]],
         [m.m[4], m.m[5], m.m[6], m.m[7]],
@@ -36,7 +36,7 @@ fn mat4_cols(m: &Mat4) -> [[f32; 4]; 4] {
     ]
 }
 
-fn collect_draw_lists<'a>(
+pub(super) fn collect_draw_lists<'a>(
     chunk_buffers: &'a HashMap<(i32, i32), GpuChunk>,
     visible_keys: &[(i32, i32)],
     camera: Vec3,

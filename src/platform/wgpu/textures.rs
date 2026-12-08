@@ -27,7 +27,7 @@ impl VulkanContext {
         }
     }
 
-    fn upload_layer_mipmaps(
+    pub(super) fn upload_layer_mipmaps(
         queue: &::wgpu::Queue,
         texture: &::wgpu::Texture,
         layer: u32,
