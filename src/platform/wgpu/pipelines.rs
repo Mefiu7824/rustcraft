@@ -25,6 +25,23 @@ pub(super) struct BuiltPipelines {
     pub(super) post_bind_layout: ::wgpu::BindGroupLayout,
 }
 
+fn transparent_color_targets() -> [Option<::wgpu::ColorTargetState>; 2] {
+    [
+        Some(::wgpu::ColorTargetState {
+            format: ::wgpu::TextureFormat::Rgba8Unorm,
+            blend: Some(::wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: ::wgpu::ColorWrites::ALL,
+        }),
+        // DLACZEGO: Woda i szkło nie mogą nadpisywać bufora głębi liniowej (`R32Float`),
+        // ponieważ encje CPU (np. ryby pod wodą) testują głębię względem tego bufora.
+        Some(::wgpu::ColorTargetState {
+            format: ::wgpu::TextureFormat::R32Float,
+            blend: None,
+            write_mask: ::wgpu::ColorWrites::empty(),
+        }),
+    ]
+}
+
 fn create_world_pipeline_set(
     device: &::wgpu::Device,
     shader: &::wgpu::ShaderModule,
@@ -108,6 +125,7 @@ fn create_world_pipeline_set(
         multiview: None,
     });
 
+    let transparent_targets = transparent_color_targets();
     let transparent_pipeline = device.create_render_pipeline(&::wgpu::RenderPipelineDescriptor {
         label: Some(&format!("{label_prefix} transparent")),
         layout: Some(pipeline_layout),
@@ -119,18 +137,7 @@ fn create_world_pipeline_set(
         fragment: Some(::wgpu::FragmentState {
             module: shader,
             entry_point: "world_fragment_trans",
-            targets: &[
-                Some(::wgpu::ColorTargetState {
-                    format: ::wgpu::TextureFormat::Rgba8Unorm,
-                    blend: Some(::wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: ::wgpu::ColorWrites::ALL,
-                }),
-                Some(::wgpu::ColorTargetState {
-                    format: ::wgpu::TextureFormat::R32Float,
-                    blend: None,
-                    write_mask: ::wgpu::ColorWrites::ALL,
-                }),
-            ],
+            targets: &transparent_targets,
         }),
         primitive: ::wgpu::PrimitiveState {
             cull_mode: None,
@@ -580,5 +587,23 @@ impl VulkanContext {
             post_pipeline,
             post_bind_layout,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::transparent_color_targets;
+
+    #[test]
+    fn transparent_pipeline_does_not_write_linear_depth() {
+        let targets = transparent_color_targets();
+        let color_target = targets[0].as_ref().expect("color target must exist");
+        assert_eq!(color_target.format, ::wgpu::TextureFormat::Rgba8Unorm);
+        assert!(color_target.blend.is_some());
+        assert_eq!(color_target.write_mask, ::wgpu::ColorWrites::ALL);
+
+        let depth_target = targets[1].as_ref().expect("linear depth target must exist");
+        assert_eq!(depth_target.format, ::wgpu::TextureFormat::R32Float);
+        assert_eq!(depth_target.write_mask, ::wgpu::ColorWrites::empty());
     }
 }
