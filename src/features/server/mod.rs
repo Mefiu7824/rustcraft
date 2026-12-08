@@ -12,6 +12,7 @@ mod commands_admin;
 mod commands_effects;
 mod commands_locate;
 mod commands_mod;
+mod commands_tpa;
 mod core;
 mod entities;
 mod entities_audio;

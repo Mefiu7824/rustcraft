@@ -49,6 +49,7 @@ impl ChatState {
                         crate::features::server::PermissionLevel::Owner,
                         true,
                         true,
+                        true,
                     ) {
                         self.add_info(line);
                     }

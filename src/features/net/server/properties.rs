@@ -305,6 +305,12 @@ pub const PROPERTY_SPECS: &[PropertySpec] = &[
         is_secret: false,
     },
     PropertySpec {
+        key: "allow-tpa-command",
+        default_value: "false",
+        comments: &["Allow players to use /tpa, /tpahere, /tpaccept, and /tpdeny teleport requests (true/false)."],
+        is_secret: false,
+    },
+    PropertySpec {
         key: "spawn-mobs",
         default_value: "true",
         comments: &["Enable natural passive and hostile mob spawning (true/false)."],
@@ -703,6 +709,13 @@ pub fn parse_and_migrate_properties(content: &str) -> (ServerConfig, Option<Stri
                 None => warnings.push(format!(
                     "Invalid allow-back-command='{}'; using default {}",
                     val, defaults.allow_back_command
+                )),
+            },
+            "allow-tpa-command" => match parse_bool_strict(val) {
+                Some(b) => cfg.allow_tpa_command = b,
+                None => warnings.push(format!(
+                    "Invalid allow-tpa-command='{}'; using default {}",
+                    val, defaults.allow_tpa_command
                 )),
             },
             "difficulty" => {
@@ -1134,6 +1147,7 @@ mod tests {
         assert!(cfg.enable_minimap);
         assert!(cfg.enable_death_messages);
         assert!(!cfg.allow_back_command);
+        assert!(!cfg.allow_tpa_command);
         assert_eq!(cfg.platform_filter_mode, PlatformFilterMode::None);
         assert!(!cfg.hide_ping_logs);
         assert_eq!(cfg.spawn_protection, 16);

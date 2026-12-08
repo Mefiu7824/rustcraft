@@ -10,6 +10,7 @@ use super::commands_admin::{
     cmd_perms, cmd_setspawn, cmd_unban,
 };
 use super::commands_effects::{cmd_back, cmd_player_effect, cmd_spawnmob, cmd_tp, teleport_player};
+use super::commands_tpa::{cmd_tpa, cmd_tpaccept, cmd_tpdeny, TpaKind};
 use super::commands_locate::cmd_locate;
 use super::commands_mod::execute_mod_command_server;
 use super::core::{ServerCore, ServerOutgoing};
@@ -102,6 +103,7 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
                     caller_level,
                     core.config.allow_spawn_command,
                     core.config.allow_back_command,
+                    core.config.allow_tpa_command,
                 ) {
                     core.send_system(sender_id, line);
                 }
@@ -247,6 +249,10 @@ pub(super) fn execute_command(core: &mut ServerCore, sender_id: Option<u32>, raw
             core.send_system(Some(sid), "Teleported to spawn point");
         }
         "back" => cmd_back(core, sender_id),
+        "tpa" => cmd_tpa(core, sender_id, args, TpaKind::ToTarget),
+        "tpahere" => cmd_tpa(core, sender_id, args, TpaKind::Here),
+        "tpaccept" | "tpyes" => cmd_tpaccept(core, sender_id, args),
+        "tpdeny" | "tpno" => cmd_tpdeny(core, sender_id, args),
         "time" => cmd_time(core, sender_id, &caller_name, args),
         "weather" => cmd_weather(core, sender_id, args),
         "locate" => cmd_locate(core, sender_id, args),

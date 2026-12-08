@@ -43,6 +43,10 @@ pub const BUILTIN_COMMANDS: &[CommandHelpEntry] = &[
     cmd_entry!("kick", &[], PermissionLevel::Moderator),
     cmd_entry!("spawn", &[], PermissionLevel::GameMaster),
     cmd_entry!("back", &[], PermissionLevel::Player),
+    cmd_entry!("tpa", &[], PermissionLevel::Player),
+    cmd_entry!("tpahere", &[], PermissionLevel::Player),
+    cmd_entry!("tpaccept", &["tpyes"], PermissionLevel::Player),
+    cmd_entry!("tpdeny", &["tpno"], PermissionLevel::Player),
     cmd_entry!("gamemode", &["gm"], PermissionLevel::GameMaster),
     cmd_entry!("fly", &[], PermissionLevel::GameMaster),
     cmd_entry!("god", &[], PermissionLevel::GameMaster),
@@ -103,16 +107,24 @@ pub fn format_help_summary(
     level: PermissionLevel,
     allow_spawn: bool,
     allow_back: bool,
+    allow_tpa: bool,
 ) -> Vec<String> {
     let mut lines = vec![
         "Commands: /help, /list, /msg <player> <msg>, /tps, /time query, /weather query, /perms"
             .to_string(),
     ];
-    match (allow_spawn, allow_back) {
-        (true, true) => lines.push("Player teleport: /spawn, /back".to_string()),
-        (true, false) => lines.push("Player teleport: /spawn".to_string()),
-        (false, true) => lines.push("Player teleport: /back".to_string()),
-        (false, false) => {}
+    let mut player_tp = Vec::new();
+    if allow_spawn {
+        player_tp.push("/spawn");
+    }
+    if allow_back {
+        player_tp.push("/back");
+    }
+    if allow_tpa {
+        player_tp.extend(["/tpa", "/tpahere", "/tpaccept", "/tpdeny"]);
+    }
+    if !player_tp.is_empty() {
+        lines.push(format!("Player teleport: {}", player_tp.join(", ")));
     }
     if level >= PermissionLevel::Moderator {
         lines.push("Moderator (1+): /kick <player> [reason], /perms <player>".to_string());

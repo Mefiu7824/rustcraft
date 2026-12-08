@@ -74,6 +74,7 @@ pub struct ServerCoreConfig {
     pub enforce_passwords: bool,
     pub allow_spawn_command: bool,
     pub allow_back_command: bool,
+    pub allow_tpa_command: bool,
     pub difficulty: String,
     pub view_distance: u8,
     pub spawn_pos: (f32, f32, f32),
@@ -120,6 +121,7 @@ impl Default for ServerCoreConfig {
             enforce_passwords: false,
             allow_spawn_command: false,
             allow_back_command: false,
+            allow_tpa_command: false,
             difficulty: "normal".to_string(),
             view_distance: 8,
             spawn_pos: (8.5, 65.0, 8.5),
@@ -329,6 +331,7 @@ pub struct ServerCore {
     pub(super) portals_dirty: bool,
     pub(super) active_locate_jobs: HashMap<Option<u32>, ActiveLocateJob>,
     pub(super) locate_cooldowns: HashMap<u32, f64>,
+    pub(super) tpa_requests: Vec<super::commands_tpa::TpaRequest>,
     pub skin_cache: HashMap<[u8; 32], super::skins::CachedServerSkin>,
     pub api: super::api::ServerApiState,
     pub scripts: Option<Box<crate::features::scripting::ScriptHost>>,
@@ -405,6 +408,7 @@ impl ServerCore {
             portals_dirty: false,
             active_locate_jobs: HashMap::new(),
             locate_cooldowns: HashMap::new(),
+            tpa_requests: Vec::new(),
             skin_cache: HashMap::new(),
             api: super::api::ServerApiState::new(),
             scripts: Some(Box::new(crate::features::scripting::ScriptHost::new(
@@ -508,6 +512,7 @@ impl ServerCore {
         tick_simulation(self, dt);
         tick_entities(self, dt);
         tick_locate_jobs(self);
+        super::commands_tpa::expire_tpa_requests(self);
         let interval = self.config.auto_save_interval_secs.max(5) as f32;
         self.auto_save_accum += dt;
         if self.auto_save_accum >= interval {
@@ -806,6 +811,8 @@ impl ServerCore {
         super::skins::release_player_skin(self, id);
         self.active_locate_jobs.remove(&Some(id));
         self.locate_cooldowns.remove(&id);
+        self.tpa_requests
+            .retain(|req| req.requester_id != id && req.target_id != id);
         let removed = self.players.remove(&id);
         if removed.as_ref().is_some_and(|p| p.dimension == DimensionId::Overworld.to_u8()) {
             super::sim_interact::evaluate_sleep_threshold(self, None);
