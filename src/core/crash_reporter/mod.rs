@@ -29,7 +29,7 @@ impl Default for CrashReporterConfig {
         } else {
             "production".to_string()
         };
-        let release = format!("rustcraft@{}", env!("CARGO_PKG_VERSION"));
+        let release = format!("rustcraft@{}", crate::core::build_info::VERSION);
         let crash_dir = std::env::var("RUSTCRAFT_CRASH_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("crash-reports"));
@@ -88,7 +88,7 @@ pub fn init(mut config: CrashReporterConfig) -> CrashGuard {
 
     set_context("os", std::env::consts::OS);
     set_context("arch", std::env::consts::ARCH);
-    set_context("version", env!("CARGO_PKG_VERSION"));
+    set_context("version", crate::core::build_info::VERSION);
     set_context("environment", &config.environment);
 
     let sentry_guard = if config.sentry_enabled {

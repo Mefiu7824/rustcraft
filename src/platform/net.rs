@@ -12,23 +12,30 @@ pub struct NetStream {
     inner: TcpStream,
     #[cfg(target_arch = "wasm32")]
     inner: super::web::net::WebNetStream,
+    connection_type: &'static str,
 }
 
 impl NetStream {
     pub fn connect(addr_str: &str) -> Result<Self, String> {
         #[cfg(target_arch = "wasm32")]
         {
+            let inner = super::web::net::WebNetStream::connect(addr_str)?;
+            let connection_type = inner.connection_type();
             Ok(Self {
-                inner: super::web::net::WebNetStream::connect(addr_str)?,
+                inner,
+                connection_type,
             })
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let stream = if let Some(invite) = addr_str.strip_prefix("relay://") {
+            let (stream, connection_type) = if let Some(invite) = addr_str.strip_prefix("relay://") {
                 let (relay_addr, room_code) = invite.rsplit_once('/').ok_or_else(|| {
                     "Relay address must be relay://host:port/invitation-code".to_string()
                 })?;
-                crate::features::net::relay::connect_guest(relay_addr, room_code)?
+                (
+                    crate::features::net::relay::connect_guest(relay_addr, room_code)?,
+                    "tcp-relay",
+                )
             } else {
                 let addr = addr_str
                     .to_socket_addrs()
@@ -36,8 +43,11 @@ impl NetStream {
                     .next()
                     .ok_or_else(|| format!("Could not resolve address '{}'", addr_str))?;
 
-                TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(4))
-                    .map_err(|e| format!("Failed to connect to {}: {}", addr, e))?
+                (
+                    TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(4))
+                        .map_err(|e| format!("Failed to connect to {}: {}", addr, e))?,
+                    "tcp",
+                )
             };
 
             stream
@@ -47,8 +57,15 @@ impl NetStream {
                 .set_nodelay(true)
                 .map_err(|error| format!("Could not enable TCP_NODELAY: {error}"))?;
 
-            Ok(Self { inner: stream })
+            Ok(Self {
+                inner: stream,
+                connection_type,
+            })
         }
+    }
+
+    pub fn connection_type(&self) -> &'static str {
+        self.connection_type
     }
 }
 

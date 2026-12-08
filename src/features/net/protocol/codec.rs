@@ -479,12 +479,10 @@ macro_rules! impl_packet_codec {
                 }
             }
 
-            pub fn deserialize(data: &[u8]) -> Result<Self, &'static str> {
-                let mut pr = PacketReader::new(data);
-                let id = pr.read_u8()?;
+            fn decode_by_opcode(id: u8, pr: &mut PacketReader<'_>) -> Result<Self, &'static str> {
                 match id {
                     $(
-                        $opcode => Ok(Self::$variant $( { $($field: WireCodec::decode(&mut pr)?),+ } )?),
+                        $opcode => Ok(Self::$variant $( { $($field: WireCodec::decode(pr)?),+ } )?),
                     )*
                     _ => Err($unknown_err),
                 }
@@ -493,9 +491,53 @@ macro_rules! impl_packet_codec {
     };
 }
 
+fn decode_handshake(pr: &mut PacketReader<'_>) -> Result<ClientPacket, &'static str> {
+    let protocol_version = u32::decode(pr)?;
+    let nickname = String::decode(pr)?;
+    let platform = String::decode(pr)?;
+    // DLACZEGO: Optional trailing fields keep wire compatibility with older v11 clients
+    // that only transmit (protocol_version, nickname, platform).
+    let client_version = if pr.remaining() > 0 {
+        String::decode(pr)?
+    } else {
+        String::new()
+    };
+    let connection_type = if pr.remaining() > 0 {
+        String::decode(pr)?
+    } else {
+        String::new()
+    };
+    Ok(ClientPacket::Handshake {
+        protocol_version,
+        nickname,
+        platform,
+        client_version,
+        connection_type,
+    })
+}
+
+impl ClientPacket {
+    pub fn deserialize(data: &[u8]) -> Result<Self, &'static str> {
+        let mut pr = PacketReader::new(data);
+        let id = pr.read_u8()?;
+        if id == 0x01 {
+            return decode_handshake(&mut pr);
+        }
+        Self::decode_by_opcode(id, &mut pr)
+    }
+}
+
+impl ServerPacket {
+    pub fn deserialize(data: &[u8]) -> Result<Self, &'static str> {
+        let mut pr = PacketReader::new(data);
+        let id = pr.read_u8()?;
+        Self::decode_by_opcode(id, &mut pr)
+    }
+}
+
 impl_packet_codec! {
     ClientPacket, "Unknown client packet ID",
-    0x01 => Handshake { protocol_version, nickname, platform },
+    0x01 => Handshake { protocol_version, nickname, platform, client_version, connection_type },
     0x02 => PlayerMove { x, y, z, yaw, pitch, is_sneaking, is_sprinting, is_blocking, dimension, last_teleport_id },
     0x03 => BlockChange { x, y, z, block, dimension },
     0x04 => ChatMessage { text },

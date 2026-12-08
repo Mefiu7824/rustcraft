@@ -122,7 +122,7 @@ fn localized_biome_label(biome: Biome) -> String {
 /// Builds a sanitized, localized `DiscordActivitySnapshot`.
 /// Never embeds server IP addresses, hostnames, or `relay://` invite codes.
 pub fn build_discord_snapshot(input: DiscordSnapshotInput) -> DiscordActivitySnapshot {
-    let version_text = format!("RustCraft v{VERSION}");
+    let version_text = format!("RustCraft {VERSION}");
     let dim_name = localized_dimension(input.dimension);
     let mode_name = localized_gamemode(input.gamemode);
 
@@ -325,6 +325,8 @@ mod tests {
             start_timestamp: 1_700_000_000,
         });
         assert_eq!(menu.details, "In Main Menu");
+        assert_eq!(menu.state, format!("RustCraft {}", crate::core::build_info::GIT_COMMIT));
+        assert_eq!(menu.large_text, format!("RustCraft {}", crate::core::build_info::GIT_COMMIT));
         assert_eq!(menu.large_image, DISCORD_ASSET_LOGO);
         assert!(menu.small_image.is_none());
         assert_eq!(menu.start_timestamp, Some(1_700_000_000));

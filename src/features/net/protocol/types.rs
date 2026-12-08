@@ -37,6 +37,8 @@ pub enum ClientPacket {
         protocol_version: u32,
         nickname: String,
         platform: String,
+        client_version: String,
+        connection_type: String,
     },
     PlayerMove {
         x: f32,

@@ -22,6 +22,8 @@ fn test_client_packets_roundtrip() {
         protocol_version: PROTOCOL_VERSION,
         nickname: "TestMiner123".to_string(),
         platform: "linux".to_string(),
+        client_version: "a1b2c3d".to_string(),
+        connection_type: "tcp".to_string(),
     });
     assert_client_roundtrip(ClientPacket::PlayerMove {
         x: 10.5,
@@ -889,4 +891,25 @@ fn f4_world_reset_holograms_and_npc_packets_roundtrip() {
         player_id: 4,
         food_block: 19,
     });
+}
+
+#[test]
+fn test_handshake_legacy_v11_decodes_without_version_or_connection_type() {
+    let mut pw = PacketWriter::new(0x01);
+    pw.write_u32(PROTOCOL_VERSION);
+    pw.write_string("LegacyPlayer");
+    pw.write_string("vita");
+    let mut framed = pw.finish();
+    let packets = extract_packets(&mut framed).unwrap();
+    assert_eq!(packets.len(), 1);
+    assert_eq!(
+        ClientPacket::deserialize(&packets[0]).unwrap(),
+        ClientPacket::Handshake {
+            protocol_version: PROTOCOL_VERSION,
+            nickname: "LegacyPlayer".to_string(),
+            platform: "vita".to_string(),
+            client_version: String::new(),
+            connection_type: String::new(),
+        }
+    );
 }

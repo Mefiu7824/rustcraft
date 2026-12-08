@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,17 +31,31 @@ function hasWasmBuild() {
   return fs.existsSync(path.join(WEB_DIR, 'pkg', 'rustcraft.js'));
 }
 
+function readGitCommit() {
+  try {
+    const out = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], {
+      cwd: __dirname,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (out) return out;
+  } catch {
+    // Fallback when git binary is unavailable
+  }
+  return 'unknown';
+}
+
 function readPackageMeta() {
+  const version = readGitCommit();
   try {
     const raw = fs.readFileSync(CARGO_PATH, 'utf8');
     const nameMatch = raw.match(/^\s*name\s*=\s*"([^"]+)"/m);
-    const verMatch = raw.match(/^\s*version\s*=\s*"([^"]+)"/m);
     return {
       name: nameMatch ? nameMatch[1] : 'rustcraft',
-      version: verMatch ? verMatch[1] : '0.1.0',
+      version,
     };
   } catch {
-    return { name: 'rustcraft', version: '0.1.0' };
+    return { name: 'rustcraft', version };
   }
 }
 
@@ -342,7 +357,7 @@ function renderDashboardHtml() {
   <div class="wrap">
     <header>
       <div>
-        <div class="eyebrow">Rust Engine Workspace &bull; v${escapeHtml(meta.version)}</div>
+        <div class="eyebrow">Rust Engine Workspace &bull; ${escapeHtml(meta.version)}</div>
         <h1>RustCraft</h1>
         <p class="sub">
           Native Rust multi-platform voxel engine (Desktop, Android, PS Vita, WebAssembly).

@@ -1,7 +1,8 @@
 //! Compile-time build information, git commit/author metadata, platform telemetry, and compiler flags.
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const GIT_COMMIT: &str = env!("RUSTCRAFT_GIT_COMMIT");
+pub const VERSION: &str = GIT_COMMIT;
+pub const CARGO_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const GIT_AUTHOR: &str = env!("RUSTCRAFT_GIT_AUTHOR");
 pub const VERSION_FULL: &str = env!("RUSTCRAFT_VERSION_FULL");
 pub const BUILD_DATETIME: &str = env!("RUSTCRAFT_BUILD_DATETIME");
@@ -36,10 +37,14 @@ mod tests {
     fn test_build_info_contents() {
         let info = get_build_info();
         assert!(!info.is_empty(), "Build info string must not be empty");
-        assert!(info.contains("RustCraft v"), "Build info must contain version prefix");
+        assert_eq!(VERSION, GIT_COMMIT, "Primary VERSION must match GIT_COMMIT");
+        assert!(
+            info.starts_with(&format!("RustCraft {GIT_COMMIT}")),
+            "Build info must lead with RustCraft commit identifier"
+        );
         assert!(!GIT_COMMIT.is_empty(), "Git commit must not be empty");
         assert!(!GIT_AUTHOR.is_empty(), "Git author must not be empty");
-        assert!(VERSION_FULL.contains(GIT_COMMIT), "VERSION_FULL must contain short commit id");
+        assert!(VERSION_FULL.starts_with(GIT_COMMIT), "VERSION_FULL must start with short commit id");
         assert!(VERSION_FULL.contains(GIT_AUTHOR), "VERSION_FULL must contain commit author");
         assert!(info.contains(GIT_COMMIT), "Build info must contain short commit id");
         assert!(info.contains(GIT_AUTHOR), "Build info must contain commit author");

@@ -128,6 +128,8 @@ pub(super) fn read_client_packets(
                     protocol_version,
                     nickname,
                     platform,
+                    client_version,
+                    connection_type,
                 }) => {
                     if !handle_handshake(
                         id,
@@ -140,6 +142,8 @@ pub(super) fn read_client_packets(
                         protocol_version,
                         nickname,
                         platform,
+                        client_version,
+                        connection_type,
                         &mut authenticated_count,
                         &mut authenticated_nicks,
                         &mut out,
@@ -276,6 +280,52 @@ fn handle_http_health(
     out.disconnected_clients.push((id, "HTTP health check".to_string()));
 }
 
+/// Sanitizes untrusted handshake metadata (`version`, `platform`, `connection`) before storing/logging.
+pub(super) fn sanitize_client_meta(raw: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_chars));
+    let mut prev_space = false;
+    for ch in raw.chars() {
+        if ch.is_control() {
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !prev_space && !out.is_empty() {
+                out.push(' ');
+                prev_space = true;
+            }
+            continue;
+        }
+        prev_space = false;
+        out.push(ch);
+        if out.chars().count() >= max_chars {
+            break;
+        }
+    }
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        "unknown".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn format_client_login_log(
+    nickname: &str,
+    id: u32,
+    addr: std::net::SocketAddr,
+    client_version: &str,
+    platform: &str,
+    connection_type: &str,
+    permission_level: u8,
+    gamemode: u8,
+) -> String {
+    format!(
+        "[SERVER] Player '{}' (ID {}) logged in from {} (version={}, platform={}, connection={}, perm={}, gm={})",
+        nickname, id, addr, client_version, platform, connection_type, permission_level, gamemode
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_handshake(
     id: u32,
@@ -288,16 +338,24 @@ fn handle_handshake(
     protocol_version: u32,
     nickname: String,
     platform: String,
+    client_version: String,
+    connection_type: String,
     authenticated_count: &mut usize,
     authenticated_nicks: &mut HashSet<String>,
     out: &mut TickClientInputs,
 ) -> bool {
+    let ver_label = sanitize_client_meta(&client_version, 48);
+    let plat_label = sanitize_client_meta(&platform, 24);
+    let conn_label = sanitize_client_meta(&connection_type, 24);
     let reject = |client: &mut ConnectedClient, out: &mut TickClientInputs, msg: String, log: &str| {
         crate::server_warn!(
-            "[SERVER] Rejected login from {} (ID {}, nick='{}'): {} ({})",
+            "[SERVER] Rejected login from {} (ID {}, nick='{}', version={}, platform={}, connection={}): {} ({})",
             client.addr,
             id,
             nickname,
+            ver_label,
+            plat_label,
+            conn_label,
             log,
             msg
         );
@@ -383,6 +441,8 @@ fn handle_handshake(
         client.pending_op_auth = Some(PendingOpAuth {
             nickname,
             platform,
+            client_version,
+            connection_type,
             nonce,
             register,
             is_op,
@@ -404,6 +464,8 @@ fn handle_handshake(
         active_server_mods,
         nickname,
         platform,
+        client_version,
+        connection_type,
         None,
         authenticated_count,
         authenticated_nicks,
@@ -435,12 +497,18 @@ fn handle_op_auth_response(
             .push((id, "Unexpected OP auth response".to_string()));
         return false;
     };
+    let ver_label = sanitize_client_meta(&pending.client_version, 48);
+    let plat_label = sanitize_client_meta(&pending.platform, 24);
+    let conn_label = sanitize_client_meta(&pending.connection_type, 24);
     let reject = |client: &mut ConnectedClient, out: &mut TickClientInputs, msg: String, log: &str| {
         crate::server_warn!(
-            "[SERVER] Rejected OP auth from {} (ID {}, nick='{}'): {} ({})",
+            "[SERVER] Rejected OP auth from {} (ID {}, nick='{}', version={}, platform={}, connection={}): {} ({})",
             client.addr,
             id,
             pending.nickname,
+            ver_label,
+            plat_label,
+            conn_label,
             log,
             msg
         );
@@ -530,6 +598,8 @@ fn handle_op_auth_response(
         active_server_mods,
         pending.nickname,
         pending.platform,
+        pending.client_version,
+        pending.connection_type,
         bound_key,
         authenticated_count,
         authenticated_nicks,
@@ -546,11 +616,19 @@ fn complete_client_login(
     active_server_mods: &[ModSyncEntry],
     nickname: String,
     platform: String,
+    client_version: String,
+    connection_type: String,
     op_key: Option<[u8; 32]>,
     authenticated_count: &mut usize,
     authenticated_nicks: &mut HashSet<String>,
 ) -> bool {
+    let version_label = sanitize_client_meta(&client_version, 48);
+    let plat_label = sanitize_client_meta(&platform, 24);
+    let conn_label = sanitize_client_meta(&connection_type, 24);
     client.nickname = nickname.clone();
+    client.client_version = version_label.clone();
+    client.platform = plat_label.clone();
+    client.connection_type = conn_label.clone();
     client.authenticated = true;
     *authenticated_count += 1;
     authenticated_nicks.insert(nickname.to_lowercase());
@@ -590,19 +668,18 @@ fn complete_client_login(
             core.set_player_achievement_progress(id, saved_ach);
         }
     }
-    let plat_label = if platform.trim().is_empty() {
-        "unknown"
-    } else {
-        platform.trim()
-    };
     crate::server_info!(
-        "[SERVER] Player '{}' (ID {}) logged in from {} (platform={}, perm={}, gm={})",
-        nickname,
-        id,
-        client.addr,
-        plat_label,
-        sp.permission_level.to_u8(),
-        sp.gamemode
+        "{}",
+        format_client_login_log(
+            &nickname,
+            id,
+            client.addr,
+            &version_label,
+            &plat_label,
+            &conn_label,
+            sp.permission_level.to_u8(),
+            sp.gamemode,
+        )
     );
     true
 }

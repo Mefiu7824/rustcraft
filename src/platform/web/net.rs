@@ -27,6 +27,17 @@ pub struct WebConnectTarget {
     pub relay_auth: Option<(String, [u8; 32])>,
 }
 
+/// Returns the canonical connection type label (`ws`, `wss`, `ws-relay`, `wss-relay`) for a web target.
+pub fn web_connection_type(target: &WebConnectTarget) -> &'static str {
+    let is_tls = target.ws_url.starts_with("wss://");
+    match (is_tls, target.relay_auth.is_some()) {
+        (true, true) => "wss-relay",
+        (true, false) => "wss",
+        (false, true) => "ws-relay",
+        (false, false) => "ws",
+    }
+}
+
 /// Converts a user-entered server address (`relay://...`, `wss://...`, `ws://...`) into a browser WebSocket target.
 pub fn resolve_web_connect_target(addr: &str, page_is_https: bool) -> Result<WebConnectTarget, String> {
     let trimmed = addr.trim();
@@ -106,6 +117,7 @@ struct WsInner {
 #[cfg(target_arch = "wasm32")]
 pub struct WebNetStream {
     ws: WebSocket,
+    connection_type: &'static str,
     inner: Rc<RefCell<WsInner>>,
     _onopen: Closure<dyn FnMut()>,
     _onmessage: Closure<dyn FnMut(MessageEvent)>,
@@ -121,6 +133,7 @@ impl WebNetStream {
             .map(|proto| proto == "https:")
             .unwrap_or(false);
         let target = resolve_web_connect_target(addr, page_is_https)?;
+        let connection_type = web_connection_type(&target);
 
         let ws = WebSocket::new(&target.ws_url)
             .map_err(|err| format!("Could not open WebSocket '{}': {:?}", target.ws_url, err))?;
@@ -262,12 +275,17 @@ impl WebNetStream {
 
         Ok(Self {
             ws,
+            connection_type,
             inner,
             _onopen: onopen,
             _onmessage: onmessage,
             _onerror: onerror,
             _onclose: onclose,
         })
+    }
+
+    pub fn connection_type(&self) -> &'static str {
+        self.connection_type
     }
 }
 
@@ -388,9 +406,15 @@ mod tests {
         let s1_https = resolve_web_connect_target("s1.rustcraft.dsh.yt:26655", true).unwrap();
         assert_eq!(s1_https.ws_url, "wss://relay.rustcraft.dsh.yt");
         assert!(s1_https.relay_auth.is_some());
+        assert_eq!(web_connection_type(&s1_https), "wss-relay");
 
         let s1_http = resolve_web_connect_target("s1.rustcraft.dsh.yt:26655", false).unwrap();
         assert_eq!(s1_http.ws_url, "ws://relay.rustcraft.dsh.yt:26657");
         assert!(s1_http.relay_auth.is_some());
+        assert_eq!(web_connection_type(&s1_http), "ws-relay");
+        assert_eq!(web_connection_type(&direct), "wss");
+
+        let direct_ws = resolve_web_connect_target("ws://127.0.0.1:26657/ws", false).unwrap();
+        assert_eq!(web_connection_type(&direct_ws), "ws");
     }
 }

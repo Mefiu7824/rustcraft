@@ -209,7 +209,9 @@ fn io_test_client_pair(id: u32) -> (super::config::ConnectedClient, std::net::Tc
     let now = Instant::now();
     let client = super::config::ConnectedClient {
         id, stream, tx_buffer: Vec::new(), tx_offset: 0, output_failed: false,
-        addr, accepted_at: now, nickname: "Test".to_string(), authenticated: true,
+        addr, accepted_at: now, nickname: "Test".to_string(),
+        client_version: String::new(), platform: String::new(), connection_type: String::new(),
+        authenticated: true,
         pending_op_auth: None,
         ping_ms: 0, packet_window_started: now, packets_in_window: 0,
         last_chat_at: None, rx_buffer: Vec::new(), last_ping_sent: now,
@@ -321,6 +323,8 @@ fn op_password_challenge_response_authenticates_rejects_wrong_and_resets_on_deop
                 protocol_version: PROTOCOL_VERSION,
                 nickname: "Admin".to_string(),
                 platform: "linux".to_string(),
+                client_version: "abc1234".to_string(),
+                connection_type: "tcp".to_string(),
             }
             .serialize(),
         )
@@ -354,6 +358,8 @@ fn op_password_challenge_response_authenticates_rejects_wrong_and_resets_on_deop
                 protocol_version: PROTOCOL_VERSION,
                 nickname: "Admin".to_string(),
                 platform: "linux".to_string(),
+                client_version: "abc1234".to_string(),
+                connection_type: "tcp-relay".to_string(),
             }
             .serialize(),
         )
@@ -406,6 +412,8 @@ fn op_password_required_kicks_unbound_op_without_password_and_binds_on_first_log
                 protocol_version: PROTOCOL_VERSION,
                 nickname: "NewOp".to_string(),
                 platform: "linux".to_string(),
+                client_version: "abc1234".to_string(),
+                connection_type: "tcp".to_string(),
             }
             .serialize(),
         )
@@ -427,6 +435,8 @@ fn op_password_required_kicks_unbound_op_without_password_and_binds_on_first_log
                 protocol_version: PROTOCOL_VERSION,
                 nickname: "NewOp".to_string(),
                 platform: "linux".to_string(),
+                client_version: "abc1234".to_string(),
+                connection_type: "tcp".to_string(),
             }
             .serialize(),
         )
@@ -510,7 +520,7 @@ fn enforce_passwords_binds_on_first_join_and_rejects_impersonators() {
     let mut clients = HashMap::from([(1, c_empty)]);
     let mut host = None;
     s_empty
-        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into() }.serialize())
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into(), client_version: "abc1234".into(), connection_type: "tcp".into() }.serialize())
         .unwrap();
     let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
     s_empty
@@ -524,7 +534,7 @@ fn enforce_passwords_binds_on_first_join_and_rejects_impersonators() {
     c_bind.authenticated = false;
     let mut clients = HashMap::from([(2, c_bind)]);
     s_bind
-        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into() }.serialize())
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into(), client_version: "abc1234".into(), connection_type: "tcp".into() }.serialize())
         .unwrap();
     let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
     let mut buf = clients.get(&2).unwrap().tx_buffer.clone();
@@ -548,7 +558,7 @@ fn enforce_passwords_binds_on_first_join_and_rejects_impersonators() {
     c_bad.authenticated = false;
     let mut clients = HashMap::from([(3, c_bad)]);
     s_bad
-        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into() }.serialize())
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into(), client_version: "abc1234".into(), connection_type: "tcp".into() }.serialize())
         .unwrap();
     let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
     let mut buf = clients.get(&3).unwrap().tx_buffer.clone();
@@ -569,7 +579,7 @@ fn enforce_passwords_binds_on_first_join_and_rejects_impersonators() {
     c_ok.authenticated = false;
     let mut clients = HashMap::from([(4, c_ok)]);
     s_ok
-        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into() }.serialize())
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Bob".into(), platform: "linux".into(), client_version: "abc1234".into(), connection_type: "tcp".into() }.serialize())
         .unwrap();
     let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
     let mut buf = clients.get(&4).unwrap().tx_buffer.clone();
@@ -605,7 +615,7 @@ fn enforce_passwords_false_allows_non_op_without_password() {
     let mut clients = HashMap::from([(1, client)]);
     let mut host = None;
     sender
-        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Guest".into(), platform: "linux".into() }.serialize())
+        .write_all(&ClientPacket::Handshake { protocol_version: PROTOCOL_VERSION, nickname: "Guest".into(), platform: "linux".into(), client_version: "abc1234".into(), connection_type: "tcp".into() }.serialize())
         .unwrap();
     let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
     sender
@@ -614,4 +624,54 @@ fn enforce_passwords_false_allows_non_op_without_password() {
     let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
     assert!(inputs.disconnected_clients.is_empty());
     assert!(clients[&1].authenticated);
+}
+
+#[test]
+fn handshake_records_and_sanitizes_client_version_platform_and_connection_type() {
+    use crate::features::net::protocol::{ClientPacket, PROTOCOL_VERSION};
+    use std::collections::HashMap;
+    use std::io::Write;
+
+    let mut core = io_test_core();
+    let mut config = super::config::ServerConfig::default();
+    config.op_password_required = false;
+
+    let (mut client, mut sender) = io_test_client_pair(7);
+    let addr = client.addr;
+    client.authenticated = false;
+    let mut clients = HashMap::from([(7, client)]);
+    let mut host = None;
+    sender
+        .write_all(
+            &ClientPacket::Handshake {
+                protocol_version: PROTOCOL_VERSION,
+                nickname: "BrowserPlayer".to_string(),
+                platform: "web\nfake".to_string(),
+                client_version: "  9f8e7d6\r\n  ".to_string(),
+                connection_type: "wss-relay".to_string(),
+            }
+            .serialize(),
+        )
+        .unwrap();
+    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
+    assert!(inputs.disconnected_clients.is_empty());
+    assert!(clients[&7].authenticated);
+    assert_eq!(clients[&7].client_version, "9f8e7d6");
+    assert_eq!(clients[&7].platform, "webfake");
+    assert_eq!(clients[&7].connection_type, "wss-relay");
+
+    let log_line = super::client_io::format_client_login_log(
+        &clients[&7].nickname,
+        7,
+        addr,
+        &clients[&7].client_version,
+        &clients[&7].platform,
+        &clients[&7].connection_type,
+        0,
+        0,
+    );
+    assert!(log_line.contains("version=9f8e7d6"));
+    assert!(log_line.contains("platform=webfake"));
+    assert!(log_line.contains("connection=wss-relay"));
+    assert_eq!(super::client_io::sanitize_client_meta(" \r\n\t ", 24), "unknown");
 }

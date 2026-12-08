@@ -372,6 +372,8 @@ impl NetworkClient {
             protocol_version: PROTOCOL_VERSION,
             nickname: nickname.to_string(),
             platform: crate::platform::traits::client_platform_id().to_string(),
+            client_version: crate::core::build_info::VERSION.to_string(),
+            connection_type: client.stream.connection_type().to_string(),
         };
         client.send_packet(&handshake)?;
         Ok(client)

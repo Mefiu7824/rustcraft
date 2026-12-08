@@ -352,7 +352,8 @@ impl RustCraftApp {
         self.record_prev_inputs(input);
 
         out.title = format!(
-            "RustCraft [{} renderer] - {} FPS - block: {}{}{}",
+            "RustCraft {} [{} renderer] - {} FPS - block: {}{}{}",
+            crate::core::build_info::VERSION,
             self.renderer.backend_name(),
             self.fps_display,
             BlockId::from_u8(self.renderer.selected_block()).display_name(),

@@ -779,6 +779,8 @@ fn tcp_nodelay_and_end_of_tick_flush_delivers_packet_same_tick() {
                 protocol_version: PROTOCOL_VERSION,
                 nickname: "FlushTester".to_string(),
                 platform: "linux".to_string(),
+                client_version: "abc1234".to_string(),
+                connection_type: "tcp".to_string(),
             }
             .serialize(),
         )

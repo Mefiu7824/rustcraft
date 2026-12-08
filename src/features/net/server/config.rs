@@ -11,6 +11,8 @@ use crate::features::server::ServerCore;
 pub(super) struct PendingOpAuth {
     pub(super) nickname: String,
     pub(super) platform: String,
+    pub(super) client_version: String,
+    pub(super) connection_type: String,
     pub(super) nonce: [u8; 16],
     pub(super) register: bool,
     pub(super) is_op: bool,
@@ -25,6 +27,9 @@ pub(super) struct ConnectedClient {
     pub(super) addr: SocketAddr,
     pub(super) accepted_at: Instant,
     pub(super) nickname: String,
+    pub(super) client_version: String,
+    pub(super) platform: String,
+    pub(super) connection_type: String,
     pub(super) authenticated: bool,
     pub(super) pending_op_auth: Option<PendingOpAuth>,
     pub(super) ping_ms: u32,

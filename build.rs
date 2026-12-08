@@ -423,12 +423,7 @@ fn emit_build_info() {
         })
         .unwrap_or_else(|| "unknown".to_string());
 
-    let version_full = format!(
-        "v{}+{} ({})",
-        env!("CARGO_PKG_VERSION"),
-        git_commit,
-        git_author
-    );
+    let version_full = format!("{git_commit} ({git_author})");
 
     let full_info = format!(
         "RustCraft {} [{}] | {} | {} | {}",
