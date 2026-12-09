@@ -411,6 +411,8 @@ impl RustCraftApp {
             camera_perspective: CameraPerspective::FirstPerson,
             audio,
             soundtrack,
+            music_pause_duck_gain: 1.0,
+            last_applied_music_vol: -1.0,
             was_on_ground: false,
             ambient_probe_timer: 0.0,
             cached_ambient_ctx: AmbientContext::default(),

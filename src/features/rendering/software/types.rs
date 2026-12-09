@@ -68,6 +68,7 @@ pub struct Renderer {
     pub chunk_spawn_times: HashMap<(i32, i32), f32>,
     pub total_time: f32,
     pub chunk_anim: bool,
+    pub portal_fx: bool,
     pub(super) selected_block: u8,
     pub textures: TextureAtlas,
     pub(super) gpu: GpuBridge,

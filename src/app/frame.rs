@@ -5,7 +5,46 @@ use crate::features::blocks::BlockId;
 use crate::features::net::NetworkEvent;
 use crate::features::player::GameMode;
 
-use super::{AppOutput, GameState, InputState, RustCraftApp};
+use super::{AppOutput, GameState, InputState, PreviousMenu, RustCraftApp};
+
+pub(crate) const PAUSE_MUSIC_DUCK_GAIN: f32 = 0.35;
+
+/// Resolves `(soundtrack_category, should_duck_music, is_gameplay_session)` for the current UI state.
+/// Opening Settings/Controls from Pause keeps the active gameplay dimension soundtrack running
+/// (never resetting to Menu music) while maintaining the Pause menu volume duck.
+pub(crate) fn resolve_soundtrack_state(
+    state: &GameState,
+    gamemode: GameMode,
+    has_active_session: bool,
+) -> (SoundtrackCategory, bool, bool) {
+    let gameplay_cat = match gamemode {
+        GameMode::Creative | GameMode::Spectator => SoundtrackCategory::Creative,
+        GameMode::Survival | GameMode::Adventure => SoundtrackCategory::Survival,
+    };
+    match state {
+        GameState::Playing
+        | GameState::AchievementTree
+        | GameState::Questbook
+        | GameState::Inventory
+        | GameState::Chest { .. }
+        | GameState::Furnace { .. }
+        | GameState::VillagerTrade { .. }
+        | GameState::DeathScreen
+        | GameState::WorldMap
+        | GameState::ScriptModal => (gameplay_cat, false, true),
+        GameState::Paused => (gameplay_cat, true, true),
+        GameState::Settings(prev)
+        | GameState::ControlsRebind(prev)
+        | GameState::EditNickname(prev) => {
+            if *prev == PreviousMenu::Paused || has_active_session {
+                (gameplay_cat, true, true)
+            } else {
+                (SoundtrackCategory::Menu, false, false)
+            }
+        }
+        _ => (SoundtrackCategory::Menu, false, false),
+    }
+}
 
 impl RustCraftApp {
     pub fn pixel_buffer(&self) -> &[u32] {
@@ -51,6 +90,7 @@ impl RustCraftApp {
         }
         self.renderer.total_time = self.total_time;
         self.renderer.chunk_anim = self.settings.chunk_anim;
+        self.renderer.portal_fx = self.settings.portal_fx;
         self.hand_animation = (self.hand_animation - dt * 3.5).max(0.0);
         self.profiler_copied_timer = (self.profiler_copied_timer - dt).max(0.0);
         self.controls.update(&bot_input);
@@ -301,38 +341,35 @@ impl RustCraftApp {
             }
         }
 
-        let soundtrack_category = match self.state {
-            GameState::Playing
-            | GameState::Paused
-            | GameState::AchievementTree
-            | GameState::Questbook
-            | GameState::Inventory
-            | GameState::Chest { .. }
-            | GameState::Furnace { .. }
-            | GameState::VillagerTrade { .. }
-            | GameState::DeathScreen
-            | GameState::WorldMap
-            | GameState::ScriptModal => match self.player.gamemode {
-                GameMode::Creative | GameMode::Spectator => SoundtrackCategory::Creative,
-                GameMode::Survival | GameMode::Adventure => SoundtrackCategory::Survival,
-            },
-            _ => SoundtrackCategory::Menu,
-        };
+        let (soundtrack_category, should_duck_music, is_gameplay_soundtrack) =
+            resolve_soundtrack_state(
+                &self.state,
+                self.player.gamemode,
+                self.has_active_world_session(),
+            );
 
-        let soundtrack_biome = if matches!(
-            self.state,
-            GameState::Playing
-                | GameState::Paused
-                | GameState::AchievementTree
-                | GameState::Questbook
-                | GameState::Inventory
-                | GameState::Chest { .. }
-                | GameState::Furnace { .. }
-                | GameState::VillagerTrade { .. }
-                | GameState::DeathScreen
-                | GameState::WorldMap
-                | GameState::ScriptModal
-        ) && self.world.active_dimension == crate::world::DimensionId::Overworld
+        let target_duck = if should_duck_music {
+            PAUSE_MUSIC_DUCK_GAIN
+        } else {
+            1.0
+        };
+        let duck_step = (dt.clamp(0.0, 0.1) * 4.5).clamp(0.0, 1.0);
+        if (self.music_pause_duck_gain - target_duck).abs() <= duck_step {
+            self.music_pause_duck_gain = target_duck;
+        } else if self.music_pause_duck_gain < target_duck {
+            self.music_pause_duck_gain += duck_step;
+        } else {
+            self.music_pause_duck_gain -= duck_step;
+        }
+        let effective_music_vol =
+            (self.settings.music_volume * self.music_pause_duck_gain).clamp(0.0, 1.0);
+        if (effective_music_vol - self.last_applied_music_vol).abs() > 0.002 {
+            self.audio.set_music_volume(effective_music_vol);
+            self.last_applied_music_vol = effective_music_vol;
+        }
+
+        let soundtrack_biome = if is_gameplay_soundtrack
+            && self.world.active_dimension == crate::world::DimensionId::Overworld
         {
             let p = self.camera.position.floor_to_ivec();
             Some(self.world.get_biome_at(p.x, p.z))
@@ -604,5 +641,50 @@ impl RustCraftApp {
         let aspect = width as f32 / height as f32;
         self.last_aspect = aspect;
         self.proj_matrix = self.camera.projection_matrix(aspect);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_and_paused_settings_keep_gameplay_music_and_duck_instead_of_resetting() {
+        assert_eq!(
+            resolve_soundtrack_state(&GameState::Playing, GameMode::Survival, true),
+            (SoundtrackCategory::Survival, false, true)
+        );
+        assert_eq!(
+            resolve_soundtrack_state(&GameState::Paused, GameMode::Survival, true),
+            (SoundtrackCategory::Survival, true, true)
+        );
+        assert_eq!(
+            resolve_soundtrack_state(
+                &GameState::Settings(PreviousMenu::Paused),
+                GameMode::Survival,
+                true,
+            ),
+            (SoundtrackCategory::Survival, true, true)
+        );
+        assert_eq!(
+            resolve_soundtrack_state(
+                &GameState::ControlsRebind(PreviousMenu::Settings),
+                GameMode::Creative,
+                true,
+            ),
+            (SoundtrackCategory::Creative, true, true)
+        );
+        assert_eq!(
+            resolve_soundtrack_state(
+                &GameState::Settings(PreviousMenu::MainMenu),
+                GameMode::Survival,
+                false,
+            ),
+            (SoundtrackCategory::Menu, false, false)
+        );
+        assert_eq!(
+            resolve_soundtrack_state(&GameState::MainMenu, GameMode::Survival, false),
+            (SoundtrackCategory::Menu, false, false)
+        );
     }
 }

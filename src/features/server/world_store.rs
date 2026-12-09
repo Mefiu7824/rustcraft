@@ -556,6 +556,7 @@ impl ServerWorld {
         let cutoff = self.tick_counter.saturating_sub(idle_ticks);
         let persistence = self.persistence.clone();
         let workers = &self.workers;
+        let supports_chunk_disk = matches!(persistence, WorldPersistence::Directory(_));
         let mut unloaded = 0usize;
         for (dim, map) in [
             (DimensionId::Overworld, &mut self.overworld),
@@ -563,6 +564,12 @@ impl ServerWorld {
         ] {
             map.retain(|&(cx, cz), sc| {
                 if active_chunks.contains(&(dim, cx, cz)) || sc.last_used_tick > cutoff {
+                    return true;
+                }
+                // DLACZEGO: Singleplayer (`Memory` / `SaveSlot`) cannot reload individual chunks
+                // from disk — evicting a modified chunk would regenerate untouched terrain and wipe
+                // player-built portal frames until reconnect/reload.
+                if sc.dirty_disk && !supports_chunk_disk {
                     return true;
                 }
                 if sc.dirty_disk {
@@ -711,5 +718,32 @@ mod tests {
         assert_eq!(reloaded.get_local(4, 30, 5), BlockId::EmeraldBlock);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn unload_unused_chunks_keeps_dirty_chunks_in_memory_persistence() {
+        let mut sw = ServerWorld::new(12345, WorldGeneratorType::Superflat, WorldPersistence::Memory);
+        sw.ensure_chunk_sync(DimensionId::Overworld, 0, 0);
+        sw.ensure_chunk_sync(DimensionId::Overworld, 5, 5);
+        assert!(sw.set_block(
+            DimensionId::Overworld,
+            IVec3::new(4, 10, 4),
+            BlockId::Obsidian
+        ));
+
+        sw.tick_counter = 500;
+        let active = HashSet::new();
+        let unloaded = sw.unload_unused_chunks(&active, 200);
+
+        assert_eq!(unloaded, 1, "only unmodified idle chunk should unload");
+        assert!(
+            sw.has_chunk(DimensionId::Overworld, 0, 0),
+            "dirty obsidian portal chunk must remain loaded when disk chunk persistence is absent"
+        );
+        assert_eq!(
+            sw.get_block(DimensionId::Overworld, IVec3::new(4, 10, 4)),
+            BlockId::Obsidian
+        );
+        assert!(!sw.has_chunk(DimensionId::Overworld, 5, 5));
     }
 }

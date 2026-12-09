@@ -123,6 +123,17 @@ impl World {
         self.active_pressure_plates.clear();
         self.last_stream_regions.clear();
         self.other_dim.last_stream_regions.clear();
+        self.mark_portal_frame_chunks_dirty();
+    }
+
+    /// Marks chunks overlapping active portal frames (and adjacent chunk borders) dirty in both
+    /// dimensions so crossing a portal never displays a stale pre-obsidian mesh.
+    pub fn mark_portal_frame_chunks_dirty(&mut self) {
+        let active_dim = self.active_dimension;
+        for link in &self.portals {
+            mark_portal_frame_chunks(&mut self.chunks, link.frame_for(active_dim));
+            mark_portal_frame_chunks(&mut self.other_dim.chunks, link.other_frame_for(active_dim));
+        }
     }
 
     pub fn raycast(&self, origin: Vec3, dir: Vec3, max_dist: f32) -> Option<RaycastHit> {
@@ -160,5 +171,38 @@ impl World {
 
     pub fn box_collides(&self, min: Vec3, max: Vec3) -> bool {
         crate::features::physics::box_collides(self, min, max)
+    }
+}
+
+fn mark_portal_frame_chunks(
+    chunks: &mut std::collections::HashMap<(i32, i32), crate::features::world::Chunk>,
+    frame: &super::portals::PortalFrame,
+) {
+    for pos in frame.perimeter_positions() {
+        let cx = pos.x >> 4;
+        let cz = pos.z >> 4;
+        let lx = pos.x & 15;
+        let lz = pos.z & 15;
+        if let Some(chunk) = chunks.get_mut(&(cx, cz)) {
+            chunk.dirty = true;
+        }
+        if lx == 0 {
+            if let Some(chunk) = chunks.get_mut(&(cx - 1, cz)) {
+                chunk.dirty = true;
+            }
+        } else if lx == 15 {
+            if let Some(chunk) = chunks.get_mut(&(cx + 1, cz)) {
+                chunk.dirty = true;
+            }
+        }
+        if lz == 0 {
+            if let Some(chunk) = chunks.get_mut(&(cx, cz - 1)) {
+                chunk.dirty = true;
+            }
+        } else if lz == 15 {
+            if let Some(chunk) = chunks.get_mut(&(cx, cz + 1)) {
+                chunk.dirty = true;
+            }
+        }
     }
 }

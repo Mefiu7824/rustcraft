@@ -177,13 +177,14 @@ fn test_minimap_spawn_protection_persistence_roundtrip() {
     assert!(decoded_with_skin.minimap_spawn_protection);
 
     // Truncating the trailing bytes simulates an older settings file and must default to true.
-    let legacy_bytes = &encoded_with_skin[..encoded_with_skin.len() - 5];
+    let legacy_bytes = &encoded_with_skin[..encoded_with_skin.len() - 6];
     let decoded_legacy = GameSettings::decode_bytes(legacy_bytes).expect("legacy RCST bytes");
     assert_eq!(decoded_legacy.skin_file, "custom_skin.png");
     assert!(decoded_legacy.minimap_spawn_protection);
     assert!(decoded_legacy.op_password.is_empty());
     assert!(!decoded_legacy.invert_scroll);
     assert!(decoded_legacy.discord_rich_presence);
+    assert!(decoded_legacy.portal_fx);
 }
 
 #[test]
@@ -219,8 +220,8 @@ fn test_entity_lighting_default_and_persistence_roundtrip() {
             .entity_lighting
     );
 
-    // Older settings without trailing entity_lighting + discord_rich_presence bytes must default to true.
-    let legacy = &encoded_off[..encoded_off.len() - 2];
+    // Older settings without trailing entity_lighting + discord_rich_presence + portal_fx bytes must default to true.
+    let legacy = &encoded_off[..encoded_off.len() - 3];
     assert!(
         GameSettings::decode_bytes(legacy)
             .expect("legacy RCST")
@@ -249,12 +250,41 @@ fn test_discord_rich_presence_default_and_persistence_roundtrip() {
             .discord_rich_presence
     );
 
-    // Older settings without trailing discord_rich_presence byte must default to true.
-    let legacy = &encoded_off[..encoded_off.len() - 1];
+    // Older settings without trailing discord_rich_presence + portal_fx bytes must default to true.
+    let legacy = &encoded_off[..encoded_off.len() - 2];
     assert!(
         GameSettings::decode_bytes(legacy)
             .expect("legacy RCST")
             .discord_rich_presence
+    );
+}
+
+#[test]
+fn test_portal_fx_default_and_persistence_roundtrip() {
+    let mut settings = GameSettings::default();
+    assert!(settings.portal_fx, "portal_fx must be enabled by default");
+
+    let encoded_on = settings.encode_bytes();
+    assert!(
+        GameSettings::decode_bytes(&encoded_on)
+            .expect("valid RCST")
+            .portal_fx
+    );
+
+    settings.portal_fx = false;
+    let encoded_off = settings.encode_bytes();
+    assert!(
+        !GameSettings::decode_bytes(&encoded_off)
+            .expect("valid RCST")
+            .portal_fx
+    );
+
+    // Older settings without trailing portal_fx byte must default to true.
+    let legacy = &encoded_off[..encoded_off.len() - 1];
+    assert!(
+        GameSettings::decode_bytes(legacy)
+            .expect("legacy RCST")
+            .portal_fx
     );
 }
 

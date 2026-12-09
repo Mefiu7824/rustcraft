@@ -196,3 +196,38 @@ fn loaded_rether_chunks_index_glowstone_and_dirty_radius_15() {
     assert_eq!(loaded.active_dimension, DimensionId::Rether);
     assert_eq!(loaded.ruststone_lights.get(&glow_pos), Some(&(15.0, 1.0)));
 }
+
+#[test]
+fn swap_active_dimension_marks_portal_frame_chunks_dirty_in_both_dimensions() {
+    let mut world = World::new_with_generator(91, WorldGeneratorType::Superflat);
+    build_2x3_x_frame(&mut world, IVec3::new(15, 4, 4));
+    assert!(world.try_ignite_portal(IVec3::new(15, 4, 4)).is_some());
+
+    for chunk in world.chunks.values_mut() {
+        chunk.dirty = false;
+    }
+    for chunk in world.other_dim.chunks.values_mut() {
+        chunk.dirty = false;
+    }
+
+    world.swap_active_dimension();
+    assert_eq!(world.active_dimension, DimensionId::Rether);
+
+    let rether_frame = world.portals[0].rether;
+    for pos in rether_frame.perimeter_positions() {
+        let key = (pos.x >> 4, pos.z >> 4);
+        assert!(
+            world.chunks.get(&key).is_some_and(|c| c.dirty),
+            "Rether portal frame chunk {key:?} must be marked dirty after dimension swap"
+        );
+    }
+
+    let overworld_frame = world.portals[0].overworld;
+    for pos in overworld_frame.perimeter_positions() {
+        let key = (pos.x >> 4, pos.z >> 4);
+        assert!(
+            world.other_dim.chunks.get(&key).is_some_and(|c| c.dirty),
+            "Overworld portal frame chunk {key:?} must be marked dirty after dimension swap"
+        );
+    }
+}

@@ -179,7 +179,7 @@ fn sky_fragment(input: SkyOutput) -> @location(0) vec4<f32> {
 pub(super) const PORTAL_JELLY_SHADER: &str = r#"
 struct PortalJellyUniforms {
     view_proj: mat4x4<f32>,
-    params: vec4<f32>, // (time, width, height, dst_is_rether)
+    params: vec4<f32>, // (time, width, height, <0 disabled | 0 overworld | 1 rether)
 };
 
 @group(0) @binding(0) var<uniform> portal_fx: PortalJellyUniforms;
@@ -200,6 +200,9 @@ fn portal_jelly_fragment(@builtin(position) frag_pos: vec4<f32>) -> @location(0)
         1.0 / max(portal_fx.params.z, 1.0),
     );
     let uv = frag_pos.xy * inv_size;
+    if (portal_fx.params.w < -0.5) {
+        return vec4<f32>(textureSample(portal_tex, portal_sampler, uv).rgb, 1.0);
+    }
     let t = portal_fx.params.x;
 
     // Organiczny, żelowaty falujący wobble skalowany do rozdzielczości ekranu.

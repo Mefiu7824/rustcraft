@@ -55,11 +55,11 @@ pub fn settings_audio_rects(width: usize, height: usize) -> [(i32, i32, i32, i32
     settings_column_rects(width, height, 30, 8, 6)
 }
 
-pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 17] {
+pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 18] {
     let start_y = settings_tab_top(height) + 24 + 10;
-    let bottom = (height as i32 - 38).max(start_y + 9 * 10 + 8 * 2);
-    let row_gap = if bottom - start_y >= 240 { 6 } else { 2 };
-    let row_h = ((bottom - start_y - row_gap * 8) / 9).clamp(10, 32);
+    let bottom = (height as i32 - 38).max(start_y + 10 * 10 + 9 * 2);
+    let row_gap = if bottom - start_y >= 260 { 6 } else { 2 };
+    let row_h = ((bottom - start_y - row_gap * 9) / 10).clamp(10, 30);
     let total_w = (width as i32 - 24).clamp(16, 860);
     let col_gap = if total_w >= 480 { 10 } else { 6 };
     let item_w = ((total_w - col_gap) / 2).max(1);
@@ -70,6 +70,13 @@ pub fn settings_graphics_rects(width: usize, height: usize) -> [(i32, i32, i32, 
             (
                 left_x,
                 start_y + 8 * (row_h + row_gap),
+                item_w * 2 + col_gap,
+                row_h,
+            )
+        } else if i == 17 {
+            (
+                left_x,
+                start_y + 9 * (row_h + row_gap),
                 item_w * 2 + col_gap,
                 row_h,
             )
@@ -94,7 +101,7 @@ pub fn settings_debug_rects(width: usize, height: usize) -> [(i32, i32, i32, i32
     settings_column_rects(width, height, 28, 6, 8)
 }
 
-pub fn settings_option_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 17] {
+pub fn settings_option_rects(width: usize, height: usize) -> [(i32, i32, i32, i32); 18] {
     settings_graphics_rects(width, height)
 }
 
@@ -377,7 +384,7 @@ fn format_fov_option(fov_deg: f32) -> String {
     t("settings.fov").replace("{:.0}", &val).replace("{}", &val)
 }
 
-fn build_graphics_options(settings: &GameSettings) -> [String; 17] {
+fn build_graphics_options(settings: &GameSettings) -> [String; 18] {
     let on_str = t("settings.on");
     let off_str = t("settings.off");
     let msaa_str = match settings.msaa {
@@ -417,6 +424,7 @@ fn build_graphics_options(settings: &GameSettings) -> [String; 17] {
         t_fmt("settings.fullscreen", &[if settings.fullscreen { on_str } else { off_str }]),
         t_fmt("settings.worldmap_tiles", &[if settings.worldmap_tile_mode { on_str } else { off_str }]),
         t_fmt("settings.entity_lighting", &[if settings.entity_lighting { on_str } else { off_str }]),
+        t_fmt("settings.portal_fx", &[if settings.portal_fx { on_str } else { off_str }]),
         t("settings.save_and_back").to_string(),
     ]
 }
@@ -551,7 +559,7 @@ pub fn draw_settings_menu(
         let options = build_graphics_options(settings);
         let rects = settings_graphics_rects(width, height);
         for (i, (label, &rect)) in options.iter().zip(rects.iter()).enumerate() {
-            draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 16, mouse_pos);
+            draw_option_button(&mut ui, label, rect, hovered_idx == Some(i), i == 17, mouse_pos);
         }
     } else if active_tab == 1 {
         let options = build_audio_options(settings);

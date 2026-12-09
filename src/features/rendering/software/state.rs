@@ -35,6 +35,7 @@ impl Renderer {
             chunk_spawn_times: HashMap::new(),
             total_time: 0.0,
             chunk_anim: true,
+            portal_fx: true,
             selected_block: 1,
             textures: {
                 crate::log_info!("RENDERER", "Generating procedural texture atlas (70+ textures)...");

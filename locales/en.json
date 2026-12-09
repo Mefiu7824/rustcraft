@@ -135,6 +135,7 @@
   "settings.fps_limit": "FPS LIMIT: < {} >",
   "settings.fps_unlimited": "UNLIMITED",
   "settings.underwater_fx": "UNDERWATER EFFECTS: {}",
+  "settings.portal_fx": "PORTAL EFFECT: {}",
   "settings.force_unicode_font": "FORCE UNICODE FONT: {}",
   "settings.fullscreen": "FULLSCREEN: {}",
   "settings.debug_overlay": "DEBUG OVERLAY: {}",

@@ -78,7 +78,9 @@ pub struct WgpuSurfaceRenderer {
     pub(super) unloaded_keys: Vec<(i32, i32)>,
     pub(super) dirty_candidates: Vec<(u8, i64, (i32, i32))>,
     pub(super) synced_unload_version: u64,
+    pub(super) portal_synced_unload_version: u64,
     pub(super) last_world_chunk_count: usize,
+    pub(super) last_portal_chunk_count: usize,
     pub(super) last_world_dim: DimensionId,
     synced_textures_ver: u64,
     synced_mesh_ver: u64,
@@ -417,7 +419,9 @@ impl WgpuSurfaceRenderer {
         // Up to 12 slabs * 256 MB = 3 GB VRAM for massive render distances (RD 64-128),
         // with automatic farthest-chunk eviction if all slabs fill up.
         let chunk_arena = ChunkVertexArena::new(&device, max_buffer_size, 12);
-        let portal_arena = ChunkVertexArena::new(&device, max_buffer_size.min(64 * 1024 * 1024), 1);
+        // DLACZEGO: `portal_arena` swaps roles with `chunk_arena` on seamless portal crossings, so
+        // it must share the same slab limit (slab 0 starts lazily at 12 MB until actually needed).
+        let portal_arena = ChunkVertexArena::new(&device, max_buffer_size, 12);
 
         let mode_tag = if has_mdi_count {
             "Direct + GPU Cull/MDIC"
@@ -487,7 +491,9 @@ impl WgpuSurfaceRenderer {
             unloaded_keys: Vec::new(),
             dirty_candidates: Vec::new(),
             synced_unload_version: 0,
+            portal_synced_unload_version: 0,
             last_world_chunk_count: 0,
+            last_portal_chunk_count: 0,
             last_world_dim: DimensionId::Overworld,
             synced_textures_ver: 0,
             synced_mesh_ver: 0,
@@ -660,6 +666,10 @@ impl WgpuSurfaceRenderer {
             self.portal_chunk_spawn_times.clear();
             self.pending_mesh_keys.clear();
             self.portal_pending_mesh_keys.clear();
+            self.synced_unload_version = 0;
+            self.portal_synced_unload_version = 0;
+            self.last_world_chunk_count = 0;
+            self.last_portal_chunk_count = 0;
             self.async_mesher.invalidate_pending();
             self.synced_mesh_ver = app.renderer.mesh_cache_version;
         }

@@ -180,15 +180,36 @@ impl WgpuSurfaceRenderer {
         chunk_anim: bool,
         total_time: f32,
     ) {
-        if world.active_dimension != self.last_world_dim {
+        let dim_swapped = world.active_dimension != self.last_world_dim;
+        if dim_swapped {
+            // DLACZEGO: `pending_mesh_keys` belonged to the previous active dimension (now
+            // `world.other_dim.chunks`) and `portal_pending_mesh_keys` belonged to the previous
+            // portal dimension (now `world.chunks`). Restore `chunk.dirty = true` before
+            // cancelling in-flight jobs so newly placed obsidian frames are never dropped.
+            for key in self.pending_mesh_keys.drain() {
+                if let Some(chunk) = world.other_dim.chunks.get_mut(&key) {
+                    chunk.dirty = true;
+                }
+            }
+            for key in self.portal_pending_mesh_keys.drain() {
+                if let Some(chunk) = world.chunks.get_mut(&key) {
+                    chunk.dirty = true;
+                }
+            }
             std::mem::swap(&mut self.chunk_arena, &mut self.portal_arena);
             self.chunk_arena.mark_all_dirty();
             self.portal_arena.mark_all_dirty();
             std::mem::swap(&mut self.chunk_spawn_times, &mut self.portal_chunk_spawn_times);
             std::mem::swap(&mut self.gpu_mesh_tris, &mut self.portal_gpu_mesh_tris);
             std::mem::swap(&mut self.mesh_cache, &mut self.portal_mesh_cache);
-            self.pending_mesh_keys.clear();
-            self.portal_pending_mesh_keys.clear();
+            std::mem::swap(
+                &mut self.synced_unload_version,
+                &mut self.portal_synced_unload_version,
+            );
+            std::mem::swap(
+                &mut self.last_world_chunk_count,
+                &mut self.last_portal_chunk_count,
+            );
             self.async_mesher.invalidate_pending();
             self.total_gpu_mesh_tris = self.gpu_mesh_tris.values().map(|&n| n as usize).sum();
             self.last_world_dim = world.active_dimension;
@@ -207,7 +228,8 @@ impl WgpuSurfaceRenderer {
             }
         }
 
-        if world.chunk_unload_version != self.synced_unload_version
+        if dim_swapped
+            || world.chunk_unload_version != self.synced_unload_version
             || world.chunks.len() < self.last_world_chunk_count
             || self.chunk_arena.len() > world.chunks.len()
         {
@@ -356,52 +378,101 @@ impl WgpuSurfaceRenderer {
         total_time: f32,
     ) {
         self.portal_visible_keys.clear();
-        if portal_views.is_empty() {
-            return;
-        }
-        let portal_cam = portal_views[0].virtual_camera_pos;
-        let p_cx = (portal_cam.x / 16.0).floor() as i32;
-        let p_cz = (portal_cam.z / 16.0).floor() as i32;
-        for &key in world.other_dim.chunks.keys() {
-            let dx = key.0 - p_cx;
-            let dz = key.1 - p_cz;
-            if dx * dx + dz * dz <= 36 {
-                self.portal_visible_keys.push(key);
-            }
-        }
-
-        let mut to_submit = Vec::new();
-        for &key in &self.portal_visible_keys {
-            let missing = !self.portal_arena.contains_key(&key)
-                && !self.portal_mesh_cache.contains_key(&key)
-                && !self.portal_pending_mesh_keys.contains(&key);
-            if missing {
-                to_submit.push(key);
-            }
-        }
-        for key in to_submit.into_iter().take(8) {
-            if let Some(job) = world.create_other_dim_mesh_job(key) {
-                if self.async_mesher.submit_job(job) {
-                    self.portal_pending_mesh_keys.insert(key);
-                }
-            }
-        }
 
         let mut portal_unloaded = Vec::new();
-        for &key in self.portal_arena.keys() {
-            if !world.other_dim.chunks.contains_key(&key) {
-                portal_unloaded.push(key);
-            }
-        }
-        if !portal_unloaded.is_empty() {
+        let needs_portal_prune = world.other_dim.chunk_unload_version
+            != self.portal_synced_unload_version
+            || world.other_dim.chunks.len() < self.last_portal_chunk_count
+            || self.portal_arena.len() > world.other_dim.chunks.len();
+        if needs_portal_prune {
             self.portal_mesh_cache
                 .retain(|k, _| world.other_dim.chunks.contains_key(k));
             self.portal_pending_mesh_keys
                 .retain(|k| world.other_dim.chunks.contains_key(k));
             self.portal_chunk_spawn_times
                 .retain(|k, _| world.other_dim.chunks.contains_key(k));
+            for &key in self.portal_arena.keys() {
+                if !world.other_dim.chunks.contains_key(&key) {
+                    portal_unloaded.push(key);
+                }
+            }
             for &key in &portal_unloaded {
                 self.portal_gpu_mesh_tris.remove(&key);
+            }
+            self.portal_synced_unload_version = world.other_dim.chunk_unload_version;
+        }
+        self.last_portal_chunk_count = world.other_dim.chunks.len();
+
+        if portal_views.is_empty() {
+            if !portal_unloaded.is_empty() || !self.portal_mesh_cache.is_empty() {
+                let batch_res = self.portal_arena.upload_dirty_chunks(
+                    &self.device,
+                    &self.queue,
+                    &mut self.portal_mesh_cache,
+                    &portal_unloaded,
+                    Vec3::new(0.0, 0.0, 0.0),
+                    None,
+                    4,
+                );
+                for ev_key in batch_res.evicted {
+                    self.portal_gpu_mesh_tris.remove(&ev_key);
+                    self.portal_chunk_spawn_times.remove(&ev_key);
+                }
+                for (key, tri_count) in batch_res.uploaded {
+                    self.portal_gpu_mesh_tris.insert(key, tri_count);
+                    self.portal_chunk_spawn_times.entry(key).or_insert(total_time);
+                }
+            }
+            return;
+        }
+
+        let portal_cam = portal_views[0].virtual_camera_pos;
+        let mut seen_visible = std::collections::HashSet::new();
+        for pv in portal_views.iter().take(2) {
+            let p_cx = (pv.virtual_camera_pos.x / 16.0).floor() as i32;
+            let p_cz = (pv.virtual_camera_pos.z / 16.0).floor() as i32;
+            for &key in world.other_dim.chunks.keys() {
+                let dx = key.0 - p_cx;
+                let dz = key.1 - p_cz;
+                if dx * dx + dz * dz <= 36 && seen_visible.insert(key) {
+                    self.portal_visible_keys.push(key);
+                }
+            }
+        }
+
+        let p_cx0 = (portal_cam.x / 16.0).floor() as i32;
+        let p_cz0 = (portal_cam.z / 16.0).floor() as i32;
+        let mut to_submit: Vec<(u8, i64, (i32, i32))> = Vec::new();
+        for &key in &self.portal_visible_keys {
+            if self.portal_pending_mesh_keys.contains(&key) {
+                continue;
+            }
+            let Some(chunk) = world.other_dim.chunks.get(&key) else {
+                continue;
+            };
+            let in_arena = self.portal_arena.contains_key(&key);
+            let missing = !in_arena && !self.portal_mesh_cache.contains_key(&key);
+            // DLACZEGO: Re-mesh dirty chunks in `other_dim` as well as missing ones so obsidian
+            // frame edits or neighbor arrivals never leave stale geometry in `portal_arena`.
+            if chunk.dirty || missing {
+                let dx = (key.0 - p_cx0) as i64;
+                let dz = (key.1 - p_cz0) as i64;
+                let d_sq = dx * dx + dz * dz;
+                let tier = if chunk.dirty && in_arena { 0u8 } else { 1u8 };
+                to_submit.push((tier, d_sq, key));
+            }
+        }
+        to_submit.sort_unstable_by_key(|&(tier, d_sq, _)| (tier, d_sq));
+        for (_, _, key) in to_submit.into_iter().take(16) {
+            if let Some(chunk) = world.other_dim.chunks.get_mut(&key) {
+                chunk.dirty = false;
+            }
+            if let Some(job) = world.create_other_dim_mesh_job(key) {
+                if self.async_mesher.submit_job(job) {
+                    self.portal_pending_mesh_keys.insert(key);
+                } else if let Some(chunk) = world.other_dim.chunks.get_mut(&key) {
+                    chunk.dirty = true;
+                }
             }
         }
 
@@ -412,7 +483,7 @@ impl WgpuSurfaceRenderer {
             &portal_unloaded,
             portal_cam,
             None,
-            8,
+            12,
         );
         for ev_key in batch_res.evicted {
             self.portal_gpu_mesh_tris.remove(&ev_key);
@@ -766,7 +837,13 @@ impl WgpuSurfaceRenderer {
                     app.total_time,
                     self.surface_width as f32,
                     self.surface_height as f32,
-                    if portal_views[0].dst_is_rether { 1.0 } else { 0.0 },
+                    if !app.settings.portal_fx {
+                        -1.0
+                    } else if portal_views[0].dst_is_rether {
+                        1.0
+                    } else {
+                        0.0
+                    },
                 ],
             };
             self.queue.write_buffer(

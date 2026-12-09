@@ -132,6 +132,7 @@
   "settings.fps_limit": "LIMIT FPS: < {} >",
   "settings.fps_unlimited": "BRAK LIMITU",
   "settings.underwater_fx": "EFEKTY PODWODNE: {}",
+  "settings.portal_fx": "EFEKT PORTALU: {}",
   "settings.force_unicode_font": "CZCIONKA UNICODE: {}",
   "settings.fullscreen": "PELNY EKRAN: {}",
   "settings.debug_overlay": "NAKLADKA DEBUGOWANIA: {}",

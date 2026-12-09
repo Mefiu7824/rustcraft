@@ -93,10 +93,10 @@ impl RustCraftApp {
         }
 
         let max_opts = match self.settings_tab {
-            0 => 17,
-            1 => 8,
-            2 => 12,
-            3 => 8,
+            0 => self.settings_rects.len(),
+            1 => self.settings_audio_rects.len(),
+            2 => self.settings_controls_rects.len(),
+            3 => self.settings_debug_rects.len(),
             _ => crate::ui::SKIN_BROWSER_RECT_COUNT,
         };
 
@@ -277,6 +277,11 @@ impl RustCraftApp {
                             crate::log_info!("SETTINGS", "Entity lighting toggled to {}", self.settings.entity_lighting);
                         }
                         16 => {
+                            self.settings.portal_fx = !self.settings.portal_fx;
+                            self.renderer.portal_fx = self.settings.portal_fx;
+                            crate::log_info!("SETTINGS", "Portal FX toggled to {}", self.settings.portal_fx);
+                        }
+                        17 => {
                             if is_click {
                                 let _ = self.settings.save();
                                 crate::log_info!("SETTINGS", "Saved settings and returned to {:?}", prev);
@@ -307,7 +312,10 @@ impl RustCraftApp {
                         }
                         2 => {
                             self.settings.cycle_music_volume(forward);
-                            self.audio.set_music_volume(self.settings.music_volume);
+                            let eff = (self.settings.music_volume * self.music_pause_duck_gain)
+                                .clamp(0.0, 1.0);
+                            self.audio.set_music_volume(eff);
+                            self.last_applied_music_vol = eff;
                             self.audio.play_sound(crate::audio::SoundId::UiClick, 0.7, 1.0);
                             crate::log_info!("SETTINGS", "Music volume changed to {:.0}%", self.settings.music_volume * 100.0);
                         }

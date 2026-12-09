@@ -235,8 +235,11 @@ impl Renderer {
                     chunk.dirty = false;
                 }
                 if let Some(job) = world.create_mesh_job(key) {
-                    self.pending_mesh_keys.insert(key);
-                    self.async_mesher.submit_job(job);
+                    if self.async_mesher.submit_job(job) {
+                        self.pending_mesh_keys.insert(key);
+                    } else if let Some(chunk) = world.chunks.get_mut(&key) {
+                        chunk.dirty = true;
+                    }
                 }
             }
         }

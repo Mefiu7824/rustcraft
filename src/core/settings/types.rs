@@ -210,6 +210,7 @@ pub struct GameSettings {
     pub skin_slim: bool,
     pub entity_lighting: bool,
     pub discord_rich_presence: bool,
+    pub portal_fx: bool,
 }
 
 impl Default for GameSettings {
@@ -260,6 +261,7 @@ impl Default for GameSettings {
             skin_slim: false,
             entity_lighting: true,
             discord_rich_presence: true,
+            portal_fx: true,
         }
     }
 }

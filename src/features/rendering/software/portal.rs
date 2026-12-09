@@ -573,8 +573,11 @@ impl Renderer {
                 chunk.dirty = false;
             }
             if let Some(job) = world.create_other_dim_mesh_job(key) {
-                self.portal_pending_mesh_keys.insert(key);
-                self.async_mesher.submit_job(job);
+                if self.async_mesher.submit_job(job) {
+                    self.portal_pending_mesh_keys.insert(key);
+                } else if let Some(chunk) = world.other_dim.chunks.get_mut(&key) {
+                    chunk.dirty = true;
+                }
             }
         }
 
@@ -772,17 +775,19 @@ impl Renderer {
                 }
             }
 
-            apply_portal_jelly_filter(
-                &mut self.color_buffer,
-                &mut self.portal_fx_scratch,
-                &self.portal_mask,
-                mask_id,
-                mask_bounds,
-                width,
-                height,
-                self.total_time,
-                pv.dst_is_rether,
-            );
+            if self.portal_fx {
+                apply_portal_jelly_filter(
+                    &mut self.color_buffer,
+                    &mut self.portal_fx_scratch,
+                    &self.portal_mask,
+                    mask_id,
+                    mask_bounds,
+                    width,
+                    height,
+                    self.total_time,
+                    pv.dst_is_rether,
+                );
+            }
         }
 
         // DLACZEGO: Po wyrenderowaniu docelowego wymiaru przywracamy głębokość samego portalu w buforze głębi,
