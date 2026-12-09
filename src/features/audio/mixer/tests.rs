@@ -147,3 +147,127 @@ fn rate_limits_retriggers_and_caps_simultaneous_voices_and_summed_gain() {
         "4 overlapping voices must be safety-capped near {expected_cap}, got {overlap_peak}"
     );
 }
+
+#[test]
+fn dual_dimension_music_layers_advance_in_parallel_with_muted_background() {
+    let sr = 48_000u32;
+    let total_frames = 48_000usize;
+    let overworld_sample = SoundSample::new(vec![0.35; total_frames * 2], sr, 2);
+    let rether_sample = SoundSample::new(vec![-0.45; total_frames * 2], sr, 2);
+
+    let mut mixer = AudioMixer::new(sr);
+    mixer.set_active_music_layer(MusicLayer::Overworld);
+    mixer.play_music_on_layer(&overworld_sample, MusicLayer::Overworld, 1.0, false);
+    mixer.play_music_on_layer(&rether_sample, MusicLayer::Rether, 1.0, false);
+
+    // Mieszamy 0.25 s audio (12000 klatek) w Overworldzie — Rether jest wyciszony w tle, ale posuwa kursor.
+    let mut buf = [0.0f32; 2048];
+    for _ in 0..12 {
+        mixer.mix_interleaved_stereo(&mut buf);
+    }
+
+    assert!(mixer.is_music_layer_playing(MusicLayer::Overworld));
+    assert!(mixer.is_music_layer_playing(MusicLayer::Rether));
+
+    let ow_prog = mixer
+        .music_layer_playback_progress(MusicLayer::Overworld)
+        .expect("Overworld progress should be reported");
+    let rether_prog = mixer
+        .music_layer_playback_progress(MusicLayer::Rether)
+        .expect("Silent background Rether progress should keep advancing");
+    assert!(ow_prog > 0.20, "Overworld cursor must advance (got {ow_prog})");
+    assert!(
+        (ow_prog - rether_prog).abs() < 0.02,
+        "Silent background Rether stream must advance at the same real-time rate (ow={ow_prog}, rether={rether_prog})"
+    );
+
+    // Ostatni bufor powinien mieć dodatni znak Overworldu (+0.35), bez przecieku ujemnego Retheru.
+    let avg_l: f32 = buf.iter().step_by(2).sum::<f32>() / (buf.len() / 2) as f32;
+    assert!(
+        avg_l > 0.25,
+        "Only Overworld layer should be audible before portal crossing (avg_l={avg_l})"
+    );
+}
+
+#[test]
+fn portal_transition_applies_stereo_underwater_sweep_to_music_only() {
+    let sr = 48_000u32;
+    let total_frames = (sr * 2) as usize;
+
+    // 6 kHz stereo sinusoida z wyraźną różnicą głośności L (0.6) i R (0.2), aby sprawdzić filtr i zachowanie stereo.
+    let mut rether_data = Vec::with_capacity(total_frames * 2);
+    for i in 0..total_frames {
+        let phase = 2.0 * std::f32::consts::PI * 6000.0 * (i as f32 / sr as f32);
+        let s = phase.sin();
+        rether_data.push(s * 0.6);
+        rether_data.push(s * 0.2);
+    }
+    let rether_sample = SoundSample::new(rether_data, sr, 2);
+
+    let mut mixer = AudioMixer::new(sr);
+    mixer.set_active_music_layer(MusicLayer::Overworld);
+    mixer.play_music_on_layer(&rether_sample, MusicLayer::Rether, 1.0, false);
+
+    // Wywołujemy przejście portalowe do Retheru (1.2 s wynurzenia).
+    mixer.trigger_portal_music_transition(MusicLayer::Rether, PORTAL_SURFACE_DURATION_SECS);
+
+    // Próbkujemy po ~0.08 s (wciąż głęboko pod wodą, ale już po krótkim ataku głośności).
+    let mut buf = [0.0f32; 2048];
+    for _ in 0..4 {
+        mixer.mix_interleaved_stereo(&mut buf);
+    }
+    let submerged_cutoff = mixer.music_bus().layer(MusicLayer::Rether).cutoff_hz;
+    let submerged_rms_l = (buf.iter().step_by(2).map(|x| x * x).sum::<f32>() / 1024.0).sqrt();
+    let submerged_rms_r =
+        (buf.iter().skip(1).step_by(2).map(|x| x * x).sum::<f32>() / 1024.0).sqrt();
+
+    assert!(
+        submerged_cutoff < 1200.0,
+        "Cutoff shortly after portal crossing must still be underwater (got {submerged_cutoff} Hz)"
+    );
+    assert!(
+        submerged_rms_l > submerged_rms_r * 2.2,
+        "Underwater filter must preserve stereo separation (L={submerged_rms_l}, R={submerged_rms_r})"
+    );
+
+    // Przewijamy kolejne ~1.3 s (62 bloki po 1024 klatki) — filtr musi otworzyć się do pełnego pasma.
+    for _ in 0..62 {
+        mixer.mix_interleaved_stereo(&mut buf);
+    }
+    let surfaced_cutoff = mixer.music_bus().layer(MusicLayer::Rether).cutoff_hz;
+    let surfaced_rms_l = (buf.iter().step_by(2).map(|x| x * x).sum::<f32>() / 1024.0).sqrt();
+    let surfaced_rms_r =
+        (buf.iter().skip(1).step_by(2).map(|x| x * x).sum::<f32>() / 1024.0).sqrt();
+
+    assert!(
+        surfaced_cutoff >= 18_000.0,
+        "After 1.2s sweep cutoff must reach full bandwidth (got {surfaced_cutoff} Hz)"
+    );
+    assert!(
+        surfaced_rms_l > submerged_rms_l * 5.0,
+        "6 kHz music energy must open dramatically after surfacing (submerged={submerged_rms_l}, surfaced={surfaced_rms_l})"
+    );
+    assert!(
+        (surfaced_rms_l / surfaced_rms_r - 3.0).abs() < 0.25,
+        "Full stereo L/R ratio (3:1) must be preserved after surfacing (L={surfaced_rms_l}, R={surfaced_rms_r})"
+    );
+
+    // Sprawdź, że dźwięk SFX (6 kHz) nie jest tłumiony podczas przejścia portalowego muzyki.
+    let mut sfx_data = Vec::with_capacity(4096);
+    for i in 0..4096 {
+        let phase = 2.0 * std::f32::consts::PI * 6000.0 * (i as f32 / sr as f32);
+        sfx_data.push(phase.sin() * 0.5);
+    }
+    let sfx_sample = SoundSample::new(sfx_data, sr, 1);
+    let mut sfx_mixer = AudioMixer::new(sr);
+    sfx_mixer.trigger_portal_music_transition(MusicLayer::Rether, PORTAL_SURFACE_DURATION_SECS);
+    sfx_mixer.play_sample(&sfx_sample, SoundCategory::Sfx, 1.0, 1.0, 1.0, 1.0, 1.0, false);
+    let mut sfx_out = [0.0f32; 2048];
+    sfx_mixer.mix_interleaved_stereo(&mut sfx_out);
+    let sfx_peak = sfx_out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(
+        sfx_peak > 0.45,
+        "SFX must remain completely unfiltered during portal music transition (got peak={sfx_peak})"
+    );
+}
+

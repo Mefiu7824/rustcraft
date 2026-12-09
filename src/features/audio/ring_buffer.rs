@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::core::math::Vec3;
+use crate::features::audio::mixer::MusicLayer;
 use crate::features::audio::sound::{SoundCategory, SoundId, SoundSample};
 
 #[derive(Clone, Debug)]
@@ -23,11 +24,20 @@ pub enum AudioCommand {
     },
     PlayMusicSample {
         sample: Arc<SoundSample>,
+        layer: MusicLayer,
         volume: f32,
         looping: bool,
     },
     StopMusic {
+        layer: Option<MusicLayer>,
         fade_out_seconds: f32,
+    },
+    SetActiveMusicLayer {
+        layer: MusicLayer,
+    },
+    TriggerPortalMusicTransition {
+        target_layer: MusicLayer,
+        surface_duration_secs: f32,
     },
     UpdateListener {
         position: Vec3,

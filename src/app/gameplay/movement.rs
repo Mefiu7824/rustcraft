@@ -682,6 +682,22 @@ impl RustCraftApp {
             }
             self.audio
                 .play_sound(crate::audio::SoundId::UiClick, 0.55, 0.55);
+            if !self.settings.mute_audio && self.settings.music_volume > 0.001 {
+                let soundtrack_category = match self.player.gamemode {
+                    GameMode::Creative | GameMode::Spectator => {
+                        crate::audio::SoundtrackCategory::Creative
+                    }
+                    GameMode::Survival | GameMode::Adventure => {
+                        crate::audio::SoundtrackCategory::Survival
+                    }
+                };
+                self.soundtrack.transition_to_dimension(
+                    self.world.active_dimension,
+                    soundtrack_category,
+                    true,
+                    &mut self.audio,
+                );
+            }
             crate::log_info!(
                 "PORTAL",
                 "Seamless transition into {:?}",

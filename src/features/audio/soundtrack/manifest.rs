@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::engine::modding::parse_json_value_root;
+use crate::features::world::DimensionId;
 use crate::platform::{storage::secondary_soundtracks_dir, system::vita_debug_log};
 
 use super::manager::SoundtrackManager;
@@ -15,6 +16,10 @@ impl SoundtrackManager {
         self.uncategorized_queue.clear();
         self.playlist = None;
         self.next_gap_override = None;
+        self.overworld_channel.reset_session();
+        self.rether_channel.reset_session();
+        self.rether_preload_loader = None;
+        self.rether_preload_started = false;
 
         if !self.base_dir.exists() {
             let _ = fs::create_dir_all(&self.base_dir);
@@ -304,22 +309,58 @@ impl SoundtrackManager {
     }
 
     pub(super) fn choose_next_index(&mut self, context: SoundtrackCategory) -> Option<usize> {
-        if let Some(playlist) = self.playlist.as_ref() {
-            if let Some((pool, gap_override)) =
-                playlist.resolve_pool(self.current_biome, &self.tracks, &self.base_dir)
+        self.choose_next_index_for_dimension(DimensionId::Overworld, context)
+    }
+
+    pub fn choose_next_index_for_dimension(
+        &mut self,
+        dimension: DimensionId,
+        context: SoundtrackCategory,
+    ) -> Option<usize> {
+        let last_played = if context == SoundtrackCategory::Menu {
+            self.last_played_idx
+        } else {
+            self.channel(dimension).last_played_idx
+        };
+
+        let biome = if dimension == DimensionId::Overworld && context != SoundtrackCategory::Menu {
+            self.current_biome
+        } else {
+            None
+        };
+        let has_playlist = self.playlist.is_some();
+        let resolved_pool = self.playlist.as_ref().and_then(|playlist| {
+            playlist.resolve_pool_for_dimension(dimension, biome, &self.tracks, &self.base_dir)
+        });
+
+        if let Some((pool, gap_override)) = resolved_pool {
+            let rand_01 = self.rand_f32(0.0, 1.0);
+            if let Some(chosen) =
+                super::playlist::PlaylistConfig::pick_weighted_track(&pool, last_played, rand_01)
             {
-                let rand_01 = self.rand_f32(0.0, 1.0);
-                if let Some(chosen) = super::playlist::PlaylistConfig::pick_weighted_track(
-                    &pool,
-                    self.last_played_idx,
-                    rand_01,
-                ) {
-                    self.next_gap_override = gap_override;
-                    return Some(chosen);
-                }
+                self.next_gap_override = gap_override;
+                self.channel_mut(dimension).next_gap_override = gap_override;
+                return Some(chosen);
             }
         }
+        // DLACZEGO: Gdy playlista nie definiuje żadnych dostępnych utworów dla Retheru,
+        // nie cofamy się do puli Overworldu — wymiary mają całkowicie rozdzielone playlisty.
+        if has_playlist && dimension == DimensionId::Rether {
+            self.channel_mut(dimension).next_gap_override = None;
+            return None;
+        }
         self.next_gap_override = None;
+        self.channel_mut(dimension).next_gap_override = None;
+
+        if dimension == DimensionId::Rether {
+            return None;
+        }
+
+        let is_excluded_for_dim = |t: &SoundtrackTrack| -> bool {
+            self.playlist.as_ref().is_some_and(|p| {
+                p.is_track_exclusive_to_other_dimension(t, &self.base_dir, dimension)
+            })
+        };
 
         let mut eligible_indices: Vec<usize> = self
             .tracks
@@ -328,6 +369,7 @@ impl SoundtrackManager {
             .filter(|(_, t)| {
                 (t.file_path.exists() || t.sample.is_some() || t.embedded_data.is_some())
                     && t.matches_category(context)
+                    && !is_excluded_for_dim(t)
             })
             .map(|(i, _)| i)
             .collect();
@@ -337,7 +379,7 @@ impl SoundtrackManager {
                 .tracks
                 .iter()
                 .enumerate()
-                .filter(|(_, t)| t.matches_category(context))
+                .filter(|(_, t)| t.matches_category(context) && !is_excluded_for_dim(t))
                 .map(|(i, _)| i)
                 .collect();
         }

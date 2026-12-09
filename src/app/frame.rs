@@ -341,9 +341,10 @@ impl RustCraftApp {
         };
         self.soundtrack.set_current_biome(soundtrack_biome);
 
-        self.soundtrack.update(
+        self.soundtrack.update_for_dimension(
             dt,
             soundtrack_category,
+            self.world.active_dimension,
             &mut self.audio,
             self.settings.music_volume,
             self.settings.mute_audio,

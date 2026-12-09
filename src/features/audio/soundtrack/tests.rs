@@ -389,3 +389,150 @@ fn shipped_default_playlist_parses_and_does_not_cut_playing_track_on_biome_chang
     assert!(mgr.playlist.is_none());
 }
 
+#[test]
+fn shipped_playlist_isolates_where_the_cavern_breathes_to_rether_only() {
+    use crate::features::world::{Biome, DimensionId};
+
+    let mut mgr = SoundtrackManager::new("soundtracks");
+    assert!(
+        mgr.playlist.is_some(),
+        "Shipped soundtracks/playlist.json must load"
+    );
+
+    let cavern_idx = mgr
+        .tracks
+        .iter()
+        .position(|t| {
+            t.file_path
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .contains("where the cavern breathes")
+        })
+        .expect("Where the Cavern Breathes.opus must be registered");
+
+    // Weryfikacja dekodowania pliku Opus wgranego przez użytkownika.
+    let decoded = mgr.tracks[cavern_idx]
+        .load_sample()
+        .expect("Where the Cavern Breathes.opus must decode cleanly");
+    assert!(!decoded.data.is_empty());
+
+    let playlist = mgr.playlist.as_ref().unwrap();
+    assert!(
+        playlist.is_track_exclusive_to_other_dimension(
+            &mgr.tracks[cavern_idx],
+            &mgr.base_dir,
+            DimensionId::Overworld
+        ),
+        "Where the Cavern Breathes must be marked exclusive to Rether when resolving Overworld"
+    );
+
+    // W Retherze jedynym wybieranym utworem jest Where the Cavern Breathes, z przerwą 12–35 s.
+    let (rether_pool, rether_gap) = playlist
+        .resolve_pool_for_dimension(DimensionId::Rether, None, &mgr.tracks, &mgr.base_dir)
+        .expect("Rether playlist must resolve a non-empty pool");
+    assert_eq!(rether_pool, vec![(cavern_idx, 1.0)]);
+    assert_eq!(rether_gap, Some((12.0, 35.0)));
+
+    // W Overworldzie (zarówno fallback None, jak i biomy) utwór Netheru nigdy nie może się pojawić.
+    for biome in [
+        None,
+        Some(Biome::Plains),
+        Some(Biome::Desert),
+        Some(Biome::Forest),
+        Some(Biome::Swamp),
+        Some(Biome::Mountain),
+        Some(Biome::Ocean),
+        Some(Biome::SnowyTundra),
+    ] {
+        let (ow_pool, _) = playlist
+            .resolve_pool_for_dimension(DimensionId::Overworld, biome, &mgr.tracks, &mgr.base_dir)
+            .expect("Overworld playlist must resolve a pool");
+        assert!(
+            !ow_pool.iter().any(|(idx, _)| *idx == cavern_idx),
+            "Where the Cavern Breathes must NEVER appear in Overworld pool (biome={biome:?})"
+        );
+    }
+
+    // Także w Menu utwór Retheru nie może zostać wylosowany.
+    for seed in 1..20u32 {
+        mgr.set_seed(seed * 7919);
+        let picked = mgr
+            .choose_next_index_for_dimension(DimensionId::Overworld, SoundtrackCategory::Menu)
+            .expect("Menu must pick an Overworld track");
+        assert_ne!(picked, cavern_idx, "Menu must never pick Rether-only track");
+    }
+}
+
+#[test]
+fn dimension_session_activates_rether_on_first_visit_and_resets_on_menu() {
+    use crate::features::audio::engine::AudioEngine;
+    use crate::features::world::DimensionId;
+
+    let mut mgr = SoundtrackManager::new("soundtracks");
+    let mut audio = AudioEngine::new();
+
+    // Wstępnie podkładamy lekkie próbki w pamięci, aby test nie czekał na wątek dekodera.
+    let tiny = std::sync::Arc::new(SoundSample::new(vec![0.1; 4800], 48_000, 2));
+    for track in &mut mgr.tracks {
+        track.sample = Some(std::sync::Arc::clone(&tiny));
+    }
+
+    // 1. Start gry w Overworldzie: Overworld aktywny, Rether uśpiony aż do 1. wejścia!
+    mgr.update_for_dimension(
+        0.016,
+        SoundtrackCategory::Survival,
+        DimensionId::Overworld,
+        &mut audio,
+        0.8,
+        false,
+    );
+    assert!(mgr.in_gameplay);
+    assert!(mgr.overworld_channel.activated);
+    assert!(
+        !mgr.rether_channel.activated,
+        "Rether music must stay dormant until first entry into Rether in the session"
+    );
+
+    // 2. Pierwsze wejście portalem do Retheru: natychmiast aktywuje i uruchamia utwór Retheru!
+    mgr.transition_to_dimension(DimensionId::Rether, SoundtrackCategory::Survival, true, &mut audio);
+    assert_eq!(mgr.active_dimension, DimensionId::Rether);
+    assert!(mgr.rether_channel.activated);
+    let rether_idx = mgr
+        .rether_channel
+        .current_track_idx
+        .expect("First visit to Rether must start Rether music immediately");
+    assert!(
+        mgr.tracks[rether_idx]
+            .file_path
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .contains("where the cavern breathes")
+    );
+    assert!(mgr.overworld_channel.activated, "Overworld channel remains active in background");
+
+    // 3. Powrót do Overworldu: Rether pozostaje aktywny w tle.
+    mgr.transition_to_dimension(
+        DimensionId::Overworld,
+        SoundtrackCategory::Survival,
+        true,
+        &mut audio,
+    );
+    assert_eq!(mgr.active_dimension, DimensionId::Overworld);
+    assert!(mgr.rether_channel.activated);
+    assert!(mgr.overworld_channel.current_track_idx.is_some());
+
+    // 4. Wyjście do Menu resetuje oba kanały wymiarowe na kolejną sesję.
+    mgr.update_for_dimension(
+        0.016,
+        SoundtrackCategory::Menu,
+        DimensionId::Overworld,
+        &mut audio,
+        0.8,
+        false,
+    );
+    assert!(!mgr.in_gameplay);
+    assert!(!mgr.overworld_channel.activated);
+    assert!(!mgr.rether_channel.activated);
+}
+
+

@@ -7,6 +7,8 @@ use crate::core::math::Vec3;
 use crate::features::audio::sound::{SoundCategory, SoundId, SoundSample};
 use crate::features::audio::spatial::AudioListener;
 
+use super::music_bus::{MUSIC_LAYER_COUNT, MusicLayer, MusicLayerBus};
+
 pub const MAX_VOICES: usize = 64;
 /// Minimum interval (seconds) between retriggers of the same `SoundId` to prevent rapid-loop amplification.
 pub const MIN_SOUND_RETRIGGER_SECS: f64 = 0.045;
@@ -74,11 +76,13 @@ pub struct Voice {
     pub looping: bool,
     pub age: u64,
     pub fade_out_samples: u32,
+    pub fade_out_total: u32,
     pub priority: u8,
     pub filter_alpha: f32,
     pub filter_state: f32,
     pub channels: u16,
     pub is_rain: bool,
+    pub music_layer: MusicLayer,
     pub sound_id: Option<SoundId>,
     pub(super) spatial_source: Option<SpatialSource>,
 }
@@ -99,11 +103,13 @@ impl Default for Voice {
             looping: false,
             age: 0,
             fade_out_samples: 0,
+            fade_out_total: 64,
             priority: 0,
             filter_alpha: 1.0,
             filter_state: 0.0,
             channels: 1,
             is_rain: false,
+            music_layer: MusicLayer::Global,
             sound_id: None,
             spatial_source: None,
         }
@@ -121,6 +127,9 @@ pub struct AudioMixer {
     pub(super) reverb_allpasses: [ReverbDelay; 4],
     pub(super) reverb_send_left: Vec<f32>,
     pub(super) reverb_send_right: Vec<f32>,
+    pub(super) music_bus: MusicLayerBus,
+    pub(super) music_layer_left: [Vec<f32>; MUSIC_LAYER_COUNT],
+    pub(super) music_layer_right: [Vec<f32>; MUSIC_LAYER_COUNT],
     pub(super) reverb_wet: f32,
     pub(super) target_reverb_wet: f32,
     pub(super) reverb_decay_seconds: f32,
@@ -145,11 +154,13 @@ impl AudioMixer {
             looping: false,
             age: 0,
             fade_out_samples: 0,
+            fade_out_total: 64,
             priority: 0,
             filter_alpha: 1.0,
             filter_state: 0.0,
             channels: 1,
             is_rain: false,
+            music_layer: MusicLayer::Global,
             sound_id: None,
             spatial_source: None,
         };
@@ -170,12 +181,69 @@ impl AudioMixer {
             }),
             reverb_send_left: vec![0.0; REVERB_MAX_MIX_FRAMES],
             reverb_send_right: vec![0.0; REVERB_MAX_MIX_FRAMES],
+            music_bus: MusicLayerBus::new(),
+            music_layer_left: std::array::from_fn(|_| vec![0.0; REVERB_MAX_MIX_FRAMES]),
+            music_layer_right: std::array::from_fn(|_| vec![0.0; REVERB_MAX_MIX_FRAMES]),
             reverb_wet: 0.0,
             target_reverb_wet: 0.0,
             reverb_decay_seconds: 0.35,
             target_reverb_decay_seconds: 0.35,
             reverb_tail_samples: 0,
             listener: AudioListener::default(),
+        }
+    }
+
+    #[inline]
+    pub fn music_bus(&self) -> &MusicLayerBus {
+        &self.music_bus
+    }
+
+    pub fn set_active_music_layer(&mut self, layer: MusicLayer) {
+        self.music_bus.set_active_layer(layer);
+    }
+
+    pub fn trigger_portal_music_transition(&mut self, target: MusicLayer, duration_secs: f32) {
+        self.music_bus
+            .trigger_portal_transition(target, duration_secs);
+    }
+
+    pub fn play_music_on_layer(
+        &mut self,
+        sample: &SoundSample,
+        layer: MusicLayer,
+        volume: f32,
+        looping: bool,
+    ) {
+        self.stop_music_layer(layer, 0.8);
+        self.play_sample_inner(
+            sample,
+            SoundCategory::Music,
+            volume,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            looping,
+            false,
+            layer,
+            None,
+            None,
+        );
+    }
+
+    pub fn stop_music_layer(&mut self, layer: MusicLayer, fade_out_seconds: f32) {
+        let fade_samples = (fade_out_seconds * self.output_sample_rate as f32) as u32;
+        for v in &mut self.voices {
+            if v.active && v.category == SoundCategory::Music && v.music_layer == layer {
+                if fade_samples == 0 {
+                    v.active = false;
+                    v.sample = None;
+                } else {
+                    let total = fade_samples.max(64);
+                    v.fade_out_samples = total;
+                    v.fade_out_total = total;
+                }
+            }
         }
     }
 
@@ -256,6 +324,7 @@ impl AudioMixer {
             filter_alpha,
             looping,
             false,
+            MusicLayer::Global,
             None,
             sound_id,
         );
@@ -279,6 +348,7 @@ impl AudioMixer {
             filter_alpha,
             false,
             true,
+            MusicLayer::Global,
             None,
             Some(SoundId::Rain),
         );
@@ -296,6 +366,7 @@ impl AudioMixer {
             voice.filter_alpha = alpha;
             if volume <= 0.001 && voice.fade_out_samples == 0 {
                 voice.fade_out_samples = 64;
+                voice.fade_out_total = 64;
             } else if volume > 0.001 {
                 voice.fade_out_samples = 0;
             }
@@ -358,6 +429,7 @@ impl AudioMixer {
             result.filter_alpha,
             looping,
             false,
+            MusicLayer::Global,
             Some(source),
             sound_id,
         );
@@ -397,6 +469,7 @@ impl AudioMixer {
         filter_alpha: f32,
         looping: bool,
         is_rain: bool,
+        music_layer: MusicLayer,
         spatial_source: Option<SpatialSource>,
         sound_id: Option<SoundId>,
     ) {
@@ -455,7 +528,9 @@ impl AudioMixer {
                     best_slot = Some(i);
                     break;
                 }
-                if v.category == SoundCategory::Music && category != SoundCategory::Music {
+                if v.category == SoundCategory::Music
+                    && (category != SoundCategory::Music || v.music_layer != music_layer)
+                {
                     continue;
                 }
                 let score = (v.priority as f32 * 50.0)
@@ -483,11 +558,13 @@ impl AudioMixer {
         v.looping = looping;
         v.age = self.age_counter;
         v.fade_out_samples = 0;
+        v.fade_out_total = 64;
         v.filter_alpha = filter_alpha.clamp(0.005, 1.0);
         v.filter_state = 0.0;
         v.priority = new_priority;
         v.channels = sample.channels;
         v.is_rain = is_rain;
+        v.music_layer = music_layer;
         v.sound_id = sound_id;
         v.spatial_source = spatial_source;
     }
@@ -500,7 +577,9 @@ impl AudioMixer {
                     v.active = false;
                     v.sample = None;
                 } else {
-                    v.fade_out_samples = fade_samples.max(64);
+                    let total = fade_samples.max(64);
+                    v.fade_out_samples = total;
+                    v.fade_out_total = total;
                 }
             }
         }
@@ -514,7 +593,9 @@ impl AudioMixer {
                     v.active = false;
                     v.sample = None;
                 } else {
-                    v.fade_out_samples = fade_samples.max(64);
+                    let total = fade_samples.max(64);
+                    v.fade_out_samples = total;
+                    v.fade_out_total = total;
                 }
             }
         }
@@ -528,9 +609,39 @@ impl AudioMixer {
     }
 
     #[inline]
+    pub fn is_music_layer_playing(&self, layer: MusicLayer) -> bool {
+        self.voices.iter().any(|v| {
+            v.active
+                && v.category == SoundCategory::Music
+                && v.music_layer == layer
+                && v.fade_out_samples == 0
+        })
+    }
+
+    #[inline]
     pub fn category_playback_progress(&self, category: SoundCategory) -> Option<f32> {
         for v in &self.voices {
             if v.active && v.category == category && v.fade_out_samples == 0 {
+                if let Some(sample) = &v.sample {
+                    let sample_len = sample.len();
+                    let total_frames = if v.channels == 2 { sample_len / 2 } else { sample_len };
+                    if total_frames > 0 {
+                        return Some((v.cursor / total_frames as f64).clamp(0.0, 1.0) as f32);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    #[inline]
+    pub fn music_layer_playback_progress(&self, layer: MusicLayer) -> Option<f32> {
+        for v in &self.voices {
+            if v.active
+                && v.category == SoundCategory::Music
+                && v.music_layer == layer
+                && v.fade_out_samples == 0
+            {
                 if let Some(sample) = &v.sample {
                     let sample_len = sample.len();
                     let total_frames = if v.channels == 2 { sample_len / 2 } else { sample_len };

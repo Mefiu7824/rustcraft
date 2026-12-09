@@ -1,13 +1,9 @@
-//! JSON-driven soundtrack playlist schema, validation, and weighted biome rule selection.
+//! JSON-driven soundtrack playlist schema and validation (biomes, dimensions, events).
 //! Pure platform-agnostic logic with zero `#[cfg]` gates; invalid JSON or unknown entries warn and fall back cleanly.
-
-use std::path::Path;
 
 use crate::engine::modding::parse_json_value_root;
 use crate::features::modding::json::JsonNode;
-use crate::features::world::Biome;
-
-use super::types::SoundtrackTrack;
+use crate::features::world::{Biome, DimensionId};
 
 pub const PLAYLIST_SCHEMA_VERSION: u32 = 1;
 
@@ -15,6 +11,7 @@ pub const PLAYLIST_SCHEMA_VERSION: u32 = 1;
 pub enum PlaylistTrigger {
     Any,
     Biome(Vec<Biome>),
+    Dimension(DimensionId),
     /// Forward-compatible trigger variant for future event-driven rules (e.g. night, rain, boss, menu).
     Event(String),
 }
@@ -29,6 +26,7 @@ pub struct PlaylistTrackEntry {
 pub struct PlaylistRule {
     pub id: String,
     pub priority: i32,
+    pub dimension: Option<DimensionId>,
     pub trigger: PlaylistTrigger,
     pub tracks: Vec<PlaylistTrackEntry>,
     pub gap_seconds: Option<(f32, f32)>,
@@ -39,6 +37,14 @@ pub struct PlaylistConfig {
     pub version: u32,
     pub default_gap_seconds: Option<(f32, f32)>,
     pub rules: Vec<PlaylistRule>,
+}
+
+fn parse_dimension_name(raw: &str) -> Option<DimensionId> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "overworld" | "ow" => Some(DimensionId::Overworld),
+        "rether" | "nether" => Some(DimensionId::Rether),
+        _ => None,
+    }
 }
 
 fn parse_gap_pair(node: &JsonNode, context: &str) -> Option<(f32, f32)> {
@@ -64,32 +70,6 @@ fn parse_gap_pair(node: &JsonNode, context: &str) -> Option<(f32, f32)> {
         return None;
     }
     Some((min_v.max(0.5), max_v.max(min_v.max(0.5))))
-}
-
-fn normalize_track_ref(raw: &str) -> String {
-    raw.trim().replace('\\', "/").to_ascii_lowercase()
-}
-
-fn track_matches_ref(track: &SoundtrackTrack, base_dir: &Path, normalized_ref: &str) -> bool {
-    if normalized_ref == "*" {
-        return true;
-    }
-    if let Ok(rel) = track.file_path.strip_prefix(base_dir) {
-        if normalize_track_ref(&rel.to_string_lossy()) == normalized_ref {
-            return true;
-        }
-    }
-    if let Some(fname) = track.file_path.file_name().and_then(|n| n.to_str()) {
-        if normalize_track_ref(fname) == normalized_ref {
-            return true;
-        }
-    }
-    let full = normalize_track_ref(&track.file_path.to_string_lossy());
-    full == normalized_ref || full.ends_with(&format!("/{normalized_ref}"))
-}
-
-fn is_track_playable(track: &SoundtrackTrack) -> bool {
-    track.file_path.exists() || track.sample.is_some() || track.embedded_data.is_some()
 }
 
 impl PlaylistConfig {
@@ -147,6 +127,22 @@ impl PlaylistConfig {
                 .map(|v| v.round() as i32)
                 .unwrap_or(0);
 
+            let explicit_dimension = match rule_obj.get("dimension").and_then(|v| v.as_str()) {
+                Some(dim_str) => match parse_dimension_name(dim_str) {
+                    Some(d) => Some(d),
+                    None => {
+                        crate::log_warn!(
+                            "SOUNDTRACK",
+                            "Skipping playlist rule '{}': unknown dimension '{}'",
+                            id,
+                            dim_str
+                        );
+                        continue;
+                    }
+                },
+                None => None,
+            };
+
             let Some(trigger_obj) = rule_obj.get("trigger").and_then(|v| v.as_object()) else {
                 crate::log_warn!(
                     "SOUNDTRACK",
@@ -165,8 +161,27 @@ impl PlaylistConfig {
 
             let trigger = match trigger_type.as_str() {
                 "any" => PlaylistTrigger::Any,
+                "dimension" => {
+                    let dim_str = trigger_obj
+                        .get("dimension")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    match parse_dimension_name(dim_str) {
+                        Some(dim) => PlaylistTrigger::Dimension(dim),
+                        None => {
+                            crate::log_warn!(
+                                "SOUNDTRACK",
+                                "Skipping dimension playlist rule '{}': invalid dimension '{}'",
+                                id,
+                                dim_str
+                            );
+                            continue;
+                        }
+                    }
+                }
                 "biome" => {
-                    let Some(biomes_arr) = trigger_obj.get("biomes").and_then(|v| v.as_array()) else {
+                    let Some(biomes_arr) = trigger_obj.get("biomes").and_then(|v| v.as_array())
+                    else {
                         crate::log_warn!(
                             "SOUNDTRACK",
                             "Skipping biome playlist rule '{}': missing 'biomes' array",
@@ -237,6 +252,11 @@ impl PlaylistConfig {
                     continue;
                 }
             };
+
+            let dimension = explicit_dimension.or(match &trigger {
+                PlaylistTrigger::Dimension(dim) => Some(*dim),
+                _ => None,
+            });
 
             let Some(tracks_arr) = rule_obj.get("tracks").and_then(|v| v.as_array()) else {
                 crate::log_warn!(
@@ -312,6 +332,7 @@ impl PlaylistConfig {
                 PlaylistRule {
                     id,
                     priority,
+                    dimension,
                     trigger,
                     tracks,
                     gap_seconds,
@@ -327,112 +348,5 @@ impl PlaylistConfig {
             default_gap_seconds,
             rules: rules.into_iter().map(|(_, r)| r).collect(),
         })
-    }
-
-    /// Logs a warning for every track file referenced by playlist rules that is not present in `tracks`.
-    pub fn warn_missing_tracks(&self, tracks: &[SoundtrackTrack], base_dir: &Path) {
-        for rule in &self.rules {
-            for entry in &rule.tracks {
-                let norm = normalize_track_ref(&entry.file);
-                if norm == "*" {
-                    continue;
-                }
-                let found = tracks
-                    .iter()
-                    .any(|t| is_track_playable(t) && track_matches_ref(t, base_dir, &norm));
-                if !found {
-                    crate::log_warn!(
-                        "SOUNDTRACK",
-                        "Playlist rule '{}' references missing track '{}' — skipping",
-                        rule.id,
-                        entry.file
-                    );
-                }
-            }
-        }
-    }
-
-    /// Resolves the highest-priority rule matching `biome` that yields at least one playable track.
-    /// Returns `(weighted_track_indices, gap_seconds_override)`.
-    pub fn resolve_pool(
-        &self,
-        biome: Option<Biome>,
-        tracks: &[SoundtrackTrack],
-        base_dir: &Path,
-    ) -> Option<(Vec<(usize, f32)>, Option<(f32, f32)>)> {
-        for rule in &self.rules {
-            let matches = match &rule.trigger {
-                PlaylistTrigger::Any => true,
-                PlaylistTrigger::Biome(biomes) => {
-                    biome.is_some_and(|current| biomes.contains(&current))
-                }
-                PlaylistTrigger::Event(_) => false,
-            };
-            if !matches {
-                continue;
-            }
-
-            let mut pool: Vec<(usize, f32)> = Vec::new();
-            for entry in &rule.tracks {
-                let norm = normalize_track_ref(&entry.file);
-                for (idx, track) in tracks.iter().enumerate() {
-                    if !is_track_playable(track) {
-                        continue;
-                    }
-                    if track_matches_ref(track, base_dir, &norm) {
-                        if let Some(existing) = pool.iter_mut().find(|(i, _)| *i == idx) {
-                            existing.1 += entry.weight;
-                        } else {
-                            pool.push((idx, entry.weight));
-                        }
-                    }
-                }
-            }
-
-            if !pool.is_empty() {
-                return Some((pool, rule.gap_seconds.or(self.default_gap_seconds)));
-            }
-        }
-        None
-    }
-
-    /// Selects a weighted track index from `pool` using `rand_01` in `[0.0, 1.0)`,
-    /// avoiding `last_played` whenever more than one distinct track is available.
-    pub fn pick_weighted_track(
-        pool: &[(usize, f32)],
-        last_played: Option<usize>,
-        rand_01: f32,
-    ) -> Option<usize> {
-        if pool.is_empty() {
-            return None;
-        }
-        let filtered: Vec<(usize, f32)> = if pool.len() > 1 {
-            let without_last: Vec<(usize, f32)> = pool
-                .iter()
-                .copied()
-                .filter(|(idx, _)| Some(*idx) != last_played)
-                .collect();
-            if without_last.is_empty() {
-                pool.to_vec()
-            } else {
-                without_last
-            }
-        } else {
-            pool.to_vec()
-        };
-
-        let total_weight: f32 = filtered.iter().map(|(_, w)| *w).sum();
-        if total_weight <= 0.0 || !total_weight.is_finite() {
-            return Some(filtered[0].0);
-        }
-        let target = rand_01.clamp(0.0, 0.999_999) * total_weight;
-        let mut accum = 0.0f32;
-        for &(idx, weight) in &filtered {
-            accum += weight;
-            if target < accum {
-                return Some(idx);
-            }
-        }
-        Some(filtered.last().unwrap().0)
     }
 }

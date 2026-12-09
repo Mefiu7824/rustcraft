@@ -4,17 +4,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::features::audio::engine::AudioEngine;
+use crate::features::audio::mixer::MusicLayer;
 use crate::features::audio::sound::SoundSample;
+use crate::features::ui::draw::pack_color;
 use crate::platform::{
     storage::{resolve_soundtrack_base_dir, soundtracks_dir},
     system::vita_debug_log,
     threading::configure_background_decoder_affinity,
 };
 
+use super::dimensions::DimensionMusicChannel;
 use super::playlist::PlaylistConfig;
 use super::toast::MusicToast;
 use super::types::{AsyncTrackLoader, SoundtrackCategory, SoundtrackTrack};
-use crate::features::world::Biome;
+use crate::features::world::{Biome, DimensionId};
 
 pub(super) struct ExternalMusicState {
     pub(super) title: String,
@@ -44,6 +47,12 @@ pub struct SoundtrackManager {
     pub playlist: Option<PlaylistConfig>,
     pub current_biome: Option<Biome>,
     pub(super) next_gap_override: Option<(f32, f32)>,
+    pub active_dimension: DimensionId,
+    pub in_gameplay: bool,
+    pub overworld_channel: DimensionMusicChannel,
+    pub rether_channel: DimensionMusicChannel,
+    pub(super) rether_preload_loader: Option<AsyncTrackLoader>,
+    pub(super) rether_preload_started: bool,
 }
 
 static PRELOADED_MANAGER: std::sync::Mutex<Option<SoundtrackManager>> = std::sync::Mutex::new(None);
@@ -90,6 +99,12 @@ impl SoundtrackManager {
             playlist: None,
             current_biome: None,
             next_gap_override: None,
+            active_dimension: DimensionId::Overworld,
+            in_gameplay: false,
+            overworld_channel: DimensionMusicChannel::new(DimensionId::Overworld),
+            rether_channel: DimensionMusicChannel::new(DimensionId::Rether),
+            rether_preload_loader: None,
+            rether_preload_started: false,
         };
 
         manager.reload();
@@ -190,12 +205,17 @@ impl SoundtrackManager {
         music_vol: f32,
         is_muted: bool,
     ) {
-        self.toast.update(dt);
+        let dim = self.active_dimension;
+        self.update_for_dimension(dt, current_context, dim, audio, music_vol, is_muted);
+    }
 
-        if self.external_playback.is_some() || !crate::platform::capabilities().supports_threads {
-            return;
-        }
-
+    pub(super) fn update_menu_playback(
+        &mut self,
+        dt: f32,
+        audio: &mut AudioEngine,
+        music_vol: f32,
+        is_muted: bool,
+    ) {
         if let Some(loader) = &self.loading_track {
             match loader.receiver.try_recv() {
                 Ok(Ok(sample)) => {
@@ -226,26 +246,15 @@ impl SoundtrackManager {
             return;
         }
 
-        if self.current_category != current_context {
-            if let Some(cur_idx) = self.current_track_idx {
-                if let Some(track) = self.tracks.get(cur_idx) {
-                    if !track.matches_category(current_context) {
-                        audio.stop_music(1.5);
-                        self.current_track_idx = None;
-                        self.delay_timer = 2.0;
-                    }
-                }
-            }
-            self.current_category = current_context;
-        }
+        self.current_category = SoundtrackCategory::Menu;
 
-        if audio.is_music_playing() || self.loading_track.is_some() {
+        if audio.is_music_layer_playing(MusicLayer::Global) || self.loading_track.is_some() {
             return;
         }
 
         self.delay_timer -= dt;
         if self.delay_timer <= 0.0 {
-            self.play_next_matching(current_context, audio);
+            self.play_next_matching(SoundtrackCategory::Menu, audio);
             let (min_d, max_d) = self
                 .next_gap_override
                 .unwrap_or((self.min_delay_seconds, self.max_delay_seconds));
@@ -280,6 +289,7 @@ impl SoundtrackManager {
     pub fn start_intro(&mut self, audio: &mut AudioEngine) {
         if let Some(idx) = self.pending_intro.take() {
             if let Some(sample) = self.tracks[idx].sample.clone() {
+                audio.set_active_music_layer(MusicLayer::Global);
                 self.start_playing_sample(idx, sample, audio);
                 self.toast.visible = false;
                 self.delay_timer = 2.0;
@@ -288,6 +298,10 @@ impl SoundtrackManager {
     }
 
     pub fn show_current_toast(&mut self) {
+        if self.in_gameplay {
+            self.show_dimension_toast(self.active_dimension);
+            return;
+        }
         if let Some(t) = self.current_track_idx.and_then(|i| self.tracks.get(i)) {
             let cat = t
                 .categories
@@ -354,7 +368,8 @@ impl SoundtrackManager {
         self.last_played_idx = Some(idx);
         self.current_duration_sec = sample.duration_seconds();
 
-        audio.play_music(sample, 1.0, false);
+        audio.set_active_music_layer(MusicLayer::Global);
+        audio.play_music_on_layer(sample, MusicLayer::Global, 1.0, false);
         self.toast.show(&title, &artist, primary_cat);
 
         vita_debug_log(&format!(
@@ -372,7 +387,19 @@ impl SoundtrackManager {
     }
 
     pub fn skip_next(&mut self, context: SoundtrackCategory, audio: &mut AudioEngine) {
-        audio.stop_music(0.5);
+        if self.in_gameplay && context != SoundtrackCategory::Menu {
+            let dim = self.active_dimension;
+            audio.stop_music_layer(MusicLayer::from_dimension(dim), 0.5);
+            self.play_next_for_dimension(dim, context, audio);
+            let gap = self
+                .channel(dim)
+                .next_gap_override
+                .unwrap_or((self.min_delay_seconds, self.max_delay_seconds));
+            let delay = self.rand_f32(gap.0, gap.1);
+            self.channel_mut(dim).delay_timer = delay;
+            return;
+        }
+        audio.stop_music_layer(MusicLayer::Global, 0.5);
         self.play_next_matching(context, audio);
         let (min_d, max_d) = self
             .next_gap_override
@@ -406,11 +433,21 @@ impl SoundtrackManager {
             return;
         }
 
-        let progress = audio.music_playback_progress();
-        let music_active = audio.is_music_playing();
+        let active_layer = if self.in_gameplay {
+            MusicLayer::from_dimension(self.active_dimension)
+        } else {
+            MusicLayer::Global
+        };
+        let progress = audio.music_layer_playback_progress(active_layer);
+        let music_active = audio.is_music_layer_playing(active_layer);
 
         if is_paused && music_active {
-            if let Some(track) = self.current_track_idx.and_then(|i| self.tracks.get(i)) {
+            let active_idx = if self.in_gameplay {
+                self.channel(self.active_dimension).current_track_idx
+            } else {
+                self.current_track_idx
+            };
+            if let Some(track) = active_idx.and_then(|i| self.tracks.get(i)) {
                 let cat = track
                     .categories
                     .first()
@@ -418,8 +455,13 @@ impl SoundtrackManager {
                     .unwrap_or(SoundtrackCategory::Uncategorized);
                 self.toast.title = track.title.clone();
                 self.toast.artist = track.artist.clone();
-                self.toast.category_name = cat.display_name().to_string();
-                self.toast.accent_color = cat.accent_color();
+                if self.in_gameplay && self.active_dimension == DimensionId::Rether {
+                    self.toast.category_name = "Rether".to_string();
+                    self.toast.accent_color = pack_color(0.95, 0.32, 0.22);
+                } else {
+                    self.toast.category_name = cat.display_name().to_string();
+                    self.toast.accent_color = cat.accent_color();
+                }
                 self.toast.visible = true;
             }
             if self.toast.visible {
@@ -431,6 +473,11 @@ impl SoundtrackManager {
     }
 
     pub fn current_track(&self) -> Option<&SoundtrackTrack> {
-        self.current_track_idx.and_then(|i| self.tracks.get(i))
+        let idx = if self.in_gameplay {
+            self.channel(self.active_dimension).current_track_idx
+        } else {
+            self.current_track_idx
+        };
+        idx.and_then(|i| self.tracks.get(i))
     }
 }

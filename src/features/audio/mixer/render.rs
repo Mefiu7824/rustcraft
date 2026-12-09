@@ -61,6 +61,14 @@ impl AudioMixer {
         self.reverb_send_left[..frame_count].fill(0.0);
         self.reverb_send_right[..frame_count].fill(0.0);
 
+        let mut layer_has_music = [false; super::music_bus::MUSIC_LAYER_COUNT];
+        for layer_idx in 0..super::music_bus::MUSIC_LAYER_COUNT {
+            if self.music_layer_left[layer_idx].len() < frame_count {
+                self.music_layer_left[layer_idx].resize(frame_count, 0.0);
+                self.music_layer_right[layer_idx].resize(frame_count, 0.0);
+            }
+        }
+
         let smoothing = 1.0 - (-1.0 / (0.08 * self.output_sample_rate as f32)).exp();
         self.reverb_decay_seconds +=
             (self.target_reverb_decay_seconds - self.reverb_decay_seconds) * smoothing;
@@ -80,6 +88,37 @@ impl AudioMixer {
                 continue;
             }
 
+            let is_music = v.category == SoundCategory::Music;
+            let music_layer_idx = v.music_layer.index();
+            let is_stereo = v.channels == 2;
+            let total_frames = if is_stereo { sample_len / 2 } else { sample_len };
+
+            // DLACZEGO: Wyciszona warstwa muzyczna innego wymiaru musi nadal posuwać kursor
+            // w czasie rzeczywistym, aby powrót przez portal wznawiał „żyjący” strumień w tle bez narzutu DSP.
+            if is_music
+                && v.fade_out_samples == 0
+                && self.music_bus.layers[music_layer_idx].is_effectively_silent()
+            {
+                let next_cursor = v.cursor + v.step * frame_count as f64;
+                if next_cursor >= total_frames as f64 {
+                    if v.looping && total_frames > 0 {
+                        v.cursor = next_cursor % total_frames as f64;
+                    } else {
+                        v.cursor = total_frames as f64;
+                        v.active = false;
+                    }
+                } else {
+                    v.cursor = next_cursor;
+                }
+                continue;
+            }
+
+            if is_music && !layer_has_music[music_layer_idx] {
+                self.music_layer_left[music_layer_idx][..frame_count].fill(0.0);
+                self.music_layer_right[music_layer_idx][..frame_count].fill(0.0);
+                layer_has_music[music_layer_idx] = true;
+            }
+
             let cat_vol = match v.category {
                 SoundCategory::Master => master_vol,
                 SoundCategory::Sfx => master_vol * self.category_volumes[1],
@@ -95,9 +134,7 @@ impl AudioMixer {
             let target_l = v.target_left;
             let target_r = v.target_right;
             let gain_ramp = 1.0 / (frame_count as f32).max(1.0);
-
-            let is_stereo = v.channels == 2;
-            let total_frames = if is_stereo { sample_len / 2 } else { sample_len };
+            let fade_denom = v.fade_out_total.max(1) as f32;
 
             let mut frame = 0;
             while frame < frame_count {
@@ -135,7 +172,7 @@ impl AudioMixer {
                     (mono_s, mono_s)
                 };
 
-                if v.filter_alpha < 0.999 {
+                if !is_music && v.filter_alpha < 0.999 {
                     v.filter_state += v.filter_alpha * (s_l - v.filter_state);
                     s_l = v.filter_state;
                     s_r = v.filter_state;
@@ -145,7 +182,7 @@ impl AudioMixer {
                 right_gain += (target_r - right_gain) * gain_ramp;
 
                 let fade_mult = if v.fade_out_samples > 0 {
-                    let m = v.fade_out_samples as f32 / 64.0;
+                    let m = v.fade_out_samples as f32 / fade_denom;
                     v.fade_out_samples = v.fade_out_samples.saturating_sub(1);
                     if v.fade_out_samples == 0 {
                         v.active = false;
@@ -161,12 +198,17 @@ impl AudioMixer {
 
                 let mixed_l = s_l * eff_l;
                 let mixed_r = s_r * eff_r;
-                output[frame * 2] += mixed_l;
-                output[frame * 2 + 1] += mixed_r;
-                if matches!(v.category, SoundCategory::Sfx | SoundCategory::Ambient) {
-                    self.reverb_send_left[frame] += mixed_l;
-                    self.reverb_send_right[frame] += mixed_r;
-                    has_reverb_input |= mixed_l.abs() + mixed_r.abs() > 0.00001;
+                if is_music {
+                    self.music_layer_left[music_layer_idx][frame] += mixed_l;
+                    self.music_layer_right[music_layer_idx][frame] += mixed_r;
+                } else {
+                    output[frame * 2] += mixed_l;
+                    output[frame * 2 + 1] += mixed_r;
+                    if matches!(v.category, SoundCategory::Sfx | SoundCategory::Ambient) {
+                        self.reverb_send_left[frame] += mixed_l;
+                        self.reverb_send_right[frame] += mixed_r;
+                        has_reverb_input |= mixed_l.abs() + mixed_r.abs() > 0.00001;
+                    }
                 }
 
                 cursor += step;
@@ -179,6 +221,26 @@ impl AudioMixer {
             v.cursor = cursor;
             v.left_gain = left_gain;
             v.right_gain = right_gain;
+        }
+
+        // Przetwórz każdą warstwę muzyczną przez dedykowany stereofoniczny filtr TPT SVF (efekt wyjścia spod wody).
+        let sr = self.output_sample_rate as f32;
+        for layer_idx in 0..super::music_bus::MUSIC_LAYER_COUNT {
+            let state = &mut self.music_bus.layers[layer_idx];
+            if layer_has_music[layer_idx] {
+                let buf_l = &self.music_layer_left[layer_idx];
+                let buf_r = &self.music_layer_right[layer_idx];
+                for frame in 0..frame_count {
+                    let (out_l, out_r) = state.process_sample(buf_l[frame], buf_r[frame], sr);
+                    output[frame * 2] += out_l;
+                    output[frame * 2 + 1] += out_r;
+                }
+            } else if !state.is_effectively_silent() {
+                // Posuń obwiednię przejścia nawet wtedy, gdy utwór warstwy dopiero kończy dekodowanie.
+                for _ in 0..frame_count {
+                    let _ = state.process_sample(0.0, 0.0, sr);
+                }
+            }
         }
 
         if has_reverb_input && (self.target_reverb_wet > 0.0001 || self.reverb_wet > 0.0001) {

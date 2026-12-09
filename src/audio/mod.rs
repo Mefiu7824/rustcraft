@@ -11,6 +11,6 @@ pub mod synth;
 
 pub use crate::features::audio::{
     preload_intro_music, take_preloaded_manager, AmbientContext, AudioEngine, AudioListener,
-    AudioStats, MusicToast, SoundCategory, SoundId, SoundSample, SoundtrackCategory,
+    AudioStats, MusicLayer, MusicToast, SoundCategory, SoundId, SoundSample, SoundtrackCategory,
     SoundtrackManager, SoundtrackTrack,
 };

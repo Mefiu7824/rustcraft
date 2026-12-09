@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::JoinHandle;
 
 use crate::core::math::Vec3;
-use crate::features::audio::mixer::AudioMixer;
+use crate::features::audio::mixer::{AudioMixer, MUSIC_LAYER_COUNT, MusicLayer};
 use crate::features::audio::ring_buffer::{AudioCommand, SpscCommandQueue};
 use crate::features::audio::sound::{SoundCategory, SoundId, SoundSample};
 use crate::features::audio::spatial::AudioListener;
@@ -84,8 +84,9 @@ pub struct AudioEngine {
     pub(super) ambient_vol: f32,
     pub(super) ui_vol: f32,
     pub(super) is_muted: bool,
-    pub(super) music_playing: Arc<AtomicBool>,
-    pub(super) music_progress: Arc<AtomicU32>,
+    pub(super) active_music_layer: MusicLayer,
+    pub(super) music_layer_playing: [Arc<AtomicBool>; MUSIC_LAYER_COUNT],
+    pub(super) music_layer_progress: [Arc<AtomicU32>; MUSIC_LAYER_COUNT],
 }
 
 fn apply_command_to_mixer(
@@ -142,23 +143,30 @@ fn apply_command_to_mixer(
         }
         AudioCommand::PlayMusicSample {
             sample,
+            layer,
             volume,
             looping,
         } => {
-            mixer.stop_category(SoundCategory::Music, 1.0);
-            mixer.play_sample(
-                &sample,
-                SoundCategory::Music,
-                volume,
-                1.0,
-                1.0,
-                1.0,
-                1.0,
-                looping,
-            );
+            mixer.play_music_on_layer(&sample, layer, volume, looping);
         }
-        AudioCommand::StopMusic { fade_out_seconds } => {
-            mixer.stop_category(SoundCategory::Music, fade_out_seconds);
+        AudioCommand::StopMusic {
+            layer,
+            fade_out_seconds,
+        } => {
+            if let Some(target_layer) = layer {
+                mixer.stop_music_layer(target_layer, fade_out_seconds);
+            } else {
+                mixer.stop_category(SoundCategory::Music, fade_out_seconds);
+            }
+        }
+        AudioCommand::SetActiveMusicLayer { layer } => {
+            mixer.set_active_music_layer(layer);
+        }
+        AudioCommand::TriggerPortalMusicTransition {
+            target_layer,
+            surface_duration_secs,
+        } => {
+            mixer.trigger_portal_music_transition(target_layer, surface_duration_secs);
         }
         AudioCommand::UpdateListener {
             position,
@@ -209,8 +217,10 @@ impl AudioEngine {
         );
 
         let worker_running = Arc::new(AtomicBool::new(true));
-        let music_playing = Arc::new(AtomicBool::new(false));
-        let music_progress = Arc::new(AtomicU32::new(0));
+        let music_layer_playing: [Arc<AtomicBool>; MUSIC_LAYER_COUNT] =
+            std::array::from_fn(|_| Arc::new(AtomicBool::new(false)));
+        let music_layer_progress: [Arc<AtomicU32>; MUSIC_LAYER_COUNT] =
+            std::array::from_fn(|_| Arc::new(AtomicU32::new(0)));
 
         let caps = capabilities();
         // DLACZEGO: Na PS Vita (gdzie VitaAudioBackend posiada już własny wątek SceAudioOut) oraz na WASM
@@ -220,8 +230,10 @@ impl AudioEngine {
             (None, None, Some(AudioMixer::new(sample_rate)), Some(backend))
         } else {
             let running = Arc::clone(&worker_running);
-            let music_playing_worker = Arc::clone(&music_playing);
-            let music_progress_worker = Arc::clone(&music_progress);
+            let music_playing_worker: [Arc<AtomicBool>; MUSIC_LAYER_COUNT] =
+                std::array::from_fn(|i| Arc::clone(&music_layer_playing[i]));
+            let music_progress_worker: [Arc<AtomicU32>; MUSIC_LAYER_COUNT] =
+                std::array::from_fn(|i| Arc::clone(&music_layer_progress[i]));
             let bank_clone = soundbank.clone();
             let queue = Arc::new(std::sync::Mutex::new(SpscCommandQueue::new()));
             let queue_worker = Arc::clone(&queue);
@@ -245,24 +257,29 @@ impl AudioEngine {
                         if mixer.has_pending_audio() {
                             mixer.mix_interleaved_stereo(&mut scratch_buffer);
                             audio_backend.write_samples(&scratch_buffer);
-                            let is_music = mixer.is_category_playing(SoundCategory::Music);
-                            music_playing_worker.store(is_music, Ordering::Relaxed);
-                            if is_music {
-                                let p = (mixer
-                                    .category_playback_progress(SoundCategory::Music)
-                                    .unwrap_or(0.0)
-                                    * 10000.0) as u32;
-                                music_progress_worker.store(p, Ordering::Relaxed);
-                            } else {
-                                music_progress_worker.store(0, Ordering::Relaxed);
+                            for layer in MusicLayer::all() {
+                                let idx = layer.index();
+                                let is_music = mixer.is_music_layer_playing(layer);
+                                music_playing_worker[idx].store(is_music, Ordering::Relaxed);
+                                if is_music {
+                                    let p = (mixer
+                                        .music_layer_playback_progress(layer)
+                                        .unwrap_or(0.0)
+                                        * 10000.0) as u32;
+                                    music_progress_worker[idx].store(p, Ordering::Relaxed);
+                                } else {
+                                    music_progress_worker[idx].store(0, Ordering::Relaxed);
+                                }
                             }
 
                             if is_null_sink {
                                 std::thread::sleep(std::time::Duration::from_millis(15));
                             }
                         } else {
-                            music_playing_worker.store(false, Ordering::Relaxed);
-                            music_progress_worker.store(0, Ordering::Relaxed);
+                            for idx in 0..MUSIC_LAYER_COUNT {
+                                music_playing_worker[idx].store(false, Ordering::Relaxed);
+                                music_progress_worker[idx].store(0, Ordering::Relaxed);
+                            }
                             std::thread::sleep(std::time::Duration::from_millis(10));
                         }
                     }
@@ -311,8 +328,9 @@ impl AudioEngine {
             ambient_vol: 0.7,
             ui_vol: 1.0,
             is_muted: false,
-            music_playing,
-            music_progress,
+            active_music_layer: MusicLayer::Global,
+            music_layer_playing,
+            music_layer_progress,
         }
     }
 

@@ -90,8 +90,20 @@
       ]
     },
     {
+      "id": "rether_ambience",
+      "priority": 30,
+      "trigger": {
+        "type": "dimension",
+        "dimension": "rether"
+      },
+      "tracks": [
+        { "file": "uncategorized/Where the Cavern Breathes.opus", "weight": 1.0 }
+      ]
+    },
+    {
       "id": "fallback",
       "priority": 0,
+      "dimension": "overworld",
       "trigger": { "type": "any" },
       "tracks": ["*"]
     }

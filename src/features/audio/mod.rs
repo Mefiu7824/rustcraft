@@ -12,6 +12,7 @@ pub mod synth;
 mod tests;
 
 pub use engine::{AmbientContext, AudioEngine, AudioStats};
+pub use mixer::MusicLayer;
 pub use sound::{SoundCategory, SoundId, SoundSample};
 pub use soundtrack::{
     MusicToast, SoundtrackCategory, SoundtrackManager, SoundtrackTrack, preload_intro_music,
