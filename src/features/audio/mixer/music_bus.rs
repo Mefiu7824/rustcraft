@@ -113,7 +113,7 @@ impl MusicLayerState {
 
     pub fn set_steady(&mut self, gain: f32, open_filter: bool) {
         self.target_gain = gain.clamp(0.0, 1.0);
-        self.gain_tau_secs = 0.25;
+        self.gain_tau_secs = 0.12;
         self.mode = LayerEnvelopeMode::Steady;
         self.envelope_elapsed = 0.0;
         self.envelope_duration = 0.0;
