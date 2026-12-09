@@ -5,6 +5,7 @@ use std::f32::consts::PI;
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
+use crate::features::world::CHUNK_SIZE_Y;
 
 use super::ai_environment::is_dark_spider_spot;
 use super::MobWorldView;
@@ -282,7 +283,7 @@ pub(super) fn is_near_water<W: MobWorldView + ?Sized>(world: &W, x: i32, y: i32,
 }
 
 fn find_passive_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> Option<i32> {
-    for y in (20..62).rev() {
+    for y in (20..(CHUNK_SIZE_Y - 2)).rev() {
         let block = world.get_block(IVec3::new(x, y, z));
         if !block.is_solid() {
             continue;
@@ -304,7 +305,7 @@ fn find_passive_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -
 }
 
 fn find_night_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> Option<i32> {
-    for y in (1..63).rev() {
+    for y in (1..(CHUNK_SIZE_Y - 1)).rev() {
         let block = world.get_block(IVec3::new(x, y, z));
         if block.is_solid()
             && !block.is_leaves()
@@ -322,7 +323,7 @@ fn find_night_surface_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> 
 
 fn find_under_tree_spawn_y<W: MobWorldView + ?Sized>(world: &W, x: i32, z: i32) -> Option<i32> {
     let mut saw_canopy = false;
-    for y in (1..63).rev() {
+    for y in (1..(CHUNK_SIZE_Y - 1)).rev() {
         let block = world.get_block(IVec3::new(x, y, z));
         if block.is_leaves() {
             saw_canopy = true;
@@ -351,15 +352,15 @@ fn find_cave_spawn_y<W: MobWorldView + ?Sized>(
     z: i32,
     player_y: i32,
 ) -> Option<i32> {
-    let y_min = (player_y - 12).clamp(2, 58);
-    let y_max = (player_y + 8).clamp(3, 60);
+    let y_min = (player_y - 12).clamp(2, CHUNK_SIZE_Y - 6);
+    let y_max = (player_y + 8).clamp(3, CHUNK_SIZE_Y - 4);
     for y in y_min..=y_max {
         let floor_block = world.get_block(IVec3::new(x, y, z));
         if floor_block.is_solid() && floor_block != BlockId::Lava && floor_block != BlockId::Water {
             let above1 = world.get_block(IVec3::new(x, y + 1, z));
             let above2 = world.get_block(IVec3::new(x, y + 2, z));
             if above1 == BlockId::Air && above2 == BlockId::Air {
-                if ((y + 3)..=63).any(|cy| world.get_block(IVec3::new(x, cy, z)).is_solid()) {
+                if ((y + 3)..CHUNK_SIZE_Y).any(|cy| world.get_block(IVec3::new(x, cy, z)).is_solid()) {
                     return Some(y + 1);
                 }
             }

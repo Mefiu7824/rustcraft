@@ -126,6 +126,10 @@ impl ChatState {
                     "tropical_fish" | "tropikalna_ryba" => Some(MobKind::TropicalFish),
                     "villager" | "osadnik" | "wiesniak" => Some(MobKind::Villager),
                     "spider" | "pajak" => Some(MobKind::Spider),
+                    "iron_golem" | "golem" => Some(MobKind::IronGolem),
+                    "fallen_guardian" | "guardian" | "straznik" | "upadly_straznik" => {
+                        Some(MobKind::FallenGuardian)
+                    }
                     _ => None,
                 };
 
@@ -196,6 +200,7 @@ impl ChatState {
         let mut villagers = 0;
         let mut iron_golems = 0;
         let mut spiders = 0;
+        let mut fallen_guardians = 0;
 
         for mob in &ctx.mob_manager.mobs {
             match mob.kind {
@@ -214,6 +219,7 @@ impl ChatState {
                 MobKind::Villager => villagers += 1,
                 MobKind::IronGolem => iron_golems += 1,
                 MobKind::Spider => spiders += 1,
+                MobKind::FallenGuardian => fallen_guardians += 1,
             }
             let dist = (mob.pos - player_pos).length();
             let hostile_tag = if mob.kind.is_hostile() { " [HOSTILE]" } else { "" };
@@ -239,7 +245,7 @@ impl ChatState {
         }
 
         self.add_info(format!(
-            "Summary: Pigs: {}, Cows: {}, Chickens: {}, Sheep: {}, Zombies: {}, Skeletons: {}, Reapers: {}, Spiders: {}, Dolphins: {}, Fish: {}, Villagers: {}, Iron Golems: {}",
+            "Summary: Pigs: {}, Cows: {}, Chickens: {}, Sheep: {}, Zombies: {}, Skeletons: {}, Reapers: {}, Spiders: {}, Dolphins: {}, Fish: {}, Villagers: {}, Iron Golems: {}, Fallen Guardians: {}",
             pigs,
             cows,
             chickens,
@@ -251,7 +257,8 @@ impl ChatState {
             dolphins,
             cod + salmon + pufferfish + tropical_fish,
             villagers,
-            iron_golems
+            iron_golems,
+            fallen_guardians
         ));
     }
 }

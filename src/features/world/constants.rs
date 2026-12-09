@@ -4,7 +4,7 @@
 use crate::core::math::IVec3;
 
 pub const CHUNK_SIZE_X: i32 = 16;
-pub const CHUNK_SIZE_Y: i32 = 64;
+pub const CHUNK_SIZE_Y: i32 = 128;
 pub const CHUNK_SIZE_Z: i32 = 16;
 
 pub const MAX_BLOCK_LIGHT_RADIUS: i32 = 15;

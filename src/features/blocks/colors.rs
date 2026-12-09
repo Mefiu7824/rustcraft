@@ -242,6 +242,39 @@ const fn build_face_colors() -> [FaceColorPattern; VANILLA_BLOCK_COUNT] {
     set!(B::RetherQuartzOre, Uniform([0.62, 0.38, 0.36]));
     set!(B::RetherQuartz, Uniform([0.92, 0.90, 0.86]));
     set!(B::FlintAndSteel, Uniform([0.70, 0.70, 0.74]));
+    set!(B::DarkStone, Uniform([0.33, 0.34, 0.36]));
+    set!(B::DarkStoneStairs, Uniform([0.33, 0.34, 0.36]));
+    set!(B::DarkStoneSlab, Uniform([0.33, 0.34, 0.36]));
+    set!(B::DarkCobblestone, Uniform([0.30, 0.31, 0.33]));
+    set!(B::DarkCobblestoneStairs, Uniform([0.30, 0.31, 0.33]));
+    set!(B::DarkCobblestoneSlab, Uniform([0.30, 0.31, 0.33]));
+    set!(B::BlackStone, Uniform([0.17, 0.16, 0.19]));
+    set!(B::BlackStoneStairs, Uniform([0.17, 0.16, 0.19]));
+    set!(B::BlackStoneSlab, Uniform([0.17, 0.16, 0.19]));
+    set!(B::BlackCobblestone, Uniform([0.15, 0.14, 0.17]));
+    set!(B::BlackCobblestoneStairs, Uniform([0.15, 0.14, 0.17]));
+    set!(B::BlackCobblestoneSlab, Uniform([0.15, 0.14, 0.17]));
+    set!(B::MossyCobblestoneStairs, Uniform([0.42, 0.50, 0.40]));
+    set!(B::MossyCobblestoneSlab, Uniform([0.42, 0.50, 0.40]));
+    set!(B::SpruceWood, TopBottomCap([0.42, 0.30, 0.17], [0.24, 0.15, 0.09]));
+    set!(B::SprucePlanks, Uniform([0.44, 0.30, 0.18]));
+    set!(B::SpruceStairs, Uniform([0.44, 0.30, 0.18]));
+    set!(B::SpruceSlab, Uniform([0.44, 0.30, 0.18]));
+    set!(B::SpruceLeaves, Uniform([0.16, 0.34, 0.20]));
+    set!(B::SpruceSapling, Uniform([0.18, 0.38, 0.22]));
+    set!(B::JungleWood, TopBottomCap([0.62, 0.44, 0.26], [0.36, 0.28, 0.15]));
+    set!(B::JunglePlanks, Uniform([0.64, 0.45, 0.32]));
+    set!(B::JungleStairs, Uniform([0.64, 0.45, 0.32]));
+    set!(B::JungleSlab, Uniform([0.64, 0.45, 0.32]));
+    set!(B::JungleLeaves, Uniform([0.20, 0.58, 0.13]));
+    set!(B::JungleSapling, Uniform([0.22, 0.62, 0.15]));
+    set!(B::BirchWood, TopBottomCap([0.78, 0.71, 0.52], [0.87, 0.86, 0.82]));
+    set!(B::BirchPlanks, Uniform([0.80, 0.73, 0.52]));
+    set!(B::BirchStairs, Uniform([0.80, 0.73, 0.52]));
+    set!(B::BirchSlab, Uniform([0.80, 0.73, 0.52]));
+    set!(B::BirchLeaves, Uniform([0.35, 0.60, 0.24]));
+    set!(B::BirchSapling, Uniform([0.38, 0.65, 0.25]));
+    set!(B::FallenGuardianSpawnEgg, Uniform([0.22, 0.14, 0.14]));
 
     t
 }

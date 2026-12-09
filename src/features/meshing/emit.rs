@@ -129,7 +129,7 @@ pub(super) fn emit_face(
                 Biome::Savanna | Biome::Desert | Biome::Badlands => TextureId::GrassTopSavanna,
                 Biome::CherryGrove | Biome::Meadow => TextureId::GrassTopCherry,
                 Biome::AutumnForest => TextureId::GrassTopAutumn,
-                Biome::SnowyTaiga | Biome::Mountain | Biome::Taiga | Biome::IceSpikes | Biome::JaggedPeaks | Biome::FrozenPeaks | Biome::SnowySlopes => TextureId::GrassTopTaiga,
+                Biome::SnowyTaiga | Biome::Mountain | Biome::Taiga | Biome::IceSpikes | Biome::JaggedPeaks | Biome::FrozenPeaks | Biome::SnowySlopes | Biome::AlpinePeaks | Biome::MountainForest => TextureId::GrassTopTaiga,
                 _ => TextureId::GrassTop,
             },
             Face::Bottom => TextureId::Dirt,
@@ -138,7 +138,7 @@ pub(super) fn emit_face(
                 Biome::Savanna | Biome::Desert | Biome::Badlands => TextureId::GrassSideSavanna,
                 Biome::CherryGrove | Biome::Meadow => TextureId::GrassSideCherry,
                 Biome::AutumnForest => TextureId::GrassSideAutumn,
-                Biome::SnowyTaiga | Biome::Mountain | Biome::Taiga | Biome::IceSpikes | Biome::JaggedPeaks | Biome::FrozenPeaks | Biome::SnowySlopes => TextureId::GrassSideTaiga,
+                Biome::SnowyTaiga | Biome::Mountain | Biome::Taiga | Biome::IceSpikes | Biome::JaggedPeaks | Biome::FrozenPeaks | Biome::SnowySlopes | Biome::AlpinePeaks | Biome::MountainForest => TextureId::GrassSideTaiga,
                 _ => TextureId::GrassSide,
             },
         }
@@ -149,7 +149,7 @@ pub(super) fn emit_face(
             Biome::Savanna | Biome::Desert | Biome::Badlands => TextureId::LeavesSavanna,
             Biome::CherryGrove => TextureId::CherryLeaves,
             Biome::AutumnForest => TextureId::AutumnLeaves,
-            Biome::SnowyTaiga | Biome::IceSpikes | Biome::JaggedPeaks | Biome::FrozenPeaks | Biome::SnowySlopes => TextureId::SnowLeaves,
+            Biome::SnowyTaiga | Biome::IceSpikes | Biome::JaggedPeaks | Biome::FrozenPeaks | Biome::SnowySlopes | Biome::AlpinePeaks => TextureId::SnowLeaves,
             _ => TextureId::Leaves,
         }
     } else {

@@ -1,9 +1,12 @@
 //! Villager night/thunderstorm indoor sheltering AI and wooden door open/close interaction.
 //! Mutates `Mob` shelter/door state and queues `BlockId::Door`/`DoorOpen` transitions.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::audio::SoundId;
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
+use crate::features::world::CHUNK_SIZE_Y;
 
 use super::kind::MobKind;
 use super::state::Mob;
@@ -11,14 +14,7 @@ use super::MobWorldView;
 
 #[inline]
 fn is_solid_roof_block(blk: BlockId) -> bool {
-    blk.is_solid()
-        && !matches!(
-            blk,
-            BlockId::Leaves
-                | BlockId::SnowLeaves
-                | BlockId::CherryLeaves
-                | BlockId::AutumnLeaves
-        )
+    blk.is_solid() && !blk.is_leaves()
 }
 
 #[inline]
@@ -60,7 +56,7 @@ fn is_standable_interior<W: MobWorldView + ?Sized>(
     feet_y: i32,
     iz: i32,
 ) -> bool {
-    if feet_y < 1 || feet_y > 61 {
+    if feet_y < 1 || feet_y > CHUNK_SIZE_Y - 3 {
         return false;
     }
     let floor = world.get_block(IVec3::new(ix, feet_y - 1, iz));
@@ -113,7 +109,7 @@ impl Mob {
                 let cz = oz + dz;
                 for dy in -2..=2 {
                     let cy = oy + dy;
-                    if cy < 1 || cy > 61 {
+                    if cy < 1 || cy > CHUNK_SIZE_Y - 3 {
                         continue;
                     }
                     let blk = world.get_block(IVec3::new(cx, cy, cz));
@@ -256,8 +252,8 @@ impl Mob {
     }
 }
 
-/// Finds the bottom block of a 2-block-tall closed `BlockId::Door` directly ahead of a moving villager.
-fn find_closed_door_ahead<W: MobWorldView + ?Sized>(mob: &Mob, world: &W) -> Option<IVec3> {
+/// Finds the bottom block and current block ID of a 2-block-tall wooden door ahead of a moving villager.
+fn find_door_ahead<W: MobWorldView + ?Sized>(mob: &Mob, world: &W) -> Option<(IVec3, BlockId)> {
     let feet_y = mob.pos.y.floor() as i32;
     let probe_yaws = [mob.target_yaw, mob.yaw];
     let probe_dists = [0.75f32, 1.15f32];
@@ -270,12 +266,14 @@ fn find_closed_door_ahead<W: MobWorldView + ?Sized>(mob: &Mob, world: &W) -> Opt
             let pz = (mob.pos.z + dir_z * dist).floor() as i32;
             for dy in [0, 1] {
                 let pos = IVec3::new(px, feet_y + dy, pz);
-                if world.get_block(pos) == BlockId::Door {
+                let blk = world.get_block(pos);
+                if is_door_block(blk) {
                     let below = IVec3::new(px, feet_y + dy - 1, pz);
-                    return Some(if world.get_block(below) == BlockId::Door {
-                        below
+                    let below_blk = world.get_block(below);
+                    return Some(if is_door_block(below_blk) {
+                        (below, below_blk)
                     } else {
-                        pos
+                        (pos, blk)
                     });
                 }
             }
@@ -285,6 +283,7 @@ fn find_closed_door_ahead<W: MobWorldView + ?Sized>(mob: &Mob, world: &W) -> Opt
 }
 
 /// Handles villagers opening closed wooden doors in their path and closing them behind themselves.
+/// Uses per-door cooldowns and per-tick deduplication so crowds never spam open/close sounds or block doorways.
 pub(super) fn try_villager_door_interaction<W: MobWorldView + ?Sized>(
     mob_index: usize,
     mob: &mut Mob,
@@ -292,52 +291,89 @@ pub(super) fn try_villager_door_interaction<W: MobWorldView + ?Sized>(
     world: &W,
     villagers: &[(usize, Vec3)],
     pending_block_changes: &mut Vec<(IVec3, BlockId)>,
+    door_cooldowns: &mut HashMap<IVec3, f32>,
+    tick_toggled_doors: &mut HashSet<IVec3>,
 ) {
     if mob.kind != MobKind::Villager || mob.is_dead {
         return;
     }
 
-    // 1. Open any closed wooden door directly ahead while walking.
+    // 1. Open any closed wooden door directly ahead while walking, or adopt an already-open doorway.
     if mob.ai_state_is_moving {
-        if let Some(door_bottom) = find_closed_door_ahead(mob, world) {
-            let top = IVec3::new(door_bottom.x, door_bottom.y + 1, door_bottom.z);
-            pending_block_changes.push((door_bottom, BlockId::DoorOpen));
-            if world.get_block(top) == BlockId::Door {
-                pending_block_changes.push((top, BlockId::DoorOpen));
+        if let Some((door_bottom, door_blk)) = find_door_ahead(mob, world) {
+            if door_blk == BlockId::DoorOpen {
+                if mob.opened_door.is_none() {
+                    mob.opened_door = Some(door_bottom);
+                    mob.door_close_timer = 1.4;
+                }
+                return;
             }
-            mob.opened_door = Some(door_bottom);
-            mob.door_close_timer = 1.4;
-            mob.pending_sound = Some(SoundId::DoorOpen);
-            return;
+            let on_cooldown = door_cooldowns
+                .get(&door_bottom)
+                .copied()
+                .unwrap_or(0.0)
+                > 0.0;
+            if tick_toggled_doors.contains(&door_bottom) {
+                // DLACZEGO: Inny wieśniak otworzył te same drzwi w tej samej klatce — śledź je bez duplikowania dźwięku.
+                if mob.opened_door.is_none() {
+                    mob.opened_door = Some(door_bottom);
+                    mob.door_close_timer = 1.8;
+                }
+                return;
+            }
+            if !on_cooldown {
+                let top = IVec3::new(door_bottom.x, door_bottom.y + 1, door_bottom.z);
+                pending_block_changes.push((door_bottom, BlockId::DoorOpen));
+                if world.get_block(top) == BlockId::Door {
+                    pending_block_changes.push((top, BlockId::DoorOpen));
+                }
+                tick_toggled_doors.insert(door_bottom);
+                door_cooldowns.insert(door_bottom, 0.75);
+                mob.opened_door = Some(door_bottom);
+                mob.door_close_timer = 1.8;
+                mob.pending_sound = Some(SoundId::DoorOpen);
+                return;
+            }
         }
     }
 
-    // 2. Close a previously opened door once the villager has stepped clear of the doorway.
+    // 2. Close a previously opened door once the villager and any nearby crowd have fully cleared the doorway.
     if let Some(door_bottom) = mob.opened_door {
         mob.door_close_timer = (mob.door_close_timer - dt).max(0.0);
+        if world.get_block(door_bottom) != BlockId::DoorOpen {
+            mob.opened_door = None;
+            return;
+        }
         let dx = mob.pos.x - (door_bottom.x as f32 + 0.5);
         let dz = mob.pos.z - (door_bottom.z as f32 + 0.5);
         let dist_sq = dx * dx + dz * dz;
 
-        let cleared = dist_sq > 1.25 * 1.25 || (mob.door_close_timer <= 0.0 && dist_sq > 0.75 * 0.75);
+        let cleared =
+            dist_sq > 1.55 * 1.55 || (mob.door_close_timer <= 0.0 && dist_sq > 1.05 * 1.05);
         if cleared {
+            // DLACZEGO: Promień 1.85 przekracza zasięg otwierania (1.15), zapobiegając walce dwóch wieśniaków o skrzydło drzwi.
             let another_in_doorway = villagers.iter().any(|&(idx, pos)| {
                 if idx == mob_index {
                     return false;
                 }
                 let odx = pos.x - (door_bottom.x as f32 + 0.5);
                 let odz = pos.z - (door_bottom.z as f32 + 0.5);
-                odx * odx + odz * odz < 0.95 * 0.95
+                odx * odx + odz * odz < 1.85 * 1.85
             });
-            if !another_in_doorway {
-                if world.get_block(door_bottom) == BlockId::DoorOpen {
-                    let top = IVec3::new(door_bottom.x, door_bottom.y + 1, door_bottom.z);
-                    pending_block_changes.push((door_bottom, BlockId::Door));
-                    if world.get_block(top) == BlockId::DoorOpen {
-                        pending_block_changes.push((top, BlockId::Door));
-                    }
-                    mob.pending_sound = Some(SoundId::DoorClose);
+            let on_cooldown = door_cooldowns
+                .get(&door_bottom)
+                .copied()
+                .unwrap_or(0.0)
+                > 0.0;
+            if !another_in_doorway && !on_cooldown && !tick_toggled_doors.contains(&door_bottom) {
+                let top = IVec3::new(door_bottom.x, door_bottom.y + 1, door_bottom.z);
+                pending_block_changes.push((door_bottom, BlockId::Door));
+                if world.get_block(top) == BlockId::DoorOpen {
+                    pending_block_changes.push((top, BlockId::Door));
                 }
+                tick_toggled_doors.insert(door_bottom);
+                door_cooldowns.insert(door_bottom, 0.75);
+                mob.pending_sound = Some(SoundId::DoorClose);
                 mob.opened_door = None;
             }
         }

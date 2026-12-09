@@ -70,6 +70,8 @@ pub struct Mob {
     pub opened_door: Option<IVec3>,
     pub door_close_timer: f32,
     pub player_anger_timer: f32,
+    pub patrol_angle: f32,
+    pub hostile_target_pos: Option<Vec3>,
     pub network_start_pos: Option<Vec3>,
     pub network_target_pos: Option<Vec3>,
     pub network_interp_elapsed: f32,
@@ -157,13 +159,19 @@ impl Mob {
             villager_profession,
             trades,
             attack_cooldown: 0.0,
-            home_pos: matches!(kind, MobKind::Villager | MobKind::IronGolem).then_some(pos),
+            home_pos: matches!(
+                kind,
+                MobKind::Villager | MobKind::IronGolem | MobKind::FallenGuardian
+            )
+            .then_some(pos),
             shelter_target: None,
             shelter_door: None,
             shelter_search_timer: 0.0,
             opened_door: None,
             door_close_timer: 0.0,
             player_anger_timer: 0.0,
+            patrol_angle: (id as f32) * 1.37,
+            hostile_target_pos: None,
             network_start_pos: None,
             network_target_pos: None,
             network_interp_elapsed: 0.0,
@@ -436,10 +444,10 @@ impl Mob {
             } else {
                 (0.0, 1.0)
             };
-            let (base_horiz, base_vert) = if self.kind == MobKind::IronGolem {
-                (2.0, 2.6)
-            } else {
-                (7.2, 6.2)
+            let (base_horiz, base_vert) = match self.kind {
+                MobKind::IronGolem => (2.0, 2.6),
+                MobKind::FallenGuardian => (2.6, 3.0),
+                _ => (7.2, 6.2),
             };
             let (h_scale, v_scale) = if self.in_water {
                 (0.25, 0.25)

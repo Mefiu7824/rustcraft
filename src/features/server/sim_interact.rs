@@ -69,6 +69,11 @@ pub(super) fn on_block_changed(
         let vy = 2.4 + ((hash >> 17) % 100) as f32 / 100.0 * 0.9;
         Vec3::new(angle.cos() * speed, vy, angle.sin() * speed)
     };
+    if new_block == BlockId::Chest && prev_block != BlockId::Chest {
+        // DLACZEGO: Skrzynie postawione przez gracza zaczynają puste, a naturalne (nieobecne w `sim.chests`)
+        // otrzymują gwarantowany loot kontekstowy przy pierwszym otwarciu.
+        core.sim.chests.insert((dim, pos), ChestData::new());
+    }
     if prev_block == BlockId::Chest && new_block != BlockId::Chest {
         if let Some(chest) = core.sim.chests.remove(&(dim, pos)) {
             let center = Vec3::new(pos.x as f32 + 0.5, pos.y as f32 + 0.5, pos.z as f32 + 0.5);
@@ -399,8 +404,35 @@ pub(super) fn handle_interact_block(
                 core.sim.bump_container_rev(dim, pos);
             }
             let rev = core.sim.container_rev(dim, pos);
+            if !core.sim.chests.contains_key(&(dim, pos)) {
+                let mut surrounding = Vec::with_capacity(64);
+                for dy in -2..=2 {
+                    for dz in -2..=2 {
+                        for dx in -2..=2 {
+                            if dx == 0 && dy == 0 && dz == 0 {
+                                continue;
+                            }
+                            let b = core.world.get_block(dim, pos + IVec3::new(dx, dy, dz));
+                            if b != BlockId::Air {
+                                surrounding.push(b);
+                            }
+                        }
+                    }
+                }
+                let loot = ChestData::generate_for_context(
+                    core.world.seed,
+                    pos,
+                    dim == DimensionId::Rether,
+                    &surrounding,
+                );
+                core.sim.chests.insert((dim, pos), loot);
+            }
             let snap = {
-                let chest = core.sim.chests.entry((dim, pos)).or_insert_with(ChestData::new);
+                let chest = core
+                    .sim
+                    .chests
+                    .entry((dim, pos))
+                    .or_insert_with(ChestData::new);
                 chest_to_snapshot(pos, chest)
             };
             core.emit(ServerOutgoing::ToPlayer(
@@ -484,7 +516,10 @@ pub(super) fn handle_interact_block(
                 }
             }
         }
-        BlockId::Sapling => {
+        BlockId::Sapling
+        | BlockId::SpruceSapling
+        | BlockId::JungleSapling
+        | BlockId::BirchSapling => {
             if gm == 1 || held == Some(BlockId::BoneMeal) {
                 let is_survival = matches!(gm, 0 | 2);
                 if grow_sapling_tree(core, dim, pos) {

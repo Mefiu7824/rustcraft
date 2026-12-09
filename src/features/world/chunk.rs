@@ -14,8 +14,12 @@ use super::biome::Biome;
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 
 pub const CHUNK_BLOCKS_LEN: usize = (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize;
+pub const LEGACY_CHUNK_SIZE_Y: i32 = 64;
+pub const LEGACY_CHUNK_BLOCKS_LEN: usize =
+    (CHUNK_SIZE_X * LEGACY_CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize;
 pub const CHUNK_BIOMES_LEN: usize = 256;
 pub const CHUNK_RAW_PAYLOAD_LEN: usize = CHUNK_BLOCKS_LEN + CHUNK_BIOMES_LEN;
+pub const LEGACY_CHUNK_RAW_PAYLOAD_LEN: usize = LEGACY_CHUNK_BLOCKS_LEN + CHUNK_BIOMES_LEN;
 pub const FLUID_META_FALLING_BIT: u8 = 0x10;
 pub const CROP_MAX_STAGE: u8 = 7;
 
@@ -108,10 +112,10 @@ impl Chunk {
         }
     }
 
-    // DLACZEGO: 16x64x16 flat indexing packs (x << 10) | (y << 4) | z for cache-friendly vertical columns.
+    // DLACZEGO: 16x128x16 flat indexing packs (x << 11) | (y << 4) | z for cache-friendly vertical columns.
     #[inline(always)]
     pub fn index(x: i32, y: i32, z: i32) -> usize {
-        ((x << 10) | (y << 4) | z) as usize
+        ((x << 11) | (y << 4) | z) as usize
     }
 
     #[inline(always)]
@@ -248,16 +252,52 @@ pub fn encode_chunk_payload(
         .map_err(|e| format!("Failed to finish chunk compression: {e}"))
 }
 
+/// Up-converts a legacy `16x64x16` `(x << 10) | (y << 4) | z` voxel array into `16x128x16`.
+/// Preserves all blocks/fluid metadata in `y = 0..64` and fills `y = 64..128` with `0` (`Air`).
+pub fn upgrade_legacy_64_column_array(legacy: &[u8]) -> Vec<u8> {
+    let mut upgraded = vec![0u8; CHUNK_BLOCKS_LEN];
+    for x in 0..CHUNK_SIZE_X {
+        for y in 0..LEGACY_CHUNK_SIZE_Y {
+            let src_start = ((x << 10) | (y << 4)) as usize;
+            let dst_start = ((x << 11) | (y << 4)) as usize;
+            upgraded[dst_start..dst_start + CHUNK_SIZE_Z as usize]
+                .copy_from_slice(&legacy[src_start..src_start + CHUNK_SIZE_Z as usize]);
+        }
+    }
+    upgraded
+}
+
 pub fn decode_chunk_payload(
     compressed: &[u8],
 ) -> Result<(Vec<u8>, [u8; 256], Option<Vec<u8>>), String> {
     let max_len = CHUNK_RAW_PAYLOAD_LEN + 1 + CHUNK_BLOCKS_LEN;
+    let legacy_max_len = LEGACY_CHUNK_RAW_PAYLOAD_LEN + 1 + LEGACY_CHUNK_BLOCKS_LEN;
     let decoder = ZlibDecoder::new(compressed);
     let mut raw = Vec::with_capacity(CHUNK_RAW_PAYLOAD_LEN + 1);
     decoder
         .take((max_len + 1) as u64)
         .read_to_end(&mut raw)
         .map_err(|e| format!("Failed to decompress chunk payload: {e}"))?;
+
+    // DLACZEGO: Support loading legacy 64-high singleplayer (`RUSTCRAFT11`) and server (`RCCHK1`/`RCCHK2`)
+    // chunk payloads seamlessly by remapping `(x<<10)|(y<<4)|z` into `(x<<11)|(y<<4)|z`.
+    if raw.len() == LEGACY_CHUNK_RAW_PAYLOAD_LEN
+        || (raw.len() == LEGACY_CHUNK_RAW_PAYLOAD_LEN + 1 && raw[LEGACY_CHUNK_RAW_PAYLOAD_LEN] == 0)
+        || (raw.len() == legacy_max_len && raw[LEGACY_CHUNK_RAW_PAYLOAD_LEN] == 1)
+    {
+        let fluid_meta = if raw.len() == legacy_max_len {
+            Some(upgrade_legacy_64_column_array(
+                &raw[LEGACY_CHUNK_RAW_PAYLOAD_LEN + 1..legacy_max_len],
+            ))
+        } else {
+            None
+        };
+        let mut biomes = [0u8; CHUNK_BIOMES_LEN];
+        biomes.copy_from_slice(&raw[LEGACY_CHUNK_BLOCKS_LEN..LEGACY_CHUNK_RAW_PAYLOAD_LEN]);
+        let blocks = upgrade_legacy_64_column_array(&raw[..LEGACY_CHUNK_BLOCKS_LEN]);
+        return Ok((blocks, biomes, fluid_meta));
+    }
+
     let fluid_meta = if raw.len() == CHUNK_RAW_PAYLOAD_LEN {
         None
     } else if raw.len() == CHUNK_RAW_PAYLOAD_LEN + 1 && raw[CHUNK_RAW_PAYLOAD_LEN] == 0 {
@@ -295,18 +335,45 @@ mod tests {
         assert!(dec_fm.is_none());
 
         let mut fm = vec![0u8; CHUNK_BLOCKS_LEN];
-        fm[Chunk::index(3, 20, 4)] = Chunk::pack_fluid_meta(4, true);
+        fm[Chunk::index(3, 120, 4)] = Chunk::pack_fluid_meta(4, true);
         let encoded_fm = encode_chunk_payload(&blocks, &biomes, Some(&fm)).unwrap();
         let (_, _, dec_fm2) = decode_chunk_payload(&encoded_fm).unwrap();
         let dec_fm2 = dec_fm2.expect("fluid_meta should roundtrip");
         assert_eq!(
-            Chunk::unpack_fluid_meta(dec_fm2[Chunk::index(3, 20, 4)]),
+            Chunk::unpack_fluid_meta(dec_fm2[Chunk::index(3, 120, 4)]),
             (4, true)
         );
 
         assert!(decode_chunk_payload(&[1, 2, 3]).is_err());
         let short = encode_chunk_payload(&vec![0u8; 10], &biomes, None);
         assert!(short.is_err());
+    }
+
+    #[test]
+    fn chunk_payload_auto_upgrades_legacy_64_height_saves() {
+        let mut legacy_blocks = vec![0u8; LEGACY_CHUNK_BLOCKS_LEN];
+        legacy_blocks[((5 << 10) | (20 << 4) | 9) as usize] = BlockId::Stone.to_u8();
+        legacy_blocks[((15 << 10) | (63 << 4) | 15) as usize] = BlockId::Grass.to_u8();
+        let biomes = [3u8; CHUNK_BIOMES_LEN];
+        let mut legacy_fm = vec![0u8; LEGACY_CHUNK_BLOCKS_LEN];
+        legacy_fm[((2 << 10) | (19 << 4) | 4) as usize] = Chunk::pack_fluid_meta(6, true);
+
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+        enc.write_all(&legacy_blocks).unwrap();
+        enc.write_all(&biomes).unwrap();
+        enc.write_all(&[1u8]).unwrap();
+        enc.write_all(&legacy_fm).unwrap();
+        let compressed = enc.finish().unwrap();
+
+        let (blocks, dec_biomes, dec_fm) = decode_chunk_payload(&compressed).unwrap();
+        assert_eq!(blocks.len(), CHUNK_BLOCKS_LEN);
+        assert_eq!(dec_biomes, biomes);
+        assert_eq!(blocks[Chunk::index(5, 20, 9)], BlockId::Stone.to_u8());
+        assert_eq!(blocks[Chunk::index(15, 63, 15)], BlockId::Grass.to_u8());
+        assert_eq!(blocks[Chunk::index(5, 64, 9)], BlockId::Air.to_u8());
+        let fm = dec_fm.expect("legacy fluid_meta should upgrade");
+        assert_eq!(fm.len(), CHUNK_BLOCKS_LEN);
+        assert_eq!(Chunk::unpack_fluid_meta(fm[Chunk::index(2, 19, 4)]), (6, true));
     }
 }
 

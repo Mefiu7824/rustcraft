@@ -335,7 +335,10 @@ pub(super) fn tick_farming_block(
                 }
             }
         }
-        BlockId::Sapling => {
+        sapling @ (BlockId::Sapling
+        | BlockId::SpruceSapling
+        | BlockId::JungleSapling
+        | BlockId::BirchSapling) => {
             let below = if pos.y > 0 {
                 core.world.get_block(dim, pos + IVec3::new(0, -1, 0))
             } else {
@@ -351,7 +354,7 @@ pub(super) fn tick_farming_block(
                         core,
                         dim,
                         pos,
-                        BlockId::Sapling,
+                        sapling,
                         0,
                         None,
                     );
@@ -393,10 +396,16 @@ fn has_water_nearby(
 }
 
 pub(super) fn grow_sapling_tree(core: &mut ServerCore, dim: DimensionId, pos: IVec3) -> bool {
-    let trunk_height = 4 + (pos.x.wrapping_mul(7) ^ pos.z.wrapping_mul(13)).rem_euclid(2);
-    if pos.y + trunk_height + 1 >= CHUNK_SIZE_Y
-        || core.world.get_block(dim, pos) != BlockId::Sapling
-    {
+    let sapling = core.world.get_block(dim, pos);
+    let (log_blk, leaf_blk, base_h, extra_h, conical) = match sapling {
+        BlockId::Sapling => (BlockId::Wood, BlockId::Leaves, 4, 2, false),
+        BlockId::SpruceSapling => (BlockId::SpruceWood, BlockId::SpruceLeaves, 6, 3, true),
+        BlockId::JungleSapling => (BlockId::JungleWood, BlockId::JungleLeaves, 7, 4, false),
+        BlockId::BirchSapling => (BlockId::BirchWood, BlockId::BirchLeaves, 5, 2, false),
+        _ => return false,
+    };
+    let trunk_height = base_h + (pos.x.wrapping_mul(7) ^ pos.z.wrapping_mul(13)).rem_euclid(extra_h);
+    if pos.y + trunk_height + 2 >= CHUNK_SIZE_Y {
         return false;
     }
     let min_cx = (pos.x - 2) >> 4;
@@ -418,23 +427,47 @@ pub(super) fn grow_sapling_tree(core: &mut ServerCore, dim: DimensionId, pos: IV
     }
     for dy in 0..trunk_height {
         let trunk = pos + IVec3::new(0, dy, 0);
-        if !core.world.set_block(dim, trunk, BlockId::Wood) {
+        if !core.world.set_block(dim, trunk, log_blk) {
             crate::log_warn!("WORLD", "Could not grow sapling tree at {:?}", pos);
             return false;
         }
-        broadcast_dim_block_change(core, dim, trunk, BlockId::Wood);
+        broadcast_dim_block_change(core, dim, trunk, log_blk);
     }
-    for dx in -2..=2 {
-        for dz in -2..=2 {
-            for dy in 0..=2 {
-                if dx * dx + dz * dz + (dy - 1) * (dy - 1) * 2 > 6 {
-                    continue;
+    if conical {
+        for dy in 0..=4 {
+            let y = pos.y + trunk_height - 3 + dy;
+            let r = match dy {
+                0 | 1 => 2,
+                2 | 3 => 1,
+                _ => 0,
+            };
+            for dx in -r..=r {
+                for dz in -r..=r {
+                    if r == 2 && dx.abs() == 2 && dz.abs() == 2 {
+                        continue;
+                    }
+                    let leaf = IVec3::new(pos.x + dx, y, pos.z + dz);
+                    if core.world.get_block(dim, leaf) == BlockId::Air
+                        && core.world.set_block(dim, leaf, leaf_blk)
+                    {
+                        broadcast_dim_block_change(core, dim, leaf, leaf_blk);
+                    }
                 }
-                let leaf = IVec3::new(pos.x + dx, pos.y + trunk_height - 1 + dy, pos.z + dz);
-                if core.world.get_block(dim, leaf) == BlockId::Air
-                    && core.world.set_block(dim, leaf, BlockId::Leaves)
-                {
-                    broadcast_dim_block_change(core, dim, leaf, BlockId::Leaves);
+            }
+        }
+    } else {
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                for dy in 0..=2 {
+                    if dx * dx + dz * dz + (dy - 1) * (dy - 1) * 2 > 6 {
+                        continue;
+                    }
+                    let leaf = IVec3::new(pos.x + dx, pos.y + trunk_height - 1 + dy, pos.z + dz);
+                    if core.world.get_block(dim, leaf) == BlockId::Air
+                        && core.world.set_block(dim, leaf, leaf_blk)
+                    {
+                        broadcast_dim_block_change(core, dim, leaf, leaf_blk);
+                    }
                 }
             }
         }

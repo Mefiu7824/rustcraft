@@ -1,11 +1,11 @@
 //! Strongly-typed voxel coordinate spaces (`WorldPos`, `ChunkPos`, `LocalPos`) and `BlockFace`.
 //! Pure value types with checked/bitwise chunk indexing; modifies no global state.
-//! Converts between world-space integers, chunk columns (`16x64x16`), and flat voxel offsets.
+//! Converts between world-space integers, chunk columns (`16x128x16`), and flat voxel offsets.
 
 use crate::core::math::{IVec3, Vec3};
 
 pub const CHUNK_WIDTH: i32 = 16;
-pub const CHUNK_HEIGHT: i32 = 64;
+pub const CHUNK_HEIGHT: i32 = 128;
 pub const CHUNK_DEPTH: i32 = 16;
 
 /// Global integer block coordinate in world space (`+Y` up, `-Z` north, `+X` east).
@@ -237,10 +237,10 @@ impl LocalPos {
         }
     }
 
-    /// Flat array index matching `(x << 10) | (y << 4) | z` for `Chunk::blocks`.
+    /// Flat array index matching `(x << 11) | (y << 4) | z` for `Chunk::blocks` (`16x128x16`).
     #[inline(always)]
     pub const fn chunk_index(self) -> usize {
-        ((self.x as usize) << 10) | ((self.y as usize) << 4) | (self.z as usize)
+        ((self.x as usize) << 11) | ((self.y as usize) << 4) | (self.z as usize)
     }
 }
 
@@ -308,9 +308,9 @@ mod tests {
     fn test_negative_world_to_chunk_and_local() {
         let pos = WorldPos::new(-1, 12, -17);
         assert_eq!(pos.chunk_pos(), ChunkPos::new(-1, -2));
-        let local = pos.local_pos().expect("y=12 is inside 0..64");
+        let local = pos.local_pos().expect("y=12 is inside 0..128");
         assert_eq!(local, LocalPos { x: 15, y: 12, z: 15 });
-        assert_eq!(local.chunk_index(), (15 << 10) | (12 << 4) | 15);
+        assert_eq!(local.chunk_index(), (15 << 11) | (12 << 4) | 15);
     }
 
     #[test]

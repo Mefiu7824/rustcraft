@@ -5,13 +5,26 @@ use crate::features::blocks::BlockId;
 use super::types::{Recipe, RecipeBook};
 
 pub(super) fn register_item_and_gear_recipes(book: &mut RecipeBook) {
-    book.add(recipe!(Wood => Planks * 4));
-    book.add(recipe!(1, 2, [Planks, Planks] => Stick * 4));
+    for (log, plank) in [
+        (BlockId::Wood, BlockId::Planks),
+        (BlockId::SpruceWood, BlockId::SprucePlanks),
+        (BlockId::JungleWood, BlockId::JunglePlanks),
+        (BlockId::BirchWood, BlockId::BirchPlanks),
+    ] {
+        book.add(Recipe::new(1, 1, vec![Some(log)], plank, 4));
+        book.add(Recipe::new(1, 2, vec![Some(plank), Some(plank)], BlockId::Stick, 4));
+        book.add(Recipe::new(2, 2, vec![Some(plank); 4], BlockId::CraftingTable, 1));
+        book.add(Recipe::new(
+            3, 3,
+            vec![
+                Some(plank), Some(plank), Some(plank),
+                Some(plank), None, Some(plank),
+                Some(plank), Some(plank), Some(plank),
+            ],
+            BlockId::Chest, 1,
+        ));
+    }
     book.add(recipe!(1, 2, [CoalOre, Stick] => Torch * 4));
-    book.add(recipe!(2, 2, [
-        Planks, Planks,
-        Planks, Planks,
-    ] => CraftingTable * 1));
 
     // Cooking over heat / torches
     book.add(recipe!(1, 2, [RawPorkchop, CoalOre] => CookedPorkchop * 1));
@@ -27,22 +40,25 @@ pub(super) fn register_item_and_gear_recipes(book: &mut RecipeBook) {
     book.add(recipe!(1, 2, [RawSalmon, Torch] => CookedSalmon * 1));
     book.add(recipe!(1, 2, [Kelp, Torch] => DriedKelp * 1));
 
-    // Storage & processing containers
-    book.add(recipe!(3, 3, [
-        Planks, Planks, Planks,
-        Planks, _,      Planks,
-        Planks, Planks, Planks,
-    ] => Chest * 1));
-    book.add(recipe!(3, 3, [
-        Stone, Stone, Stone,
-        Stone, _,     Stone,
-        Stone, Stone, Stone,
-    ] => Furnace * 1));
-    book.add(recipe!(3, 3, [
-        Cobblestone, Cobblestone, Cobblestone,
-        Cobblestone, _,           Cobblestone,
-        Cobblestone, Cobblestone, Cobblestone,
-    ] => Furnace * 1));
+    // Processing containers
+    for stone in [
+        BlockId::Stone,
+        BlockId::Cobblestone,
+        BlockId::DarkStone,
+        BlockId::DarkCobblestone,
+        BlockId::BlackStone,
+        BlockId::BlackCobblestone,
+    ] {
+        book.add(Recipe::new(
+            3, 3,
+            vec![
+                Some(stone), Some(stone), Some(stone),
+                Some(stone), None, Some(stone),
+                Some(stone), Some(stone), Some(stone),
+            ],
+            BlockId::Furnace, 1,
+        ));
+    }
 
     // Ounce <-> Ingot & Ingot/Gem <-> Block conversion
     book.add(recipe!(3, 3, [
@@ -102,8 +118,13 @@ pub(super) fn register_item_and_gear_recipes(book: &mut RecipeBook) {
 fn register_tools(book: &mut RecipeBook) {
     let tool_materials = [
         (BlockId::Planks, BlockId::WoodenShovel, BlockId::WoodenSword, BlockId::WoodenPickaxe, BlockId::WoodenAxe, BlockId::WoodenHoe),
+        (BlockId::SprucePlanks, BlockId::WoodenShovel, BlockId::WoodenSword, BlockId::WoodenPickaxe, BlockId::WoodenAxe, BlockId::WoodenHoe),
+        (BlockId::JunglePlanks, BlockId::WoodenShovel, BlockId::WoodenSword, BlockId::WoodenPickaxe, BlockId::WoodenAxe, BlockId::WoodenHoe),
+        (BlockId::BirchPlanks, BlockId::WoodenShovel, BlockId::WoodenSword, BlockId::WoodenPickaxe, BlockId::WoodenAxe, BlockId::WoodenHoe),
         (BlockId::Stone, BlockId::StoneShovel, BlockId::StoneSword, BlockId::StonePickaxe, BlockId::StoneAxe, BlockId::StoneHoe),
         (BlockId::Cobblestone, BlockId::StoneShovel, BlockId::StoneSword, BlockId::StonePickaxe, BlockId::StoneAxe, BlockId::StoneHoe),
+        (BlockId::DarkCobblestone, BlockId::StoneShovel, BlockId::StoneSword, BlockId::StonePickaxe, BlockId::StoneAxe, BlockId::StoneHoe),
+        (BlockId::BlackCobblestone, BlockId::StoneShovel, BlockId::StoneSword, BlockId::StonePickaxe, BlockId::StoneAxe, BlockId::StoneHoe),
         (BlockId::IronIngot, BlockId::IronShovel, BlockId::IronSword, BlockId::IronPickaxe, BlockId::IronAxe, BlockId::IronHoe),
         (BlockId::GoldIngot, BlockId::GoldShovel, BlockId::GoldSword, BlockId::GoldPickaxe, BlockId::GoldAxe, BlockId::GoldHoe),
         (BlockId::Diamond, BlockId::DiamondShovel, BlockId::DiamondSword, BlockId::DiamondPickaxe, BlockId::DiamondAxe, BlockId::DiamondHoe),

@@ -254,3 +254,52 @@ pub(super) fn spider_face() -> Texture {
     tex.texels[8 * TEX_SIZE + 12] = eye_dim;
     tex
 }
+
+pub(super) fn fallen_guardian_body() -> Texture {
+    let mut tex = speckled([0.16, 0.15, 0.18], 0.10, 841);
+    let trim = [0.58, 0.24, 0.12];
+    let gold = [0.76, 0.56, 0.18];
+    let dark = [0.08, 0.07, 0.10];
+    for y in 0..TEX_SIZE {
+        for x in 0..TEX_SIZE {
+            if x == 0 || x == TEX_SIZE - 1 || y == 0 || y == TEX_SIZE - 1 {
+                tex.texels[y * TEX_SIZE + x] = dark;
+            } else if y == 3 || y == 11 {
+                tex.texels[y * TEX_SIZE + x] = trim;
+            } else if (x == 7 || x == 8) && (4..=10).contains(&y) {
+                tex.texels[y * TEX_SIZE + x] = gold;
+            }
+        }
+    }
+    tex
+}
+
+pub(super) fn fallen_guardian_head() -> Texture {
+    let mut tex = speckled([0.14, 0.13, 0.16], 0.08, 842);
+    let slit = [0.04, 0.03, 0.05];
+    let ember = [0.98, 0.42, 0.10];
+    let core = [1.0, 0.78, 0.25];
+    let crown = [0.68, 0.48, 0.16];
+    for x in 1..15 {
+        tex.texels[2 * TEX_SIZE + x] = crown;
+    }
+    for y in 6..9 {
+        for x in 2..14 {
+            tex.texels[y * TEX_SIZE + x] = slit;
+        }
+    }
+    for x in [4, 5, 10, 11] {
+        tex.texels[7 * TEX_SIZE + x] = ember;
+    }
+    tex.texels[7 * TEX_SIZE + 5] = core;
+    tex.texels[7 * TEX_SIZE + 10] = core;
+    for y in 11..14 {
+        for x in 5..11 {
+            if x % 2 == 1 {
+                tex.texels[y * TEX_SIZE + x] = slit;
+            }
+        }
+    }
+    tex
+}
+

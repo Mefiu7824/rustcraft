@@ -65,10 +65,7 @@ impl BlockRegistry {
         for id_val in 0..=43u8 {
             let id = BlockId::from_u8(id_val);
             let is_fluid = matches!(id, BlockId::Water | BlockId::Lava);
-            let is_flammable = matches!(
-                id,
-                BlockId::Leaves | BlockId::CherryLeaves | BlockId::AutumnLeaves | BlockId::Wood | BlockId::Planks
-            );
+            let is_flammable = id.is_leaf() || id.is_wood() || id.is_planks();
             self.register(BlockProperties {
                 id,
                 name: id.name(),

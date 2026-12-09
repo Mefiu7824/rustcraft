@@ -43,6 +43,10 @@ pub enum VillageComponent {
     Blacksmith,
     Farm,
     Library,
+    Watchtower,
+    Market,
+    Tavern,
+    LargeHouse,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -54,6 +58,7 @@ pub enum Biome {
     FrozenPeaks = 21, SnowySlopes = 22, River = 23, FrozenRiver = 24, Beach = 25, ColdBeach = 26, StoneBeach = 27,
     SunflowerPlains = 28, FlowerForest = 29, MegaTaiga = 30, JungleEdge = 31, SavannaPlateau = 32,
     Mesa = 33, MesaPlateau = 34, MesaPlateauForest = 35, MesaBryce = 36,
+    AlpinePeaks = 37, Amplified = 38, MountainForest = 39,
 }
 
 impl Biome {
@@ -73,6 +78,8 @@ impl Biome {
             Self::MegaTaiga => "MEGA TAIGA", Self::JungleEdge => "JUNGLE EDGE",
             Self::SavannaPlateau => "SAVANNA PLATEAU", Self::Mesa => "MESA", Self::MesaPlateau => "MESA PLATEAU",
             Self::MesaPlateauForest => "MESA PLATEAU FOREST", Self::MesaBryce => "MESA BRYCE",
+            Self::AlpinePeaks => "ALPINE PEAKS", Self::Amplified => "AMPLIFIED",
+            Self::MountainForest => "MOUNTAIN FOREST",
         }
     }
 
@@ -98,12 +105,15 @@ impl Biome {
             Self::JungleEdge => [0.98, 1.06, 0.95], Self::SavannaPlateau => [1.08, 1.03, 0.89],
             Self::Mesa => [1.11, 0.98, 0.89], Self::MesaPlateau => [1.12, 0.99, 0.91], Self::MesaPlateauForest => [1.09, 0.99, 0.92],
             Self::MesaBryce => [1.14, 0.96, 0.87],
+            Self::AlpinePeaks => [0.93, 0.99, 1.09],
+            Self::Amplified => [0.99, 1.05, 1.03],
+            Self::MountainForest => [0.95, 1.03, 0.99],
         }
     }
 
     #[inline]
     pub fn has_snow(self) -> bool {
-        matches!(self, Self::SnowyTaiga | Self::SnowyTundra | Self::IceSpikes | Self::FrozenPeaks | Self::SnowySlopes | Self::JaggedPeaks | Self::FrozenRiver | Self::ColdBeach)
+        matches!(self, Self::SnowyTaiga | Self::SnowyTundra | Self::IceSpikes | Self::FrozenPeaks | Self::SnowySlopes | Self::JaggedPeaks | Self::FrozenRiver | Self::ColdBeach | Self::AlpinePeaks)
     }
 
     #[inline]
@@ -156,6 +166,9 @@ impl Biome {
             34 => Self::MesaPlateau,
             35 => Self::MesaPlateauForest,
             36 => Self::MesaBryce,
+            37 => Self::AlpinePeaks,
+            38 => Self::Amplified,
+            39 => Self::MountainForest,
             _ => Self::Plains,
         }
     }
@@ -200,6 +213,9 @@ impl Biome {
             Self::MesaPlateau => "MesaPlateau",
             Self::MesaPlateauForest => "MesaPlateauForest",
             Self::MesaBryce => "MesaBryce",
+            Self::AlpinePeaks => "AlpinePeaks",
+            Self::Amplified => "Amplified",
+            Self::MountainForest => "MountainForest",
         }
     }
 
@@ -249,6 +265,9 @@ impl Biome {
             "mesaplateau" => Some(Self::MesaPlateau),
             "mesaplateauforest" => Some(Self::MesaPlateauForest),
             "mesabryce" => Some(Self::MesaBryce),
+            "alpinepeaks" | "highmountains" => Some(Self::AlpinePeaks),
+            "amplified" => Some(Self::Amplified),
+            "mountainforest" | "forestedmountains" => Some(Self::MountainForest),
             _ => None,
         }
     }
@@ -260,7 +279,7 @@ mod tests {
 
     #[test]
     fn biome_u8_roundtrip_covers_all_variants() {
-        for id in 0..=36u8 {
+        for id in 0..=39u8 {
             let biome = Biome::from_u8(id);
             assert_eq!(biome.to_u8(), id);
             assert_eq!(Biome::from_name(biome.enum_name()), Some(biome));

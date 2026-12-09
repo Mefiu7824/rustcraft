@@ -21,9 +21,12 @@ pub struct AudioStats {
 #[derive(Clone, Copy, Debug)]
 pub struct AmbientContext {
     pub is_underground: bool,
+    pub in_rether: bool,
     pub sky_exposed: bool,
     pub near_water: bool,
     pub water_pos: Option<Vec3>,
+    pub near_lava: bool,
+    pub lava_pos: Option<Vec3>,
     pub near_leaves: bool,
     pub leaves_pos: Option<Vec3>,
     pub is_desert: bool,
@@ -37,9 +40,12 @@ impl Default for AmbientContext {
     fn default() -> Self {
         Self {
             is_underground: false,
+            in_rether: false,
             sky_exposed: true,
             near_water: false,
             water_pos: None,
+            near_lava: false,
+            lava_pos: None,
             near_leaves: false,
             leaves_pos: None,
             is_desert: false,

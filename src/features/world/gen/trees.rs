@@ -25,14 +25,15 @@ pub(super) fn place_ellipsoid_tree(blocks: &mut [u8], lx: i32, base_y: i32, lz: 
     }
 }
 
-pub(super) fn place_pine_tree(blocks: &mut [u8], lx: i32, base_y: i32, lz: i32) {
-    place_trunk(blocks, lx, base_y, lz, 6, BlockId::Wood);
+pub(super) fn place_pine_tree(blocks: &mut [u8], lx: i32, base_y: i32, lz: i32, snowy: bool) {
+    place_trunk(blocks, lx, base_y, lz, 6, BlockId::SpruceWood);
+    let leaf = if snowy { BlockId::SnowLeaves } else { BlockId::SpruceLeaves };
     for dy in 2..=7 {
         let r = if dy == 7 { 0 } else if dy >= 5 { 1 } else if dy % 2 == 0 { 2 } else { 1 };
         for dx in -r..=r {
             for dz in -r..=r {
                 if dx == 0 && dz == 0 && dy < 6 { continue; }
-                set_blk_if_air(blocks, lx + dx, base_y + dy, lz + dz, BlockId::SnowLeaves);
+                set_blk_if_air(blocks, lx + dx, base_y + dy, lz + dz, leaf);
             }
         }
     }
@@ -67,13 +68,13 @@ pub(super) fn place_swamp_tree(blocks: &mut [u8], lx: i32, base_y: i32, lz: i32)
 }
 
 pub(super) fn place_jungle_tree(blocks: &mut [u8], lx: i32, base_y: i32, lz: i32, trunk_h: i32) {
-    place_trunk(blocks, lx, base_y, lz, trunk_h, BlockId::Wood);
+    place_trunk(blocks, lx, base_y, lz, trunk_h, BlockId::JungleWood);
     for dy in -1..=2 {
         let r = match dy { -1 => 2, 0 | 1 => 3, _ => 1 };
         for dx in -r..=r {
             for dz in -r..=r {
                 if dx * dx + dz * dz <= r * r + 1 {
-                    set_blk_if_air(blocks, lx + dx, base_y + trunk_h + dy, lz + dz, BlockId::Leaves);
+                    set_blk_if_air(blocks, lx + dx, base_y + trunk_h + dy, lz + dz, BlockId::JungleLeaves);
                 }
             }
         }
@@ -81,11 +82,11 @@ pub(super) fn place_jungle_tree(blocks: &mut [u8], lx: i32, base_y: i32, lz: i32
 }
 
 pub(super) fn place_jungle_bush(blocks: &mut [u8], lx: i32, base_y: i32, lz: i32) {
-    set_blk(blocks, lx, base_y, lz, BlockId::Wood);
+    set_blk(blocks, lx, base_y, lz, BlockId::JungleWood);
     for dx in -1..=1 {
         for dz in -1..=1 {
             for dy in 0..=1 {
-                set_blk_if_air(blocks, lx + dx, base_y + dy, lz + dz, BlockId::Leaves);
+                set_blk_if_air(blocks, lx + dx, base_y + dy, lz + dz, BlockId::JungleLeaves);
             }
         }
     }
@@ -104,13 +105,13 @@ pub(super) fn place_dark_oak_tree(blocks: &mut [u8], lx: i32, base_y: i32, lz: i
 }
 
 pub(super) fn place_birch_tree(blocks: &mut [u8], lx: i32, base_y: i32, lz: i32) {
-    place_trunk(blocks, lx, base_y, lz, 5, BlockId::Wood);
+    place_trunk(blocks, lx, base_y, lz, 5, BlockId::BirchWood);
     for dy in 0..=2 {
         let r: i32 = if dy == 2 { 1 } else { 2 };
         for dx in -r..=r {
             for dz in -r..=r {
                 if dx.abs() + dz.abs() <= r + 1 {
-                    set_blk_if_air(blocks, lx + dx, base_y + 4 + dy, lz + dz, BlockId::Leaves);
+                    set_blk_if_air(blocks, lx + dx, base_y + 4 + dy, lz + dz, BlockId::BirchLeaves);
                 }
             }
         }

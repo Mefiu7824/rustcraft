@@ -10,7 +10,7 @@ use jni_sys::{jboolean, jclass, jfloat, jint, jobject, jstring, JNIEnv, JNI_FALS
 
 use super::event_queue::{
     cached_backend_name, cached_is_hardware_accelerated, clear_pending_events,
-    is_cached_soft_keyboard_visible, push_ui_event, PendingUiEvent,
+    is_cached_text_input_active, push_ui_event, PendingUiEvent,
 };
 use super::ffi::*;
 use super::lifecycle::{bind_or_resize_surface, pause_audio, resume_audio, GAME_INSTANCE};
@@ -42,6 +42,51 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativePhys
     _class: jclass,
 ) {
     push_ui_event(PendingUiEvent::PhysicalInput);
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeMouseEvent(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    event_type: jint,
+    x_or_dx: jfloat,
+    y_or_dy: jfloat,
+    screen_w: jfloat,
+    screen_h: jfloat,
+    buttons_mask: jint,
+    scroll_y: jfloat,
+) {
+    push_ui_event(PendingUiEvent::Mouse {
+        event_type,
+        x_or_dx,
+        y_or_dy,
+        screen_w,
+        screen_h,
+        buttons_mask,
+        scroll_y,
+    });
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativePointerCaptureChanged(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    captured: jboolean,
+) {
+    push_ui_event(PendingUiEvent::PointerCapture(captured != JNI_FALSE));
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeInputDevicesConnected(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    has_mouse: jboolean,
+    has_keyboard: jboolean,
+) {
+    push_ui_event(PendingUiEvent::InputDevicesConnected {
+        has_mouse: has_mouse != JNI_FALSE,
+        has_keyboard: has_keyboard != JNI_FALSE,
+    });
 }
 
 #[no_mangle]
@@ -151,7 +196,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeIsTe
     _env: *mut JNIEnv,
     _class: jclass,
 ) -> jboolean {
-    if is_cached_soft_keyboard_visible() {
+    if is_cached_text_input_active() {
         JNI_TRUE
     } else {
         JNI_FALSE
@@ -181,6 +226,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeSave
     if let Ok(mut lock) = GAME_INSTANCE.lock() {
         if let Some(ctx) = lock.as_mut() {
             ctx.touch_tracker.cancel_touches();
+            ctx.mouse_kb.reset_all();
             ctx.gamepad.reset_transient();
             pause_audio(ctx);
             if ctx.app.local_session.is_some() {

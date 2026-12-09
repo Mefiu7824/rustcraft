@@ -100,6 +100,11 @@ public class RustCraftNative {
         }
     }
 
+    public static final int MOUSE_EVENT_RELATIVE = 0;
+    public static final int MOUSE_EVENT_ABSOLUTE = 1;
+    public static final int MOUSE_EVENT_SCROLL = 2;
+    public static final int MOUSE_EVENT_HOVER_EXIT = 3;
+
     public static native void nativeTextInput(String text);
 
     public static native boolean nativeIsTextInputActive();
@@ -107,6 +112,50 @@ public class RustCraftNative {
     public static native void nativeKeyEvent(int keyCode, boolean isDown);
 
     public static native void nativePhysicalInputEvent();
+
+    public static native void nativeMouseEvent(
+            int eventType,
+            float xOrDx,
+            float yOrDy,
+            float screenW,
+            float screenH,
+            int buttonsMask,
+            float scrollY
+    );
+
+    public static native void nativePointerCaptureChanged(boolean captured);
+
+    public static native void nativeInputDevicesConnected(boolean hasMouse, boolean hasKeyboard);
+
+    public static void safeMouseEvent(
+            int eventType,
+            float xOrDx,
+            float yOrDy,
+            float screenW,
+            float screenH,
+            int buttonsMask,
+            float scrollY
+    ) {
+        try {
+            nativeMouseEvent(eventType, xOrDx, yOrDy, screenW, screenH, buttonsMask, scrollY);
+        } catch (UnsatisfiedLinkError e) {
+            if (eventType != MOUSE_EVENT_HOVER_EXIT) {
+                nativePhysicalInputEvent();
+            }
+        }
+    }
+
+    public static void safePointerCaptureChanged(boolean captured) {
+        try {
+            nativePointerCaptureChanged(captured);
+        } catch (UnsatisfiedLinkError ignored) {}
+    }
+
+    public static void safeInputDevicesConnected(boolean hasMouse, boolean hasKeyboard) {
+        try {
+            nativeInputDevicesConnected(hasMouse, hasKeyboard);
+        } catch (UnsatisfiedLinkError ignored) {}
+    }
 
     public static native void nativeSaveAndPause();
 

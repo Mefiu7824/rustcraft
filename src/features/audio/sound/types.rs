@@ -130,6 +130,18 @@ pub enum SoundId {
     SpiderHurt,
     SpiderDeath,
     ToolBreak,
+    StepRetherrack,
+    DigRetherrack,
+    BreakRetherrack,
+    LavaBubble,
+    AmbientRetherRumble,
+    AmbientRetherWind,
+    AmbientRetherCrackle,
+    AmbientRetherWhisper,
+    FallenGuardianIdle,
+    FallenGuardianHurt,
+    FallenGuardianDeath,
+    FallenGuardianAttack,
 }
 
 impl SoundId {
@@ -143,6 +155,11 @@ impl SoundId {
             | SoundId::AmbientLeaves
             | SoundId::AmbientCaveRocks
             | SoundId::AmbientDesertSand
+            | SoundId::LavaBubble
+            | SoundId::AmbientRetherRumble
+            | SoundId::AmbientRetherWind
+            | SoundId::AmbientRetherCrackle
+            | SoundId::AmbientRetherWhisper
             | SoundId::Rain
             | SoundId::ThunderClose
             | SoundId::ThunderDistant => SoundCategory::Ambient,
@@ -152,18 +169,20 @@ impl SoundId {
 
     #[inline]
     pub fn from_block_step(block: BlockId) -> Self {
-        if block.is_wool() {
+        if block.is_wool() || block.is_leaves() {
             return SoundId::StepGrass;
         }
+        if block.is_wood() || block.is_planks() {
+            return SoundId::StepWood;
+        }
         match block {
-            BlockId::Grass
-            | BlockId::Leaves
-            | BlockId::CherryLeaves
-            | BlockId::AutumnLeaves
-            | BlockId::SnowLeaves => SoundId::StepGrass,
+            BlockId::Retherrack => SoundId::StepRetherrack,
+            BlockId::Grass => SoundId::StepGrass,
             BlockId::Dirt | BlockId::Mud | BlockId::Clay => SoundId::StepDirt,
             BlockId::Gravel => SoundId::StepGravel,
             BlockId::Stone
+            | BlockId::DarkStone
+            | BlockId::BlackStone
             | BlockId::Bedrock
             | BlockId::CoalOre
             | BlockId::IronOre
@@ -173,13 +192,19 @@ impl SoundId {
             | BlockId::IronBlock
             | BlockId::GoldBlock
             | BlockId::CoalBlock => SoundId::StepStone,
-            BlockId::Wood
-            | BlockId::Planks
-            | BlockId::CraftingTable
+            BlockId::CraftingTable
             | BlockId::Chest
             | BlockId::Door
             | BlockId::DoorOpen
-            | BlockId::Bookshelf => SoundId::StepWood,
+            | BlockId::Bookshelf
+            | BlockId::WoodenStairs
+            | BlockId::WoodenSlab
+            | BlockId::SpruceStairs
+            | BlockId::SpruceSlab
+            | BlockId::JungleStairs
+            | BlockId::JungleSlab
+            | BlockId::BirchStairs
+            | BlockId::BirchSlab => SoundId::StepWood,
             BlockId::Sand | BlockId::SoulSand => SoundId::StepSand,
             BlockId::Water => SoundId::StepWater,
             _ => SoundId::StepStone,
@@ -188,23 +213,29 @@ impl SoundId {
 
     #[inline]
     pub fn from_block_dig(block: BlockId) -> Self {
-        if block.is_wool() {
+        if block.is_wool() || block.is_leaves() {
             return SoundId::DigGrass;
         }
+        if block.is_wood() || block.is_planks() {
+            return SoundId::DigWood;
+        }
         match block {
-            BlockId::Grass
-            | BlockId::Leaves
-            | BlockId::CherryLeaves
-            | BlockId::AutumnLeaves
-            | BlockId::SnowLeaves => SoundId::DigGrass,
+            BlockId::Retherrack => SoundId::DigRetherrack,
+            BlockId::Grass => SoundId::DigGrass,
             BlockId::Dirt | BlockId::Mud | BlockId::Clay | BlockId::Gravel => SoundId::DigDirt,
-            BlockId::Wood
-            | BlockId::Planks
-            | BlockId::CraftingTable
+            BlockId::CraftingTable
             | BlockId::Chest
             | BlockId::Door
             | BlockId::DoorOpen
-            | BlockId::Bookshelf => SoundId::DigWood,
+            | BlockId::Bookshelf
+            | BlockId::WoodenStairs
+            | BlockId::WoodenSlab
+            | BlockId::SpruceStairs
+            | BlockId::SpruceSlab
+            | BlockId::JungleStairs
+            | BlockId::JungleSlab
+            | BlockId::BirchStairs
+            | BlockId::BirchSlab => SoundId::DigWood,
             BlockId::Glass => SoundId::BreakGlass,
             BlockId::Sand | BlockId::SoulSand => SoundId::DigSand,
             _ => SoundId::DigStone,
@@ -213,23 +244,29 @@ impl SoundId {
 
     #[inline]
     pub fn from_block_break(block: BlockId) -> Self {
-        if block.is_wool() {
+        if block.is_wool() || block.is_leaves() {
             return SoundId::BreakGrass;
         }
+        if block.is_wood() || block.is_planks() {
+            return SoundId::BreakWood;
+        }
         match block {
-            BlockId::Grass
-            | BlockId::Leaves
-            | BlockId::CherryLeaves
-            | BlockId::AutumnLeaves
-            | BlockId::SnowLeaves => SoundId::BreakGrass,
+            BlockId::Retherrack => SoundId::BreakRetherrack,
+            BlockId::Grass => SoundId::BreakGrass,
             BlockId::Dirt | BlockId::Mud | BlockId::Clay | BlockId::Gravel => SoundId::BreakDirt,
-            BlockId::Wood
-            | BlockId::Planks
-            | BlockId::CraftingTable
+            BlockId::CraftingTable
             | BlockId::Chest
             | BlockId::Door
             | BlockId::DoorOpen
-            | BlockId::Bookshelf => SoundId::BreakWood,
+            | BlockId::Bookshelf
+            | BlockId::WoodenStairs
+            | BlockId::WoodenSlab
+            | BlockId::SpruceStairs
+            | BlockId::SpruceSlab
+            | BlockId::JungleStairs
+            | BlockId::JungleSlab
+            | BlockId::BirchStairs
+            | BlockId::BirchSlab => SoundId::BreakWood,
             BlockId::Glass => SoundId::BreakGlass,
             BlockId::Sand | BlockId::SoulSand => SoundId::BreakSand,
             _ => SoundId::BreakStone,
@@ -238,22 +275,28 @@ impl SoundId {
 
     #[inline]
     pub fn from_block_place(block: BlockId) -> Self {
-        if block.is_wool() {
+        if block.is_wool() || block.is_leaves() {
             return SoundId::PlaceGrass;
         }
+        if block.is_wood() || block.is_planks() {
+            return SoundId::PlaceWood;
+        }
         match block {
-            BlockId::Grass
-            | BlockId::Leaves
-            | BlockId::CherryLeaves
-            | BlockId::AutumnLeaves
-            | BlockId::SnowLeaves => SoundId::PlaceGrass,
+            BlockId::Retherrack => SoundId::StepRetherrack,
+            BlockId::Grass => SoundId::PlaceGrass,
             BlockId::Dirt | BlockId::Mud | BlockId::Clay | BlockId::Gravel => SoundId::PlaceDirt,
-            BlockId::Wood
-            | BlockId::Planks
-            | BlockId::CraftingTable
+            BlockId::CraftingTable
             | BlockId::Chest
             | BlockId::Door
-            | BlockId::Bookshelf => SoundId::PlaceWood,
+            | BlockId::Bookshelf
+            | BlockId::WoodenStairs
+            | BlockId::WoodenSlab
+            | BlockId::SpruceStairs
+            | BlockId::SpruceSlab
+            | BlockId::JungleStairs
+            | BlockId::JungleSlab
+            | BlockId::BirchStairs
+            | BlockId::BirchSlab => SoundId::PlaceWood,
             BlockId::Sand | BlockId::SoulSand => SoundId::PlaceSand,
             _ => SoundId::PlaceStone,
         }
@@ -362,6 +405,18 @@ impl SoundId {
             "spiderhurt" => SoundId::SpiderHurt,
             "spiderdeath" => SoundId::SpiderDeath,
             "toolbreak" => SoundId::ToolBreak,
+            "stepretherrack" => SoundId::StepRetherrack,
+            "digretherrack" => SoundId::DigRetherrack,
+            "breakretherrack" => SoundId::BreakRetherrack,
+            "lavabubble" | "lava" => SoundId::LavaBubble,
+            "ambientretherrumble" => SoundId::AmbientRetherRumble,
+            "ambientretherwind" => SoundId::AmbientRetherWind,
+            "ambientrethercrackle" => SoundId::AmbientRetherCrackle,
+            "ambientretherwhisper" => SoundId::AmbientRetherWhisper,
+            "fallenguardianidle" => SoundId::FallenGuardianIdle,
+            "fallenguardianhurt" => SoundId::FallenGuardianHurt,
+            "fallenguardiandeath" => SoundId::FallenGuardianDeath,
+            "fallenguardianattack" => SoundId::FallenGuardianAttack,
             _ => SoundId::UiClick,
         }
     }

@@ -244,6 +244,39 @@ const fn build_face_textures() -> [FaceTexturePattern; VANILLA_BLOCK_COUNT] {
     set!(B::RetherQuartzOre, Uniform(T::RetherQuartzOre));
     set!(B::RetherQuartz, Uniform(T::RetherQuartz));
     set!(B::FlintAndSteel, Uniform(T::FlintAndSteel));
+    set!(B::DarkStone, Uniform(T::DarkStone));
+    set!(B::DarkStoneStairs, Uniform(T::DarkStone));
+    set!(B::DarkStoneSlab, Uniform(T::DarkStone));
+    set!(B::DarkCobblestone, Uniform(T::DarkCobblestone));
+    set!(B::DarkCobblestoneStairs, Uniform(T::DarkCobblestone));
+    set!(B::DarkCobblestoneSlab, Uniform(T::DarkCobblestone));
+    set!(B::BlackStone, Uniform(T::BlackStone));
+    set!(B::BlackStoneStairs, Uniform(T::BlackStone));
+    set!(B::BlackStoneSlab, Uniform(T::BlackStone));
+    set!(B::BlackCobblestone, Uniform(T::BlackCobblestone));
+    set!(B::BlackCobblestoneStairs, Uniform(T::BlackCobblestone));
+    set!(B::BlackCobblestoneSlab, Uniform(T::BlackCobblestone));
+    set!(B::MossyCobblestoneStairs, Uniform(T::MossyCobblestone));
+    set!(B::MossyCobblestoneSlab, Uniform(T::MossyCobblestone));
+    set!(B::SpruceWood, TopBottomCap(T::SpruceWoodTop, T::SpruceWoodSide));
+    set!(B::SprucePlanks, Uniform(T::SprucePlanks));
+    set!(B::SpruceStairs, Uniform(T::SprucePlanks));
+    set!(B::SpruceSlab, Uniform(T::SprucePlanks));
+    set!(B::SpruceLeaves, Uniform(T::SpruceLeaves));
+    set!(B::SpruceSapling, Uniform(T::SpruceSapling));
+    set!(B::JungleWood, TopBottomCap(T::JungleWoodTop, T::JungleWoodSide));
+    set!(B::JunglePlanks, Uniform(T::JunglePlanks));
+    set!(B::JungleStairs, Uniform(T::JunglePlanks));
+    set!(B::JungleSlab, Uniform(T::JunglePlanks));
+    set!(B::JungleLeaves, Uniform(T::JungleLeaves));
+    set!(B::JungleSapling, Uniform(T::JungleSapling));
+    set!(B::BirchWood, TopBottomCap(T::BirchWoodTop, T::BirchWoodSide));
+    set!(B::BirchPlanks, Uniform(T::BirchPlanks));
+    set!(B::BirchStairs, Uniform(T::BirchPlanks));
+    set!(B::BirchSlab, Uniform(T::BirchPlanks));
+    set!(B::BirchLeaves, Uniform(T::BirchLeaves));
+    set!(B::BirchSapling, Uniform(T::BirchSapling));
+    set!(B::FallenGuardianSpawnEgg, Uniform(T::FallenGuardianSpawnEgg));
 
     t
 }

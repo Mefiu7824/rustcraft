@@ -3,7 +3,7 @@
 use super::entries::*;
 use crate::features::player::DeathCause;
 
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 pub const DEFAULT_SERVER_PORT: u16 = 26656;
 pub const MAX_PACKET_SIZE: usize = 16 * 1024 * 1024;
 pub const MAX_QUEUED_BYTES: usize = 32 * 1024 * 1024;
@@ -14,7 +14,7 @@ pub const MAX_SYNCED_TILE_ENTITIES: usize = 4096;
 pub const MAX_SYNCED_PROJECTILES: usize = 2048;
 pub const MAX_SYNCED_PORTALS: usize = 256;
 pub const MAX_SYNCED_HOLOGRAMS: usize = 256;
-pub const MAX_COMPRESSED_CHUNK_BYTES: usize = 65_536;
+pub const MAX_COMPRESSED_CHUNK_BYTES: usize = 131_072;
 pub const MAX_WORLDMAP_TILE_REQUEST: usize = 32;
 
 pub const WORLD_EVENT_EXPLOSION: u8 = 1;

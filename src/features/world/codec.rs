@@ -9,7 +9,10 @@ use crate::features::blocks::BlockId;
 use crate::features::player::{GameMode, ItemStack, SavedPlayerData};
 
 use super::biome::WorldGeneratorType;
-use super::chunk::{decode_chunk_payload, encode_chunk_payload, Chunk};
+use super::chunk::{
+    decode_chunk_payload, encode_chunk_payload, upgrade_legacy_64_column_array, Chunk,
+    LEGACY_CHUNK_BLOCKS_LEN,
+};
 use super::codec_entities::{
     decode_player_ext, decode_world_entities, encode_player_ext, encode_world_entities,
 };
@@ -321,10 +324,14 @@ impl World {
                     }
                 }
             } else {
-                if payload_len != expected_len {
+                let raw_slice = read_bytes(&bytes, &mut cursor, payload_len)?;
+                let blocks = if payload_len == expected_len {
+                    raw_slice.to_vec()
+                } else if payload_len == LEGACY_CHUNK_BLOCKS_LEN {
+                    upgrade_legacy_64_column_array(raw_slice)
+                } else {
                     return Err("invalid chunk data length in world file".to_owned());
-                }
-                let blocks = read_bytes(&bytes, &mut cursor, payload_len)?.to_vec();
+                };
                 let biomes = Chunk::compute_biomes(cx, cz, world.seed, world.generator_type);
                 let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
                 world.index_chunk_lights(&chunk);
@@ -502,10 +509,14 @@ impl World {
                         }
                     }
                 } else {
-                    if payload_len != expected_len {
+                    let blocks = if payload_len == expected_len {
+                        read_bytes(&bytes, &mut cursor, payload_len)?.to_vec()
+                    } else if payload_len == LEGACY_CHUNK_BLOCKS_LEN {
+                        let legacy = read_bytes(&bytes, &mut cursor, payload_len)?;
+                        upgrade_legacy_64_column_array(legacy)
+                    } else {
                         return Err("invalid other_dim chunk data length in world file".to_owned());
-                    }
-                    let blocks = read_bytes(&bytes, &mut cursor, payload_len)?.to_vec();
+                    };
                     let biomes = Chunk::compute_biomes(cx, cz, world.seed, world.generator_type);
                     let chunk = Chunk::new_with_biomes(cx, cz, blocks, biomes, true);
                     world.other_dim.index_chunk_lights(&chunk);

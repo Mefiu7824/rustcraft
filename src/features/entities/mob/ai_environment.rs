@@ -15,14 +15,7 @@ use super::MobWorldView;
 
 #[inline]
 pub(super) fn is_sun_blocker(blk: BlockId) -> bool {
-    blk.is_solid()
-        || matches!(
-            blk,
-            BlockId::Leaves
-                | BlockId::SnowLeaves
-                | BlockId::CherryLeaves
-                | BlockId::AutumnLeaves
-        )
+    blk.is_solid() || blk.is_leaves()
 }
 
 #[inline]
@@ -32,7 +25,8 @@ pub(super) fn is_column_shaded<W: MobWorldView + ?Sized>(
     from_y: i32,
     iz: i32,
 ) -> bool {
-    (from_y..=64).any(|y| is_sun_blocker(world.get_block(IVec3::new(ix, y, iz))))
+    (from_y..crate::features::world::CHUNK_SIZE_Y)
+        .any(|y| is_sun_blocker(world.get_block(IVec3::new(ix, y, iz))))
 }
 
 #[inline]
@@ -144,7 +138,7 @@ impl Mob {
                 let (cx, cz) = (ox + dx, oz + dz);
                 for dy in -2..=2 {
                     let cy = oy + dy;
-                    if cy < 1 || cy > 61 {
+                    if cy < 1 || cy > crate::features::world::CHUNK_SIZE_Y - 3 {
                         continue;
                     }
                     let floor = world.get_block(IVec3::new(cx, cy - 1, cz));
@@ -299,7 +293,7 @@ impl Mob {
             if self.velocity.y < -3.0 {
                 self.velocity.y = -3.0;
             }
-            if self.hurt_timer <= 0.0 {
+            if self.kind != MobKind::FallenGuardian && self.hurt_timer <= 0.0 {
                 let _ = next_rng_f32(rng);
                 self.hurt(4.0, MobDamageSource::Environment);
             }

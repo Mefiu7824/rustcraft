@@ -38,7 +38,7 @@ pub fn build_subchunk_mesh_from_cache(
     for lx in 0..CHUNK_SIZE_X {
         for ly in y_start..y_end {
             for lz in 0..CHUNK_SIZE_Z {
-                let block_u8 = blocks[((lx << 10) | (ly << 4) | lz) as usize];
+                let block_u8 = blocks[Chunk::index(lx, ly, lz)];
                 if block_u8 == 0 {
                     continue;
                 }
@@ -95,7 +95,7 @@ pub fn build_subchunk_mesh_from_cache(
                     emit_pressure_plate(&mut solid_tris, wx, wy, wz, block == BlockId::PressurePlatePressed, cache);
                     continue;
                 }
-                if matches!(block, BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop | BlockId::Sapling | BlockId::Kelp | BlockId::Seagrass) {
+                if block.is_crop() || block.is_sapling() || matches!(block, BlockId::Kelp | BlockId::Seagrass) {
                     if block.is_crop() {
                         let stage = cache.fluid_meta_at(lx, ly, lz);
                         emit_crop(&mut solid_tris, wx, wy, wz, block.texture_id(Face::Top), stage, cache);

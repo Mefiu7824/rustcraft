@@ -62,22 +62,41 @@ pub(super) fn register_building_and_mechanic_recipes(book: &mut RecipeBook) {
     book.add(recipe!(2, 1, [Dirt, WhiteWool] => BrownWool * 1));
 
     // Slabs & stairs
-    book.add(recipe!(3, 1, [Planks, Planks, Planks] => WoodenSlab * 6));
-    book.add(recipe!(3, 1, [Stone, Stone, Stone] => StoneSlab * 6));
-    book.add(recipe!(3, 1, [Bricks, Bricks, Bricks] => BrickSlab * 6));
-    book.add(recipe!(3, 1, [Cobblestone, Cobblestone, Cobblestone] => CobblestoneSlab * 6));
-    book.add(recipe!(3, 1, [Sandstone, Sandstone, Sandstone] => SandstoneSlab * 6));
-
-    book.add(recipe!(3, 3, [Planks, _, _, Planks, Planks, _, Planks, Planks, Planks] => WoodenStairs * 4));
-    book.add(recipe!(3, 3, [_, _, Planks, _, Planks, Planks, Planks, Planks, Planks] => WoodenStairs * 4));
-    book.add(recipe!(3, 3, [Stone, _, _, Stone, Stone, _, Stone, Stone, Stone] => StoneStairs * 4));
-    book.add(recipe!(3, 3, [_, _, Stone, _, Stone, Stone, Stone, Stone, Stone] => StoneStairs * 4));
-    book.add(recipe!(3, 3, [Bricks, _, _, Bricks, Bricks, _, Bricks, Bricks, Bricks] => BrickStairs * 4));
-    book.add(recipe!(3, 3, [_, _, Bricks, _, Bricks, Bricks, Bricks, Bricks, Bricks] => BrickStairs * 4));
-    book.add(recipe!(3, 3, [Cobblestone, _, _, Cobblestone, Cobblestone, _, Cobblestone, Cobblestone, Cobblestone] => CobblestoneStairs * 4));
-    book.add(recipe!(3, 3, [_, _, Cobblestone, _, Cobblestone, Cobblestone, Cobblestone, Cobblestone, Cobblestone] => CobblestoneStairs * 4));
-    book.add(recipe!(3, 3, [Sandstone, _, _, Sandstone, Sandstone, _, Sandstone, Sandstone, Sandstone] => SandstoneStairs * 4));
-    book.add(recipe!(3, 3, [_, _, Sandstone, _, Sandstone, Sandstone, Sandstone, Sandstone, Sandstone] => SandstoneStairs * 4));
+    for (mat, slab, stairs) in [
+        (BlockId::Planks, BlockId::WoodenSlab, BlockId::WoodenStairs),
+        (BlockId::SprucePlanks, BlockId::SpruceSlab, BlockId::SpruceStairs),
+        (BlockId::JunglePlanks, BlockId::JungleSlab, BlockId::JungleStairs),
+        (BlockId::BirchPlanks, BlockId::BirchSlab, BlockId::BirchStairs),
+        (BlockId::Stone, BlockId::StoneSlab, BlockId::StoneStairs),
+        (BlockId::Bricks, BlockId::BrickSlab, BlockId::BrickStairs),
+        (BlockId::Cobblestone, BlockId::CobblestoneSlab, BlockId::CobblestoneStairs),
+        (BlockId::MossyCobblestone, BlockId::MossyCobblestoneSlab, BlockId::MossyCobblestoneStairs),
+        (BlockId::DarkStone, BlockId::DarkStoneSlab, BlockId::DarkStoneStairs),
+        (BlockId::DarkCobblestone, BlockId::DarkCobblestoneSlab, BlockId::DarkCobblestoneStairs),
+        (BlockId::BlackStone, BlockId::BlackStoneSlab, BlockId::BlackStoneStairs),
+        (BlockId::BlackCobblestone, BlockId::BlackCobblestoneSlab, BlockId::BlackCobblestoneStairs),
+        (BlockId::Sandstone, BlockId::SandstoneSlab, BlockId::SandstoneStairs),
+    ] {
+        book.add(Recipe::new(3, 1, vec![Some(mat), Some(mat), Some(mat)], slab, 6));
+        book.add(Recipe::new(
+            3, 3,
+            vec![
+                Some(mat), None, None,
+                Some(mat), Some(mat), None,
+                Some(mat), Some(mat), Some(mat),
+            ],
+            stairs, 4,
+        ));
+        book.add(Recipe::new(
+            3, 3,
+            vec![
+                None, None, Some(mat),
+                None, Some(mat), Some(mat),
+                Some(mat), Some(mat), Some(mat),
+            ],
+            stairs, 4,
+        ));
+    }
 
     // Clay, bricks, sandstone, bookshelf, mossy stone, ladder, door, TNT
     book.add(recipe!(2, 2, [ClayBall, ClayBall, ClayBall, ClayBall] => Clay * 1));
@@ -85,11 +104,30 @@ pub(super) fn register_building_and_mechanic_recipes(book: &mut RecipeBook) {
     book.add(recipe!(2, 2, [Brick, Brick, Brick, Brick] => Bricks * 1));
     book.add(recipe!(2, 2, [Retherrack, Retherrack, Retherrack, Retherrack] => RetherBricks * 4));
     book.add(recipe!(2, 2, [Sand, Sand, Sand, Sand] => Sandstone * 1));
-    book.add(recipe!(3, 3, [Planks, Planks, Planks, Wheat, Wheat, Wheat, Planks, Planks, Planks] => Bookshelf * 1));
+    for plank in [BlockId::Planks, BlockId::SprucePlanks, BlockId::JunglePlanks, BlockId::BirchPlanks] {
+        book.add(Recipe::new(
+            3, 3,
+            vec![
+                Some(plank), Some(plank), Some(plank),
+                Some(BlockId::Wheat), Some(BlockId::Wheat), Some(BlockId::Wheat),
+                Some(plank), Some(plank), Some(plank),
+            ],
+            BlockId::Bookshelf, 1,
+        ));
+        book.add(Recipe::new(2, 3, vec![Some(plank); 6], BlockId::Door, 1));
+        if plank != BlockId::Planks {
+            for &wool in &BlockId::WOOL_BLOCKS {
+                book.add(Recipe::new(
+                    3, 2,
+                    vec![Some(wool), Some(wool), Some(wool), Some(plank), Some(plank), Some(plank)],
+                    BlockId::Bed, 1,
+                ));
+            }
+        }
+    }
     book.add(recipe!(1, 2, [Cobblestone, Leaves] => MossyCobblestone * 1));
     book.add(recipe!(2, 1, [Cobblestone, Leaves] => MossyCobblestone * 1));
     book.add(recipe!(3, 3, [Stick, _, Stick, Stick, Stick, Stick, Stick, _, Stick] => Ladder * 3));
-    book.add(recipe!(2, 3, [Planks, Planks, Planks, Planks, Planks, Planks] => Door * 1));
     book.add(recipe!(2, 2, [Sand, Dirt, Dirt, Sand] => Tnt * 1));
     book.add(recipe!(2, 2, [Gunpowder, Sand, Sand, Gunpowder] => Tnt * 1));
 
@@ -100,13 +138,13 @@ pub(super) fn register_building_and_mechanic_recipes(book: &mut RecipeBook) {
     book.add(recipe!(3, 3, [Stone, RustStone, Stone, RustStone, Torch, RustStone, Stone, RustStone, Stone] => RustStoneLamp * 1));
     book.add(recipe!(3, 3, [IronBlock, IronBlock, IronBlock, _, IronBlock, _, _, _, _] => IronGolemSpawnEgg * 1));
     book.add(recipe!(3, 3, [_, _, _, IronBlock, IronBlock, IronBlock, _, IronBlock, _] => IronGolemSpawnEgg * 1));
-    book.add(recipe!(1, 2, [Stick, Stone] => Lever * 1));
-    book.add(recipe!(1, 2, [Stick, Cobblestone] => Lever * 1));
-    book.add(recipe!(1, 2, [Stick, Planks] => Lever * 1));
-    book.add(recipe!(Stone => Button * 1));
-    book.add(recipe!(Cobblestone => Button * 1));
-    book.add(recipe!(Planks => Button * 1));
-    book.add(recipe!(2, 1, [Stone, Stone] => PressurePlate * 1));
-    book.add(recipe!(2, 1, [Cobblestone, Cobblestone] => PressurePlate * 1));
-    book.add(recipe!(2, 1, [Planks, Planks] => PressurePlate * 1));
+    for base in [
+        BlockId::Stone, BlockId::Cobblestone, BlockId::DarkStone, BlockId::DarkCobblestone,
+        BlockId::BlackStone, BlockId::BlackCobblestone, BlockId::Planks,
+        BlockId::SprucePlanks, BlockId::JunglePlanks, BlockId::BirchPlanks,
+    ] {
+        book.add(Recipe::new(1, 2, vec![Some(BlockId::Stick), Some(base)], BlockId::Lever, 1));
+        book.add(Recipe::new(1, 1, vec![Some(base)], BlockId::Button, 1));
+        book.add(Recipe::new(2, 1, vec![Some(base), Some(base)], BlockId::PressurePlate, 1));
+    }
 }

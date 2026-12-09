@@ -53,13 +53,7 @@ impl RustCraftApp {
                 hit.block_pos.y as f32 + 0.5,
                 hit.block_pos.z as f32 + 0.5,
             );
-            if matches!(
-                targeted_block,
-                BlockId::Sapling
-                    | BlockId::WheatCrop
-                    | BlockId::CarrotCrop
-                    | BlockId::PotatoCrop
-            ) {
+            if targeted_block.is_sapling() || targeted_block.is_crop() {
                 self.send_session_interact_block(
                     self.world.active_dimension.to_u8(),
                     hit.block_pos.x,
@@ -99,13 +93,13 @@ impl RustCraftApp {
             }
         }
 
-        if item == BlockId::Sapling
+        if item.is_sapling()
             && matches!(targeted_block, BlockId::Grass | BlockId::Dirt)
             && hit.normal.y > 0
         {
             let plant_pos = hit.block_pos + hit.normal;
             if self.world.get_block(plant_pos) == BlockId::Air {
-                self.world.set_block(plant_pos, BlockId::Sapling);
+                self.world.set_block(plant_pos, item);
                 let sound_pos = Vec3::new(
                     plant_pos.x as f32 + 0.5,
                     plant_pos.y as f32 + 0.5,

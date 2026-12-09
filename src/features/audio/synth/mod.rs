@@ -108,6 +108,18 @@ fn sound_seed(id: SoundId) -> u32 {
         SoundId::IronGolemHurt => 837,
         SoundId::IronGolemDeath => 838,
         SoundId::IronGolemAttack => 839,
+        SoundId::StepRetherrack => 901,
+        SoundId::DigRetherrack => 902,
+        SoundId::BreakRetherrack => 903,
+        SoundId::LavaBubble => 904,
+        SoundId::AmbientRetherRumble => 905,
+        SoundId::AmbientRetherWind => 906,
+        SoundId::AmbientRetherCrackle => 907,
+        SoundId::AmbientRetherWhisper => 908,
+        SoundId::FallenGuardianIdle => 909,
+        SoundId::FallenGuardianHurt => 910,
+        SoundId::FallenGuardianDeath => 911,
+        SoundId::FallenGuardianAttack => 912,
     }
 }
 
@@ -217,6 +229,18 @@ pub fn synthesize_sound(id: SoundId, sample_rate: u32) -> SoundSample {
         SoundId::ShieldBlock => synth_shield_block(&mut rng, sr, 0.28, 0.95),
         SoundId::ArmorEquip => synth_armor_equip(&mut rng, sr, 0.25, 0.90),
         SoundId::ToolBreak => synth_tool_break(&mut rng, sr, 0.28, 1.0),
+        SoundId::StepRetherrack => synth_retherrack_step(&mut rng, sr, 0.13, 0.78),
+        SoundId::DigRetherrack => synth_retherrack_dig(&mut rng, sr, 0.085, 0.85),
+        SoundId::BreakRetherrack => synth_retherrack_break(&mut rng, sr, 0.30, 0.95),
+        SoundId::LavaBubble => synth_lava_bubble(&mut rng, sr, 0.48, 0.50),
+        SoundId::AmbientRetherRumble => synth_rether_rumble(&mut rng, sr, 4.4, 0.46),
+        SoundId::AmbientRetherWind => synth_rether_wind(&mut rng, sr, 4.0, 0.44),
+        SoundId::AmbientRetherCrackle => synth_rether_crackle(&mut rng, sr, 2.6, 0.48),
+        SoundId::AmbientRetherWhisper => synth_rether_whisper(&mut rng, sr, 3.4, 0.42),
+        SoundId::FallenGuardianIdle => synth_fallen_guardian_idle(&mut rng, sr, 0.80, 0.88),
+        SoundId::FallenGuardianHurt => synth_fallen_guardian_hurt(&mut rng, sr, 0.34, 0.95),
+        SoundId::FallenGuardianDeath => synth_fallen_guardian_death(&mut rng, sr, 0.98, 1.0),
+        SoundId::FallenGuardianAttack => synth_fallen_guardian_attack(&mut rng, sr, 0.32, 0.95),
     };
 
     SoundSample::new(samples, sample_rate, 1)

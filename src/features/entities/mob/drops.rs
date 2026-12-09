@@ -126,6 +126,27 @@ pub(super) fn collect_mob_drops(m: &Mob, out: &mut Vec<MobDrop>) {
                     });
                 }
             }
+            MobKind::FallenGuardian => {
+                out.push(MobDrop { pos: center, block: BlockId::BlackStone, count: 2 + (m.id % 3) as u8 });
+                out.push(MobDrop {
+                    pos: center + Vec3::new(0.06, 0.1, 0.04),
+                    block: BlockId::GoldIngot,
+                    count: 1 + (m.id % 2) as u8,
+                });
+                if m.id % 3 == 0 {
+                    out.push(MobDrop {
+                        pos: center + Vec3::new(-0.06, 0.14, 0.06),
+                        block: BlockId::Diamond,
+                        count: 1,
+                    });
+                } else {
+                    out.push(MobDrop {
+                        pos: center + Vec3::new(-0.06, 0.14, 0.06),
+                        block: BlockId::RetherBricks,
+                        count: 2 + (m.id % 2) as u8,
+                    });
+                }
+            }
         }
     }
 

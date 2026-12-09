@@ -154,7 +154,8 @@ pub(super) fn draw_food_mob_icon(g: &mut IconGrid<'_>, block: BlockId) -> bool {
         | BlockId::FishSpawnEgg
         | BlockId::VillagerSpawnEgg
         | BlockId::IronGolemSpawnEgg
-        | BlockId::SpiderSpawnEgg => {
+        | BlockId::SpiderSpawnEgg
+        | BlockId::FallenGuardianSpawnEgg => {
             let (base, spot, outline) = match block {
                 BlockId::PigSpawnEgg => (pack_color(0.95, 0.62, 0.68), pack_color(0.68, 0.32, 0.38), pack_color(0.48, 0.20, 0.25)),
                 BlockId::CowSpawnEgg => (pack_color(0.42, 0.30, 0.22), pack_color(0.85, 0.85, 0.85), pack_color(0.22, 0.15, 0.10)),
@@ -164,6 +165,7 @@ pub(super) fn draw_food_mob_icon(g: &mut IconGrid<'_>, block: BlockId) -> bool {
                 BlockId::FishSpawnEgg => (pack_color(0.68, 0.52, 0.32), pack_color(0.92, 0.45, 0.22), pack_color(0.38, 0.28, 0.16)),
                 BlockId::VillagerSpawnEgg => (pack_color(0.55, 0.38, 0.24), pack_color(0.78, 0.58, 0.45), pack_color(0.32, 0.20, 0.12)),
                 BlockId::IronGolemSpawnEgg => (pack_color(0.86, 0.86, 0.84), pack_color(0.45, 0.45, 0.42), pack_color(0.28, 0.28, 0.28)),
+                BlockId::FallenGuardianSpawnEgg => (pack_color(0.15, 0.14, 0.18), pack_color(0.96, 0.44, 0.10), pack_color(0.06, 0.05, 0.08)),
                 _ => (pack_color(0.20, 0.16, 0.16), pack_color(0.80, 0.12, 0.12), pack_color(0.10, 0.08, 0.08)),
             };
             for ly in 2..=14 {

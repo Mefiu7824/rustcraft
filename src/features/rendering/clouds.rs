@@ -3,12 +3,12 @@
 
 use crate::core::math::Vec3;
 
-pub const CLOUD_Y: f32 = 75.0;
+pub const CLOUD_Y: f32 = 122.0;
 pub const CLOUD_THICKNESS: f32 = 4.0;
 pub const CLOUD_CELL_SIZE: f32 = 12.0;
 pub const CLOUD_SCROLL_SPEED: f32 = 1.5;
 /// Cloud layer is skipped when the player is further than this vertically.
-pub const CLOUD_MAX_VERTICAL_DISTANCE: f32 = 100.0;
+pub const CLOUD_MAX_VERTICAL_DISTANCE: f32 = 140.0;
 
 /// Returns whether the cloud grid cell `(gx, gz)` contains a cloud.
 #[inline]

@@ -183,5 +183,8 @@ pub(super) fn biome_bit(biome: Biome) -> u32 {
         Biome::MesaPlateau => 34,
         Biome::MesaPlateauForest => 35,
         Biome::MesaBryce => 36,
+        Biome::AlpinePeaks => 37,
+        Biome::Amplified => 38,
+        Biome::MountainForest => 39,
     }
 }

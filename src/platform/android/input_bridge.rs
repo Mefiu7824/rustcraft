@@ -158,54 +158,122 @@ pub(super) fn build_frame_input(
         }
     }
 
-    let sneak_active = if ctx.app.fly_mode || ctx.app.settings.sneak_mode == SneakMode::Toggle {
+    let hw_left = ctx
+        .mouse_kb
+        .is_mouse_btn_active(super::pointer_keyboard::MOUSE_BTN_LEFT);
+    let hw_right = ctx
+        .mouse_kb
+        .is_mouse_btn_active(super::pointer_keyboard::MOUSE_BTN_RIGHT);
+    let hw_middle = ctx
+        .mouse_kb
+        .is_mouse_btn_active(super::pointer_keyboard::MOUSE_BTN_MIDDLE);
+    let hw_mouse4 = ctx
+        .mouse_kb
+        .is_mouse_btn_active(super::pointer_keyboard::MOUSE_BTN_BACK);
+    let hw_mouse5 = ctx
+        .mouse_kb
+        .is_mouse_btn_active(super::pointer_keyboard::MOUSE_BTN_FORWARD);
+
+    let active_ui_pos = if ctx.mouse_kb.mouse_active && ctx.mouse_kb.cursor_pos.is_some() {
+        ctx.mouse_kb.cursor_pos
+    } else {
+        ui_pos
+    };
+
+    let hw_shift = ctx.mouse_kb.is_key_active(KeyCode::Shift);
+    let hw_ctrl = ctx.mouse_kb.is_key_active(KeyCode::Ctrl);
+    let touch_sneak_active = if ctx.app.fly_mode || ctx.app.settings.sneak_mode == SneakMode::Toggle {
         ctx.touch_tracker.btn_sneak_held
     } else {
         ctx.touch_tracker.sneak_latched || ctx.touch_tracker.key_sneak
     };
+    let sneak_active = touch_sneak_active || hw_shift;
 
     let typed_chars = std::mem::take(&mut ctx.touch_tracker.pending_typed_chars);
-    let mut keys_down = ctx.touch_tracker.hardware_keys_down.clone();
+    let mut keys_down = ctx.mouse_kb.collect_keys_down();
+    keys_down.extend(ctx.touch_tracker.hardware_keys_down.iter().copied());
     if ctx.touch_tracker.btn_quest_just {
         keys_down.insert(KeyCode::J);
     }
 
+    let k = |kc: KeyCode| ctx.mouse_kb.is_key_active(kc);
     let mut input = InputState {
-        mouse_dx: ctx.touch_tracker.mouse_dx,
-        mouse_dy: ctx.touch_tracker.mouse_dy,
-        mouse_pos: if ui_kind.is_playing() { None } else { ui_pos },
-        mouse_left: if ui_kind.is_playing() { touch_mine } else { ui_left },
-        mouse_right: if ui_kind.is_playing() { touch_place } else { ui_right },
-        scroll_delta: ctx.touch_tracker.scroll_delta,
+        mouse_dx: ctx.touch_tracker.mouse_dx + ctx.mouse_kb.mouse_dx,
+        mouse_dy: ctx.touch_tracker.mouse_dy + ctx.mouse_kb.mouse_dy,
+        mouse_pos: if ui_kind.is_playing() { None } else { active_ui_pos },
+        mouse_left: if ui_kind.is_playing() {
+            touch_mine || hw_left
+        } else {
+            ui_left || hw_left
+        },
+        mouse_right: if ui_kind.is_playing() {
+            touch_place || hw_right
+        } else {
+            ui_right || hw_right
+        },
+        mouse_middle: hw_middle,
+        mouse_4: hw_mouse4,
+        mouse_5: hw_mouse5,
+        scroll_delta: ctx.touch_tracker.scroll_delta + ctx.mouse_kb.scroll_delta,
         keys_down,
 
-        key_w: ctx.touch_tracker.key_move_forward,
-        key_s: ctx.touch_tracker.key_move_backward,
-        key_a: ctx.touch_tracker.key_move_left,
-        key_d: ctx.touch_tracker.key_move_right,
-        key_space: ctx.touch_tracker.btn_jump || ctx.touch_tracker.btn_jump_pulse,
+        key_w: ctx.touch_tracker.key_move_forward || k(KeyCode::W),
+        key_s: ctx.touch_tracker.key_move_backward || k(KeyCode::S),
+        key_a: ctx.touch_tracker.key_move_left || k(KeyCode::A),
+        key_d: ctx.touch_tracker.key_move_right || k(KeyCode::D),
+        key_space: ctx.touch_tracker.btn_jump
+            || ctx.touch_tracker.btn_jump_pulse
+            || ctx.touch_tracker.key_jump
+            || k(KeyCode::Space),
         key_shift: if ui_kind == TouchUiKind::Container {
-            ctx.touch_tracker.menu_mode == MenuTouchMode::QuickMove
+            ctx.touch_tracker.menu_mode == MenuTouchMode::QuickMove || hw_shift
         } else {
             sneak_active
         },
-        key_ctrl: ctx.touch_tracker.btn_sprint || ctx.touch_tracker.stick_sprinting,
-        key_escape: ctx.touch_tracker.btn_menu_just,
-        key_g: ctx.touch_tracker.btn_fly_just,
-        key_e: ctx.touch_tracker.btn_inv_just,
-        key_q: ctx.touch_tracker.btn_drop_just,
-        key_m: ctx.touch_tracker.btn_map_just,
-        key_n: ctx.touch_tracker.btn_minimap_mode_just,
-        key_enter: ctx.touch_tracker.key_enter_just,
-        key_backspace: ctx.touch_tracker.key_backspace_just,
-        key_tab: ctx.touch_tracker.btn_tab_just,
-        key_up: ctx.touch_tracker.key_arrow_up || ctx.touch_tracker.btn_up_just,
-        key_down: ctx.touch_tracker.key_arrow_down || ctx.touch_tracker.btn_down_just,
-        key_left: ctx.touch_tracker.key_arrow_left,
-        key_right: ctx.touch_tracker.key_arrow_right,
-        key_t: ctx.touch_tracker.btn_chat_just,
-        key_slash: ctx.touch_tracker.btn_slash_just,
-        key_digits: [false; 10],
+        key_ctrl: ctx.touch_tracker.btn_sprint || ctx.touch_tracker.stick_sprinting || hw_ctrl,
+        key_c: k(KeyCode::C),
+        key_v: k(KeyCode::V),
+        key_x: k(KeyCode::X),
+        key_escape: ctx.touch_tracker.btn_menu_just || k(KeyCode::Escape),
+        key_p: k(KeyCode::P),
+        key_f: k(KeyCode::F),
+        key_e: ctx.touch_tracker.btn_inv_just || k(KeyCode::E),
+        key_q: ctx.touch_tracker.btn_drop_just || k(KeyCode::Q),
+        key_g: ctx.touch_tracker.btn_fly_just || k(KeyCode::G),
+        key_m: ctx.touch_tracker.btn_map_just || k(KeyCode::M),
+        key_f3: k(KeyCode::F3),
+        key_f5: k(KeyCode::F5),
+        key_enter: ctx.touch_tracker.key_enter_just
+            || k(KeyCode::Enter)
+            || k(KeyCode::NumPadEnter),
+        key_up: ctx.touch_tracker.key_arrow_up || ctx.touch_tracker.btn_up_just || k(KeyCode::Up),
+        key_down: ctx.touch_tracker.key_arrow_down
+            || ctx.touch_tracker.btn_down_just
+            || k(KeyCode::Down),
+        key_left: ctx.touch_tracker.key_arrow_left || k(KeyCode::Left),
+        key_right: ctx.touch_tracker.key_arrow_right || k(KeyCode::Right),
+        key_n: ctx.touch_tracker.btn_minimap_mode_just || k(KeyCode::N),
+        key_b: k(KeyCode::B),
+        key_u: k(KeyCode::U),
+        key_del: k(KeyCode::Delete),
+        key_backspace: ctx.touch_tracker.key_backspace_just || k(KeyCode::Backspace),
+        key_tab: ctx.touch_tracker.btn_tab_just || k(KeyCode::Tab),
+        key_t: ctx.touch_tracker.btn_chat_just || k(KeyCode::T),
+        key_slash: ctx.touch_tracker.btn_slash_just
+            || k(KeyCode::Slash)
+            || k(KeyCode::NumPadSlash),
+        key_digits: [
+            k(KeyCode::Key1),
+            k(KeyCode::Key2),
+            k(KeyCode::Key3),
+            k(KeyCode::Key4),
+            k(KeyCode::Key5),
+            k(KeyCode::Key6),
+            k(KeyCode::Key7),
+            k(KeyCode::Key8),
+            k(KeyCode::Key9),
+            k(KeyCode::Key0),
+        ],
         typed_chars,
 
         gp_left_stick_x: left_stick_x,
@@ -225,7 +293,7 @@ pub(super) fn build_frame_input(
         gp_btn_south: gp.btn_south
             || (ui_kind.is_playing()
                 && (ctx.touch_tracker.btn_jump || ctx.touch_tracker.btn_jump_pulse)),
-        gp_btn_east: gp.btn_east || (ui_kind.is_playing() && sneak_active),
+        gp_btn_east: gp.btn_east || (ui_kind.is_playing() && touch_sneak_active),
         gp_btn_west: gp.btn_west,
         gp_btn_north: gp.btn_north,
         gp_btn_lb: gp.btn_lb,
@@ -281,12 +349,14 @@ pub(super) fn build_frame_input(
     }
 
     let tapped_mp_server_box = ui_left
+        && !ctx.physical_input_active
         && matches!(ctx.app.state, GameState::MultiplayerMenu)
         && ui_pos.is_some_and(|(mx, my)| {
             let (bx, by, bw, bh) = ctx.app.multiplayer_menu_rects[3];
             (mx as i32) >= bx && (mx as i32) < bx + bw && (my as i32) >= by && (my as i32) < by + bh
         });
 
+    ctx.mouse_kb.end_frame();
     ctx.touch_tracker.mouse_dx = 0.0;
     ctx.touch_tracker.mouse_dy = 0.0;
     ctx.touch_tracker.scroll_delta = 0.0;
@@ -327,7 +397,11 @@ pub(super) fn sync_soft_keyboard_state(
         || (matches!(ctx.app.state, GameState::WorldMap) && ctx.app.worldmap.creating_waypoint)
         || (matches!(ctx.app.state, GameState::Inventory) && ctx.app.creative_search_focused);
 
-    if ime_tapped || tapped_mp_server_box || (auto_ime_context && !ctx.prev_auto_ime_context) {
+    // Suppress the on-screen virtual keyboard while actively using a physical hardware keyboard.
+    if ctx.mouse_kb.keyboard_active {
+        ctx.soft_keyboard_visible = false;
+    } else if ime_tapped || tapped_mp_server_box || (auto_ime_context && !ctx.prev_auto_ime_context)
+    {
         ctx.soft_keyboard_visible = true;
     }
     if !ctx.app.is_text_input_active() || dismiss_key_pressed {

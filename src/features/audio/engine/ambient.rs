@@ -68,7 +68,30 @@ impl AudioEngine {
             self.footstep_dist = (self.footstep_dist - dt * 2.0).max(0.0);
         }
 
-        if ambient_ctx.is_underground {
+        if ambient_ctx.in_rether {
+            self.ambient_rether_timer -= dt;
+            if self.ambient_rether_timer <= 0.0 {
+                self.ambient_rether_timer = self.rand_f32(8.0, 17.0);
+                let pick = (self.rand_f32(0.0, 4.0) as u32) % 4;
+                let (sound, vol, spatial) = match pick {
+                    0 => (SoundId::AmbientRetherRumble, self.rand_f32(0.38, 0.54), false),
+                    1 => (SoundId::AmbientRetherWind, self.rand_f32(0.35, 0.50), false),
+                    2 => (SoundId::AmbientRetherCrackle, self.rand_f32(0.36, 0.55), true),
+                    _ => (SoundId::AmbientRetherWhisper, self.rand_f32(0.30, 0.46), true),
+                };
+                let pitch = self.rand_f32(0.92, 1.08);
+                if spatial {
+                    let offset = Vec3::new(
+                        self.rand_f32(-9.0, 9.0),
+                        self.rand_f32(-2.0, 5.0),
+                        self.rand_f32(-9.0, 9.0),
+                    );
+                    self.play_sound_3d(sound, player_pos + offset, vol, pitch);
+                } else {
+                    self.play_sound(sound, vol, pitch);
+                }
+            }
+        } else if ambient_ctx.is_underground {
             self.ambient_rocks_timer -= dt;
             if self.ambient_rocks_timer <= 0.0 {
                 self.ambient_rocks_timer = self.rand_f32(11.0, 24.0);
@@ -99,6 +122,19 @@ impl AudioEngine {
                 let wind_pitch = self.rand_f32(0.95, 1.05);
                 self.play_sound(SoundId::AmbientWind, wind_vol, wind_pitch);
             }
+        }
+
+        if ambient_ctx.near_lava {
+            self.ambient_lava_timer -= dt;
+            if self.ambient_lava_timer <= 0.0 {
+                self.ambient_lava_timer = self.rand_f32(3.2, 7.5);
+                let target_pos = ambient_ctx.lava_pos.unwrap_or(player_pos);
+                let lava_vol = self.rand_f32(0.24, 0.38);
+                let lava_pitch = self.rand_f32(0.86, 1.16);
+                self.play_sound_3d(SoundId::LavaBubble, target_pos, lava_vol, lava_pitch);
+            }
+        } else {
+            self.ambient_lava_timer = (self.ambient_lava_timer - dt * 0.5).max(1.2);
         }
 
         if ambient_ctx.near_water {

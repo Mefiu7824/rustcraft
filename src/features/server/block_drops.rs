@@ -40,6 +40,21 @@ pub(super) fn compute_break_drops_with_meta(
                 Vec::new()
             }
         }
+        BlockId::SpruceLeaves => {
+            if seed % 10 == 1 { one(BlockId::SpruceSapling) } else { Vec::new() }
+        }
+        BlockId::JungleLeaves => {
+            if seed % 10 == 1 { one(BlockId::JungleSapling) } else { Vec::new() }
+        }
+        BlockId::BirchLeaves => {
+            if seed % 24 == 0 {
+                one(BlockId::Apple)
+            } else if seed % 10 == 1 {
+                one(BlockId::BirchSapling)
+            } else {
+                Vec::new()
+            }
+        }
         BlockId::Grass => one(if seed % 8 == 0 { BlockId::WheatSeeds } else { BlockId::Dirt }),
         BlockId::WheatCrop => {
             if is_mature_crop {
@@ -89,6 +104,8 @@ pub(super) fn compute_break_drops_with_meta(
         BlockId::Clay => vec![(BlockId::ClayBall, 4)],
         BlockId::Gravel => one(if seed % 10 == 0 { BlockId::Flint } else { BlockId::Gravel }),
         BlockId::Stone => one(BlockId::Cobblestone),
+        BlockId::DarkStone => one(BlockId::DarkCobblestone),
+        BlockId::BlackStone => one(BlockId::BlackCobblestone),
         BlockId::Obsidian => {
             if held == Some(BlockId::DiamondPickaxe) {
                 one(BlockId::Obsidian)

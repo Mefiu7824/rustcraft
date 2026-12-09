@@ -1,5 +1,5 @@
 //! Core block/item enum (`BlockId`), armor slots (`ArmorSlot`), face alias (`Face`), and wool helpers.
-//! Defines numeric `0..=192` vanilla IDs, `Custom(u8)` mod IDs, and i18n display names.
+//! Defines numeric `0..=225` vanilla IDs, `Custom(u8)` mod IDs, and i18n display names.
 
 use super::constants::CUSTOM_BLOCK_ID_START;
 
@@ -10,12 +10,12 @@ macro_rules! define_blocks {
         #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
         pub enum BlockId {
             $($variant,)*
-            /// Custom modded block or item (`ID 193..=255`).
+            /// Custom modded block or item (`ID 226..=255`).
             Custom(u8),
         }
 
         impl BlockId {
-            pub const VANILLA_ALL: [BlockId; 193] = [$(Self::$variant),*];
+            pub const VANILLA_ALL: [BlockId; 226] = [$(Self::$variant),*];
 
             #[inline(always)]
             pub const fn from_u8(v: u8) -> BlockId {
@@ -253,6 +253,39 @@ define_blocks! {
     (190, RetherQuartzOre, "ruda kwarcu retheru", "Rether Quartz Ore"),
     (191, RetherQuartz, "kwarc retheru", "Rether Quartz"),
     (192, FlintAndSteel, "krzesiwo", "Flint and Steel"),
+    (193, DarkStone, "ciemny kamien", "Dark Stone"),
+    (194, DarkCobblestone, "ciemny bruk", "Dark Cobblestone"),
+    (195, DarkStoneStairs, "schody z ciemnego kamienia", "Dark Stone Stairs"),
+    (196, DarkStoneSlab, "plyta z ciemnego kamienia", "Dark Stone Slab"),
+    (197, DarkCobblestoneStairs, "schody z ciemnego bruku", "Dark Cobblestone Stairs"),
+    (198, DarkCobblestoneSlab, "plyta z ciemnego bruku", "Dark Cobblestone Slab"),
+    (199, BlackStone, "czarny kamien", "Blackstone"),
+    (200, BlackCobblestone, "czarny bruk", "Black Cobblestone"),
+    (201, BlackStoneStairs, "schody z czarnego kamienia", "Blackstone Stairs"),
+    (202, BlackStoneSlab, "plyta z czarnego kamienia", "Blackstone Slab"),
+    (203, BlackCobblestoneStairs, "schody z czarnego bruku", "Black Cobblestone Stairs"),
+    (204, BlackCobblestoneSlab, "plyta z czarnego bruku", "Black Cobblestone Slab"),
+    (205, MossyCobblestoneStairs, "schody z zamszonego bruku", "Mossy Cobblestone Stairs"),
+    (206, MossyCobblestoneSlab, "plyta z zamszonego bruku", "Mossy Cobblestone Slab"),
+    (207, SpruceWood, "drewno swierkowe", "Spruce Wood"),
+    (208, SprucePlanks, "deski swierkowe", "Spruce Planks"),
+    (209, SpruceLeaves, "liscie swierkowe", "Spruce Leaves"),
+    (210, SpruceSapling, "sadzonka swierku", "Spruce Sapling"),
+    (211, SpruceStairs, "schody swierkowe", "Spruce Stairs"),
+    (212, SpruceSlab, "polblok swierkowy", "Spruce Slab"),
+    (213, JungleWood, "drewno dzunglowe", "Jungle Wood"),
+    (214, JunglePlanks, "deski dzunglowe", "Jungle Planks"),
+    (215, JungleLeaves, "liscie dzunglowe", "Jungle Leaves"),
+    (216, JungleSapling, "sadzonka dzunglowa", "Jungle Sapling"),
+    (217, JungleStairs, "schody dzunglowe", "Jungle Stairs"),
+    (218, JungleSlab, "polblok dzunglowy", "Jungle Slab"),
+    (219, BirchWood, "drewno brzozowe", "Birch Wood"),
+    (220, BirchPlanks, "deski brzozowe", "Birch Planks"),
+    (221, BirchLeaves, "liscie brzozowe", "Birch Leaves"),
+    (222, BirchSapling, "sadzonka brzozy", "Birch Sapling"),
+    (223, BirchStairs, "schody brzozowe", "Birch Stairs"),
+    (224, BirchSlab, "polblok brzozowy", "Birch Slab"),
+    (225, FallenGuardianSpawnEgg, "jajo upadlego straznika", "Fallen Guardian Spawn Egg"),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

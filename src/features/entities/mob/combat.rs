@@ -7,8 +7,7 @@ use super::MobWorldView;
 
 use super::super::item::ArrowEntity;
 use super::constants::{
-    GOLEM_ENEMY_RANGE_SQ, GOLEM_VILLAGER_ANGER_RANGE_SQ, SKELETON_BOW_RANGE_SQ,
-    SKELETON_FIRE_INTERVAL,
+    GOLEM_VILLAGER_ANGER_RANGE_SQ, SKELETON_BOW_RANGE_SQ, SKELETON_FIRE_INTERVAL,
 };
 use super::kind::MobKind;
 use super::manager::MobManager;
@@ -19,7 +18,10 @@ impl MobManager {
         let mut golem_attacks: Vec<(usize, usize, f32, f32)> = Vec::new();
         let mob_count = self.mobs.len();
         for i in 0..mob_count {
-            if self.mobs[i].kind != MobKind::IronGolem || self.mobs[i].is_dead {
+            if self.mobs[i].kind != MobKind::IronGolem
+                || self.mobs[i].is_dead
+                || self.mobs[i].attack_cooldown > 0.0
+            {
                 continue;
             }
             let golem_pos = self.mobs[i].pos;
@@ -34,25 +36,23 @@ impl MobManager {
                     (self.mobs[j].pos.y - golem_pos.y).abs(),
                 );
                 let dist_sq = dx * dx + dz * dz;
-                if dist_sq < GOLEM_ENEMY_RANGE_SQ
-                    && dy < 6.0
+                if dist_sq <= 2.4 * 2.4
+                    && dy < 3.5
                     && closest.as_ref().map_or(true, |&(_, min_d, _, _)| dist_sq < min_d)
                 {
                     closest = Some((j, dist_sq, dx, dz));
                 }
             }
-            if let Some((target_idx, dist_sq, dx, dz)) = closest {
+            if let Some((target_idx, _, dx, dz)) = closest {
                 self.mobs[i].target_yaw = dx.atan2(dz);
-                self.mobs[i].ai_state_is_moving = true;
-                if dist_sq <= 2.2 * 2.2 {
-                    golem_attacks.push((i, target_idx, dx, dz));
-                }
+                golem_attacks.push((i, target_idx, dx, dz));
             }
         }
 
         for (golem_idx, target_idx, dx, dz) in golem_attacks {
-            let kb_dir = Vec3::new(dx.signum() * 1.5, 4.2, dz.signum() * 1.5);
+            let kb_dir = Vec3::new(dx.signum() * 1.8, 4.4, dz.signum() * 1.8);
             self.mobs[target_idx].take_damage(14.0, kb_dir);
+            self.mobs[golem_idx].attack_cooldown = 1.0;
             self.mobs[golem_idx].pending_sound = Some(SoundId::IronGolemAttack);
             self.mobs[golem_idx].walk_phase += 2.0;
         }

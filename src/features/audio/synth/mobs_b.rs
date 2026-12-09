@@ -309,3 +309,62 @@ pub(super) fn synth_spider_vocal(
         filt.process(tone + (rng.next_f32() * 2.0 - 1.0) * n_amp) * rem.powf(exp) * vol
     })
 }
+
+pub(super) fn synth_fallen_guardian_idle(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let (mut bp, mut lp, mut phase) = (
+        BiquadFilter::bandpass(320.0, 3.0, sr),
+        IirFilter::lowpass(620.0, sr),
+        0.0f32,
+    );
+    render(sr, dur.max(0.75), |_, t, nt| {
+        phase += TAU * (78.0 - nt * 14.0 + (t * 4.5 * TAU).sin() * 3.0) / sr;
+        let groan = phase.sin() * 0.55 + (phase * 2.0).sin() * 0.30 + (phase * 3.0).sin() * 0.15;
+        let armor = (TAU * 520.0 * t).sin() * 0.12 * (-nt * 4.0).exp();
+        let env = (nt * PI).sin().powf(0.9);
+        (lp.process(bp.process(groan + (rng.next_f32() - 0.5) * 0.25)) * 1.5 + armor) * env * vol
+    })
+}
+
+pub(super) fn synth_fallen_guardian_hurt(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let (mut bp_metal, mut phase) = (BiquadFilter::bandpass(920.0, 4.5, sr), 0.0f32);
+    render(sr, dur.max(0.32), |_, t, nt| {
+        phase += TAU * (135.0 - nt * 45.0) / sr;
+        let clang = (TAU * 640.0 * t).sin() * 0.40
+            + (TAU * 1180.0 * t).sin() * 0.25
+            + bp_metal.process(rng.next_f32() * 2.0 - 1.0) * 0.45;
+        let grunt = phase.sin() * 0.55;
+        (clang * (-nt * 11.0).exp() + grunt * (1.0 - nt).powf(1.4)) * vol * 1.2
+    })
+}
+
+pub(super) fn synth_fallen_guardian_death(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let (mut lp, mut bp_clatter, mut phase) = (
+        IirFilter::lowpass(780.0, sr),
+        BiquadFilter::bandpass(1400.0, 3.8, sr),
+        0.0f32,
+    );
+    render(sr, dur.max(0.95), |_, t, nt| {
+        phase += TAU * (105.0 - nt * 62.0).max(38.0) / sr;
+        let collapse = phase.sin() * 0.65 * (1.0 - nt).powf(1.2);
+        let rattle = bp_clatter.process(rng.next_f32() * 2.0 - 1.0)
+            * ((t * 14.0).sin().abs())
+            * (1.0 - nt).powf(1.5)
+            * 0.55;
+        lp.process(collapse + rattle) * vol * 1.45
+    })
+}
+
+pub(super) fn synth_fallen_guardian_attack(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let (mut bp_blade, mut lp_whoosh, mut phase) = (
+        BiquadFilter::bandpass(1750.0, 5.2, sr),
+        IirFilter::lowpass(680.0, sr),
+        0.0f32,
+    );
+    render(sr, dur.max(0.30), |_, t, nt| {
+        let raw = rng.next_f32() * 2.0 - 1.0;
+        phase += TAU * (210.0 * (-t * 16.0).exp() + 75.0) / sr;
+        let whoosh = lp_whoosh.process(raw) * (nt * PI).sin().powf(0.8) * 0.70;
+        let ring = (bp_blade.process(raw) * 0.55 + (TAU * 920.0 * t).sin() * 0.35) * (-nt * 9.0).exp();
+        (whoosh + ring + phase.sin() * (-nt * 10.0).exp() * 0.55) * vol * 1.35
+    })
+}

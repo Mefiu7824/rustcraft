@@ -288,7 +288,7 @@ use super::*;
             Biome::ColdBeach, Biome::StoneBeach, Biome::SunflowerPlains,
             Biome::FlowerForest, Biome::MegaTaiga, Biome::JungleEdge,
             Biome::SavannaPlateau, Biome::Mesa, Biome::MesaPlateau, Biome::MesaPlateauForest,
-            Biome::MesaBryce,
+            Biome::MesaBryce, Biome::AlpinePeaks, Biome::Amplified, Biome::MountainForest,
         ] {
             assert!(counts.contains_key(&b), "{:?} must generate", b);
         }

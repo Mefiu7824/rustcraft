@@ -1,14 +1,16 @@
 //! Swarm coordinator (`MobManager`): lifecycle, per-player tick dispatch, network snapshots, and grazing.
 //! Combat, breeding, explosions, and raycasting live in `combat.rs`; natural spawning in `spawning.rs`.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 
 use super::super::item::ArrowEntity;
 use super::combat::try_skeleton_shoot;
 use super::constants::{
-    DESPAWN_DISTANCE_SQ, HOSTILE_TARGET_RANGE_SQ, HOSTILE_TARGET_Y_RANGE, MOB_SNAPSHOT_CAP,
-    REAPER_FUSE_DURATION,
+    DESPAWN_DISTANCE_SQ, GOLEM_ENEMY_RANGE_SQ, GOLEM_VILLAGE_GUARD_RANGE_SQ,
+    HOSTILE_TARGET_RANGE_SQ, HOSTILE_TARGET_Y_RANGE, MOB_SNAPSHOT_CAP, REAPER_FUSE_DURATION,
 };
 use super::drops::collect_mob_drops;
 use super::kind::MobKind;
@@ -44,6 +46,7 @@ pub struct MobManager {
     pub love_hearts: Vec<Vec3>,
     pub pending_block_changes: Vec<(IVec3, BlockId)>,
     pub pending_arrows: Vec<ArrowEntity>,
+    door_cooldowns: HashMap<IVec3, f32>,
 }
 
 impl Default for MobManager {
@@ -67,6 +70,7 @@ impl MobManager {
             love_hearts: Vec::new(),
             pending_block_changes: Vec::new(),
             pending_arrows: Vec::new(),
+            door_cooldowns: HashMap::new(),
         }
     }
 
@@ -278,11 +282,24 @@ impl MobManager {
         self.breeding_hearts.clear();
         self.love_hearts.clear();
 
+        self.door_cooldowns.retain(|_, remaining| {
+            *remaining -= dt;
+            *remaining > 0.0
+        });
+        let mut tick_toggled_doors: HashSet<IVec3> = HashSet::new();
+
         let villagers: Vec<(usize, Vec3)> = self
             .mobs
             .iter()
             .enumerate()
             .filter(|(_, mob)| mob.kind == MobKind::Villager && !mob.is_dead)
+            .map(|(index, mob)| (index, mob.pos))
+            .collect();
+        let hostiles: Vec<(usize, Vec3)> = self
+            .mobs
+            .iter()
+            .enumerate()
+            .filter(|(_, mob)| mob.kind.is_hostile() && !mob.is_dead)
             .map(|(index, mob)| (index, mob.pos))
             .collect();
         let mut zombie_attacks = Vec::new();
@@ -361,6 +378,12 @@ impl MobManager {
                 ));
             }
 
+            if mob.kind == MobKind::IronGolem && !mob.is_dead {
+                mob.hostile_target_pos = find_nearest_hostile_for_golem(mob, &hostiles);
+            } else {
+                mob.hostile_target_pos = None;
+            }
+
             mob.update(dt, world, &mut rng, target_pos, player_held, villager_pos);
             super::ai_villager::try_villager_door_interaction(
                 mob_index,
@@ -369,6 +392,8 @@ impl MobManager {
                 world,
                 &villagers,
                 &mut self.pending_block_changes,
+                &mut self.door_cooldowns,
+                &mut tick_toggled_doors,
             );
             if mob.kind == MobKind::Reaper && mob.fuse >= REAPER_FUSE_DURATION && !was_exploding {
                 self.pending_explosions.push(mob.center_pos());
@@ -479,6 +504,31 @@ fn find_nearest_villager_target(
             ))
         })
         .min_by(|a, b| a.2.total_cmp(&b.2))
+}
+
+fn find_nearest_hostile_for_golem(mob: &Mob, hostiles: &[(usize, Vec3)]) -> Option<Vec3> {
+    if mob.kind != MobKind::IronGolem || mob.is_dead {
+        return None;
+    }
+    hostiles
+        .iter()
+        .filter_map(|&(_, pos)| {
+            let (dx, dz, dy) = (
+                pos.x - mob.pos.x,
+                pos.z - mob.pos.z,
+                (pos.y - mob.pos.y).abs(),
+            );
+            let dist_sq = dx * dx + dz * dz;
+            let near_golem = dist_sq < GOLEM_ENEMY_RANGE_SQ && dy < 8.0;
+            let near_village = mob.home_pos.is_some_and(|home| {
+                let hdx = pos.x - home.x;
+                let hdz = pos.z - home.z;
+                hdx * hdx + hdz * hdz < GOLEM_VILLAGE_GUARD_RANGE_SQ && (pos.y - home.y).abs() < 10.0
+            });
+            (near_golem || near_village).then_some((pos, dist_sq))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(pos, _)| pos)
 }
 
 fn resolve_visible_target<W: MobWorldView + ?Sized>(

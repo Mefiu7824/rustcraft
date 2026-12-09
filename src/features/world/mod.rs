@@ -45,9 +45,11 @@ pub use constants::{
 };
 pub use dimension::{DimensionId, DimensionStorage};
 pub use gen::{
-    get_biome_at, get_height_at, locate_nearest_structure, village_in_region, BiomeQuery,
-    BiomeSearchJob, BiomeSearchStep, LocatedPoint, StructureKind, ALL_BIOME_IDS, ALL_STRUCTURE_IDS,
-    DEFAULT_BIOME_RADIUS_BLOCKS, DEFAULT_STRUCTURE_RADIUS_CHUNKS,
+    floating_island_in_region, get_biome_at, get_height_at, locate_nearest_structure,
+    overworld_castle_in_region, rether_castle_in_region, rether_fortress_in_region,
+    village_in_region, BiomeQuery, BiomeSearchJob, BiomeSearchStep, LocatedPoint, StructureKind,
+    ALL_BIOME_IDS, ALL_STRUCTURE_IDS, DEFAULT_BIOME_RADIUS_BLOCKS,
+    DEFAULT_STRUCTURE_RADIUS_CHUNKS, RETHER_CASTLE_BASE_Y, RETHER_CASTLE_REGION_CHUNKS,
 };
 pub use portals::{
     ray_hits_quad_segment, PortalAxis, PortalFrame, PortalLink, PortalRenderView,
@@ -65,7 +67,8 @@ pub use storage::{
     THUMB_SIZE,
 };
 pub use tile_entity::{
-    fuel_burn_time, smelting_result, ChestAnimState, ChestData, FurnaceData, SMELT_DURATION,
+    fuel_burn_time, smelting_result, ChestAnimState, ChestData, ChestLootKind, FurnaceData,
+    SMELT_DURATION,
 };
 pub use weather::{LightningStrike, PrecipitationKind, WeatherState, WeatherType};
 pub use world_state::{PrimedTnt, World};

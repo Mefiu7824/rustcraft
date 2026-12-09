@@ -88,6 +88,8 @@ pub fn execute_mod_command(
                     "skeleton" => Some(MobKind::Skeleton),
                     "reaper" => Some(MobKind::Reaper),
                     "spider" => Some(MobKind::Spider),
+                    "iron_golem" | "golem" => Some(MobKind::IronGolem),
+                    "fallen_guardian" | "guardian" => Some(MobKind::FallenGuardian),
                     _ => None,
                 };
                 if let Some(kind) = kind_opt {

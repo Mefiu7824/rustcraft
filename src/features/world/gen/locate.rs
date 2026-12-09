@@ -4,7 +4,16 @@
 use super::super::biome::Biome;
 use super::super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 use super::super::dimension::DimensionId;
+use super::castle::{castle_chunk_part, overworld_castle_in_region, CASTLE_REGION_CHUNKS};
+use super::floating_island::{floating_island_in_region, FLOATING_ISLAND_REGION_CHUNKS};
+use super::rether_castle::{
+    rether_castle_chunk_part, rether_castle_in_region, RETHER_CASTLE_REGION_CHUNKS,
+};
+use super::rether_structures::{
+    rether_fortress_chunk_part, rether_fortress_in_region, RETHER_FORTRESS_REGION_CHUNKS,
+};
 use super::terrain::{get_biome_at, get_height_at, hash_coords};
+use super::village::{is_village_biome, village_layout_component};
 
 pub const DEFAULT_STRUCTURE_RADIUS_CHUNKS: i32 = 256;
 pub const DEFAULT_BIOME_RADIUS_BLOCKS: i32 = 4096;
@@ -22,7 +31,20 @@ pub enum StructureKind {
     ForestCabin,
     CoralRuin,
     CaveDungeon,
+    Shipwreck,
+    RuinedWatchtower,
+    SunkenSwampRuin,
+    MossyAqueduct,
+    DarkstoneMonolith,
+    DesertColonnade,
+    AbandonedCamp,
+    Mineshaft,
+    UndergroundCrypt,
+    CavernShrine,
+    Castle,
+    FloatingIsland,
     RetherFortress,
+    RetherCastle,
 }
 
 pub const ALL_STRUCTURE_IDS: &[&str] = &[
@@ -36,7 +58,20 @@ pub const ALL_STRUCTURE_IDS: &[&str] = &[
     "forest_cabin",
     "coral_ruin",
     "cave_dungeon",
+    "shipwreck",
+    "ruined_watchtower",
+    "sunken_swamp_ruin",
+    "mossy_aqueduct",
+    "darkstone_monolith",
+    "desert_colonnade",
+    "abandoned_camp",
+    "mineshaft",
+    "underground_crypt",
+    "cavern_shrine",
+    "castle",
+    "floating_island",
     "rether_fortress",
+    "rether_castle",
 ];
 
 impl StructureKind {
@@ -52,13 +87,26 @@ impl StructureKind {
             Self::ForestCabin => "forest_cabin",
             Self::CoralRuin => "coral_ruin",
             Self::CaveDungeon => "cave_dungeon",
+            Self::Shipwreck => "shipwreck",
+            Self::RuinedWatchtower => "ruined_watchtower",
+            Self::SunkenSwampRuin => "sunken_swamp_ruin",
+            Self::MossyAqueduct => "mossy_aqueduct",
+            Self::DarkstoneMonolith => "darkstone_monolith",
+            Self::DesertColonnade => "desert_colonnade",
+            Self::AbandonedCamp => "abandoned_camp",
+            Self::Mineshaft => "mineshaft",
+            Self::UndergroundCrypt => "underground_crypt",
+            Self::CavernShrine => "cavern_shrine",
+            Self::Castle => "castle",
+            Self::FloatingIsland => "floating_island",
             Self::RetherFortress => "rether_fortress",
+            Self::RetherCastle => "rether_castle",
         }
     }
 
     pub const fn dimension(self) -> DimensionId {
         match self {
-            Self::RetherFortress => DimensionId::Rether,
+            Self::RetherFortress | Self::RetherCastle => DimensionId::Rether,
             _ => DimensionId::Overworld,
         }
     }
@@ -76,7 +124,20 @@ impl StructureKind {
             "forest_cabin" | "cabin" => Some(Self::ForestCabin),
             "coral_ruin" => Some(Self::CoralRuin),
             "cave_dungeon" | "cave_dungeon_ruin" | "dungeon" => Some(Self::CaveDungeon),
-            "rether_fortress" | "fortress" => Some(Self::RetherFortress),
+            "shipwreck" | "ship" | "statek" => Some(Self::Shipwreck),
+            "ruined_watchtower" | "watchtower" => Some(Self::RuinedWatchtower),
+            "sunken_swamp_ruin" | "swamp_ruin" => Some(Self::SunkenSwampRuin),
+            "mossy_aqueduct" | "aqueduct" => Some(Self::MossyAqueduct),
+            "darkstone_monolith" | "monolith" => Some(Self::DarkstoneMonolith),
+            "desert_colonnade" | "colonnade" => Some(Self::DesertColonnade),
+            "abandoned_camp" | "camp" => Some(Self::AbandonedCamp),
+            "mineshaft" | "abandoned_mineshaft" => Some(Self::Mineshaft),
+            "underground_crypt" | "crypt" | "catacomb" => Some(Self::UndergroundCrypt),
+            "cavern_shrine" => Some(Self::CavernShrine),
+            "castle" | "grand_castle" | "zamek" => Some(Self::Castle),
+            "floating_island" | "sky_island" | "wyspa" => Some(Self::FloatingIsland),
+            "rether_fortress" | "fortress" | "twierdza" => Some(Self::RetherFortress),
+            "rether_castle" | "abandoned_rether_castle" => Some(Self::RetherCastle),
             _ => None,
         }
     }
@@ -130,6 +191,9 @@ pub const ALL_BIOME_IDS: &[&str] = &[
     "mesa_plateau",
     "mesa_plateau_forest",
     "mesa_bryce",
+    "alpine_peaks",
+    "amplified",
+    "mountain_forest",
     "rether_wastes",
 ];
 
@@ -175,6 +239,9 @@ impl BiomeQuery {
                 Biome::MesaPlateau => "mesa_plateau",
                 Biome::MesaPlateauForest => "mesa_plateau_forest",
                 Biome::MesaBryce => "mesa_bryce",
+                Biome::AlpinePeaks => "alpine_peaks",
+                Biome::Amplified => "amplified",
+                Biome::MountainForest => "mountain_forest",
             },
         }
     }
@@ -226,6 +293,9 @@ impl BiomeQuery {
             "mesa_plateau" => Some(Self::Overworld(Biome::MesaPlateau)),
             "mesa_plateau_forest" => Some(Self::Overworld(Biome::MesaPlateauForest)),
             "mesa_bryce" => Some(Self::Overworld(Biome::MesaBryce)),
+            "alpine_peaks" | "high_mountains" => Some(Self::Overworld(Biome::AlpinePeaks)),
+            "amplified" => Some(Self::Overworld(Biome::Amplified)),
+            "mountain_forest" => Some(Self::Overworld(Biome::MountainForest)),
             "rether_wastes" | "rether" => Some(Self::RetherWastes),
             _ => None,
         }
@@ -249,18 +319,7 @@ pub fn village_in_region(reg_x: i32, reg_z: i32, seed: u32) -> Option<(i32, i32,
         v_biome,
         v_cont,
     );
-    if matches!(
-        v_biome,
-        Biome::Plains
-            | Biome::SunflowerPlains
-            | Biome::Meadow
-            | Biome::Savanna
-            | Biome::SavannaPlateau
-            | Biome::Desert
-            | Biome::Taiga
-    ) && v_height > 22
-        && v_height < CHUNK_SIZE_Y - 14
-    {
+    if is_village_biome(v_biome) && v_height > 22 && v_height < CHUNK_SIZE_Y - 18 {
         Some((v_cx, v_cz, v_height))
     } else {
         None
@@ -277,33 +336,55 @@ pub fn structure_at_chunk(
 ) -> Option<(StructureKind, i32, i32, i32)> {
     match dim {
         DimensionId::Rether => {
-            let r_seed = seed.wrapping_add(0x5245_5448);
-            let f_hash = hash_coords(cx, cz, r_seed.wrapping_add(4242));
-            if f_hash % 47 == 0 {
-                Some((
-                    StructureKind::RetherFortress,
-                    cx * CHUNK_SIZE_X + 8,
-                    24,
-                    cz * CHUNK_SIZE_Z + 8,
-                ))
-            } else {
-                None
+            if let Some((dx, dz, by)) = rether_castle_chunk_part(cx, cz, seed) {
+                return Some((
+                    StructureKind::RetherCastle,
+                    (cx - dx) * CHUNK_SIZE_X + 8,
+                    by + 9,
+                    (cz - dz) * CHUNK_SIZE_Z + 8,
+                ));
             }
+            if let Some((dx, dz, by)) = rether_fortress_chunk_part(cx, cz, seed) {
+                return Some((
+                    StructureKind::RetherFortress,
+                    (cx - dx) * CHUNK_SIZE_X + 8,
+                    by,
+                    (cz - dz) * CHUNK_SIZE_Z + 8,
+                ));
+            }
+            None
         }
         DimensionId::Overworld => {
+            if let Some((cdx, cdz, c_by, _)) = castle_chunk_part(cx, cz, seed) {
+                return Some((
+                    StructureKind::Castle,
+                    (cx - cdx) * CHUNK_SIZE_X + 8,
+                    c_by,
+                    (cz - cdz) * CHUNK_SIZE_Z + 8,
+                ));
+            }
             let reg_x = cx.div_euclid(20);
             let reg_z = cz.div_euclid(20);
             if let Some((v_cx, v_cz, v_height)) = village_in_region(reg_x, reg_z, seed) {
-                let is_village_chunk = matches!(
-                    (cx - v_cx, cz - v_cz),
-                    (0, 0) | (1, 0) | (-1, 0) | (0, 1) | (0, -1)
-                );
-                if is_village_chunk {
+                let v_hash = hash_coords(reg_x, reg_z, seed.wrapping_add(8881337));
+                if village_layout_component(cx - v_cx, cz - v_cz, v_hash).is_some() {
                     return Some((
                         StructureKind::Village,
                         v_cx * CHUNK_SIZE_X + 8,
                         v_height,
                         v_cz * CHUNK_SIZE_Z + 8,
+                    ));
+                }
+            }
+            let fi_rx = cx.div_euclid(FLOATING_ISLAND_REGION_CHUNKS);
+            let fi_rz = cz.div_euclid(FLOATING_ISLAND_REGION_CHUNKS);
+            if let Some((fi_cx, fi_cz, fi_y, _)) = floating_island_in_region(fi_rx, fi_rz, seed) {
+                if cx == fi_cx && cz == fi_cz {
+                    return Some((
+                        StructureKind::FloatingIsland,
+                        fi_cx * CHUNK_SIZE_X + 8,
+                        fi_y,
+                        fi_cz * CHUNK_SIZE_Z + 8,
                     ));
                 }
             }
@@ -315,7 +396,7 @@ pub fn structure_at_chunk(
             let chunk_hash = hash_coords(cx, cz, seed.wrapping_add(77777));
 
             let mut found: Option<(StructureKind, i32)> = None;
-            if center_height > 22 && center_height < CHUNK_SIZE_Y - 12 {
+            if center_height > 22 && center_height < CHUNK_SIZE_Y - 16 {
                 let is_desert = matches!(
                     c_biome,
                     Biome::Desert
@@ -329,12 +410,24 @@ pub fn structure_at_chunk(
                     found = Some((StructureKind::DesertWell, center_height));
                 } else if is_desert && chunk_hash % 181 == 0 {
                     found = Some((StructureKind::DesertBuriedRuin, center_height));
+                } else if is_desert && chunk_hash % 193 == 0 {
+                    found = Some((StructureKind::DesertColonnade, center_height));
                 } else if matches!(
                     c_biome,
-                    Biome::Mountain | Biome::JaggedPeaks | Biome::SnowySlopes
+                    Biome::Mountain
+                        | Biome::JaggedPeaks
+                        | Biome::SnowySlopes
+                        | Biome::AlpinePeaks
+                        | Biome::MountainForest
                 ) && chunk_hash % 59 == 0
                 {
                     found = Some((StructureKind::MountainShrine, center_height));
+                } else if matches!(
+                    c_biome,
+                    Biome::Mountain | Biome::AlpinePeaks | Biome::MountainForest | Biome::Amplified
+                ) && chunk_hash % 149 == 0
+                {
+                    found = Some((StructureKind::DarkstoneMonolith, center_height));
                 } else if matches!(
                     c_biome,
                     Biome::FrozenPeaks | Biome::SnowyTundra | Biome::IceSpikes | Biome::SnowyTaiga
@@ -347,12 +440,42 @@ pub fn structure_at_chunk(
                 ) && chunk_hash % 201 == 0
                 {
                     found = Some((StructureKind::OvergrownTempleRuin, center_height));
+                } else if c_biome == Biome::Swamp && chunk_hash % 113 == 0 {
+                    found = Some((StructureKind::SunkenSwampRuin, center_height));
                 } else if matches!(
                     c_biome,
-                    Biome::Mountain | Biome::SnowyTundra | Biome::Taiga
+                    Biome::Mountain | Biome::SnowyTundra | Biome::Taiga | Biome::MountainForest
                 ) && chunk_hash % 219 == 0
                 {
                     found = Some((StructureKind::StoneRuins, center_height));
+                } else if matches!(
+                    c_biome,
+                    Biome::Plains
+                        | Biome::SunflowerPlains
+                        | Biome::Meadow
+                        | Biome::Savanna
+                        | Biome::Forest
+                        | Biome::BirchForest
+                ) && chunk_hash % 139 == 0
+                {
+                    found = Some((StructureKind::RuinedWatchtower, center_height));
+                } else if matches!(
+                    c_biome,
+                    Biome::Plains | Biome::Forest | Biome::Meadow | Biome::Jungle | Biome::BirchForest
+                ) && chunk_hash % 167 == 0
+                {
+                    found = Some((StructureKind::MossyAqueduct, center_height));
+                } else if matches!(
+                    c_biome,
+                    Biome::Plains
+                        | Biome::Taiga
+                        | Biome::Savanna
+                        | Biome::Forest
+                        | Biome::BirchForest
+                        | Biome::MountainForest
+                ) && chunk_hash % 157 == 0
+                {
+                    found = Some((StructureKind::AbandonedCamp, center_height));
                 } else if matches!(
                     c_biome,
                     Biome::Forest
@@ -361,19 +484,34 @@ pub fn structure_at_chunk(
                         | Biome::DarkForest
                         | Biome::BirchForest
                         | Biome::MegaTaiga
+                        | Biome::MountainForest
                 ) && chunk_hash % 79 == 0
                 {
                     found = Some((StructureKind::ForestCabin, center_height));
                 }
             }
-            if c_biome == Biome::DeepOcean
+            if found.is_none()
+                && matches!(c_biome, Biome::Ocean | Biome::DeepOcean)
+                && chunk_hash % 131 == 0
+            {
+                found = Some((StructureKind::Shipwreck, 20));
+            } else if found.is_none()
+                && c_biome == Biome::DeepOcean
                 && (4..12).contains(&center_height)
                 && chunk_hash % 159 == 0
             {
                 found = Some((StructureKind::CoralRuin, center_height));
             }
-            if found.is_none() && center_height >= 30 && chunk_hash % 237 == 0 {
-                found = Some((StructureKind::CaveDungeon, 10 + (chunk_hash % 8) as i32));
+            if found.is_none() && center_height >= 30 {
+                if chunk_hash % 173 == 0 {
+                    found = Some((StructureKind::Mineshaft, 12 + (chunk_hash % 10) as i32));
+                } else if chunk_hash % 197 == 0 {
+                    found = Some((StructureKind::UndergroundCrypt, 10 + (chunk_hash % 9) as i32));
+                } else if chunk_hash % 223 == 0 {
+                    found = Some((StructureKind::CavernShrine, 12 + (chunk_hash % 9) as i32));
+                } else if chunk_hash % 237 == 0 {
+                    found = Some((StructureKind::CaveDungeon, 10 + (chunk_hash % 8) as i32));
+                }
             }
             found.map(|(kind, y)| (kind, center_wx, y, center_wz))
         }
@@ -386,6 +524,46 @@ pub struct LocatedPoint {
     pub y: Option<i32>,
     pub z: i32,
     pub distance: f32,
+}
+
+fn search_region_grid<F>(
+    origin_x: i32,
+    origin_z: i32,
+    origin_cx: i32,
+    origin_cz: i32,
+    max_radius_chunks: i32,
+    max_dist_sq: i64,
+    region_size: i32,
+    best: &mut Option<(i32, i32, i32, i64)>,
+    mut eval_region: F,
+) where
+    F: FnMut(i32, i32) -> Option<(i32, i32, i32)>,
+{
+    let origin_rx = origin_cx.div_euclid(region_size);
+    let origin_rz = origin_cz.div_euclid(region_size);
+    let max_reg_r = (max_radius_chunks + region_size - 1) / region_size + 1;
+    for r in 0..=max_reg_r {
+        visit_ring(r, |dx, dz| {
+            if let Some((cx, cz, wy)) = eval_region(origin_rx + dx, origin_rz + dz) {
+                consider_candidate(
+                    best,
+                    origin_x,
+                    origin_z,
+                    max_dist_sq,
+                    cx * CHUNK_SIZE_X + 8,
+                    wy,
+                    cz * CHUNK_SIZE_Z + 8,
+                );
+            }
+        });
+        if let Some((_, _, _, best_d2)) = *best {
+            let min_next_ring =
+                ((r.saturating_sub(1)) as i64) * (region_size as i64) * (CHUNK_SIZE_X as i64);
+            if min_next_ring * min_next_ring > best_d2 {
+                break;
+            }
+        }
+    }
 }
 
 /// Deterministically locates the nearest structure of `kind` within `max_radius_chunks` of `(origin_x, origin_z)`.
@@ -408,49 +586,78 @@ pub fn locate_nearest_structure(
 
     let mut best: Option<(i32, i32, i32, i64)> = None;
 
-    if kind == StructureKind::Village {
-        let origin_rx = origin_cx.div_euclid(20);
-        let origin_rz = origin_cz.div_euclid(20);
-        let max_reg_r = (max_radius_chunks + 19) / 20 + 1;
-        for r in 0..=max_reg_r {
-            visit_ring(r, |dx, dz| {
-                if let Some((v_cx, v_cz, v_y)) =
-                    village_in_region(origin_rx + dx, origin_rz + dz, seed)
-                {
-                    consider_candidate(
-                        &mut best,
-                        origin_x,
-                        origin_z,
-                        max_dist_sq,
-                        v_cx * CHUNK_SIZE_X + 8,
-                        v_y,
-                        v_cz * CHUNK_SIZE_Z + 8,
-                    );
-                }
-            });
-            if let Some((_, _, _, best_d2)) = best {
-                // Any region further than ring `r` is at least `(r - 1) * 20 * 16` blocks away.
-                let min_next_ring = ((r.saturating_sub(1)) as i64) * 20 * (CHUNK_SIZE_X as i64);
-                if min_next_ring * min_next_ring > best_d2 {
-                    break;
-                }
-            }
-        }
-    } else {
-        for r in 0..=max_radius_chunks {
-            visit_ring(r, |dx, dz| {
-                let cx = origin_cx + dx;
-                let cz = origin_cz + dz;
-                if let Some((found_kind, wx, wy, wz)) = structure_at_chunk(dim, cx, cz, seed) {
-                    if found_kind == kind {
-                        consider_candidate(&mut best, origin_x, origin_z, max_dist_sq, wx, wy, wz);
+    match kind {
+        StructureKind::Village => search_region_grid(
+            origin_x,
+            origin_z,
+            origin_cx,
+            origin_cz,
+            max_radius_chunks,
+            max_dist_sq,
+            20,
+            &mut best,
+            |rx, rz| village_in_region(rx, rz, seed),
+        ),
+        StructureKind::Castle => search_region_grid(
+            origin_x,
+            origin_z,
+            origin_cx,
+            origin_cz,
+            max_radius_chunks,
+            max_dist_sq,
+            CASTLE_REGION_CHUNKS,
+            &mut best,
+            |rx, rz| overworld_castle_in_region(rx, rz, seed).map(|(cx, cz, y, _)| (cx, cz, y)),
+        ),
+        StructureKind::FloatingIsland => search_region_grid(
+            origin_x,
+            origin_z,
+            origin_cx,
+            origin_cz,
+            max_radius_chunks,
+            max_dist_sq,
+            FLOATING_ISLAND_REGION_CHUNKS,
+            &mut best,
+            |rx, rz| floating_island_in_region(rx, rz, seed).map(|(cx, cz, y, _)| (cx, cz, y)),
+        ),
+        StructureKind::RetherFortress => search_region_grid(
+            origin_x,
+            origin_z,
+            origin_cx,
+            origin_cz,
+            max_radius_chunks,
+            max_dist_sq,
+            RETHER_FORTRESS_REGION_CHUNKS,
+            &mut best,
+            |rx, rz| rether_fortress_in_region(rx, rz, seed),
+        ),
+        StructureKind::RetherCastle => search_region_grid(
+            origin_x,
+            origin_z,
+            origin_cx,
+            origin_cz,
+            max_radius_chunks,
+            max_dist_sq,
+            RETHER_CASTLE_REGION_CHUNKS,
+            &mut best,
+            |rx, rz| rether_castle_in_region(rx, rz, seed).map(|(cx, cz, y)| (cx, cz, y + 9)),
+        ),
+        _ => {
+            for r in 0..=max_radius_chunks {
+                visit_ring(r, |dx, dz| {
+                    let cx = origin_cx + dx;
+                    let cz = origin_cz + dz;
+                    if let Some((found_kind, wx, wy, wz)) = structure_at_chunk(dim, cx, cz, seed) {
+                        if found_kind == kind {
+                            consider_candidate(&mut best, origin_x, origin_z, max_dist_sq, wx, wy, wz);
+                        }
                     }
-                }
-            });
-            if let Some((_, _, _, best_d2)) = best {
-                let min_next_ring = (r as i64) * (CHUNK_SIZE_X as i64);
-                if min_next_ring * min_next_ring > best_d2 {
-                    break;
+                });
+                if let Some((_, _, _, best_d2)) = best {
+                    let min_next_ring = (r as i64) * (CHUNK_SIZE_X as i64);
+                    if min_next_ring * min_next_ring > best_d2 {
+                        break;
+                    }
                 }
             }
         }
@@ -681,7 +888,36 @@ mod tests {
             DEFAULT_STRUCTURE_RADIUS_CHUNKS,
         )
         .expect("fixed seed 133742 should find a rether_fortress in Rether");
-        assert_eq!(fortress.y, Some(24));
+        let fy = fortress.y.expect("fortress should have a Y coordinate");
+        assert!((24..=35).contains(&fy), "fortress Y {fy} out of bridge range");
+
+        assert!(locate_nearest_structure(
+            DimensionId::Overworld,
+            0,
+            0,
+            seed,
+            StructureKind::Castle,
+            DEFAULT_STRUCTURE_RADIUS_CHUNKS,
+        )
+        .is_some());
+        assert!(locate_nearest_structure(
+            DimensionId::Overworld,
+            0,
+            0,
+            seed,
+            StructureKind::FloatingIsland,
+            DEFAULT_STRUCTURE_RADIUS_CHUNKS,
+        )
+        .is_some());
+        assert!(locate_nearest_structure(
+            DimensionId::Rether,
+            0,
+            0,
+            seed,
+            StructureKind::RetherCastle,
+            DEFAULT_STRUCTURE_RADIUS_CHUNKS,
+        )
+        .is_some());
 
         // Cross-dimension search must return None.
         assert!(locate_nearest_structure(

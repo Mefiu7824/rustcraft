@@ -249,6 +249,65 @@ pub(super) fn synth_water_splash(rng: &mut FastRng, sr: f32, dur: f32, vol: f32)
     })
 }
 
+pub(super) fn synth_retherrack_step(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let (mut bp_crunch, mut hp_grit, mut phase) = (
+        BiquadFilter::bandpass(1350.0, 2.2, sr),
+        IirFilter::highpass(2100.0, sr),
+        0.0f32,
+    );
+    render(sr, dur.max(0.11), |_, t, nt| {
+        phase += TAU * (195.0 - nt * 85.0) / sr;
+        let raw = rng.next_f32() * 2.0 - 1.0;
+        let crackle = ((t * 95.0).sin() * 0.5 + 0.5).powi(2);
+        let env = (-t * 28.0).exp();
+        let body = phase.sin() * (-t * 42.0).exp() * 0.45;
+        let grit = (bp_crunch.process(raw) * 0.85 + hp_grit.process(raw) * 0.45) * crackle * env;
+        (body + grit) * vol
+    })
+}
+
+pub(super) fn synth_retherrack_dig(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let (mut bp, mut hp, mut phase) = (
+        BiquadFilter::bandpass(1650.0, 2.6, sr),
+        IirFilter::highpass(2600.0, sr),
+        0.0f32,
+    );
+    render(sr, dur.max(0.08), |_, t, _| {
+        phase += TAU * 150.0 / sr;
+        let raw = rng.next_f32() * 2.0 - 1.0;
+        let env = (-t * 46.0).exp();
+        (phase.sin() * (-t * 58.0).exp() * 0.40
+            + (bp.process(raw) * 0.90 + hp.process(raw) * 0.45) * env)
+            * vol
+    })
+}
+
+pub(super) fn synth_retherrack_break(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let mut out = vec![0.0f32; (sr * dur.max(0.28)) as usize];
+    let (mut lp_thud, mut bp_crumb, mut phase) = (
+        IirFilter::lowpass(520.0, sr),
+        BiquadFilter::bandpass(1500.0, 2.0, sr),
+        0.0f32,
+    );
+    for (i, sample) in out.iter_mut().enumerate() {
+        let t = i as f32 / sr;
+        let raw = rng.next_f32() * 2.0 - 1.0;
+        phase += TAU * (175.0 * (-t * 14.0).exp() + 72.0) / sr;
+        let thud = lp_thud.process(phase.sin() * 0.7 + raw * 0.3) * (-t * 18.0).exp();
+        let crumble = bp_crumb.process(raw) * (-t * 15.0).exp() * 0.75;
+        *sample = (thud + crumble) * vol;
+    }
+    let shards = [
+        (0.02, 1950.0, 0.80),
+        (0.055, 2700.0, 0.70),
+        (0.095, 1420.0, 0.65),
+        (0.14, 3100.0, 0.50),
+        (0.19, 2200.0, 0.35),
+    ];
+    add_bp_grains(&mut out, rng, sr, 0.022, 3.2, vol, false, &shards);
+    out
+}
+
 pub(super) fn synth_sweep(sr: f32, dur: f32, start_f: f32, end_f: f32, vol: f32) -> Vec<f32> {
     let mut phase = 0.0f32;
     render(sr, dur, |_, _, nt| {

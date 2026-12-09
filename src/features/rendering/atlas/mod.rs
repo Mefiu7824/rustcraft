@@ -1,5 +1,5 @@
 //! Procedural 16x16 texture atlas facade (`Texture`, `TextureId`, `TextureAtlas`, `TEX_SIZE`).
-//! Exposes `229` built-in texture layers + `27` mod layers (`256` total) with zero platform `#[cfg]`.
+//! Exposes `251` built-in texture layers + `5` mod layers (`256` total) with zero platform `#[cfg]`.
 
 mod blocks_containers;
 mod blocks_craft;
@@ -18,6 +18,7 @@ mod spawn_eggs;
 mod terrain;
 mod terrain_mineral;
 mod types;
+mod woods;
 
 #[cfg(test)]
 mod tests;

@@ -72,6 +72,7 @@ const fn set_non_solid(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
         B::DiamondHelmet, B::DiamondChestplate, B::DiamondLeggings, B::DiamondBoots,
         B::Bow, B::Arrow, B::Shield, B::StringItem, B::SpiderEye, B::SpiderSpawnEgg,
         B::RetherQuartz, B::FlintAndSteel,
+        B::SpruceSapling, B::JungleSapling, B::BirchSapling, B::FallenGuardianSpawnEgg,
     ];
     let mut i = 0;
     while i < non_solid.len() {
@@ -100,6 +101,12 @@ const fn set_transparent_and_flags(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT])
         B::GoldHelmet, B::GoldChestplate, B::GoldLeggings, B::GoldBoots,
         B::DiamondHelmet, B::DiamondChestplate, B::DiamondLeggings, B::DiamondBoots,
         B::Bow, B::Arrow, B::Shield, B::RetherQuartz, B::FlintAndSteel,
+        B::DarkStoneStairs, B::DarkStoneSlab, B::DarkCobblestoneStairs, B::DarkCobblestoneSlab,
+        B::BlackStoneStairs, B::BlackStoneSlab, B::BlackCobblestoneStairs, B::BlackCobblestoneSlab,
+        B::MossyCobblestoneStairs, B::MossyCobblestoneSlab,
+        B::SpruceLeaves, B::SpruceSapling, B::SpruceStairs, B::SpruceSlab,
+        B::JungleLeaves, B::JungleSapling, B::JungleStairs, B::JungleSlab,
+        B::BirchLeaves, B::BirchSapling, B::BirchStairs, B::BirchSlab,
     ];
     let mut i = 0;
     while i < transparent.len() {
@@ -109,6 +116,7 @@ const fn set_transparent_and_flags(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT])
 
     let extra_targetable = [
         B::DoorOpen, B::Torch, B::Ladder, B::WheatCrop, B::CarrotCrop, B::PotatoCrop, B::Sapling,
+        B::SpruceSapling, B::JungleSapling, B::BirchSapling,
         B::RustStone, B::RustStoneWireLit,
         B::Lever, B::LeverOn, B::Button, B::ButtonPressed, B::PressurePlate, B::PressurePlatePressed,
         B::Kelp, B::Seagrass,
@@ -142,7 +150,7 @@ const fn set_transparent_and_flags(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT])
         B::GoldHelmet, B::GoldChestplate, B::GoldLeggings, B::GoldBoots,
         B::DiamondHelmet, B::DiamondChestplate, B::DiamondLeggings, B::DiamondBoots,
         B::Bow, B::Arrow, B::Shield, B::StringItem, B::SpiderEye, B::SpiderSpawnEgg,
-        B::RetherQuartz, B::FlintAndSteel,
+        B::RetherQuartz, B::FlintAndSteel, B::FallenGuardianSpawnEgg,
     ];
     i = 0;
     while i < non_placeable.len() {
@@ -151,15 +159,26 @@ const fn set_transparent_and_flags(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT])
     }
 
     let mut k = 0;
-    let leaves = [B::Leaves, B::SnowLeaves, B::CherryLeaves, B::AutumnLeaves];
+    let leaves = [
+        B::Leaves, B::SnowLeaves, B::CherryLeaves, B::AutumnLeaves,
+        B::SpruceLeaves, B::JungleLeaves, B::BirchLeaves,
+    ];
     while k < leaves.len() { specs[leaves[k].to_u8() as usize].leaves = true; k += 1; }
 
     k = 0;
-    let slabs = [B::WoodenSlab, B::StoneSlab, B::BrickSlab, B::CobblestoneSlab, B::SandstoneSlab, B::Bed];
+    let slabs = [
+        B::WoodenSlab, B::StoneSlab, B::BrickSlab, B::CobblestoneSlab, B::SandstoneSlab, B::Bed,
+        B::DarkStoneSlab, B::DarkCobblestoneSlab, B::BlackStoneSlab, B::BlackCobblestoneSlab,
+        B::MossyCobblestoneSlab, B::SpruceSlab, B::JungleSlab, B::BirchSlab,
+    ];
     while k < slabs.len() { specs[slabs[k].to_u8() as usize].half_block = true; k += 1; }
 
     k = 0;
-    let stairs = [B::WoodenStairs, B::StoneStairs, B::BrickStairs, B::CobblestoneStairs, B::SandstoneStairs];
+    let stairs = [
+        B::WoodenStairs, B::StoneStairs, B::BrickStairs, B::CobblestoneStairs, B::SandstoneStairs,
+        B::DarkStoneStairs, B::DarkCobblestoneStairs, B::BlackStoneStairs, B::BlackCobblestoneStairs,
+        B::MossyCobblestoneStairs, B::SpruceStairs, B::JungleStairs, B::BirchStairs,
+    ];
     while k < stairs.len() { specs[stairs[k].to_u8() as usize].stairs = true; k += 1; }
 
     k = 0;
@@ -212,11 +231,31 @@ const fn set_break_and_mining(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
         i += 1;
     }
     assign_field!(break_time = 0.8; [B::Sandstone, B::SandstoneStairs, B::SandstoneSlab]);
+    assign_field!(break_time = 1.8; [B::DarkStone, B::DarkStoneStairs, B::DarkStoneSlab]);
+    assign_field!(break_time = 2.2; [
+        B::DarkCobblestone, B::DarkCobblestoneStairs, B::DarkCobblestoneSlab,
+        B::BlackStone, B::BlackStoneStairs, B::BlackStoneSlab,
+        B::BlackCobblestone, B::BlackCobblestoneStairs, B::BlackCobblestoneSlab,
+        B::MossyCobblestoneStairs, B::MossyCobblestoneSlab,
+    ]);
+    assign_field!(break_time = 2.0; [B::SpruceWood, B::JungleWood, B::BirchWood]);
+    assign_field!(break_time = 1.5; [B::SprucePlanks, B::JunglePlanks, B::BirchPlanks]);
+    assign_field!(break_time = 1.2; [B::SpruceStairs, B::JungleStairs, B::BirchStairs]);
+    assign_field!(break_time = 1.0; [B::SpruceSlab, B::JungleSlab, B::BirchSlab]);
+    assign_field!(break_time = 0.2; [B::SpruceLeaves, B::JungleLeaves, B::BirchLeaves]);
+    assign_field!(break_time = 0.05; [B::SpruceSapling, B::JungleSapling, B::BirchSapling]);
     specs[B::SmoothStone.to_u8() as usize].break_time = 2.0;
     specs[B::Obsidian.to_u8() as usize].break_time = 50.0;
     specs[B::Bookshelf.to_u8() as usize].break_time = 1.5;
 
-    assign_field!(required_pickaxe_tier = Some(0); [B::Stone, B::Cobblestone, B::CoalOre, B::RetherQuartzOre]);
+    assign_field!(required_pickaxe_tier = Some(0); [
+        B::Stone, B::Cobblestone, B::CoalOre, B::RetherQuartzOre,
+        B::DarkStone, B::DarkCobblestone, B::DarkStoneStairs, B::DarkStoneSlab,
+        B::DarkCobblestoneStairs, B::DarkCobblestoneSlab,
+        B::BlackStone, B::BlackCobblestone, B::BlackStoneStairs, B::BlackStoneSlab,
+        B::BlackCobblestoneStairs, B::BlackCobblestoneSlab,
+        B::MossyCobblestoneStairs, B::MossyCobblestoneSlab,
+    ]);
     specs[B::IronOre.to_u8() as usize].required_pickaxe_tier = Some(1);
     assign_field!(required_pickaxe_tier = Some(2); [B::GoldOre, B::DiamondOre, B::EmeraldOre, B::RustStoneOre]);
     specs[B::Obsidian.to_u8() as usize].required_pickaxe_tier = Some(3);
@@ -227,12 +266,22 @@ const fn set_break_and_mining(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
         B::Cobblestone, B::MossyCobblestone, B::CobblestoneStairs, B::CobblestoneSlab, B::Bricks, B::BrickStairs, B::BrickSlab,
         B::Sandstone, B::SandstoneStairs, B::SandstoneSlab, B::SmoothStone,
         B::Retherrack, B::RetherBricks, B::RetherQuartzOre,
+        B::DarkStone, B::DarkCobblestone, B::DarkStoneStairs, B::DarkStoneSlab,
+        B::DarkCobblestoneStairs, B::DarkCobblestoneSlab,
+        B::BlackStone, B::BlackCobblestone, B::BlackStoneStairs, B::BlackStoneSlab,
+        B::BlackCobblestoneStairs, B::BlackCobblestoneSlab,
+        B::MossyCobblestoneStairs, B::MossyCobblestoneSlab,
     ]);
     assign_field!(mining_category = M::PickaxeTier2; [B::DiamondOre, B::DiamondBlock, B::EmeraldOre, B::EmeraldBlock]);
     specs[B::Obsidian.to_u8() as usize].mining_category = M::PickaxeObsidian;
-    assign_field!(mining_category = M::AxeTarget; [B::Wood, B::Planks, B::CraftingTable, B::Door, B::Cactus, B::Chest, B::WoodenSlab, B::WoodenStairs, B::Bed, B::Ladder, B::Bookshelf]);
+    assign_field!(mining_category = M::AxeTarget; [
+        B::Wood, B::Planks, B::CraftingTable, B::Door, B::Cactus, B::Chest, B::WoodenSlab, B::WoodenStairs, B::Bed, B::Ladder, B::Bookshelf,
+        B::SpruceWood, B::SprucePlanks, B::SpruceStairs, B::SpruceSlab,
+        B::JungleWood, B::JunglePlanks, B::JungleStairs, B::JungleSlab,
+        B::BirchWood, B::BirchPlanks, B::BirchStairs, B::BirchSlab,
+    ]);
     assign_field!(mining_category = M::ShovelTarget; [B::Dirt, B::Grass, B::Sand, B::Snow, B::Mud, B::Farmland, B::FarmlandWet, B::Clay, B::Gravel, B::SoulSand]);
-    assign_field!(mining_category = M::HoeCropTarget; [B::WheatCrop, B::CarrotCrop, B::PotatoCrop, B::Sapling]);
+    assign_field!(mining_category = M::HoeCropTarget; [B::WheatCrop, B::CarrotCrop, B::PotatoCrop, B::Sapling, B::SpruceSapling, B::JungleSapling, B::BirchSapling]);
 }
 
 const fn build_vanilla_specs() -> [BlockSpec; VANILLA_BLOCK_COUNT] {
@@ -288,7 +337,19 @@ impl BlockId {
     pub fn is_leaves(self) -> bool { self.spec().leaves }
 
     #[inline(always)]
-    pub fn is_wood(self) -> bool { matches!(self, BlockId::Wood) }
+    pub fn is_wood(self) -> bool {
+        matches!(self, BlockId::Wood | BlockId::SpruceWood | BlockId::JungleWood | BlockId::BirchWood)
+    }
+
+    #[inline(always)]
+    pub fn is_planks(self) -> bool {
+        matches!(self, BlockId::Planks | BlockId::SprucePlanks | BlockId::JunglePlanks | BlockId::BirchPlanks)
+    }
+
+    #[inline(always)]
+    pub fn is_sapling(self) -> bool {
+        matches!(self, BlockId::Sapling | BlockId::SpruceSapling | BlockId::JungleSapling | BlockId::BirchSapling)
+    }
 
     #[inline(always)]
     pub fn is_half_block(self) -> bool { self.spec().half_block }
@@ -370,6 +431,7 @@ impl BlockId {
             BlockId::VillagerSpawnEgg => Some(MobKind::Villager),
             BlockId::IronGolemSpawnEgg => Some(MobKind::IronGolem),
             BlockId::SpiderSpawnEgg => Some(MobKind::Spider),
+            BlockId::FallenGuardianSpawnEgg => Some(MobKind::FallenGuardian),
             _ => None,
         }
     }

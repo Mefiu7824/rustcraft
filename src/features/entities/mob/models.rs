@@ -8,7 +8,8 @@ use crate::features::rendering::atlas::TextureId;
 
 use super::kind::MobKind;
 use super::models_hostile::{
-    emit_iron_golem, emit_reaper, emit_skeleton, emit_spider, emit_villager, emit_zombie,
+    emit_fallen_guardian, emit_iron_golem, emit_reaper, emit_skeleton, emit_spider, emit_villager,
+    emit_zombie,
 };
 use super::models_passive::{
     emit_chicken, emit_cod, emit_cow, emit_dolphin, emit_pig, emit_pufferfish, emit_salmon,
@@ -152,5 +153,6 @@ pub fn emit_mob_boxes<F: FnMut(MobBox)>(mob: &Mob, mut emit: F) {
         MobKind::Villager => emit_villager(mob, roll_angle, leg_swing, &mut emit),
         MobKind::IronGolem => emit_iron_golem(mob, roll_angle, leg_swing, &mut emit),
         MobKind::Spider => emit_spider(mob, roll_angle, leg_swing, &mut emit),
+        MobKind::FallenGuardian => emit_fallen_guardian(mob, roll_angle, leg_swing, &mut emit),
     }
 }

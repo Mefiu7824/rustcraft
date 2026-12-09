@@ -145,6 +145,10 @@ pub(super) fn spider_spawn_egg() -> Texture {
     spawn_egg_texture([0.20, 0.15, 0.15], [0.75, 0.12, 0.12], [0.10, 0.08, 0.08], 708)
 }
 
+pub(super) fn fallen_guardian_spawn_egg() -> Texture {
+    spawn_egg_texture([0.15, 0.14, 0.18], [0.95, 0.42, 0.10], [0.06, 0.05, 0.08], 709)
+}
+
 pub(super) fn dolphin_spawn_egg_texture() -> Texture {
     let base = [0.55, 0.68, 0.78];
     let spot = [0.82, 0.90, 0.95];

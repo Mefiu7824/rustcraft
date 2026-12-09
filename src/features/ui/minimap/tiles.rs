@@ -171,6 +171,31 @@ pub fn sample_procedural_surface_color(
             1 => BlockId::Stone,
             _ => BlockId::Mud,
         },
+        Biome::AlpinePeaks => {
+            if y >= 72 {
+                BlockId::Snow
+            } else if y >= 54 {
+                BlockId::DarkStone
+            } else {
+                BlockId::Stone
+            }
+        }
+        Biome::Amplified => {
+            if y >= 88 {
+                BlockId::Snow
+            } else if y >= 64 {
+                BlockId::DarkStone
+            } else {
+                BlockId::Grass
+            }
+        }
+        Biome::MountainForest => {
+            if y >= 60 {
+                BlockId::Stone
+            } else {
+                BlockId::Grass
+            }
+        }
         Biome::Mountain | Biome::JaggedPeaks | Biome::StoneBeach => BlockId::Stone,
         Biome::Swamp | Biome::MushroomIsland => BlockId::Mud,
         _ => BlockId::Grass,

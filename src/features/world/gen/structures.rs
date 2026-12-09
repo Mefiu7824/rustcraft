@@ -6,15 +6,25 @@ use crate::features::blocks::BlockId;
 use super::terrain::{fill_box, hash_coords, hash_coords_3d, set_blk};
 use super::trees::place_trunk;
 
+/// Stamps a properly enclosed sunken lava basin so lava always rests inside a solid stone pit
+/// (`rim_y - 1`) surrounded by solid rim walls and never sits exposed/floating on top of blocks.
+pub(super) fn place_sunken_lava_basin(blocks: &mut [u8], x: i32, rim_y: i32, z: i32, rim: BlockId) {
+    fill_box(blocks, x - 1, x + 1, rim_y - 2, rim_y - 2, z - 1, z + 1, rim);
+    fill_box(blocks, x - 1, x + 1, rim_y - 1, rim_y, z - 1, z + 1, rim);
+    set_blk(blocks, x, rim_y - 1, z, BlockId::Lava);
+    set_blk(blocks, x, rim_y, z, BlockId::Air);
+}
+
 pub(super) fn place_coral_ruin(blocks: &mut [u8], cx: i32, by: i32, cz: i32, seed: u32) {
     for &(dx, dz) in &[(-2, -2), (-2, 2), (2, -2), (2, 2), (0, -3), (3, 0), (-3, 0), (0, 3)] {
         let (x, z) = (cx + dx, cz + dz);
         let col_h = 2 + (hash_coords_3d(x, 77, z, seed) % 5) as i32;
-        let b = if (dx + dz) % 2 == 0 { BlockId::Stone } else { BlockId::Sand };
+        let b = if (dx + dz) % 2 == 0 { BlockId::MossyCobblestone } else { BlockId::Sandstone };
         place_trunk(blocks, x, by, z, col_h + 1, b);
     }
-    fill_box(blocks, cx - 1, cx + 1, by, by + 1, cz - 1, cz + 1, BlockId::Stone);
-    set_blk(blocks, cx, by + 2, cz, BlockId::Lava);
+    fill_box(blocks, cx - 1, cx + 1, by, by + 1, cz - 1, cz + 1, BlockId::MossyCobblestone);
+    set_blk(blocks, cx, by + 1, cz, BlockId::Glowstone);
+    set_blk(blocks, cx + 1, by + 2, cz, BlockId::Chest);
 }
 
 pub(super) fn place_desert_well(blocks: &mut [u8], cx: i32, by: i32, cz: i32) {
@@ -49,12 +59,10 @@ pub(super) fn place_stone_ruin(blocks: &mut [u8], cx: i32, by: i32, cz: i32, see
     }
     for &(x, z) in &[(x0, z0), (x0, z1), (x1, z0), (x1, z1)] {
         let ph = 2 + (hash_coords_3d(x, 137, z, seed) % 3) as i32;
-        place_trunk(blocks, x, by + 1, z, ph, BlockId::Stone);
+        place_trunk(blocks, x, by + 1, z, ph, BlockId::MossyCobblestone);
     }
-    for &(dx, dz) in &[(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)] {
-        set_blk(blocks, cx + dx, by + 1, cz + dz, BlockId::Stone);
-    }
-    set_blk(blocks, cx, by + 2, cz, BlockId::Lava);
+    place_sunken_lava_basin(blocks, cx, by + 1, cz, BlockId::Cobblestone);
+    set_blk(blocks, cx + 2, by + 1, cz, BlockId::Chest);
 }
 
 pub(super) fn place_forest_cabin(blocks: &mut [u8], cx: i32, by: i32, cz: i32) {

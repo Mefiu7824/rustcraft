@@ -1233,6 +1233,165 @@ fn test_mob_still_avoids_tall_cliffs_and_lava() {
     );
 }
 
+#[test]
+fn villager_crowd_door_interaction_does_not_spam_sounds_or_block() {
+    let mut world = flat_chunk_world(77, 20, BlockId::Grass);
+    world.set_block(IVec3::new(8, 21, 8), BlockId::Door);
+    world.set_block(IVec3::new(8, 22, 8), BlockId::Door);
+    world.time_of_day = 120.0;
+
+    let mut manager = MobManager::new();
+    for i in 0..3 {
+        let id = manager.spawn_mob(
+            MobKind::Villager,
+            Vec3::new(8.5 + (i as f32 - 1.0) * 0.25, 21.0, 7.2),
+        );
+        let m = manager.mobs.iter_mut().find(|m| m.id == id).unwrap();
+        m.on_ground = true;
+        m.ai_state_is_moving = true;
+        m.target_yaw = 0.0;
+        m.yaw = 0.0;
+        m.ai_timer = 10.0;
+    }
+
+    manager.update_for_players_with_spawning(0.05, &world, &[], false);
+    let open_sounds = manager
+        .mobs
+        .iter()
+        .filter(|m| m.pending_sound == Some(SoundId::DoorOpen))
+        .count();
+    assert_eq!(
+        open_sounds, 1,
+        "Multiple villagers reaching the same closed door simultaneously must emit exactly 1 DoorOpen sound"
+    );
+    let door_changes: usize = manager
+        .pending_block_changes
+        .iter()
+        .filter(|&&(pos, blk)| pos == IVec3::new(8, 21, 8) && blk == BlockId::DoorOpen)
+        .count();
+    assert_eq!(door_changes, 1, "Door bottom must only be toggled once per tick");
+}
+
+#[test]
+fn iron_golem_patrols_village_and_pursues_and_kills_hostiles() {
+    let mut world = flat_chunk_world(88, 20, BlockId::Grass);
+    world.time_of_day = 0.0;
+
+    let mut manager = MobManager::new();
+    let golem_id = manager.spawn_mob(MobKind::IronGolem, Vec3::new(8.5, 21.0, 8.5));
+    manager.mobs[0].on_ground = true;
+    manager.mobs[0].home_pos = Some(Vec3::new(8.5, 21.0, 8.5));
+
+    for _ in 0..30 {
+        manager.update_for_players_with_spawning(
+            0.05,
+            &world,
+            &[MobPlayerContext {
+                position: Vec3::new(8.5, 21.0, 8.5),
+                held_item: None,
+                is_creative: true,
+            }],
+            false,
+        );
+    }
+    let golem_pos = manager.mobs.iter().find(|m| m.id == golem_id).unwrap().pos;
+    assert!(
+        (golem_pos.x - 8.5).hypot(golem_pos.z - 8.5) > 0.4,
+        "Iron Golem should actively patrol around home_pos"
+    );
+
+    let zombie_id =
+        manager.spawn_mob(MobKind::Zombie, Vec3::new(golem_pos.x + 5.0, 21.0, golem_pos.z));
+    manager
+        .mobs
+        .iter_mut()
+        .find(|m| m.id == zombie_id)
+        .unwrap()
+        .on_ground = true;
+
+    for _ in 0..160 {
+        manager.update_for_players_with_spawning(
+            0.05,
+            &world,
+            &[MobPlayerContext {
+                position: Vec3::new(8.5, 21.0, 8.5),
+                held_item: None,
+                is_creative: true,
+            }],
+            false,
+        );
+        if manager.mobs.iter().all(|m| m.id != zombie_id || m.is_dead) {
+            break;
+        }
+    }
+    let zombie_alive = manager
+        .mobs
+        .iter()
+        .any(|m| m.id == zombie_id && !m.is_dead);
+    assert!(
+        !zombie_alive,
+        "Village Iron Golem must chase and kill hostile mobs approaching the village"
+    );
+}
+
+#[test]
+fn fallen_guardian_and_rether_audio_invariants() {
+    let mut world = flat_chunk_world(99, 20, BlockId::Lava);
+    world.time_of_day = 240.0;
+
+    assert_eq!(
+        BlockId::FallenGuardianSpawnEgg.spawn_mob_kind(),
+        Some(MobKind::FallenGuardian)
+    );
+    assert!(MobKind::FallenGuardian.is_hostile());
+    assert!(MobKind::FallenGuardian.max_health() >= 60.0);
+
+    let mut guardian = Mob::new(1, MobKind::FallenGuardian, Vec3::new(8.5, 20.5, 8.5));
+    let hp_before = guardian.health;
+    let mut rng = 12345u32;
+    for _ in 0..20 {
+        guardian.update(0.05, &world, &mut rng, None, None, None);
+    }
+    assert_eq!(
+        guardian.health, hp_before,
+        "Fallen Guardian must be immune to lava damage"
+    );
+
+    assert_eq!(
+        SoundId::from_block_step(BlockId::Retherrack),
+        SoundId::StepRetherrack
+    );
+    assert_eq!(
+        SoundId::from_block_dig(BlockId::Retherrack),
+        SoundId::DigRetherrack
+    );
+    assert_eq!(
+        SoundId::from_block_break(BlockId::Retherrack),
+        SoundId::BreakRetherrack
+    );
+    for sound in [
+        SoundId::StepRetherrack,
+        SoundId::DigRetherrack,
+        SoundId::BreakRetherrack,
+        SoundId::LavaBubble,
+        SoundId::AmbientRetherRumble,
+        SoundId::AmbientRetherWind,
+        SoundId::AmbientRetherCrackle,
+        SoundId::AmbientRetherWhisper,
+        SoundId::FallenGuardianIdle,
+        SoundId::FallenGuardianHurt,
+        SoundId::FallenGuardianDeath,
+        SoundId::FallenGuardianAttack,
+    ] {
+        let clip = crate::features::audio::synth::synthesize(sound);
+        assert!(
+            !clip.samples.is_empty(),
+            "Procedural audio clip for {:?} must not be empty",
+            sound
+        );
+    }
+}
+
 
 
 

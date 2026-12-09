@@ -24,6 +24,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -88,6 +89,13 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     private volatile boolean activityDestroyed = false;
     private volatile long lastRumbleMs = 0L;
     private volatile int lastGamepadDeviceId = -1;
+    private volatile boolean wantPointerCapture = false;
+    private volatile boolean pointerCaptureActive = false;
+    private volatile long lastMouseSecondaryMs = 0L;
+    private int pendingDeadAccent = 0;
+    private boolean hasCapturedTouchpadLast = false;
+    private float lastCapturedTouchpadX = 0.0f;
+    private float lastCapturedTouchpadY = 0.0f;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -480,6 +488,46 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         if (hasFocus && !isKeyboardVisible) {
             hideSystemUI();
         }
+        if (hasFocus && wantPointerCapture && !isActivityPaused) {
+            applyPointerCaptureOnUiThread(true);
+        } else if (!hasFocus && pointerCaptureActive) {
+            pointerCaptureActive = false;
+            hasCapturedTouchpadLast = false;
+            if (isEngineInitialized) {
+                RustCraftNative.safePointerCaptureChanged(false);
+            }
+        }
+    }
+
+    private void setPointerCaptureDesired(final boolean want) {
+        wantPointerCapture = want;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || surfaceView == null) {
+            return;
+        }
+        runOnUiThread(() -> applyPointerCaptureOnUiThread(want));
+    }
+
+    private void applyPointerCaptureOnUiThread(boolean want) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || surfaceView == null) {
+            return;
+        }
+        if (want) {
+            if (!isActivityPaused && hasWindowFocus() && !surfaceView.hasPointerCapture()) {
+                surfaceView.requestFocus();
+                surfaceView.requestPointerCapture();
+            }
+        } else {
+            if (surfaceView.hasPointerCapture()) {
+                surfaceView.releasePointerCapture();
+            }
+            if (pointerCaptureActive) {
+                pointerCaptureActive = false;
+                hasCapturedTouchpadLast = false;
+                if (isEngineInitialized) {
+                    RustCraftNative.safePointerCaptureChanged(false);
+                }
+            }
+        }
     }
 
     public void setKeyboardVisible(final boolean visible) {
@@ -554,6 +602,28 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                 || (sources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
     }
 
+    private static boolean isPhysicalMouseDevice(InputDevice dev) {
+        if (dev == null || dev.isVirtual()) {
+            return false;
+        }
+        int sources = dev.getSources();
+        if ((sources & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+                || (sources & InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD) {
+            return true;
+        }
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && (sources & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE;
+    }
+
+    private static boolean isPhysicalKeyboardDevice(InputDevice dev) {
+        if (dev == null || dev.isVirtual()) {
+            return false;
+        }
+        int sources = dev.getSources();
+        return (sources & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
+                && dev.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+    }
+
     private static boolean isDpadKey(int keyCode) {
         return keyCode == KeyEvent.KEYCODE_DPAD_UP
                 || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
@@ -566,22 +636,32 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         if (!isEngineInitialized) {
             return;
         }
-        boolean found = false;
+        boolean foundGamepad = false;
+        boolean foundMouse = false;
+        boolean foundKeyboard = false;
         int[] ids = InputDevice.getDeviceIds();
         if (ids != null) {
             for (int id : ids) {
-                if (isPhysicalGamepadDevice(InputDevice.getDevice(id))) {
-                    found = true;
+                InputDevice dev = InputDevice.getDevice(id);
+                if (isPhysicalGamepadDevice(dev)) {
+                    foundGamepad = true;
                     if (lastGamepadDeviceId < 0) {
                         lastGamepadDeviceId = id;
                     }
                 }
+                if (isPhysicalMouseDevice(dev)) {
+                    foundMouse = true;
+                }
+                if (isPhysicalKeyboardDevice(dev)) {
+                    foundKeyboard = true;
+                }
             }
         }
-        if (!found) {
+        if (!foundGamepad) {
             lastGamepadDeviceId = -1;
         }
-        RustCraftNative.safeGamepadConnected(found);
+        RustCraftNative.safeGamepadConnected(foundGamepad);
+        RustCraftNative.safeInputDevicesConnected(foundMouse, foundKeyboard);
     }
 
     @Override
@@ -644,11 +724,174 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         }
     }
 
+    private static boolean isMouseMotionEvent(MotionEvent event) {
+        if (event == null) {
+            return false;
+        }
+        int src = event.getSource();
+        if ((src & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+            return true;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && (src & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE) {
+            return true;
+        }
+        return event.getPointerCount() > 0
+                && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE;
+    }
+
+    private static int extractMouseButtonsMask(MotionEvent event, boolean captured) {
+        int state = event.getButtonState();
+        int mask = 0;
+        if ((state & MotionEvent.BUTTON_PRIMARY) != 0) mask |= 1;
+        if ((state & MotionEvent.BUTTON_SECONDARY) != 0) mask |= 2;
+        if ((state & MotionEvent.BUTTON_TERTIARY) != 0) mask |= 4;
+        if ((state & MotionEvent.BUTTON_BACK) != 0) mask |= 8;
+        if ((state & MotionEvent.BUTTON_FORWARD) != 0) mask |= 16;
+
+        int action = event.getActionMasked();
+        if (!captured && mask == 0
+                && (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE)) {
+            mask = 1;
+        }
+        return mask;
+    }
+
+    private boolean handleMouseMotionEvent(MotionEvent event, boolean captured) {
+        if (!isEngineInitialized) {
+            return true;
+        }
+        final int action = event.getActionMasked();
+        final int buttonsMask = extractMouseButtonsMask(event, captured);
+        if ((buttonsMask & 2) != 0
+                || ((action == MotionEvent.ACTION_BUTTON_PRESS
+                        || action == MotionEvent.ACTION_BUTTON_RELEASE)
+                    && event.getActionButton() == MotionEvent.BUTTON_SECONDARY)) {
+            lastMouseSecondaryMs = System.currentTimeMillis();
+        }
+
+        final float viewW = surfaceView != null && surfaceView.getWidth() > 0
+                ? (float) surfaceView.getWidth()
+                : (float) getResources().getDisplayMetrics().widthPixels;
+        final float viewH = surfaceView != null && surfaceView.getHeight() > 0
+                ? (float) surfaceView.getHeight()
+                : (float) getResources().getDisplayMetrics().heightPixels;
+
+        if (action == MotionEvent.ACTION_SCROLL) {
+            float vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            if (Math.abs(vScroll) > 1e-4f) {
+                RustCraftNative.safeMouseEvent(
+                        RustCraftNative.MOUSE_EVENT_SCROLL,
+                        0.0f,
+                        0.0f,
+                        viewW,
+                        viewH,
+                        buttonsMask,
+                        vScroll
+                );
+            }
+            return true;
+        }
+
+        if (captured) {
+            int src = event.getSource();
+            boolean isRelativeMouse = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && (src & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE;
+            boolean isTouchpad = !isRelativeMouse
+                    && (src & InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD;
+
+            float dx = 0.0f;
+            float dy = 0.0f;
+            if (isTouchpad) {
+                if (action == MotionEvent.ACTION_DOWN) {
+                    hasCapturedTouchpadLast = true;
+                    lastCapturedTouchpadX = event.getX();
+                    lastCapturedTouchpadY = event.getY();
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    if (hasCapturedTouchpadLast) {
+                        dx = event.getX() - lastCapturedTouchpadX;
+                        dy = event.getY() - lastCapturedTouchpadY;
+                    }
+                    hasCapturedTouchpadLast = true;
+                    lastCapturedTouchpadX = event.getX();
+                    lastCapturedTouchpadY = event.getY();
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    hasCapturedTouchpadLast = false;
+                }
+            } else {
+                hasCapturedTouchpadLast = false;
+                if (action == MotionEvent.ACTION_MOVE) {
+                    int hist = event.getHistorySize();
+                    for (int i = 0; i < hist; i++) {
+                        dx += event.getHistoricalX(i);
+                        dy += event.getHistoricalY(i);
+                    }
+                    dx += event.getX();
+                    dy += event.getY();
+                    if (dx == 0.0f && dy == 0.0f) {
+                        dx = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X);
+                        dy = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y);
+                    }
+                }
+            }
+
+            RustCraftNative.safeMouseEvent(
+                    RustCraftNative.MOUSE_EVENT_RELATIVE,
+                    dx,
+                    dy,
+                    viewW,
+                    viewH,
+                    buttonsMask,
+                    0.0f
+            );
+            return true;
+        }
+
+        hasCapturedTouchpadLast = false;
+        if (action == MotionEvent.ACTION_HOVER_EXIT) {
+            RustCraftNative.safeMouseEvent(
+                    RustCraftNative.MOUSE_EVENT_HOVER_EXIT,
+                    0.0f,
+                    0.0f,
+                    viewW,
+                    viewH,
+                    buttonsMask,
+                    0.0f
+            );
+            return true;
+        }
+
+        RustCraftNative.safeMouseEvent(
+                RustCraftNative.MOUSE_EVENT_ABSOLUTE,
+                event.getX(),
+                event.getY(),
+                viewW,
+                viewH,
+                buttonsMask,
+                0.0f
+        );
+
+        if (wantPointerCapture && !pointerCaptureActive
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && surfaceView != null
+                && (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_BUTTON_PRESS)) {
+            applyPointerCaptureOnUiThread(true);
+        }
+        return true;
+    }
+
     private void handleMotionTouch(MotionEvent event) {
         if (!isEngineInitialized) {
             return;
         }
-        final boolean mouseInput = (event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE;
+        if (isMouseMotionEvent(event)) {
+            handleMouseMotionEvent(event, false);
+            return;
+        }
+        if (wantPointerCapture || pointerCaptureActive) {
+            setPointerCaptureDesired(false);
+        }
+
         final int action = event.getActionMasked();
         final float viewW = surfaceView != null && surfaceView.getWidth() > 0
                 ? (float) surfaceView.getWidth()
@@ -682,9 +925,6 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                     viewW,
                     viewH
             );
-        }
-        if (mouseInput) {
-            RustCraftNative.nativePhysicalInputEvent();
         }
     }
 
@@ -741,9 +981,120 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         return false;
     }
 
+    private static boolean isSystemPassThroughKey(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_VOLUME_UP:
+            case KeyEvent.KEYCODE_VOLUME_DOWN:
+            case KeyEvent.KEYCODE_VOLUME_MUTE:
+            case KeyEvent.KEYCODE_POWER:
+            case KeyEvent.KEYCODE_HOME:
+            case KeyEvent.KEYCODE_APP_SWITCH:
+            case KeyEvent.KEYCODE_HEADSETHOOK:
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_STOP:
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+            case KeyEvent.KEYCODE_BRIGHTNESS_UP:
+            case KeyEvent.KEYCODE_BRIGHTNESS_DOWN:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private boolean handlePhysicalKeyboardEvent(KeyEvent event) {
+        final int keyCode = event.getKeyCode();
+        if (isSystemPassThroughKey(keyCode)) {
+            return false;
+        }
+
+        // Prevent Android right-click Back synthesis from toggling pause or exiting menus.
+        if (keyCode == KeyEvent.KEYCODE_BACK
+                && ((event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+                    || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                        && (event.getSource() & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE)
+                    || (System.currentTimeMillis() - lastMouseSecondaryMs < 180L))) {
+            return true;
+        }
+
+        if (!isPhysicalKeyboardDevice(event.getDevice())) {
+            return false;
+        }
+
+        final int action = event.getAction();
+        if (!isEngineInitialized) {
+            if (action == KeyEvent.ACTION_DOWN
+                    && (keyCode == KeyEvent.KEYCODE_ESCAPE
+                        || keyCode == KeyEvent.KEYCODE_ENTER
+                        || keyCode == KeyEvent.KEYCODE_SPACE)) {
+                otaSkipRequested = true;
+            }
+            return true;
+        }
+
+        if (action == KeyEvent.ACTION_DOWN) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                if (event.getRepeatCount() == 0) {
+                    RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ESCAPE, true);
+                }
+                return true;
+            }
+            if (event.getRepeatCount() == 0) {
+                RustCraftNative.nativeKeyEvent(keyCode, true);
+            }
+
+            final boolean altLeftPressed = (event.getMetaState() & KeyEvent.META_ALT_LEFT_ON) != 0;
+            if (RustCraftNative.nativeIsTextInputActive()
+                    && !event.isCtrlPressed()
+                    && !altLeftPressed
+                    && !event.isMetaPressed()) {
+                int ch = event.getUnicodeChar(event.getMetaState());
+                if ((ch & KeyCharacterMap.COMBINING_ACCENT) != 0) {
+                    pendingDeadAccent = ch & KeyCharacterMap.COMBINING_ACCENT_MASK;
+                } else if (ch != 0) {
+                    int resolved = ch;
+                    if (pendingDeadAccent != 0) {
+                        int combined = KeyCharacterMap.getDeadChar(pendingDeadAccent, ch);
+                        pendingDeadAccent = 0;
+                        if (combined != 0) {
+                            resolved = combined;
+                        }
+                    }
+                    if (resolved >= 32 && resolved != 127) {
+                        RustCraftNative.nativeTextInput(new String(Character.toChars(resolved)));
+                    }
+                }
+            } else {
+                pendingDeadAccent = 0;
+            }
+            return true;
+        } else if (action == KeyEvent.ACTION_UP) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ESCAPE, false);
+                return true;
+            }
+            RustCraftNative.nativeKeyEvent(keyCode, false);
+            return true;
+        } else if (action == KeyEvent.ACTION_MULTIPLE) {
+            if (RustCraftNative.nativeIsTextInputActive()) {
+                String chars = event.getCharacters();
+                if (chars != null && !chars.isEmpty()) {
+                    RustCraftNative.nativeTextInput(chars);
+                }
+            }
+            return true;
+        }
+        return true;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (handleGamepadKeyEvent(event.getKeyCode(), event)) {
+            return true;
+        }
+        if (handlePhysicalKeyboardEvent(event)) {
             return true;
         }
         return super.dispatchKeyEvent(event);
@@ -752,6 +1103,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (handleGamepadKeyEvent(keyCode, event)) {
+            return true;
+        }
+        if (handlePhysicalKeyboardEvent(event)) {
             return true;
         }
         if (!isEngineInitialized) {
@@ -783,6 +1137,9 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         if (handleGamepadKeyEvent(keyCode, event)) {
             return true;
         }
+        if (handlePhysicalKeyboardEvent(event)) {
+            return true;
+        }
         if (!isEngineInitialized) {
             return super.onKeyUp(keyCode, event);
         }
@@ -795,8 +1152,8 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         if (!isEngineInitialized) {
             return super.onGenericMotionEvent(event);
         }
-        if ((event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
-            RustCraftNative.nativePhysicalInputEvent();
+        if (isMouseMotionEvent(event)) {
+            return handleMouseMotionEvent(event, false);
         }
         if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
                 || (event.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
@@ -845,6 +1202,7 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     protected void onPause() {
         isActivityPaused = true;
         super.onPause();
+        setPointerCaptureDesired(false);
         setKeyboardVisible(false);
         if (isEngineInitialized) {
             lifecycleExecutor.execute(RustCraftNative::nativeSaveAndPause);
@@ -892,14 +1250,40 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         }
 
         @Override
+        public boolean onHoverEvent(MotionEvent event) {
+            if (isMouseMotionEvent(event)) {
+                return handleMouseMotionEvent(event, false);
+            }
+            return super.onHoverEvent(event);
+        }
+
+        @Override
         public boolean onGenericMotionEvent(MotionEvent event) {
-            if ((event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
-                if (isEngineInitialized) {
-                    RustCraftNative.nativePhysicalInputEvent();
-                }
-                return true;
+            if (isMouseMotionEvent(event)) {
+                return handleMouseMotionEvent(event, false);
             }
             return super.onGenericMotionEvent(event);
+        }
+
+        @Override
+        public boolean onCapturedPointerEvent(MotionEvent event) {
+            if (event != null
+                    && (event.getSource() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN) {
+                setPointerCaptureDesired(false);
+                handleMotionTouch(event);
+                return true;
+            }
+            return handleMouseMotionEvent(event, true);
+        }
+
+        @Override
+        public void onPointerCaptureChange(boolean hasCapture) {
+            super.onPointerCaptureChange(hasCapture);
+            pointerCaptureActive = hasCapture;
+            hasCapturedTouchpadLast = false;
+            if (isEngineInitialized) {
+                RustCraftNative.safePointerCaptureChanged(hasCapture);
+            }
         }
 
         @Override
@@ -1056,6 +1440,11 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
                     boolean wantKeyboard = (flags & 1) != 0;
                     if (wantKeyboard != isKeyboardVisible) {
                         setKeyboardVisible(wantKeyboard);
+                    }
+
+                    boolean wantCapture = (flags & 64) != 0;
+                    if (wantCapture != wantPointerCapture) {
+                        setPointerCaptureDesired(wantCapture);
                     }
 
                     long frameTimeNs = System.nanoTime() - now;

@@ -255,3 +255,66 @@ pub(super) fn emit_spider<F: FnMut(MobBox)>(
         ));
     }
 }
+
+pub(super) fn emit_fallen_guardian<F: FnMut(MobBox)>(
+    mob: &Mob,
+    roll_angle: f32,
+    leg_swing: f32,
+    emit: &mut F,
+) {
+    let base_pos = mob.pos;
+    let yaw = mob.yaw;
+
+    // Armored torso & broad dark pauldrons
+    emit(MobBox::uniform(
+        Vec3::new(0.0, 1.24, 0.0), Vec3::new(0.76, 0.88, 0.44), yaw, 0.0, roll_angle, base_pos,
+        TextureId::FallenGuardianBody,
+    ));
+    for &px in &[-0.46f32, 0.46f32] {
+        let pauldron_origin = base_pos + Vec3::new(px * yaw.cos(), 1.66, -px * yaw.sin());
+        emit(MobBox::uniform(
+            Vec3::zero(), Vec3::new(0.30, 0.24, 0.42), yaw, 0.0, roll_angle, pauldron_origin,
+            TextureId::BlackStone,
+        ));
+    }
+
+    // Helm head with ember eyes & short dark horns
+    let head_pos = base_pos + Vec3::new(0.0, 1.72, 0.0);
+    let head_yaw = yaw + mob.head_yaw_offset;
+    emit(MobBox::with_front(
+        Vec3::new(0.0, 0.28, 0.0), Vec3::new(0.54, 0.56, 0.54), head_yaw, 0.0, roll_angle, head_pos,
+        TextureId::FallenGuardianBody, TextureId::FallenGuardianHead,
+    ));
+    for &hx in &[-0.24f32, 0.24f32] {
+        emit(MobBox::uniform(
+            Vec3::new(hx, 0.62, 0.02), Vec3::new(0.10, 0.22, 0.10), head_yaw, 0.0, roll_angle, head_pos,
+            TextureId::BlackStone,
+        ));
+    }
+
+    // Heavy armored legs
+    for &(lx, swing) in &[(-0.20f32, leg_swing * 0.65), (0.20f32, -leg_swing * 0.65)] {
+        let leg_origin = base_pos + Vec3::new(lx * yaw.cos(), 0.82, -lx * yaw.sin());
+        emit(MobBox::uniform(
+            Vec3::new(0.0, -0.41, 0.0), Vec3::new(0.28, 0.82, 0.28), yaw, swing, roll_angle, leg_origin,
+            TextureId::FallenGuardianBody,
+        ));
+    }
+
+    // Left armored arm & right weapon arm with dark greatsword
+    let left_arm = base_pos + Vec3::new(-0.50 * yaw.cos(), 1.56, 0.50 * yaw.sin());
+    emit(MobBox::uniform(
+        Vec3::new(0.0, -0.42, 0.0), Vec3::new(0.26, 0.88, 0.26), yaw, -leg_swing * 0.55, roll_angle,
+        left_arm, TextureId::FallenGuardianBody,
+    ));
+    let right_arm = base_pos + Vec3::new(0.50 * yaw.cos(), 1.56, -0.50 * yaw.sin());
+    let sword_pitch = -0.55 + leg_swing * 0.55;
+    emit(MobBox::uniform(
+        Vec3::new(0.0, -0.42, 0.0), Vec3::new(0.26, 0.88, 0.26), yaw, sword_pitch, roll_angle,
+        right_arm, TextureId::FallenGuardianBody,
+    ));
+    emit(MobBox::uniform(
+        Vec3::new(0.0, -0.80, 0.52), Vec3::new(0.10, 0.14, 1.05), yaw, sword_pitch, roll_angle,
+        right_arm, TextureId::BlackStone,
+    ));
+}

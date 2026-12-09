@@ -12,21 +12,41 @@ pub fn fuel_burn_time(block: BlockId) -> Option<f32> {
     match block {
         BlockId::CoalBlock => Some(720.0),
         BlockId::CoalOre => Some(80.0),
-        BlockId::Wood => Some(15.0),
-        BlockId::Planks => Some(15.0),
-        BlockId::CraftingTable => Some(15.0),
-        BlockId::Chest => Some(15.0),
+        BlockId::Wood
+        | BlockId::SpruceWood
+        | BlockId::JungleWood
+        | BlockId::BirchWood
+        | BlockId::Planks
+        | BlockId::SprucePlanks
+        | BlockId::JunglePlanks
+        | BlockId::BirchPlanks
+        | BlockId::WoodenStairs
+        | BlockId::SpruceStairs
+        | BlockId::JungleStairs
+        | BlockId::BirchStairs
+        | BlockId::CraftingTable
+        | BlockId::Chest => Some(15.0),
+        BlockId::WoodenSlab | BlockId::SpruceSlab | BlockId::JungleSlab | BlockId::BirchSlab => {
+            Some(7.5)
+        }
         BlockId::Door
         | BlockId::WoodenPickaxe
         | BlockId::WoodenAxe
         | BlockId::WoodenShovel
         | BlockId::WoodenSword
         | BlockId::WoodenHoe => Some(10.0),
-        BlockId::Stick | BlockId::Sapling => Some(5.0),
+        BlockId::Stick
+        | BlockId::Sapling
+        | BlockId::SpruceSapling
+        | BlockId::JungleSapling
+        | BlockId::BirchSapling => Some(5.0),
         BlockId::Leaves
         | BlockId::SnowLeaves
         | BlockId::CherryLeaves
-        | BlockId::AutumnLeaves => Some(2.0),
+        | BlockId::AutumnLeaves
+        | BlockId::SpruceLeaves
+        | BlockId::JungleLeaves
+        | BlockId::BirchLeaves => Some(2.0),
         _ => None,
     }
 }
@@ -48,8 +68,12 @@ pub fn smelting_result(input: BlockId) -> Option<BlockId> {
         BlockId::IronOre => Some(BlockId::IronOunce),
         BlockId::GoldOre => Some(BlockId::GoldOunce),
         BlockId::EmeraldOre => Some(BlockId::Emerald),
-        BlockId::Wood => Some(BlockId::CoalOre),
+        BlockId::Wood | BlockId::SpruceWood | BlockId::JungleWood | BlockId::BirchWood => {
+            Some(BlockId::CoalOre)
+        }
         BlockId::Cobblestone => Some(BlockId::Stone),
+        BlockId::DarkCobblestone => Some(BlockId::DarkStone),
+        BlockId::BlackCobblestone => Some(BlockId::BlackStone),
         BlockId::Stone => Some(BlockId::SmoothStone),
         BlockId::ClayBall => Some(BlockId::Brick),
         _ => None,
@@ -109,6 +133,20 @@ fn generate_chest_loot<const N: usize>(
     chest
 }
 
+/// Thematic loot table selector for naturally generated chests across biomes and structures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChestLootKind {
+    House,
+    Blacksmith,
+    Shipwreck,
+    Dungeon,
+    Ruin,
+    Castle,
+    FloatingIsland,
+    RetherFortress,
+    RetherCastle,
+}
+
 impl ChestData {
     pub fn new() -> Self {
         Self {
@@ -116,7 +154,7 @@ impl ChestData {
         }
     }
 
-    /// Generates randomized starter/dungeon loot for cabin chests.
+    /// Generates randomized starter/village house loot for cabin and cottage chests.
     pub fn generate_house_loot(seed: u32, pos: IVec3) -> Self {
         generate_chest_loot(
             seed,
@@ -164,6 +202,205 @@ impl ChestData {
                 (BlockId::CookedBeef, 1, 4),
             ],
         )
+    }
+
+    /// Generates guaranteed non-empty thematic loot for any natural structure chest.
+    pub fn generate_for_kind(seed: u32, pos: IVec3, kind: ChestLootKind) -> Self {
+        match kind {
+            ChestLootKind::House => Self::generate_house_loot(seed, pos),
+            ChestLootKind::Blacksmith => Self::generate_blacksmith_loot(seed, pos),
+            ChestLootKind::Shipwreck => generate_chest_loot(
+                seed,
+                pos,
+                &[
+                    (BlockId::Emerald, 2, 6),
+                    (BlockId::GoldIngot, 2, 6),
+                    (BlockId::IronIngot, 2, 8),
+                    (BlockId::Diamond, 1, 2),
+                    (BlockId::RawCod, 2, 6),
+                    (BlockId::RawSalmon, 2, 5),
+                    (BlockId::Kelp, 4, 12),
+                    (BlockId::CoalOre, 3, 10),
+                    (BlockId::SprucePlanks, 6, 16),
+                    (BlockId::IronSword, 1, 1),
+                    (BlockId::FishingRod, 1, 1),
+                    (BlockId::Bread, 2, 6),
+                ],
+            ),
+            ChestLootKind::Dungeon => generate_chest_loot(
+                seed,
+                pos,
+                &[
+                    (BlockId::IronIngot, 2, 7),
+                    (BlockId::GoldIngot, 1, 5),
+                    (BlockId::Diamond, 1, 2),
+                    (BlockId::Emerald, 1, 4),
+                    (BlockId::CoalOre, 4, 12),
+                    (BlockId::Torch, 6, 16),
+                    (BlockId::RustStone, 4, 12),
+                    (BlockId::IronPickaxe, 1, 1),
+                    (BlockId::Bread, 2, 6),
+                    (BlockId::Bone, 2, 8),
+                    (BlockId::StringItem, 2, 6),
+                    (BlockId::DarkCobblestone, 6, 16),
+                ],
+            ),
+            ChestLootKind::Ruin => generate_chest_loot(
+                seed,
+                pos,
+                &[
+                    (BlockId::Emerald, 1, 4),
+                    (BlockId::GoldIngot, 1, 4),
+                    (BlockId::IronIngot, 2, 6),
+                    (BlockId::MossyCobblestone, 4, 12),
+                    (BlockId::CoalOre, 3, 9),
+                    (BlockId::Torch, 4, 10),
+                    (BlockId::StoneSword, 1, 1),
+                    (BlockId::IronPickaxe, 1, 1),
+                    (BlockId::Bread, 2, 5),
+                    (BlockId::Apple, 2, 6),
+                    (BlockId::Arrow, 4, 14),
+                    (BlockId::Flint, 2, 6),
+                ],
+            ),
+            ChestLootKind::Castle => generate_chest_loot(
+                seed,
+                pos,
+                &[
+                    (BlockId::Diamond, 1, 4),
+                    (BlockId::Emerald, 3, 9),
+                    (BlockId::GoldIngot, 3, 8),
+                    (BlockId::IronIngot, 4, 10),
+                    (BlockId::IronChestplate, 1, 1),
+                    (BlockId::IronHelmet, 1, 1),
+                    (BlockId::IronSword, 1, 1),
+                    (BlockId::Bow, 1, 1),
+                    (BlockId::Arrow, 8, 20),
+                    (BlockId::CookedBeef, 3, 8),
+                    (BlockId::Torch, 6, 16),
+                    (BlockId::Obsidian, 2, 5),
+                ],
+            ),
+            ChestLootKind::FloatingIsland => generate_chest_loot(
+                seed,
+                pos,
+                &[
+                    (BlockId::Emerald, 4, 12),
+                    (BlockId::Diamond, 2, 5),
+                    (BlockId::GoldIngot, 3, 9),
+                    (BlockId::Obsidian, 2, 6),
+                    (BlockId::IronIngot, 4, 10),
+                    (BlockId::DiamondPickaxe, 1, 1),
+                    (BlockId::IronChestplate, 1, 1),
+                    (BlockId::Glowstone, 2, 6),
+                    (BlockId::CookedBeef, 3, 7),
+                    (BlockId::Arrow, 6, 16),
+                    (BlockId::BirchSapling, 2, 4),
+                    (BlockId::SpruceSapling, 2, 4),
+                ],
+            ),
+            ChestLootKind::RetherFortress => generate_chest_loot(
+                seed,
+                pos,
+                &[
+                    (BlockId::GoldIngot, 3, 9),
+                    (BlockId::Diamond, 1, 3),
+                    (BlockId::IronIngot, 3, 8),
+                    (BlockId::Obsidian, 2, 6),
+                    (BlockId::Glowstone, 3, 8),
+                    (BlockId::RetherBricks, 6, 16),
+                    (BlockId::GoldSword, 1, 1),
+                    (BlockId::IronChestplate, 1, 1),
+                    (BlockId::FlintAndSteel, 1, 1),
+                    (BlockId::CoalOre, 4, 12),
+                    (BlockId::Arrow, 6, 16),
+                    (BlockId::CookedPorkchop, 2, 6),
+                ],
+            ),
+            ChestLootKind::RetherCastle => generate_chest_loot(
+                seed,
+                pos,
+                &[
+                    (BlockId::Diamond, 2, 6),
+                    (BlockId::Emerald, 3, 8),
+                    (BlockId::GoldBlock, 1, 2),
+                    (BlockId::GoldIngot, 4, 12),
+                    (BlockId::Obsidian, 3, 8),
+                    (BlockId::Glowstone, 4, 10),
+                    (BlockId::DiamondSword, 1, 1),
+                    (BlockId::DiamondHelmet, 1, 1),
+                    (BlockId::BlackStone, 8, 20),
+                    (BlockId::RetherBricks, 8, 20),
+                    (BlockId::FlintAndSteel, 1, 1),
+                    (BlockId::CookedBeef, 4, 9),
+                ],
+            ),
+        }
+    }
+
+    /// Infers the most appropriate structure loot table from dimension, elevation, and nearby blocks.
+    pub fn detect_loot_kind(pos: IVec3, in_rether: bool, surrounding: &[BlockId]) -> ChestLootKind {
+        let has = |blk: BlockId| surrounding.contains(&blk);
+        if in_rether {
+            if has(BlockId::BlackStone)
+                || has(BlockId::BlackCobblestone)
+                || has(BlockId::DarkStone)
+                || has(BlockId::GoldBlock)
+            {
+                return ChestLootKind::RetherCastle;
+            }
+            return ChestLootKind::RetherFortress;
+        }
+        if pos.y >= 74
+            && (has(BlockId::Obsidian)
+                || has(BlockId::EmeraldBlock)
+                || (has(BlockId::Grass) && !has(BlockId::Snow)))
+        {
+            return ChestLootKind::FloatingIsland;
+        }
+        if pos.y <= 24
+            && (has(BlockId::Water)
+                || (surrounding.iter().any(|b| b.is_wool())
+                    && (has(BlockId::Planks) || has(BlockId::SprucePlanks))))
+        {
+            return ChestLootKind::Shipwreck;
+        }
+        if has(BlockId::GoldBlock)
+            || has(BlockId::IronBlock)
+            || (has(BlockId::DarkStone) && (has(BlockId::SprucePlanks) || has(BlockId::Torch)))
+            || (has(BlockId::Cobblestone) && has(BlockId::Bookshelf) && has(BlockId::Torch))
+        {
+            return ChestLootKind::Castle;
+        }
+        if has(BlockId::Furnace) || has(BlockId::FurnaceLit) || has(BlockId::StoneSlab) || has(BlockId::Lava) {
+            return ChestLootKind::Blacksmith;
+        }
+        if pos.y <= 18
+            && (has(BlockId::Stone)
+                || has(BlockId::DarkStone)
+                || has(BlockId::DarkCobblestone)
+                || has(BlockId::MossyCobblestone))
+        {
+            return ChestLootKind::Dungeon;
+        }
+        if has(BlockId::MossyCobblestone)
+            || has(BlockId::MossyCobblestoneStairs)
+            || has(BlockId::Sandstone)
+        {
+            return ChestLootKind::Ruin;
+        }
+        ChestLootKind::House
+    }
+
+    /// Generates guaranteed contextual loot for any naturally generated chest.
+    pub fn generate_for_context(
+        seed: u32,
+        pos: IVec3,
+        in_rether: bool,
+        surrounding: &[BlockId],
+    ) -> Self {
+        let kind = Self::detect_loot_kind(pos, in_rether, surrounding);
+        Self::generate_for_kind(seed, pos, kind)
     }
 
     /// Adds an `ItemStack` to the chest preserving durability and `meta_id`, never stacking damageables.
@@ -431,6 +668,34 @@ mod tests {
             ChestData::generate_blacksmith_loot(12345, pos_a)
         );
         assert_ne!(blacksmith_a, blacksmith_b);
+    }
+
+    #[test]
+    fn all_natural_chest_loot_kinds_are_guaranteed_non_empty() {
+        let all_kinds = [
+            ChestLootKind::House,
+            ChestLootKind::Blacksmith,
+            ChestLootKind::Shipwreck,
+            ChestLootKind::Dungeon,
+            ChestLootKind::Ruin,
+            ChestLootKind::Castle,
+            ChestLootKind::FloatingIsland,
+            ChestLootKind::RetherFortress,
+            ChestLootKind::RetherCastle,
+        ];
+        for (i, &kind) in all_kinds.iter().enumerate() {
+            let chest = ChestData::generate_for_kind(42, IVec3::new(i as i32 * 13, 30, 7), kind);
+            let occupied = chest.items.iter().filter(|s| s.is_some()).count();
+            assert!(occupied >= 6, "loot kind {:?} must always contain items", kind);
+        }
+        assert_eq!(
+            ChestData::detect_loot_kind(IVec3::new(0, 92, 0), false, &[BlockId::Obsidian, BlockId::Grass]),
+            ChestLootKind::FloatingIsland
+        );
+        assert_eq!(
+            ChestData::detect_loot_kind(IVec3::new(0, 35, 0), true, &[BlockId::BlackStone, BlockId::RetherBricks]),
+            ChestLootKind::RetherCastle
+        );
     }
 
     #[test]

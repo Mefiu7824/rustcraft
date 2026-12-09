@@ -14,12 +14,13 @@ use crate::features::audio::synth::synthesize_sound;
 use crate::platform::audio::{AudioBackend, create_default_backend};
 use crate::platform::capabilities;
 
-const ALL_SYNTH_SOUNDS: [SoundId; 79] = [
+const ALL_SYNTH_SOUNDS: &[SoundId] = &[
     SoundId::StepGrass, SoundId::StepDirt, SoundId::StepStone, SoundId::StepWood,
-    SoundId::StepSand, SoundId::StepGravel, SoundId::StepWater,
+    SoundId::StepSand, SoundId::StepGravel, SoundId::StepWater, SoundId::StepRetherrack,
     SoundId::DigGrass, SoundId::DigDirt, SoundId::DigStone, SoundId::DigWood, SoundId::DigSand,
+    SoundId::DigRetherrack,
     SoundId::BreakGrass, SoundId::BreakDirt, SoundId::BreakStone, SoundId::BreakWood,
-    SoundId::BreakGlass, SoundId::BreakSand,
+    SoundId::BreakGlass, SoundId::BreakSand, SoundId::BreakRetherrack,
     SoundId::PlaceGrass, SoundId::PlaceDirt, SoundId::PlaceStone, SoundId::PlaceWood,
     SoundId::PlaceSand, SoundId::PlaceGeneric,
     SoundId::PlayerJump, SoundId::PlayerLand, SoundId::PlayerHurt, SoundId::PlayerSplash,
@@ -37,8 +38,16 @@ const ALL_SYNTH_SOUNDS: [SoundId; 79] = [
     SoundId::VillagerTrade, SoundId::VillagerNo,
     SoundId::IronGolemIdle, SoundId::IronGolemHurt, SoundId::IronGolemDeath,
     SoundId::IronGolemAttack,
+    SoundId::FishFlop, SoundId::DolphinIdle, SoundId::DolphinHurt, SoundId::DolphinDeath,
+    SoundId::DolphinJump, SoundId::FishingCast, SoundId::FishingReel, SoundId::FishCatch,
+    SoundId::BowShoot, SoundId::BowHit, SoundId::ShieldBlock, SoundId::ArmorEquip,
+    SoundId::SpiderIdle, SoundId::SpiderHurt, SoundId::SpiderDeath,
+    SoundId::FallenGuardianIdle, SoundId::FallenGuardianHurt,
+    SoundId::FallenGuardianDeath, SoundId::FallenGuardianAttack,
     SoundId::AmbientWind, SoundId::AmbientCave, SoundId::AmbientWater, SoundId::AmbientLeaves,
     SoundId::AmbientCaveRocks, SoundId::StepWoodCreak, SoundId::AmbientDesertSand,
+    SoundId::LavaBubble, SoundId::AmbientRetherRumble, SoundId::AmbientRetherWind,
+    SoundId::AmbientRetherCrackle, SoundId::AmbientRetherWhisper,
     SoundId::Rain, SoundId::ThunderClose, SoundId::ThunderDistant,
     SoundId::ToolBreak,
 ];
@@ -62,6 +71,8 @@ pub struct AudioEngine {
     pub(super) ambient_rocks_timer: f32,
     pub(super) ambient_sand_timer: f32,
     pub(super) ambient_rain_timer: f32,
+    pub(super) ambient_lava_timer: f32,
+    pub(super) ambient_rether_timer: f32,
     pub(super) rain_gain: f32,
     pub(super) last_sent_rain_gain: f32,
     pub(super) rng_seed: u32,
@@ -287,6 +298,8 @@ impl AudioEngine {
             ambient_rocks_timer: 9.0,
             ambient_sand_timer: 6.5,
             ambient_rain_timer: 0.5,
+            ambient_lava_timer: 2.5,
+            ambient_rether_timer: 4.0,
             rain_gain: 0.0,
             last_sent_rain_gain: -1.0,
             rng_seed: 0x9E3779B9,

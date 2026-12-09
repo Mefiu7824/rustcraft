@@ -108,10 +108,7 @@ fn draw_plant_sprite_icon(g: &mut IconGrid<'_>, atlas: &TextureAtlas, block: Blo
 
 fn draw_voxel_icon(g: &mut IconGrid<'_>, block: BlockId) {
     let atlas = icon_atlas();
-    if matches!(
-        block,
-        BlockId::Sapling | BlockId::WheatCrop | BlockId::CarrotCrop | BlockId::PotatoCrop
-    ) {
+    if block.is_sapling() || block.is_crop() {
         draw_plant_sprite_icon(g, atlas, block);
         return;
     }

@@ -34,6 +34,9 @@ pub fn parse_mob_kind(name: &str) -> Option<MobKind> {
         "villager" | "osadnik" | "wiesniak" => Some(MobKind::Villager),
         "spider" | "pajak" => Some(MobKind::Spider),
         "iron_golem" | "golem" => Some(MobKind::IronGolem),
+        "fallen_guardian" | "guardian" | "straznik" | "upadly_straznik" => {
+            Some(MobKind::FallenGuardian)
+        }
         _ => None,
     }
 }

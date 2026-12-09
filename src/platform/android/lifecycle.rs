@@ -15,17 +15,20 @@ use crate::core::settings::JumpMode;
 
 use super::event_queue::{
     drain_pending_events, set_cached_backend, set_cached_soft_keyboard,
+    set_cached_text_input_active,
 };
 use super::ffi::*;
 use super::gamepad::AndroidGamepadState;
 use super::input_bridge::{build_frame_input, classify_app_ui_kind, sync_soft_keyboard_state};
 use super::overlay::OverlayStatus;
+use super::pointer_keyboard::AndroidMouseKeyboardState;
 use super::touch::TouchTracker;
 
 pub struct AndroidGameContext {
     pub app: RustCraftApp,
     pub native_window: *mut ANativeWindow,
     pub touch_tracker: TouchTracker,
+    pub mouse_kb: AndroidMouseKeyboardState,
     pub gamepad: AndroidGamepadState,
     pub touch_used_this_frame: bool,
     pub last_frame_time: Instant,
@@ -195,6 +198,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeInit
         app,
         native_window: std::ptr::null_mut(),
         touch_tracker: TouchTracker::new(),
+        mouse_kb: AndroidMouseKeyboardState::default(),
         gamepad: AndroidGamepadState::default(),
         touch_used_this_frame: false,
         last_frame_time: Instant::now(),
@@ -265,6 +269,7 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
 
     sync_soft_keyboard_state(ctx, tapped_mp_server_box, dismiss_key);
     set_cached_soft_keyboard(ctx.soft_keyboard_visible);
+    set_cached_text_input_active(ctx.app.is_text_input_active());
 
     let post_ui_kind = classify_app_ui_kind(&ctx.app);
     let overlay_status = OverlayStatus {
@@ -360,6 +365,12 @@ pub unsafe extern "system" fn Java_com_rustcraft_game_RustCraftNative_nativeStep
     }
     if output.rumble_request.is_some() && ctx.app.settings.vibration {
         flags |= 32;
+    }
+    let want_pointer_capture = post_ui_kind.is_playing()
+        && ctx.physical_input_active
+        && (ctx.mouse_kb.mouse_active || ctx.mouse_kb.mouse_connected);
+    if want_pointer_capture {
+        flags |= 64;
     }
 
     flags

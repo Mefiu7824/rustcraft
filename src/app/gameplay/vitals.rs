@@ -79,6 +79,12 @@ impl RustCraftApp {
             } else {
                 None
             };
+            let mut near_lava = block_below == BlockId::Lava;
+            let mut lava_pos = if near_lava {
+                Some(self.camera.position)
+            } else {
+                None
+            };
             let mut near_leaves = false;
             let mut leaves_pos = None;
             let mut near_sand = block_below == BlockId::Sand;
@@ -88,17 +94,26 @@ impl RustCraftApp {
                 None
             };
 
-            const PROBE_OFFSETS: [(i32, i32, i32); 16] = [
+            const PROBE_OFFSETS: [(i32, i32, i32); 22] = [
+                (2, -1, 0), (-2, -1, 0), (0, -1, 2), (0, -1, -2),
                 (3, 0, 0), (-3, 0, 0), (0, 0, 3), (0, 0, -3),
                 (5, 1, 2), (-5, 1, -2), (2, 2, 5), (-2, 2, -5),
                 (0, 3, 0), (0, -2, 0), (4, -1, 4), (-4, -1, -4),
                 (6, 0, -3), (-6, 0, 3), (2, 4, 2), (-2, 4, -2),
+                (4, -2, 0), (0, -2, 4),
             ];
 
             for &(ox, oy, oz) in &PROBE_OFFSETS {
                 let probe = IVec3::new(p_block.x + ox, p_block.y + oy, p_block.z + oz);
                 let b = self.world.get_block(probe);
-                if matches!(b, BlockId::Water | BlockId::Kelp | BlockId::Seagrass) && !near_water {
+                if b == BlockId::Lava && !near_lava {
+                    near_lava = true;
+                    lava_pos = Some(Vec3::new(
+                        probe.x as f32 + 0.5,
+                        probe.y as f32 + 0.5,
+                        probe.z as f32 + 0.5,
+                    ));
+                } else if matches!(b, BlockId::Water | BlockId::Kelp | BlockId::Seagrass) && !near_water {
                     near_water = true;
                     water_pos = Some(Vec3::new(
                         probe.x as f32 + 0.5,
@@ -126,9 +141,12 @@ impl RustCraftApp {
                 self.world.calculate_acoustic_reverb(self.camera.position);
             self.cached_ambient_ctx = crate::audio::AmbientContext {
                 is_underground,
+                in_rether,
                 sky_exposed,
                 near_water,
                 water_pos,
+                near_lava,
+                lava_pos,
                 near_leaves,
                 leaves_pos,
                 is_desert,

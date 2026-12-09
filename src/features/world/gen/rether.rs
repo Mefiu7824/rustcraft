@@ -1,17 +1,22 @@
-//! Procedural Rether dimension chunk generator (caverns, lava sea, Soul Sand, Quartz, Glowstone, Rether Bricks).
+//! Procedural Rether dimension chunk generator (128-tall caverns, lava sea at Y=14, Soul Sand,
+//! Quartz, BlackStone/DarkStone veins, hanging Glowstone, Fortresses, small structures, and Castles).
 
 use crate::core::noise::{fractal_noise2, fractal_noise3};
 use crate::features::blocks::BlockId;
 
 use super::super::chunk::Chunk;
 use super::super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
+use super::rether_castle::{place_rether_castle_chunk, rether_castle_chunk_part};
+use super::rether_structures::{
+    place_rether_fortress_chunk, place_small_rether_structure, rether_fortress_chunk_part,
+};
 use super::terrain::{hash_coords, hash_coords_3d};
 
 const LAVA_SEA_LEVEL: i32 = 14;
 
 impl Chunk {
-    /// Generates a 16x64x16 Rether chunk with bedrock ceiling/floor, 3D caverns, lava ocean,
-    /// Soul Sand shores, Rether Quartz veins, hanging Glowstone clusters, and Rether Brick ruins.
+    /// Generates a 16x128x16 Rether chunk preserving lava sea at `Y = 14` for backward compatibility,
+    /// with towering caverns, BlackStone/DarkStone veins, complete Fortresses, small structures, and Castles.
     pub fn generate_rether(cx: i32, cz: i32, seed: u32) -> Chunk {
         let mut blocks = vec![0u8; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize];
         let r_seed = seed.wrapping_add(0x5245_5448);
@@ -39,17 +44,17 @@ impl Chunk {
                     }
 
                     let c1 = fractal_noise3(
-                        wx as f32 * 0.032,
-                        y as f32 * 0.048,
-                        wz as f32 * 0.032,
+                        wx as f32 * 0.030,
+                        y as f32 * 0.036,
+                        wz as f32 * 0.030,
                         r_seed,
                         3,
                         0.5,
                     );
                     let c2 = fractal_noise3(
-                        wx as f32 * 0.075,
-                        y as f32 * 0.075,
-                        wz as f32 * 0.075,
+                        wx as f32 * 0.070,
+                        y as f32 * 0.070,
+                        wz as f32 * 0.070,
                         r_seed.wrapping_add(997),
                         2,
                         0.5,
@@ -59,8 +64,8 @@ impl Chunk {
                     } else {
                         0.0
                     };
-                    let ceil_bias = if y > 48 {
-                        ((y - 48) as f32 / 14.0) * 0.45
+                    let ceil_bias = if y > 96 {
+                        ((y - 96) as f32 / 24.0) * 0.55
                     } else {
                         0.0
                     };
@@ -70,10 +75,24 @@ impl Chunk {
                         let h = hash_coords_3d(wx, y, wz, r_seed.wrapping_add(509));
                         if (13..=17).contains(&y) && shore_noise > 0.16 {
                             BlockId::SoulSand
-                        } else if (6..=58).contains(&y) && h % 43 == 0 {
+                        } else if (6..=112).contains(&y) && h % 43 == 0 {
                             BlockId::RetherQuartzOre
                         } else {
-                            BlockId::Retherrack
+                            let vein = fractal_noise3(
+                                wx as f32 * 0.055,
+                                y as f32 * 0.065,
+                                wz as f32 * 0.055,
+                                r_seed.wrapping_add(20261),
+                                2,
+                                0.5,
+                            );
+                            if vein > 0.34 {
+                                BlockId::BlackStone
+                            } else if vein < -0.38 {
+                                BlockId::DarkStone
+                            } else {
+                                BlockId::Retherrack
+                            }
                         }
                     } else if y <= LAVA_SEA_LEVEL {
                         BlockId::Lava
@@ -94,10 +113,12 @@ impl Chunk {
                 if g_hash % 29 != 0 {
                     continue;
                 }
-                for y in (36..=58).rev() {
+                for y in (52..=114).rev() {
                     let above = blocks[Chunk::index(lx, y + 1, lz)];
                     let cur = blocks[Chunk::index(lx, y, lz)];
-                    if above == BlockId::Retherrack.to_u8() && cur == BlockId::Air.to_u8() {
+                    if (above == BlockId::Retherrack.to_u8() || above == BlockId::BlackStone.to_u8())
+                        && cur == BlockId::Air.to_u8()
+                    {
                         let drop_len = 1 + (g_hash % 3) as i32;
                         for dy in 0..drop_len {
                             let gy = y - dy;
@@ -113,29 +134,17 @@ impl Chunk {
             }
         }
 
-        // Occasional Rether Bricks fortress bridge & pillars
-        let f_hash = hash_coords(cx, cz, r_seed.wrapping_add(4242));
-        if f_hash % 47 == 0 {
-            let bridge_y = 24;
-            for lx in 2..14 {
-                for lz in 5..11 {
-                    let is_rail = lz == 5 || lz == 10;
-                    blocks[Chunk::index(lx, bridge_y, lz)] = BlockId::RetherBricks.to_u8();
-                    if is_rail && lx % 2 == 0 {
-                        blocks[Chunk::index(lx, bridge_y + 1, lz)] = BlockId::RetherBricks.to_u8();
-                    }
-                    for clear_y in (bridge_y + if is_rail { 2 } else { 1 })..(bridge_y + 5) {
-                        if clear_y < CHUNK_SIZE_Y - 2 {
-                            blocks[Chunk::index(lx, clear_y, lz)] = BlockId::Air.to_u8();
-                        }
-                    }
-                }
-            }
-            for &(px, pz) in &[(3, 5), (3, 10), (12, 5), (12, 10)] {
-                for py in 2..bridge_y {
-                    blocks[Chunk::index(px, py, pz)] = BlockId::RetherBricks.to_u8();
-                }
-            }
+        // Priority 1: Very rare 4-level Rether Abandoned Castle (3x3 chunks)
+        if let Some((dx, dz, by)) = rether_castle_chunk_part(cx, cz, seed) {
+            place_rether_castle_chunk(&mut blocks, dx, dz, by);
+        }
+        // Priority 2: Complete multi-chunk Rether Fortress complex
+        else if let Some((dx, dz, by)) = rether_fortress_chunk_part(cx, cz, seed) {
+            place_rether_fortress_chunk(&mut blocks, dx, dz, by);
+        }
+        // Priority 3: Small standalone Rether structures (shrines, altars, watchposts, cairns)
+        else {
+            place_small_rether_structure(&mut blocks, cx, cz, seed);
         }
 
         Chunk::new(cx, cz, blocks, true)

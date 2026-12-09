@@ -294,3 +294,116 @@ pub(super) fn synth_tool_break(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -
         hp.process(lp.process(crack + snap)) * (-18.0 * t).exp() * vol
     })
 }
+
+pub(super) fn synth_lava_bubble(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let count = (sr * dur.max(0.45)) as usize;
+    let mut out = vec![0.0f32; count];
+    let mut lp_simmer = IirFilter::lowpass(320.0, sr);
+    for (i, sample) in out.iter_mut().enumerate() {
+        let nt = i as f32 / count as f32;
+        *sample = lp_simmer.process(rng.next_f32() * 2.0 - 1.0)
+            * (nt * PI).sin().powf(0.8)
+            * 0.14;
+    }
+    // Two soft viscous lava gloops/pops with upward pitch sweep
+    let pops = [(0.06f32, 145.0f32, 0.85f32), (0.24f32, 190.0f32, 0.60f32)];
+    let pop_len = (sr * 0.11) as usize;
+    for &(pt, base_f, amp) in &pops {
+        let start = (pt * sr) as usize;
+        let mut phase = 0.0f32;
+        for i in 0..pop_len {
+            if start + i >= count {
+                break;
+            }
+            let tau = i as f32 / sr;
+            let freq = base_f + base_f * 1.35 * (1.0 - (-tau * 34.0).exp());
+            phase += TAU * freq / sr;
+            let env = (tau / 0.012).min(1.0) * (-tau * 26.0).exp();
+            out[start + i] += phase.sin() * env * amp;
+        }
+    }
+    normalize_and_scale(&mut out, vol);
+    out
+}
+
+pub(super) fn synth_rether_rumble(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let (mut lp1, mut lp2, mut bp) = (
+        IirFilter::lowpass(115.0, sr),
+        IirFilter::lowpass(210.0, sr),
+        BiquadFilter::bandpass(68.0, 2.2, sr),
+    );
+    let (mut p0, mut p1) = (0.0f32, 0.0f32);
+    render(sr, dur.max(4.0), |_, t, nt| {
+        let drift = (t * 0.45 * TAU).sin() * 3.5;
+        p0 += TAU * (42.0 + drift) / sr;
+        p1 += TAU * (63.0 - drift * 0.5) / sr;
+        let raw = rng.next_f32() * 2.0 - 1.0;
+        let sub = lp1.process(raw) * 0.65 + bp.process(raw) * 0.50 + lp2.process(p0.sin() * 0.45 + p1.sin() * 0.25);
+        let swell = (nt * PI).sin().powf(1.1) * (0.78 + 0.22 * (t * 1.1 * TAU).sin());
+        (sub * swell).clamp(-1.0, 1.0) * vol * 1.25
+    })
+}
+
+pub(super) fn synth_rether_wind(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let (mut bp1, mut bp2, mut lp) = (
+        BiquadFilter::bandpass(290.0, 3.2, sr),
+        BiquadFilter::bandpass(540.0, 3.8, sr),
+        IirFilter::lowpass(900.0, sr),
+    );
+    let mut phase = 0.0f32;
+    render(sr, dur.max(3.8), |_, t, nt| {
+        let raw = rng.next_f32() * 2.0 - 1.0;
+        let gust = 0.60 + 0.40 * (t * 0.85 * TAU).sin();
+        phase += TAU * (138.0 + 26.0 * (t * 0.5 * TAU).sin()) / sr;
+        let howl = bp1.process(raw) * 0.80 + bp2.process(raw) * 0.55 + lp.process(phase.sin()) * 0.16;
+        (howl * gust * (nt * PI).sin().powf(1.3)).clamp(-1.0, 1.0) * vol * 1.3
+    })
+}
+
+pub(super) fn synth_rether_crackle(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let count = (sr * dur.max(2.4)) as usize;
+    let mut out = vec![0.0f32; count];
+    let mut lp_ash = IirFilter::lowpass(420.0, sr);
+    for (i, s) in out.iter_mut().enumerate() {
+        let nt = i as f32 / count as f32;
+        *s = lp_ash.process(rng.next_f32() * 2.0 - 1.0) * (nt * PI).sin() * 0.12;
+    }
+    let snaps = [
+        (0.15, 2200.0, 0.85),
+        (0.42, 3100.0, 0.65),
+        (0.68, 1700.0, 0.75),
+        (1.05, 2850.0, 0.60),
+        (1.48, 2400.0, 0.80),
+        (1.92, 3400.0, 0.55),
+    ];
+    let snap_len = (sr * 0.025) as usize;
+    for &(st, freq, amp) in &snaps {
+        let start = (st * sr) as usize;
+        let mut bp = BiquadFilter::bandpass(freq, 3.6, sr);
+        for i in 0..snap_len {
+            if start + i >= count {
+                break;
+            }
+            let k = i as f32 / snap_len as f32;
+            let raw = if i < 2 { 1.4 } else { rng.next_f32() * 2.0 - 1.0 };
+            out[start + i] += bp.process(raw) * (1.0 - k).powi(2) * amp;
+        }
+    }
+    normalize_and_scale(&mut out, vol);
+    out
+}
+
+pub(super) fn synth_rether_whisper(rng: &mut FastRng, sr: f32, dur: f32, vol: f32) -> Vec<f32> {
+    let (mut bp1, mut bp2) = (
+        BiquadFilter::bandpass(780.0, 5.0, sr),
+        BiquadFilter::bandpass(1320.0, 6.0, sr),
+    );
+    let mut p = 0.0f32;
+    render(sr, dur.max(3.2), |_, t, nt| {
+        let raw = rng.next_f32() * 2.0 - 1.0;
+        p += TAU * (215.0 - nt * 45.0 + (t * 2.2 * TAU).sin() * 8.0) / sr;
+        let breath = (bp1.process(raw) * 0.70 + bp2.process(raw) * 0.45) * (0.65 + 0.35 * (t * 3.1 * TAU).sin());
+        let eerie = p.sin() * 0.14;
+        ((breath + eerie) * (nt * PI).sin().powf(1.4)).clamp(-1.0, 1.0) * vol * 1.25
+    })
+}

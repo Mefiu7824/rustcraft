@@ -150,3 +150,76 @@ pub(super) fn obsidian() -> Texture {
     }
     tex
 }
+
+pub(super) fn dark_stone() -> Texture {
+    let base = [0.33, 0.34, 0.36];
+    let mut tex = speckled(base, 0.14, 151);
+    let vein = [0.24, 0.25, 0.27];
+    let light = [0.41, 0.42, 0.44];
+    for y in 0..TEX_SIZE {
+        for x in 0..TEX_SIZE {
+            let r = rand_at(x, y, 152);
+            if r < 0.14 || (y % 5 == 2 && (x + y) % 4 == 0) {
+                tex.texels[y * TEX_SIZE + x] = vein;
+            } else if r > 0.88 {
+                tex.texels[y * TEX_SIZE + x] = light;
+            }
+        }
+    }
+    tex
+}
+
+pub(super) fn dark_cobblestone() -> Texture {
+    let base = [0.30, 0.31, 0.33];
+    let mut tex = speckled(base, 0.18, 153);
+    let crevice = [0.15, 0.15, 0.17];
+    let highlight = [0.42, 0.43, 0.45];
+    for y in 0..TEX_SIZE {
+        for x in 0..TEX_SIZE {
+            let h = ((x * 5 + y * 7) ^ (x * 3)) % 11;
+            if h == 0 || (x % 5 == 0 && y % 4 == 0) || (x % 6 == 3 && y % 5 == 2) {
+                tex.texels[y * TEX_SIZE + x] = crevice;
+            } else if h == 1 {
+                tex.texels[y * TEX_SIZE + x] = highlight;
+            }
+        }
+    }
+    tex
+}
+
+pub(super) fn black_stone() -> Texture {
+    let base = [0.17, 0.16, 0.19];
+    let mut tex = speckled(base, 0.16, 155);
+    let crack = [0.09, 0.08, 0.11];
+    let sheen = [0.26, 0.25, 0.29];
+    for y in 0..TEX_SIZE {
+        for x in 0..TEX_SIZE {
+            let r = rand_at(x, y, 156);
+            if r < 0.16 || ((x * 3 + y * 5) % 13 == 0) {
+                tex.texels[y * TEX_SIZE + x] = crack;
+            } else if r > 0.90 {
+                tex.texels[y * TEX_SIZE + x] = sheen;
+            }
+        }
+    }
+    tex
+}
+
+pub(super) fn black_cobblestone() -> Texture {
+    let base = [0.15, 0.14, 0.17];
+    let mut tex = speckled(base, 0.18, 157);
+    let crevice = [0.06, 0.05, 0.08];
+    let highlight = [0.26, 0.25, 0.29];
+    for y in 0..TEX_SIZE {
+        for x in 0..TEX_SIZE {
+            let h = ((x * 5 + y * 7) ^ (x * 3)) % 11;
+            if h == 0 || (x % 5 == 0 && y % 4 == 0) || (x % 6 == 3 && y % 5 == 2) {
+                tex.texels[y * TEX_SIZE + x] = crevice;
+            } else if h == 1 {
+                tex.texels[y * TEX_SIZE + x] = highlight;
+            }
+        }
+    }
+    tex
+}
+

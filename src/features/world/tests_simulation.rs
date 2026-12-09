@@ -39,13 +39,14 @@ use super::*;
             Biome::River, Biome::FrozenRiver, Biome::Beach, Biome::ColdBeach, Biome::StoneBeach,
             Biome::SunflowerPlains, Biome::FlowerForest, Biome::MegaTaiga, Biome::JungleEdge,
             Biome::SavannaPlateau, Biome::Mesa, Biome::MesaPlateau, Biome::MesaPlateauForest, Biome::MesaBryce,
+            Biome::AlpinePeaks, Biome::Amplified, Biome::MountainForest,
         ];
         let mut seen = HashSet::new();
         for b in all {
             let f = b.color_filter();
             assert!(seen.insert(((f[0] * 1000.0).round() as i32, (f[1] * 1000.0).round() as i32, (f[2] * 1000.0).round() as i32)));
         }
-        assert_eq!(seen.len(), 37);
+        assert_eq!(seen.len(), 40);
     }
 
     #[test]

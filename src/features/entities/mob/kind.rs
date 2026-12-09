@@ -36,10 +36,11 @@ pub enum MobKind {
     Villager,
     IronGolem,
     Spider,
+    FallenGuardian,
 }
 
 // Order matches `#[repr(u8)]` variants on `MobKind`.
-const MOB_SPECS: [MobSpec; 15] = [
+const MOB_SPECS: [MobSpec; 16] = [
     MobSpec {
         catalog_name_key: "creature.pig",
         display_name: "Pig",
@@ -220,10 +221,22 @@ const MOB_SPECS: [MobSpec; 15] = [
         hurt_sound: SoundId::SpiderHurt,
         death_sound: SoundId::SpiderDeath,
     },
+    MobSpec {
+        catalog_name_key: "creature.fallen_guardian",
+        display_name: "Fallen Guardian",
+        max_health: 60.0,
+        half_width: 0.52,
+        height: 2.35,
+        is_hostile: true,
+        is_aquatic: false,
+        idle_sound: Some(SoundId::FallenGuardianIdle),
+        hurt_sound: SoundId::FallenGuardianHurt,
+        death_sound: SoundId::FallenGuardianDeath,
+    },
 ];
 
 impl MobKind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Pig,
         Self::Cow,
         Self::Chicken,
@@ -239,6 +252,7 @@ impl MobKind {
         Self::Villager,
         Self::IronGolem,
         Self::Spider,
+        Self::FallenGuardian,
     ];
 
     #[inline]

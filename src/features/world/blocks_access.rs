@@ -22,14 +22,30 @@ impl World {
         if self.is_remote_world {
             return self.chests.entry(pos).or_insert_with(ChestData::new);
         }
-        let seed = self.seed;
-        let is_blacksmith = self.get_block(pos + IVec3::new(-1, 0, 0)) == BlockId::StoneSlab
-        || self.get_block(pos + IVec3::new(-2, 0, 0)) == BlockId::Furnace
-        || self.get_block(pos + IVec3::new(1, 0, 0)) == BlockId::Furnace;
-        self.chests.entry(pos).or_insert_with(|| {
-            if is_blacksmith { ChestData::generate_blacksmith_loot(seed, pos) }
-            else { ChestData::generate_house_loot(seed, pos) }
-        })
+        if !self.chests.contains_key(&pos) {
+            let mut surrounding = Vec::with_capacity(64);
+            for dy in -2..=2 {
+                for dz in -2..=2 {
+                    for dx in -2..=2 {
+                        if dx == 0 && dy == 0 && dz == 0 {
+                            continue;
+                        }
+                        let b = self.get_block(pos + IVec3::new(dx, dy, dz));
+                        if b != BlockId::Air {
+                            surrounding.push(b);
+                        }
+                    }
+                }
+            }
+            let loot = ChestData::generate_for_context(
+                self.seed,
+                pos,
+                self.active_dimension == DimensionId::Rether,
+                &surrounding,
+            );
+            self.chests.insert(pos, loot);
+        }
+        self.chests.entry(pos).or_insert_with(ChestData::new)
     }
 
     pub fn get_or_create_furnace(&mut self, pos: IVec3) -> &mut FurnaceData {
@@ -245,6 +261,9 @@ impl World {
                     .push((self.active_dimension, pos, block.to_u8()));
             }
 
+            if !self.is_remote_world && changed && block == BlockId::Chest && previous_block != BlockId::Chest {
+                self.chests.insert(pos, ChestData::new());
+            }
             if !self.is_remote_world
                 && changed
                 && previous_block == BlockId::Obsidian

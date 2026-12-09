@@ -9,7 +9,14 @@ use super::types::{QuestObjective, QUEST_COUNT};
 
 #[inline]
 fn is_hostile_mob(kind: MobKind) -> bool {
-    matches!(kind, MobKind::Zombie | MobKind::Skeleton | MobKind::Reaper | MobKind::Spider)
+    matches!(
+        kind,
+        MobKind::Zombie
+            | MobKind::Skeleton
+            | MobKind::Reaper
+            | MobKind::Spider
+            | MobKind::FallenGuardian
+    )
 }
 
 pub(super) fn count_item_in_inventory(inventory: &Inventory, target: BlockId) -> u32 {

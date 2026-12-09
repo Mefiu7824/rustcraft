@@ -11,8 +11,8 @@ use super::ai_environment::is_dark_spider_spot;
 use super::MobWorldView;
 
 use super::constants::{
-    DEATH_DESPAWN_DELAY, HOSTILE_TARGET_RANGE_SQ, HOSTILE_TARGET_Y_RANGE, MOB_GRAVITY,
-    REAPER_FUSE_DURATION,
+    DEATH_DESPAWN_DELAY, GOLEM_ENEMY_RANGE_SQ, HOSTILE_TARGET_RANGE_SQ, HOSTILE_TARGET_Y_RANGE,
+    MOB_GRAVITY, REAPER_FUSE_DURATION,
 };
 use super::kind::MobKind;
 use super::state::Mob;
@@ -181,11 +181,24 @@ impl Mob {
         villager_pos: Option<Vec3>,
     ) -> bool {
         if !(self.kind.is_hostile()
-            || (self.kind == MobKind::IronGolem && self.player_anger_timer > 0.0))
+            || (self.kind == MobKind::IronGolem
+                && (self.player_anger_timer > 0.0 || self.hostile_target_pos.is_some())))
         {
             return false;
         }
-        let target = if self.kind == MobKind::Zombie {
+        let target = if self.kind == MobKind::IronGolem {
+            let angry_player = (self.player_anger_timer > 0.0).then_some(player_pos).flatten();
+            match (self.hostile_target_pos, angry_player) {
+                (Some(h), Some(p)) => {
+                    let dh = (h.x - self.pos.x).powi(2) + (h.z - self.pos.z).powi(2);
+                    let dp = (p.x - self.pos.x).powi(2) + (p.z - self.pos.z).powi(2);
+                    if dp < dh { Some(p) } else { Some(h) }
+                }
+                (Some(h), None) => Some(h),
+                (None, Some(p)) => Some(p),
+                (None, None) => None,
+            }
+        } else if self.kind == MobKind::Zombie {
             villager_pos.or(player_pos)
         } else {
             player_pos
@@ -198,6 +211,17 @@ impl Mob {
         let dz = target.z - self.pos.z;
         let dy = (target.y - self.pos.y).abs();
         let dist_sq = dx * dx + dz * dz;
+
+        if self.kind == MobKind::IronGolem {
+            let max_range_sq = GOLEM_ENEMY_RANGE_SQ.max(HOSTILE_TARGET_RANGE_SQ);
+            if dist_sq < max_range_sq && dy < HOSTILE_TARGET_Y_RANGE {
+                self.target_yaw = dx.atan2(dz);
+                self.head_yaw_offset = 0.0;
+                self.ai_state_is_moving = dist_sq > 1.55 * 1.55;
+                return true;
+            }
+            return false;
+        }
 
         if self.kind == MobKind::Zombie && villager_pos.is_some() {
             if dist_sq < HOSTILE_TARGET_RANGE_SQ && dy < HOSTILE_TARGET_Y_RANGE {
@@ -288,10 +312,11 @@ impl Mob {
         let mut returning_home = false;
         if matches!(self.kind, MobKind::Villager | MobKind::IronGolem)
             && self.player_anger_timer <= 0.0
+            && self.hostile_target_pos.is_none()
         {
             if let Some(home) = self.home_pos {
                 let leash_sq = if self.kind == MobKind::IronGolem {
-                    20.0 * 20.0
+                    24.0 * 24.0
                 } else {
                     14.0 * 14.0
                 };
@@ -349,6 +374,46 @@ impl Mob {
         rng: &mut u32,
         player_pos: Option<Vec3>,
     ) {
+        if matches!(self.kind, MobKind::IronGolem | MobKind::FallenGuardian)
+            && self.panic_timer <= 0.0
+        {
+            if let Some(home) = self.home_pos {
+                let (radius, leash_sq) = if self.kind == MobKind::FallenGuardian {
+                    (8.5, 22.0 * 22.0)
+                } else {
+                    (11.0, 24.0 * 24.0)
+                };
+                let home_dx = home.x - self.pos.x;
+                let home_dz = home.z - self.pos.z;
+                if home_dx * home_dx + home_dz * home_dz > leash_sq {
+                    self.target_yaw = home_dx.atan2(home_dz);
+                    self.ai_state_is_moving = true;
+                    self.ai_timer = 1.0;
+                    self.head_yaw_offset = 0.0;
+                    return;
+                }
+                let waypoint_x = home.x + self.patrol_angle.cos() * radius;
+                let waypoint_z = home.z + self.patrol_angle.sin() * radius;
+                let dx = waypoint_x - self.pos.x;
+                let dz = waypoint_z - self.pos.z;
+                let dist_sq = dx * dx + dz * dz;
+                self.ai_timer -= dt;
+                if dist_sq < 2.5 * 2.5 || self.ai_timer <= 0.0 {
+                    self.patrol_angle = (self.patrol_angle + 0.72) % (PI * 2.0);
+                    let next_x = home.x + self.patrol_angle.cos() * radius;
+                    let next_z = home.z + self.patrol_angle.sin() * radius;
+                    self.target_yaw = (next_x - self.pos.x).atan2(next_z - self.pos.z);
+                    self.ai_state_is_moving = true;
+                    self.ai_timer = 4.5 + next_rng_f32(rng) * 3.0;
+                    self.head_yaw_offset = 0.0;
+                } else {
+                    self.target_yaw = dx.atan2(dz);
+                    self.ai_state_is_moving = true;
+                }
+                return;
+            }
+        }
+
         self.ai_timer -= dt;
         if self.ai_timer > 0.0 {
             return;

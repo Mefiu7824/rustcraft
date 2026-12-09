@@ -208,16 +208,16 @@ impl<'a> ChunkNeighborCache<'a> {
             return 0;
         }
         if (lx as u32) < CHUNK_SIZE_X as u32 && (lz as u32) < CHUNK_SIZE_Z as u32 {
-            return self.center_fluid_meta.map_or(0, |fm| fm[((lx << 10) | (ly << 4) | lz) as usize]);
+            return self.center_fluid_meta.map_or(0, |fm| fm[Chunk::index(lx, ly, lz)]);
         }
         if lx >= CHUNK_SIZE_X && (lz as u32) < CHUNK_SIZE_Z as u32 {
-            self.east_fluid_meta.map_or(0, |fm| fm[(((lx - CHUNK_SIZE_X) << 10) | (ly << 4) | lz) as usize])
+            self.east_fluid_meta.map_or(0, |fm| fm[Chunk::index(lx - CHUNK_SIZE_X, ly, lz)])
         } else if lx < 0 && (lz as u32) < CHUNK_SIZE_Z as u32 {
-            self.west_fluid_meta.map_or(0, |fm| fm[(((lx + CHUNK_SIZE_X) << 10) | (ly << 4) | lz) as usize])
+            self.west_fluid_meta.map_or(0, |fm| fm[Chunk::index(lx + CHUNK_SIZE_X, ly, lz)])
         } else if lz >= CHUNK_SIZE_Z && (lx as u32) < CHUNK_SIZE_X as u32 {
-            self.south_fluid_meta.map_or(0, |fm| fm[((lx << 10) | (ly << 4) | (lz - CHUNK_SIZE_Z)) as usize])
+            self.south_fluid_meta.map_or(0, |fm| fm[Chunk::index(lx, ly, lz - CHUNK_SIZE_Z)])
         } else if lz < 0 && (lx as u32) < CHUNK_SIZE_X as u32 {
-            self.north_fluid_meta.map_or(0, |fm| fm[((lx << 10) | (ly << 4) | (lz + CHUNK_SIZE_Z)) as usize])
+            self.north_fluid_meta.map_or(0, |fm| fm[Chunk::index(lx, ly, lz + CHUNK_SIZE_Z)])
         } else {
             0
         }
@@ -241,28 +241,28 @@ impl<'a> ChunkNeighborCache<'a> {
             return BlockId::Air;
         }
         if (lx as u32) < CHUNK_SIZE_X as u32 && (lz as u32) < CHUNK_SIZE_Z as u32 {
-            return BlockId::from_u8(self.center_blocks[((lx << 10) | (ly << 4) | lz) as usize]);
+            return BlockId::from_u8(self.center_blocks[Chunk::index(lx, ly, lz)]);
         }
         let id = if lx >= CHUNK_SIZE_X {
             if lz >= CHUNK_SIZE_Z {
-                self.se_blocks.map(|b| b[(((lx - CHUNK_SIZE_X) << 10) | (ly << 4) | (lz - CHUNK_SIZE_Z)) as usize]).unwrap_or(0)
+                self.se_blocks.map(|b| b[Chunk::index(lx - CHUNK_SIZE_X, ly, lz - CHUNK_SIZE_Z)]).unwrap_or(0)
             } else if lz < 0 {
-                self.ne_blocks.map(|b| b[(((lx - CHUNK_SIZE_X) << 10) | (ly << 4) | (lz + CHUNK_SIZE_Z)) as usize]).unwrap_or(0)
+                self.ne_blocks.map(|b| b[Chunk::index(lx - CHUNK_SIZE_X, ly, lz + CHUNK_SIZE_Z)]).unwrap_or(0)
             } else {
-                self.east_blocks.map(|b| b[(((lx - CHUNK_SIZE_X) << 10) | (ly << 4) | lz) as usize]).unwrap_or(0)
+                self.east_blocks.map(|b| b[Chunk::index(lx - CHUNK_SIZE_X, ly, lz)]).unwrap_or(0)
             }
         } else if lx < 0 {
             if lz >= CHUNK_SIZE_Z {
-                self.sw_blocks.map(|b| b[(((lx + CHUNK_SIZE_X) << 10) | (ly << 4) | (lz - CHUNK_SIZE_Z)) as usize]).unwrap_or(0)
+                self.sw_blocks.map(|b| b[Chunk::index(lx + CHUNK_SIZE_X, ly, lz - CHUNK_SIZE_Z)]).unwrap_or(0)
             } else if lz < 0 {
-                self.nw_blocks.map(|b| b[(((lx + CHUNK_SIZE_X) << 10) | (ly << 4) | (lz + CHUNK_SIZE_Z)) as usize]).unwrap_or(0)
+                self.nw_blocks.map(|b| b[Chunk::index(lx + CHUNK_SIZE_X, ly, lz + CHUNK_SIZE_Z)]).unwrap_or(0)
             } else {
-                self.west_blocks.map(|b| b[(((lx + CHUNK_SIZE_X) << 10) | (ly << 4) | lz) as usize]).unwrap_or(0)
+                self.west_blocks.map(|b| b[Chunk::index(lx + CHUNK_SIZE_X, ly, lz)]).unwrap_or(0)
             }
         } else if lz >= CHUNK_SIZE_Z {
-            self.south_blocks.map(|b| b[((lx << 10) | (ly << 4) | (lz - CHUNK_SIZE_Z)) as usize]).unwrap_or(0)
+            self.south_blocks.map(|b| b[Chunk::index(lx, ly, lz - CHUNK_SIZE_Z)]).unwrap_or(0)
         } else if lz < 0 {
-            self.north_blocks.map(|b| b[((lx << 10) | (ly << 4) | (lz + CHUNK_SIZE_Z)) as usize]).unwrap_or(0)
+            self.north_blocks.map(|b| b[Chunk::index(lx, ly, lz + CHUNK_SIZE_Z)]).unwrap_or(0)
         } else {
             0
         };

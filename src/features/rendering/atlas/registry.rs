@@ -1,10 +1,11 @@
-//! Procedural texture ID enum, array-layer mapping, and `TextureAtlas` registry (`229` built-ins + `27` mod slots).
+//! Procedural texture ID enum, array-layer mapping, and `TextureAtlas` registry (`251` built-ins + `5` mod slots).
 
 use super::types::{speckled, Texture};
 use super::rether::{flint_and_steel, glowstone, rether_bricks, rether_quartz, rether_quartz_ore, retherrack, soul_sand};
 use super::terrain::{bedrock, dirt, grass_side, grass_side_autumn, grass_side_cherry, grass_side_savanna, grass_side_swamp, grass_side_taiga, grass_top, grass_top_autumn, grass_top_cherry, grass_top_savanna, grass_top_swamp, grass_top_taiga, lava, mud, sand, snow, stone, water};
-use super::terrain_mineral::{clay, cobblestone, gravel, mossy_cobblestone, obsidian, sandstone_bottom, sandstone_side, sandstone_top, smooth_stone};
+use super::terrain_mineral::{black_cobblestone, black_stone, clay, cobblestone, dark_cobblestone, dark_stone, gravel, mossy_cobblestone, obsidian, sandstone_bottom, sandstone_side, sandstone_top, smooth_stone};
 use super::foliage::{autumn_leaves, cactus_side, cactus_top, cherry_leaves, kelp_texture, leaves, leaves_savanna, leaves_swamp, sapling, seagrass_texture, snow_leaves, wood_side, wood_top};
+use super::woods::{birch_leaves, birch_planks, birch_sapling, birch_wood_side, birch_wood_top, jungle_leaves, jungle_planks, jungle_sapling, jungle_wood_side, jungle_wood_top, spruce_leaves, spruce_planks, spruce_sapling, spruce_wood_side, spruce_wood_top};
 use super::ores_blocks::{brick_item, bricks, clay_ball, coal_block, coal_ore, diamond, diamond_block, diamond_ore, emerald, emerald_block, emerald_ore, flint, gold_block, gold_ore, iron_block, iron_ore};
 use super::blocks_craft::{bookshelf_side, crafting_table_front, crafting_table_side, crafting_table_top, door_bottom, door_top, glass, planks, tnt_side, tnt_top};
 use super::blocks_containers::{bed_side, bed_top, chest_front, chest_side, chest_top, destroy_stage, entity_shadow, furnace_front, furnace_front_lit, furnace_side, furnace_top, ladder, torch};
@@ -12,9 +13,9 @@ use super::ruststone::{button_texture, lever_texture, pressure_plate_texture, ru
 use super::farming::{baked_potato, bone_meal, bread, carrot, carrot_crop, farmland, farmland_side, farmland_wet, potato, potato_crop, wheat, wheat_crop, wheat_seeds};
 use super::items_food::{apple, cooked_beef, cooked_chicken, cooked_cod_texture, cooked_porkchop, cooked_salmon_texture, dried_kelp_texture, pufferfish_texture, raw_beef, raw_chicken, raw_cod_texture, raw_porkchop, raw_salmon_texture, tropical_fish_texture};
 use super::items_gear::{bone, diamond_armor, feather, fishing_rod_texture, gold_armor, gold_ingot, gold_ounce, gunpowder, iron_armor, iron_ingot, iron_ounce, leather_armor, shears_texture, spider_eye_texture, string_item};
-use super::spawn_eggs::{chicken_spawn_egg, cow_spawn_egg, dolphin_spawn_egg_texture, fish_spawn_egg_texture, iron_golem_spawn_egg, pig_spawn_egg, sheep_spawn_egg, spider_spawn_egg, villager_spawn_egg};
+use super::spawn_eggs::{chicken_spawn_egg, cow_spawn_egg, dolphin_spawn_egg_texture, fallen_guardian_spawn_egg, fish_spawn_egg_texture, iron_golem_spawn_egg, pig_spawn_egg, sheep_spawn_egg, spider_spawn_egg, villager_spawn_egg};
 use super::mobs_passive::{chicken_beak, chicken_face, chicken_feathers, chicken_leg, chicken_wattle, cod_skin, cow_face, cow_horns, cow_skin, cow_snout, cow_udder, dolphin_belly, dolphin_skin, pig_face, pig_skin, pig_snout, pufferfish_skin, salmon_skin, sheep_face, sheep_skin, tropical_fish_skin};
-use super::mobs_hostile::{player_face, player_hair, player_pants, player_shirt, player_shirt_front, player_shoes, player_skin, reaper_face, reaper_skin, skeleton_body, skeleton_bone, skeleton_face, spider_face, spider_skin, zombie_face, zombie_pants, zombie_shirt, zombie_skin};
+use super::mobs_hostile::{fallen_guardian_body, fallen_guardian_head, player_face, player_hair, player_pants, player_shirt, player_shirt_front, player_shoes, player_skin, reaper_face, reaper_skin, skeleton_body, skeleton_bone, skeleton_face, spider_face, spider_skin, zombie_face, zombie_pants, zombie_shirt, zombie_skin};
 use super::mobs_npcs::{iron_golem_body, iron_golem_head, villager_arms, villager_face, villager_robe, villager_robe_blacksmith, villager_robe_butcher, villager_robe_cleric, villager_robe_librarian, villager_skin};
 
 /// Render pass bucket used by GPU and software renderers for chunk geometry sorting.
@@ -25,18 +26,18 @@ pub enum TextureRenderPass {
     Transparent,
 }
 
-pub const BUILTIN_TEXTURE_COUNT: usize = 229;
+pub const BUILTIN_TEXTURE_COUNT: usize = 251;
 /// Must satisfy: BUILTIN_TEXTURE_COUNT + CUSTOM_TEXTURE_LAYERS <= 256
 /// (wgpu minimum guaranteed max_texture_array_layers on all Vulkan adapters).
-/// 229 + 27 = 256 exactly.
-pub const CUSTOM_TEXTURE_LAYERS: u32 = 27;
+/// 251 + 5 = 256 exactly.
+pub const CUSTOM_TEXTURE_LAYERS: u32 = 5;
 
 macro_rules! define_builtin_textures {
     (|$fancy:ident| $(($layer:literal, $variant:ident, $gen:expr)),* $(,)?) => {
         #[derive(Copy, Clone, Debug, PartialEq, Eq)]
         pub enum TextureId {
             $($variant,)*
-            /// Custom modded texture (index 0..=26)
+            /// Custom modded texture (index 0..=4)
             Custom(u8),
         }
 
@@ -337,6 +338,28 @@ define_builtin_textures! {
     (226, RetherQuartzOre, rether_quartz_ore()),
     (227, RetherQuartz, rether_quartz()),
     (228, FlintAndSteel, flint_and_steel()),
+    (229, DarkStone, dark_stone()),
+    (230, DarkCobblestone, dark_cobblestone()),
+    (231, BlackStone, black_stone()),
+    (232, BlackCobblestone, black_cobblestone()),
+    (233, SpruceWoodTop, spruce_wood_top()),
+    (234, SpruceWoodSide, spruce_wood_side()),
+    (235, SprucePlanks, spruce_planks()),
+    (236, SpruceLeaves, spruce_leaves(fancy_leaves)),
+    (237, SpruceSapling, spruce_sapling()),
+    (238, JungleWoodTop, jungle_wood_top()),
+    (239, JungleWoodSide, jungle_wood_side()),
+    (240, JunglePlanks, jungle_planks()),
+    (241, JungleLeaves, jungle_leaves(fancy_leaves)),
+    (242, JungleSapling, jungle_sapling()),
+    (243, BirchWoodTop, birch_wood_top()),
+    (244, BirchWoodSide, birch_wood_side()),
+    (245, BirchPlanks, birch_planks()),
+    (246, BirchLeaves, birch_leaves(fancy_leaves)),
+    (247, BirchSapling, birch_sapling()),
+    (248, FallenGuardianBody, fallen_guardian_body()),
+    (249, FallenGuardianHead, fallen_guardian_head()),
+    (250, FallenGuardianSpawnEgg, fallen_guardian_spawn_egg()),
 }
 
 impl TextureId {
@@ -350,6 +373,9 @@ impl TextureId {
             | Self::AutumnLeaves
             | Self::LeavesSwamp
             | Self::LeavesSavanna
+            | Self::SpruceLeaves
+            | Self::JungleLeaves
+            | Self::BirchLeaves
             | Self::Door
             | Self::DoorTop
             | Self::Torch
@@ -363,6 +389,9 @@ impl TextureId {
             | Self::CarrotCrop
             | Self::PotatoCrop
             | Self::Sapling
+            | Self::SpruceSapling
+            | Self::JungleSapling
+            | Self::BirchSapling
             | Self::Kelp
             | Self::Seagrass
             | Self::DriedKelp

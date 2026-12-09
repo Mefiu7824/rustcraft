@@ -113,6 +113,8 @@ pub struct ServerEntities {
     pub(super) mob_melee_cooldowns: HashMap<u32, f32>,
     pub(super) populated_villages: HashSet<(i32, i32)>,
     pub(super) village_check_timer: f32,
+    pub(super) populated_rether_castles: HashSet<(i32, i32)>,
+    pub(super) rether_castle_check_timer: f32,
 }
 
 impl ServerEntities {
@@ -135,6 +137,8 @@ impl ServerEntities {
             mob_melee_cooldowns: HashMap::new(),
             populated_villages: HashSet::new(),
             village_check_timer: 0.0,
+            populated_rether_castles: HashSet::new(),
+            rether_castle_check_timer: 0.0,
         }
     }
 

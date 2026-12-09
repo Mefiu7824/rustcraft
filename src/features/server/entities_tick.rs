@@ -6,12 +6,14 @@ use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
 use crate::features::entities::{MobKind, MobPlayerContext, MobWorldView};
 use crate::features::net::protocol::{
-    ServerPacket, WORLD_EVENT_BOW_SHOOT, WORLD_EVENT_DEATH_POOF, WORLD_EVENT_LAVA_BURN,
+    ServerPacket, MOB_FLAG_PERSISTENT, WORLD_EVENT_BOW_SHOOT, WORLD_EVENT_DEATH_POOF,
+    WORLD_EVENT_LAVA_BURN,
 };
 use crate::features::blocks::door_aabb;
 use crate::features::physics::{stair_collides, GRAVITY};
 use crate::features::world::{
-    village_in_region, DimensionId, WorldGeneratorType, CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z,
+    rether_castle_in_region, village_in_region, DimensionId, WorldGeneratorType, CHUNK_SIZE_X,
+    CHUNK_SIZE_Y, CHUNK_SIZE_Z, RETHER_CASTLE_REGION_CHUNKS,
 };
 
 use super::core::{ServerCore, ServerOutgoing};
@@ -138,6 +140,7 @@ pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
 
     if core.config.spawn_mobs && core.world.generator_type == WorldGeneratorType::Default {
         populate_nearby_villages(core, dt);
+        populate_nearby_rether_castles(core, dt);
     }
 
     tick_mobs_in_dim(core, DimensionId::Overworld, dt);
@@ -177,16 +180,34 @@ pub(super) fn tick_entities(core: &mut ServerCore, dt: f32) {
     }
 }
 
-fn find_village_walkable_y(world: &ServerWorld, wx: i32, wz: i32, approx_y: i32, clearance: i32) -> Option<i32> {
+fn find_walkable_y_in_dim(
+    world: &ServerWorld,
+    dim: DimensionId,
+    wx: i32,
+    wz: i32,
+    approx_y: i32,
+    clearance: i32,
+) -> Option<i32> {
     let min_y = (approx_y - 3).max(2);
     let max_y = (approx_y + 4).min(CHUNK_SIZE_Y - clearance - 1);
     for y in min_y..=max_y {
-        let floor = world.get_block(DimensionId::Overworld, IVec3::new(wx, y - 1, wz));
-        if !floor.is_solid() || matches!(floor, BlockId::Water | BlockId::Lava | BlockId::Leaves | BlockId::SnowLeaves) {
+        let floor = world.get_block(dim, IVec3::new(wx, y - 1, wz));
+        if !floor.is_solid()
+            || matches!(
+                floor,
+                BlockId::Water
+                    | BlockId::Lava
+                    | BlockId::Leaves
+                    | BlockId::SnowLeaves
+                    | BlockId::SpruceLeaves
+                    | BlockId::BirchLeaves
+                    | BlockId::JungleLeaves
+            )
+        {
             continue;
         }
         let clear = (0..clearance).all(|dy| {
-            let b = world.get_block(DimensionId::Overworld, IVec3::new(wx, y + dy, wz));
+            let b = world.get_block(dim, IVec3::new(wx, y + dy, wz));
             !b.is_solid() && !matches!(b, BlockId::Water | BlockId::Lava)
         });
         if clear {
@@ -194,6 +215,10 @@ fn find_village_walkable_y(world: &ServerWorld, wx: i32, wz: i32, approx_y: i32,
         }
     }
     None
+}
+
+fn find_village_walkable_y(world: &ServerWorld, wx: i32, wz: i32, approx_y: i32, clearance: i32) -> Option<i32> {
+    find_walkable_y_in_dim(world, DimensionId::Overworld, wx, wz, approx_y, clearance)
 }
 
 pub(super) fn populate_nearby_villages(core: &mut ServerCore, dt: f32) {
@@ -339,6 +364,119 @@ pub(super) fn populate_nearby_villages(core: &mut ServerCore, dt: f32) {
     }
 }
 
+pub(super) fn populate_nearby_rether_castles(core: &mut ServerCore, dt: f32) {
+    core.entities.rether_castle_check_timer -= dt;
+    if core.entities.rether_castle_check_timer > 0.0 {
+        return;
+    }
+    core.entities.rether_castle_check_timer = 1.25;
+
+    let player_coords: Vec<(f32, f32)> = core
+        .players
+        .values()
+        .filter(|p| !p.is_dead && p.dimension == DimensionId::Rether.to_u8())
+        .map(|p| (p.x, p.z))
+        .collect();
+    if player_coords.is_empty() {
+        return;
+    }
+
+    let seed = core.world.seed;
+    let mut candidate_castles: Vec<(i32, i32, i32)> = Vec::new();
+    for &(px, pz) in &player_coords {
+        let pcx = (px.floor() as i32) >> 4;
+        let pcz = (pz.floor() as i32) >> 4;
+        let min_rx = (pcx - 5).div_euclid(RETHER_CASTLE_REGION_CHUNKS);
+        let max_rx = (pcx + 5).div_euclid(RETHER_CASTLE_REGION_CHUNKS);
+        let min_rz = (pcz - 5).div_euclid(RETHER_CASTLE_REGION_CHUNKS);
+        let max_rz = (pcz + 5).div_euclid(RETHER_CASTLE_REGION_CHUNKS);
+        for rz in min_rz..=max_rz {
+            for rx in min_rx..=max_rx {
+                if let Some((ccx, ccz, by)) = rether_castle_in_region(rx, rz, seed) {
+                    if core.entities.populated_rether_castles.contains(&(ccx, ccz)) {
+                        continue;
+                    }
+                    let center_x = (ccx * CHUNK_SIZE_X + 8) as f32;
+                    let center_z = (ccz * CHUNK_SIZE_Z + 8) as f32;
+                    let dx = center_x - px;
+                    let dz = center_z - pz;
+                    if dx * dx + dz * dz <= 72.0 * 72.0
+                        && core.world.has_chunk(DimensionId::Rether, ccx, ccz)
+                        && !candidate_castles.iter().any(|&(x, z, _)| x == ccx && z == ccz)
+                    {
+                        candidate_castles.push((ccx, ccz, by));
+                    }
+                }
+            }
+        }
+    }
+
+    for (ccx, ccz, by) in candidate_castles {
+        core.entities.populated_rether_castles.insert((ccx, ccz));
+        let base_wx = ccx * CHUNK_SIZE_X;
+        let base_wz = ccz * CHUNK_SIZE_Z;
+        let center_x = (base_wx + 8) as f32 + 0.5;
+        let center_z = (base_wz + 8) as f32 + 0.5;
+
+        let existing_guardians = core
+            .entities
+            .rether_mobs
+            .mobs
+            .iter()
+            .filter(|m| {
+                !m.is_dead
+                    && m.kind == MobKind::FallenGuardian
+                    && (m.pos.x - center_x).hypot(m.pos.z - center_z) <= 42.0
+            })
+            .count();
+        let target_guardians = 6usize.saturating_sub(existing_guardians);
+        if target_guardians == 0 {
+            continue;
+        }
+
+        // Patrol posts spread across Floor 0 dungeons (by+1), Floor 1 corridors (by+9), and Floor 2 throne room (by+18)
+        let guard_spots: [(i32, i32, i32); 8] = [
+            (7, by + 1, 7),
+            (11, by + 1, 7),
+            (4, by + 9, 7),
+            (11, by + 9, 8),
+            (5, by + 18, 6),
+            (10, by + 18, 6),
+            (7, by + 18, 10),
+            (7, by + 9, 12),
+        ];
+        let mut spawned = 0usize;
+        for &(ox, approx_y, oz) in &guard_spots {
+            if spawned >= target_guardians {
+                break;
+            }
+            let wx = base_wx + ox;
+            let wz = base_wz + oz;
+            if !core.config.world_border.contains_block_xz(wx, wz) {
+                continue;
+            }
+            if let Some(sy) = find_walkable_y_in_dim(&core.world, DimensionId::Rether, wx, wz, approx_y, 3) {
+                let pos = Vec3::new(wx as f32 + 0.5, sy as f32, wz as f32 + 0.5);
+                let mob_id = core.entities.spawn_mob(DimensionId::Rether, MobKind::FallenGuardian, pos);
+                if let Some(mob) = core.entities.rether_mobs.mobs.iter_mut().find(|m| m.id == mob_id) {
+                    mob.home_pos = Some(pos);
+                    mob.set_flag(MOB_FLAG_PERSISTENT, true);
+                }
+                spawned += 1;
+            }
+        }
+        if spawned > 0 {
+            crate::log_info!(
+                "MOB",
+                "Populated Rether Abandoned Castle at chunk ({}, {}) with {} Fallen Guardian(s)",
+                ccx,
+                ccz,
+                spawned
+            );
+        }
+    }
+}
+
 fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
     let dim_u8 = dim.to_u8();
     let expected_world_id = u16::from(dim_u8);
@@ -432,7 +570,7 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
         let drops: Vec<_> = mgr.dying_drops.drain(..).collect();
         let skel_arrows: Vec<_> = mgr.pending_arrows.drain(..).collect();
         let is_day = view.is_daytime();
-        let mob_sounds = collect_mob_sound_events(
+        let mut mob_sounds = collect_mob_sound_events(
             &mut mgr.mobs,
             &previous_walk_phases,
             &core.world,
@@ -447,6 +585,7 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
             let is_angry_golem = mob.kind == MobKind::IronGolem
                 && mob.player_anger_timer > 0.0
                 && mob.attack_cooldown <= 0.0;
+            let is_fallen_guardian = mob.kind == MobKind::FallenGuardian;
             let is_day_spider =
                 mob.kind == MobKind::Spider && is_day && mob.player_anger_timer <= 0.0;
             let is_hostile_melee = mob.kind.is_hostile()
@@ -458,13 +597,19 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
             if core.entities.mob_melee_cooldowns.get(&mob.id).copied().unwrap_or(0.0) > 0.0 {
                 continue;
             }
-            let range_sq = if is_angry_golem { 2.2 * 2.2 } else { 1.4 * 1.4 };
+            let range_sq = if is_angry_golem {
+                2.2 * 2.2
+            } else if is_fallen_guardian {
+                2.1 * 2.1
+            } else {
+                1.4 * 1.4
+            };
             let target = core.players.values().find(|p| {
                 !p.is_dead
                     && matches!(p.gamemode, 0 | 2)
                     && p.dimension == dim_u8
                     && p.world_id == expected_world_id
-                    && (p.y - mob.pos.y).abs() < 1.8
+                    && (p.y - mob.pos.y).abs() < 2.1
                     && {
                         let (dx, dz) = (p.x - mob.pos.x, p.z - mob.pos.z);
                         dx * dx + dz * dz < range_sq
@@ -473,17 +618,44 @@ fn tick_mobs_in_dim(core: &mut ServerCore, dim: DimensionId, dt: f32) {
             if let Some(p) = target {
                 if is_angry_golem {
                     mob.attack_cooldown = 1.0;
+                    if !mob.is_silent() {
+                        mob_sounds.push((
+                            mob.kind,
+                            mob.center_pos(),
+                            crate::features::entities::MobSoundCue::IronGolemAttack,
+                        ));
+                    }
+                } else if is_fallen_guardian && !mob.is_silent() {
+                    mob_sounds.push((
+                        mob.kind,
+                        mob.center_pos(),
+                        crate::features::entities::MobSoundCue::FallenGuardianAttack,
+                    ));
                 }
-                core.entities.mob_melee_cooldowns.insert(mob.id, 0.9);
+                let cooldown = if is_fallen_guardian { 1.1 } else { 0.9 };
+                core.entities.mob_melee_cooldowns.insert(mob.id, cooldown);
                 let dx = p.x - mob.pos.x;
                 let dz = p.z - mob.pos.z;
                 let h_len = (dx * dx + dz * dz).sqrt().max(0.001);
-                let dmg = if is_angry_golem { 7.0 } else { 2.0 };
+                let dmg = if is_fallen_guardian {
+                    9.0
+                } else if is_angry_golem {
+                    7.0
+                } else {
+                    2.0
+                };
+                let kb = if is_fallen_guardian {
+                    0.85
+                } else if is_angry_golem {
+                    0.65
+                } else {
+                    0.45
+                };
                 melee_hits.push((
                     p.id,
                     dmg,
-                    dx / h_len * 0.45,
-                    dz / h_len * 0.45,
+                    dx / h_len * kb,
+                    dz / h_len * kb,
                     mob.pos,
                 ));
             }

@@ -23,6 +23,8 @@ pub enum MobSoundCue {
     DolphinJump = 12,
     FishFlop = 13,
     BowShoot = 14,
+    StepRetherrack = 15,
+    FallenGuardianAttack = 16,
 }
 
 impl MobSoundCue {
@@ -49,6 +51,8 @@ impl MobSoundCue {
             SoundId::DolphinJump => Some(Self::DolphinJump),
             SoundId::FishFlop => Some(Self::FishFlop),
             SoundId::BowShoot => Some(Self::BowShoot),
+            SoundId::StepRetherrack => Some(Self::StepRetherrack),
+            SoundId::FallenGuardianAttack => Some(Self::FallenGuardianAttack),
             _ => None,
         }
     }
@@ -70,6 +74,8 @@ impl MobSoundCue {
             12 => Some(Self::DolphinJump),
             13 => Some(Self::FishFlop),
             14 => Some(Self::BowShoot),
+            15 => Some(Self::StepRetherrack),
+            16 => Some(Self::FallenGuardianAttack),
             _ => None,
         }
     }
@@ -91,6 +97,8 @@ impl MobSoundCue {
             Self::DolphinJump => Some(SoundId::DolphinJump),
             Self::FishFlop => Some(SoundId::FishFlop),
             Self::BowShoot => Some(SoundId::BowShoot),
+            Self::StepRetherrack => Some(SoundId::StepRetherrack),
+            Self::FallenGuardianAttack => Some(SoundId::FallenGuardianAttack),
         }
     }
 }
