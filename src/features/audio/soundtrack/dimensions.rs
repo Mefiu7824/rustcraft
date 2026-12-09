@@ -470,8 +470,11 @@ impl SoundtrackManager {
         if !self.in_gameplay {
             return;
         }
-        let ch = self.channel(self.active_dimension);
-        self.current_track_idx = ch.current_track_idx;
-        self.current_duration_sec = ch.current_duration_sec;
+        let (idx, dur) = {
+            let ch = self.channel(self.active_dimension);
+            (ch.current_track_idx, ch.current_duration_sec)
+        };
+        self.current_track_idx = idx;
+        self.current_duration_sec = dur;
     }
 }

@@ -1383,9 +1383,9 @@ fn fallen_guardian_and_rether_audio_invariants() {
         SoundId::FallenGuardianDeath,
         SoundId::FallenGuardianAttack,
     ] {
-        let clip = crate::features::audio::synth::synthesize(sound);
+        let clip = crate::features::audio::synth::synthesize_sound(sound, 48_000);
         assert!(
-            !clip.samples.is_empty(),
+            !clip.data.is_empty(),
             "Procedural audio clip for {:?} must not be empty",
             sound
         );
