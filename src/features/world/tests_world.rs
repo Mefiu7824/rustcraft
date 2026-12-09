@@ -349,15 +349,43 @@ use super::*;
         let mut world = World::new();
         world.torches.clear();
         world.ruststone_lights.clear();
-        let mut chunk = Chunk::new(-2, 3, vec![0u8; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize], false);
+        world.chest_positions.clear();
+        let mut chunk = Chunk::new(-2, 3, vec![0u8; CHUNK_BLOCKS_LEN], false);
         chunk.set_local(5, 42, 11, BlockId::Torch);
-        chunk.set_local(15, 63, 0, BlockId::RustStoneLampLit);
+        chunk.set_local(15, 127, 0, BlockId::RustStoneLampLit);
+        chunk.set_local(9, 96, 12, BlockId::Chest);
         world.index_chunk_lights(&chunk);
 
         let expected_torch = IVec3::new(-2 * CHUNK_SIZE_X + 5, 42, 3 * CHUNK_SIZE_Z + 11);
-        let expected_lamp = IVec3::new(-2 * CHUNK_SIZE_X + 15, 63, 3 * CHUNK_SIZE_Z);
+        let expected_lamp = IVec3::new(-2 * CHUNK_SIZE_X + 15, 127, 3 * CHUNK_SIZE_Z);
+        let expected_chest = IVec3::new(-2 * CHUNK_SIZE_X + 9, 96, 3 * CHUNK_SIZE_Z + 12);
         assert!(world.torches.contains(&expected_torch));
         assert_eq!(world.ruststone_lights.get(&expected_lamp), Some(&(14.0, 1.0)));
+        assert!(world.chest_positions.contains(&expected_chest));
+    }
+
+    #[test]
+    fn scan_chunk_lights_handles_lava_across_full_128_height_without_oob() {
+        let mut world = World::new();
+        world.torches.clear();
+        world.ruststone_lights.clear();
+        let mut chunk = Chunk::new(1, -1, vec![BlockId::Stone.to_u8(); CHUNK_BLOCKS_LEN], false);
+        // Exact coordinate that panicked under legacy `idx >> 10` decoding (lx = 9, ly = 6, lz = 1).
+        chunk.set_local(9, 6, 1, BlockId::Lava);
+        chunk.set_local(9, 7, 1, BlockId::Air);
+        // Lava in upper half (y >= 64), at legacy height boundary (y = 63), and at top boundary (y = 127).
+        chunk.set_local(14, 126, 14, BlockId::Lava);
+        chunk.set_local(14, 125, 14, BlockId::Air);
+        chunk.set_local(10, 63, 10, BlockId::Lava); // fully encased by stone -> must not emit
+        chunk.set_local(12, 127, 8, BlockId::Lava); // top chunk boundary -> exposed
+        world.index_chunk_lights(&chunk);
+
+        let base_x = CHUNK_SIZE_X;
+        let base_z = -CHUNK_SIZE_Z;
+        assert!(world.ruststone_lights.contains_key(&IVec3::new(base_x + 9, 6, base_z + 1)));
+        assert!(world.ruststone_lights.contains_key(&IVec3::new(base_x + 14, 126, base_z + 14)));
+        assert!(!world.ruststone_lights.contains_key(&IVec3::new(base_x + 10, 63, base_z + 10)));
+        assert!(world.ruststone_lights.contains_key(&IVec3::new(base_x + 12, 127, base_z + 8)));
     }
 
     #[test]

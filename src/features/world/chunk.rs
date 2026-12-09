@@ -1,4 +1,4 @@
-//! `Chunk` voxel storage grid (16x64x16) and bounds-checked local block accessors.
+//! `Chunk` voxel storage grid (16x128x16) and bounds-checked local block accessors.
 //! Mutates block array elements via copy-on-write `Arc` and tracks the chunk `dirty` remesh flag.
 
 use std::io::{Read, Write};
@@ -116,6 +116,15 @@ impl Chunk {
     #[inline(always)]
     pub fn index(x: i32, y: i32, z: i32) -> usize {
         ((x << 11) | (y << 4) | z) as usize
+    }
+
+    /// Inverse of `Chunk::index` for a flat index in `0..CHUNK_BLOCKS_LEN`.
+    #[inline(always)]
+    pub const fn coords_from_index(idx: usize) -> (i32, i32, i32) {
+        let lx = (idx >> 11) as i32;
+        let ly = ((idx >> 4) & (CHUNK_SIZE_Y as usize - 1)) as i32;
+        let lz = (idx & (CHUNK_SIZE_Z as usize - 1)) as i32;
+        (lx, ly, lz)
     }
 
     #[inline(always)]
@@ -374,6 +383,19 @@ mod tests {
         let fm = dec_fm.expect("legacy fluid_meta should upgrade");
         assert_eq!(fm.len(), CHUNK_BLOCKS_LEN);
         assert_eq!(Chunk::unpack_fluid_meta(fm[Chunk::index(2, 19, 4)]), (6, true));
+    }
+
+    #[test]
+    fn chunk_index_and_coords_from_index_roundtrip_all_voxels() {
+        for x in 0..CHUNK_SIZE_X {
+            for y in 0..CHUNK_SIZE_Y {
+                for z in 0..CHUNK_SIZE_Z {
+                    let idx = Chunk::index(x, y, z);
+                    assert!(idx < CHUNK_BLOCKS_LEN);
+                    assert_eq!(Chunk::coords_from_index(idx), (x, y, z));
+                }
+            }
+        }
     }
 }
 

@@ -364,9 +364,7 @@ pub(crate) fn scan_chunk_lights_and_chests(chunk: &Chunk) -> ChunkLightScan {
             || b_u8 == lava_id
             || b_u8 == chest_id
         {
-            let lx = (idx >> 10) as i32;
-            let ly = ((idx >> 4) & 63) as i32;
-            let lz = (idx & 15) as i32;
+            let (lx, ly, lz) = Chunk::coords_from_index(idx);
             if b_u8 == chest_id {
                 scan.chests.push(IVec3::new(base_x + lx, ly, base_z + lz));
                 continue;
@@ -378,8 +376,12 @@ pub(crate) fn scan_chunk_lights_and_chests(chunk: &Chunk) -> ChunkLightScan {
                     let nb = BlockId::from_u8(chunk.blocks[Chunk::index(nx, ny, nz)]);
                     nb != BlockId::Lava && !nb.is_opaque()
                 };
-                let on_boundary =
-                    lx == 0 || lx == 15 || lz == 0 || lz == 15 || ly == 0 || ly == 63;
+                let on_boundary = lx == 0
+                    || lx == CHUNK_SIZE_X - 1
+                    || lz == 0
+                    || lz == CHUNK_SIZE_Z - 1
+                    || ly == 0
+                    || ly == CHUNK_SIZE_Y - 1;
                 let exposed = on_boundary
                     || is_exposed_neighbor(lx + 1, ly, lz)
                     || is_exposed_neighbor(lx - 1, ly, lz)
@@ -391,9 +393,9 @@ pub(crate) fn scan_chunk_lights_and_chests(chunk: &Chunk) -> ChunkLightScan {
                     continue;
                 }
                 let all_horiz_lava = lx > 0
-                    && lx < 15
+                    && lx < CHUNK_SIZE_X - 1
                     && lz > 0
-                    && lz < 15
+                    && lz < CHUNK_SIZE_Z - 1
                     && chunk.blocks[Chunk::index(lx + 1, ly, lz)] == lava_id
                     && chunk.blocks[Chunk::index(lx - 1, ly, lz)] == lava_id
                     && chunk.blocks[Chunk::index(lx, ly, lz + 1)] == lava_id
