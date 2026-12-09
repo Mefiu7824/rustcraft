@@ -190,7 +190,7 @@ impl AudioEngine {
     pub fn new() -> Self {
         let sample_rate = 48000;
         let mut soundbank = HashMap::with_capacity(ALL_SYNTH_SOUNDS.len());
-        for &id in &ALL_SYNTH_SOUNDS {
+        for &id in ALL_SYNTH_SOUNDS {
             soundbank.insert(id, synthesize_sound(id, sample_rate));
         }
 

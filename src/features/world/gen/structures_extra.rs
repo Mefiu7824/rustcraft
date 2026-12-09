@@ -30,8 +30,8 @@ pub(super) fn place_shipwreck(blocks: &mut [u8], cx: i32, sea_y: i32, cz: i32, s
     fill_box(blocks, cx - 5, cx + 5, deck_y + 1, deck_y + 11, cz - 3, cz + 3, BlockId::Air);
 
     // Tapered wooden hull along X axis (length 11, beam 7)
-    for dx in -5..=5 {
-        let half_w = match dx.abs() {
+    for dx in -5i32..=5 {
+        let half_w: i32 = match dx.abs() {
             5 => 0,
             4 => 1,
             3 => 2,

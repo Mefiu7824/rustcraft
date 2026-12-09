@@ -322,7 +322,7 @@ fn place_corner_bastion(blocks: &mut [u8], dx: i32, dz: i32, by: i32, p: &Castle
     set_blk(blocks, tx0 + 3, by + 14, tz0 + 3, BlockId::Torch);
 }
 
-fn place_curtain_wing(blocks: &mut [u8], dx: i32, dz: i32, by: i32, p: &CastlePalette) {
+fn place_curtain_wing(blocks: &mut [u8], dx: i32, _dz: i32, by: i32, p: &CastlePalette) {
     if dx != 0 {
         let wx = if dx < 0 { 1 } else { 12 };
         fill_box(blocks, wx, wx + 2, by + 1, by + 7, 0, 15, p.wall);

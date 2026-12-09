@@ -460,7 +460,7 @@ pub(super) fn populate_nearby_rether_castles(core: &mut ServerCore, dt: f32) {
                 let mob_id = core.entities.spawn_mob(DimensionId::Rether, MobKind::FallenGuardian, pos);
                 if let Some(mob) = core.entities.rether_mobs.mobs.iter_mut().find(|m| m.id == mob_id) {
                     mob.home_pos = Some(pos);
-                    mob.set_flag(MOB_FLAG_PERSISTENT, true);
+                    mob.set_npc_flag(MOB_FLAG_PERSISTENT, true);
                 }
                 spawned += 1;
             }

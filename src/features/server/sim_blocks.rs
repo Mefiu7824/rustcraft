@@ -436,7 +436,7 @@ pub(super) fn grow_sapling_tree(core: &mut ServerCore, dim: DimensionId, pos: IV
     if conical {
         for dy in 0..=4 {
             let y = pos.y + trunk_height - 3 + dy;
-            let r = match dy {
+            let r: i32 = match dy {
                 0 | 1 => 2,
                 2 | 3 => 1,
                 _ => 0,
