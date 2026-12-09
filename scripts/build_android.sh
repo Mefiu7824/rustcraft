@@ -280,9 +280,9 @@ du -h "RustCraft.apk" | awk '{print $1}'
 echo " Output path:    $(pwd)/RustCraft.apk"
 echo "--------------------------------------------------"
 
-# If an ADB device is connected, prompt or auto-install
-if command -v adb &> /dev/null; then
-    DEVICE_COUNT=$(adb devices | grep -v "List of devices" | grep -v "^$" | wc -l)
+# If an ADB device is connected locally (skip in CI), auto-install
+if [ -z "${CI:-}" ] && command -v adb &> /dev/null; then
+    DEVICE_COUNT=$(adb devices 2>/dev/null | awk 'NR>1 && $2=="device" {c++} END {print c+0}')
     if [ "$DEVICE_COUNT" -gt 0 ]; then
         echo "✓ Connected Android device detected! Installing..."
         adb install -r "RustCraft.apk"

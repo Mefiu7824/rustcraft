@@ -764,7 +764,8 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         final int action = event.getActionMasked();
         final int buttonsMask = extractMouseButtonsMask(event, captured);
         if ((buttonsMask & 2) != 0
-                || ((action == MotionEvent.ACTION_BUTTON_PRESS
+                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    && (action == MotionEvent.ACTION_BUTTON_PRESS
                         || action == MotionEvent.ACTION_BUTTON_RELEASE)
                     && event.getActionButton() == MotionEvent.BUTTON_SECONDARY)) {
             lastMouseSecondaryMs = System.currentTimeMillis();
