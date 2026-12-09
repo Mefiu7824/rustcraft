@@ -3,7 +3,7 @@
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::BlockId;
-use crate::features::world::World;
+use crate::features::world::{DimensionId, World};
 
 use super::raycast::traverse_voxels;
 
@@ -103,13 +103,21 @@ pub fn calculate_acoustic_reverb(world: &World, listener: Vec3) -> (f32, f32) {
         }
     }
 
+    let in_rether = world.active_dimension == DimensionId::Rether;
     if wall_count == 0 {
-        return (0.0, 0.35);
+        return if in_rether { (0.58, 3.6) } else { (0.0, 0.35) };
     }
 
     let enclosure = wall_count as f32 / DIRECTIONS.len() as f32;
     let room_scale = (distance_sum / wall_count as f32 / MAX_DISTANCE as f32).clamp(0.0, 1.0);
     let surface_reflection = reflection_sum / wall_count as f32;
+    if in_rether {
+        // DLACZEGO: Rether to rozległa, skalna jaskinia podziemna — utrzymujemy wyraźnie głębszy i dłuższy pogłos niż w Overworldzie.
+        let wet =
+            (0.58 + enclosure * surface_reflection * (0.14 + 0.22 * room_scale)).clamp(0.55, 0.85);
+        let decay_seconds = (3.4 + room_scale * 1.8).clamp(3.2, 5.2);
+        return (wet, decay_seconds);
+    }
     let wet = (enclosure * surface_reflection * (0.22 + 0.42 * room_scale)).clamp(0.0, 0.55);
     let decay_seconds = (0.35 + room_scale * 2.7).clamp(0.35, 3.5);
     (wet, decay_seconds)

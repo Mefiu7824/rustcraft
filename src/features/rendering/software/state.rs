@@ -56,6 +56,7 @@ impl Renderer {
             portal_visible_keys: Vec::with_capacity(64),
             portal_mask: vec![0; width * height],
             portal_quad_depth: vec![f32::INFINITY; width * height],
+            portal_fx_scratch: Vec::new(),
             portal_mob_tris: [Vec::with_capacity(512), Vec::with_capacity(512)],
             last_portal_views: Vec::new(),
             opaque_tris_buf: Vec::with_capacity(16384),

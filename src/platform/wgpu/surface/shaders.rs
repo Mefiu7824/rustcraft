@@ -174,23 +174,72 @@ fn sky_fragment(input: SkyOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(col, 1.0);
 }
 
+"#;
+
+pub(super) const PORTAL_JELLY_SHADER: &str = r#"
+struct PortalJellyUniforms {
+    view_proj: mat4x4<f32>,
+    params: vec4<f32>, // (time, width, height, dst_is_rether)
+};
+
+@group(0) @binding(0) var<uniform> portal_fx: PortalJellyUniforms;
+@group(0) @binding(1) var portal_tex: texture_2d<f32>;
+@group(0) @binding(2) var portal_sampler: sampler;
+
 @vertex
-fn portal_quad_vertex(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
-    let clip = globals.view_proj * vec4<f32>(pos, 1.0);
+fn portal_jelly_vertex(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    let clip = portal_fx.view_proj * vec4<f32>(pos, 1.0);
+    // DLACZEGO: Mat4::perspective produces OpenGL [-1, 1] NDC Z; remap to WGPU [0, 1].
     return vec4<f32>(clip.x, clip.y, clip.z * 0.5 + clip.w * 0.5, clip.w);
 }
 
 @fragment
-fn portal_mask_fragment() -> @location(0) vec4<f32> {
-    return vec4<f32>(0.0);
-}
-
-@vertex
-fn portal_depth_clear_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
-    var positions = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0)
+fn portal_jelly_fragment(@builtin(position) frag_pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let inv_size = vec2<f32>(
+        1.0 / max(portal_fx.params.y, 1.0),
+        1.0 / max(portal_fx.params.z, 1.0),
     );
-    return vec4<f32>(positions[index], 1.0, 1.0);
+    let uv = frag_pos.xy * inv_size;
+    let t = portal_fx.params.x;
+
+    // Organiczny, żelowaty falujący wobble skalowany do rozdzielczości ekranu.
+    let amp = clamp(portal_fx.params.z * 0.0055, 2.2, 6.5);
+    let w1 = sin(uv.y * 17.0 + t * 2.15 + sin(uv.x * 9.0 - t * 1.35) * 1.35);
+    let w2 = cos(uv.x * 15.0 - t * 1.85 + cos(uv.y * 11.0 + t * 1.15) * 1.30);
+    let w3 = sin((uv.x + uv.y) * 23.0 + t * 2.85) * 0.45;
+    let wobble_px = vec2<f32>(w1 + w3, w2 - w3) * amp;
+    let margin = inv_size * 1.5;
+    let max_uv = vec2<f32>(1.0) - margin;
+    let base_uv = clamp(uv + wobble_px * inv_size, margin, max_uv);
+
+    // Miękkie 9-punktowe rozmycie nadające lekko niewyraźny, galaretowaty wygląd portalu.
+    let blur_scale = clamp(portal_fx.params.z / 360.0, 1.1, 3.0);
+    let b1 = inv_size * (1.8 * blur_scale);
+    let b2 = inv_size * (3.4 * blur_scale);
+
+    var col = textureSample(portal_tex, portal_sampler, base_uv).rgb * 0.28;
+    col += (
+        textureSample(portal_tex, portal_sampler, clamp(base_uv + vec2<f32>(b1.x, 0.0), margin, max_uv)).rgb +
+        textureSample(portal_tex, portal_sampler, clamp(base_uv - vec2<f32>(b1.x, 0.0), margin, max_uv)).rgb +
+        textureSample(portal_tex, portal_sampler, clamp(base_uv + vec2<f32>(0.0, b1.y), margin, max_uv)).rgb +
+        textureSample(portal_tex, portal_sampler, clamp(base_uv - vec2<f32>(0.0, b1.y), margin, max_uv)).rgb
+    ) * 0.11;
+    col += (
+        textureSample(portal_tex, portal_sampler, clamp(base_uv + vec2<f32>(b2.x, b2.y), margin, max_uv)).rgb +
+        textureSample(portal_tex, portal_sampler, clamp(base_uv + vec2<f32>(-b2.x, b2.y), margin, max_uv)).rgb +
+        textureSample(portal_tex, portal_sampler, clamp(base_uv + vec2<f32>(b2.x, -b2.y), margin, max_uv)).rgb +
+        textureSample(portal_tex, portal_sampler, clamp(base_uv + vec2<f32>(-b2.x, -b2.y), margin, max_uv)).rgb
+    ) * 0.07;
+
+    let disp = wobble_px * inv_size * 0.24;
+    let cr = textureSample(portal_tex, portal_sampler, clamp(base_uv + disp, margin, max_uv)).r;
+    let cb = textureSample(portal_tex, portal_sampler, clamp(base_uv - disp, margin, max_uv)).b;
+    col = vec3<f32>(mix(col.r, cr, 0.30), col.g, mix(col.b, cb, 0.30));
+
+    let wave_sheen = 0.055 + 0.035 * sin(uv.x * 13.0 - uv.y * 19.0 + t * 2.4);
+    let tint = select(vec3<f32>(0.58, 0.48, 0.94), vec3<f32>(0.76, 0.36, 0.92), portal_fx.params.w > 0.5);
+    col = mix(col, tint, wave_sheen);
+    return vec4<f32>(col, 1.0);
 }
 "#;
 

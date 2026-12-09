@@ -144,6 +144,59 @@ use super::*;
     }
 
     #[test]
+    fn rether_has_significantly_stronger_reverb_than_overworld() {
+        let mut world = World::new_with_seed(42);
+        world.chunks.clear();
+        world.chunks.insert(
+            (0, 0),
+            Chunk::new(
+                0,
+                0,
+                vec![BlockId::Air.to_u8(); (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize],
+                false,
+            ),
+        );
+        let listener = Vec3::new(8.5, 32.5, 8.5);
+        let ow_open = world.calculate_acoustic_reverb(listener);
+
+        world.active_dimension = DimensionId::Rether;
+        let rether_open = world.calculate_acoustic_reverb(listener);
+        assert!(
+            rether_open.0 >= 0.55 && rether_open.1 >= 3.2,
+            "Rether open cavern should have strong ambient reverb: {:?}",
+            rether_open
+        );
+        assert!(rether_open.0 > ow_open.0 + 0.45);
+
+        for x in 4..=12 {
+            for z in 4..=12 {
+                for y in 28..=36 {
+                    if x == 4 || x == 12 || z == 4 || z == 12 || y == 28 || y == 36 {
+                        world.set_block(IVec3::new(x, y, z), BlockId::Stone);
+                    }
+                }
+            }
+        }
+        world.active_dimension = DimensionId::Overworld;
+        let ow_stone = world.calculate_acoustic_reverb(listener);
+        world.active_dimension = DimensionId::Rether;
+        let rether_stone = world.calculate_acoustic_reverb(listener);
+
+        assert!(
+            rether_stone.0 > ow_stone.0 + 0.15,
+            "Rether wet ({}) should exceed Overworld stone room ({})",
+            rether_stone.0,
+            ow_stone.0
+        );
+        assert!(
+            rether_stone.1 > ow_stone.1 + 1.5,
+            "Rether decay ({}) should be much longer than Overworld stone room ({})",
+            rether_stone.1,
+            ow_stone.1
+        );
+    }
+
+    #[test]
     fn test_find_spawn_position_disallowed_biomes() {
         for seed in [1337, 42, 999999, 1234567, 777] {
             let spawn = World::find_spawn_position(seed);

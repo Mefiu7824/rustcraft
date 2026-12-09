@@ -23,8 +23,8 @@ impl AudioEngine {
             return;
         }
 
-        let target_wet = ambient_ctx.reverb_wet.clamp(0.0, 0.55);
-        let target_decay = ambient_ctx.reverb_decay_seconds.clamp(0.35, 3.5);
+        let target_wet = ambient_ctx.reverb_wet.clamp(0.0, 0.85);
+        let target_decay = ambient_ctx.reverb_decay_seconds.clamp(0.35, 5.2);
         if (target_wet - self.reverb_wet).abs() >= 0.015
             || (target_decay - self.reverb_decay_seconds).abs() >= 0.1
         {

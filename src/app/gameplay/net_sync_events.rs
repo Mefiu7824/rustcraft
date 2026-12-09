@@ -542,6 +542,7 @@ impl RustCraftApp {
                 let center = link.frame_for(self.world.active_dimension).center();
                 if (center - self.camera.position).length_sq() <= 32.0 * 32.0 {
                     self.particles.spawn_portal_burst(center);
+                    self.play_world_sound(crate::audio::SoundId::PortalIgnite, center, 1.0, 1.0);
                 }
             }
             ServerPacket::PortalRemoved { portal_id } => self.world.portals.retain(|p| p.id != portal_id),

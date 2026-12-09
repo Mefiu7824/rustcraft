@@ -86,6 +86,9 @@ pub struct WebGl2Renderer {
     pub(super) portal_mask_prog: WebGlProgram,
     pub(super) portal_mask_vp: Option<WebGlUniformLocation>,
     pub(super) portal_depth_clear_prog: WebGlProgram,
+    pub(super) portal_jelly_prog: WebGlProgram,
+    pub(super) portal_jelly_tex_loc: Option<WebGlUniformLocation>,
+    pub(super) portal_jelly_params_loc: Option<WebGlUniformLocation>,
 
     pub(super) postfx_prog: WebGlProgram,
     pub(super) postfx_p0: Option<WebGlUniformLocation>,
@@ -99,6 +102,7 @@ pub struct WebGl2Renderer {
 
     pub(super) atlas_tex: WebGlTexture,
     pub(super) hud_tex: WebGlTexture,
+    pub(super) portal_copy_tex: WebGlTexture,
     pub(super) fullscreen_vao: WebGlVertexArrayObject,
     pub(super) portal_vao: WebGlVertexArrayObject,
     pub(super) portal_vbo: WebGlBuffer,
@@ -165,6 +169,10 @@ impl WebGl2Renderer {
         let portal_mask_vp = gl.get_uniform_location(&portal_mask_prog, "u_view_proj");
         let portal_depth_clear_prog =
             shaders::compile_program(&gl, shaders::FULLSCREEN_VERT, shaders::PORTAL_MASK_FRAG)?;
+        let portal_jelly_prog =
+            shaders::compile_program(&gl, shaders::FULLSCREEN_VERT, shaders::PORTAL_JELLY_FRAG)?;
+        let portal_jelly_tex_loc = gl.get_uniform_location(&portal_jelly_prog, "u_portal_tex");
+        let portal_jelly_params_loc = gl.get_uniform_location(&portal_jelly_prog, "u_params");
 
         let postfx_prog = shaders::compile_program(&gl, shaders::FULLSCREEN_VERT, shaders::POSTFX_FRAG)?;
         let postfx_p0 = gl.get_uniform_location(&postfx_prog, "u_params0");
@@ -178,6 +186,7 @@ impl WebGl2Renderer {
 
         let atlas_tex = textures::create_texture_array(&gl, atlas)?;
         let hud_tex = textures::create_hud_texture(&gl, width, height)?;
+        let portal_copy_tex = textures::create_portal_copy_texture(&gl, width, height)?;
 
         let fullscreen_vao = gl
             .create_vertex_array()
@@ -221,6 +230,9 @@ impl WebGl2Renderer {
             portal_mask_prog,
             portal_mask_vp,
             portal_depth_clear_prog,
+            portal_jelly_prog,
+            portal_jelly_tex_loc,
+            portal_jelly_params_loc,
             postfx_prog,
             postfx_p0,
             postfx_p1,
@@ -230,6 +242,7 @@ impl WebGl2Renderer {
             hud_tex_loc,
             atlas_tex,
             hud_tex,
+            portal_copy_tex,
             fullscreen_vao,
             portal_vao,
             portal_vbo,

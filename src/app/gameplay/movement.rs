@@ -681,7 +681,7 @@ impl RustCraftApp {
                 );
             }
             self.audio
-                .play_sound(crate::audio::SoundId::UiClick, 0.55, 0.55);
+                .play_sound(crate::audio::SoundId::PortalTravel, 0.95, 1.0);
             if !self.settings.mute_audio && self.settings.music_volume > 0.001 {
                 let soundtrack_category = match self.player.gamemode {
                     GameMode::Creative | GameMode::Spectator => {

@@ -12,9 +12,10 @@ use crate::features::world::{DimensionId, PortalRenderView, World};
 
 use super::arena::{ChunkVertexArena, VertexSpan};
 use super::cull::GpuFrustumCuller;
-use super::entities::{collect_world_entities, EntityGlobals};
+use super::entities::{collect_world_entities, EntityGlobals, EntityPassRanges, WgpuEntityBuffers};
 use super::pipelines::{
-    OverlayUniforms, ENTITY_UNIFORM_SLOTS, OVERLAY_UNIFORM_SLOTS, UNIFORM_STRIDE,
+    OverlayUniforms, PortalJellyUniforms, SurfacePipelines, ENTITY_UNIFORM_SLOTS,
+    OVERLAY_UNIFORM_SLOTS, UNIFORM_STRIDE,
 };
 use super::WgpuSurfaceRenderer;
 use super::super::render::mat4_cols;
@@ -130,6 +131,43 @@ fn draw_slab_spans<'a>(
             span.first_vertex..(span.first_vertex + span.vertex_count),
             idx..(idx + 1),
         );
+    }
+}
+
+fn draw_main_entities<'a>(
+    pass: &mut ::wgpu::RenderPass<'a>,
+    pipes: &'a SurfacePipelines,
+    entity_buffers: &'a WgpuEntityBuffers,
+    ent_ranges: &EntityPassRanges,
+) {
+    pass.set_vertex_buffer(0, entity_buffers.vbo.slice(..));
+    pass.set_index_buffer(
+        entity_buffers.ibo.slice(..),
+        ::wgpu::IndexFormat::Uint32,
+    );
+    let (s, e) = ent_ranges.opaque_fog;
+    if e > s {
+        pass.set_pipeline(&pipes.entity_opaque);
+        pass.set_bind_group(0, &pipes.entity_bind_group, &[0]);
+        pass.draw_indexed(s..e, 0, 0..1);
+    }
+    let (s, e) = ent_ranges.opaque_nofog;
+    if e > s {
+        pass.set_pipeline(&pipes.entity_opaque);
+        pass.set_bind_group(0, &pipes.entity_bind_group, &[UNIFORM_STRIDE as u32]);
+        pass.draw_indexed(s..e, 0, 0..1);
+    }
+    let (s, e) = ent_ranges.blend_fog;
+    if e > s {
+        pass.set_pipeline(&pipes.entity_blend);
+        pass.set_bind_group(0, &pipes.entity_bind_group, &[0]);
+        pass.draw_indexed(s..e, 0, 0..1);
+    }
+    let (s, e) = ent_ranges.blend_nofog;
+    if e > s {
+        pass.set_pipeline(&pipes.entity_blend);
+        pass.set_bind_group(0, &pipes.entity_bind_group, &[UNIFORM_STRIDE as u32]);
+        pass.draw_indexed(s..e, 0, 0..1);
     }
 }
 
@@ -720,6 +758,25 @@ impl WgpuSurfaceRenderer {
         self.queue
             .write_buffer(&self.pipes.overlay_uniform_buffer, 0, &ov_bytes);
 
+        let has_portals = !portal_draw_sets.is_empty();
+        if has_portals {
+            let portal_jelly_uniforms = PortalJellyUniforms {
+                view_proj: mat4_cols(&view_proj),
+                params: [
+                    app.total_time,
+                    self.surface_width as f32,
+                    self.surface_height as f32,
+                    if portal_views[0].dst_is_rether { 1.0 } else { 0.0 },
+                ],
+            };
+            self.queue.write_buffer(
+                &self.pipes.portal_jelly_uniform_buffer,
+                0,
+                bytemuck::bytes_of(&portal_jelly_uniforms),
+            );
+            self.ensure_portal_rt();
+        }
+
         let mut encoder = self
             .device
             .create_command_encoder(&::wgpu::CommandEncoderDescriptor {
@@ -842,90 +899,149 @@ impl WgpuSurfaceRenderer {
                 draw_slab_spans(&mut pass, &self.chunk_arena, &trans_draws, self.instance_capacity);
             }
 
-            // Seamless stencil portals
-            for (p_idx, (p_opaque, p_cutout, p_trans)) in portal_draw_sets {
-                pass.set_stencil_reference((p_idx + 1) as u32);
+            if !has_portals && !self.entity_batch.indices.is_empty() {
+                draw_main_entities(&mut pass, &self.pipes, &self.entity_buffers, &ent_ranges);
+            }
+        }
 
-                pass.set_pipeline(&self.pipes.portal_mask);
-                pass.set_bind_group(0, &self.pipes.world_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.pipes.portal_quad_buffers[p_idx].slice(..));
-                pass.draw(0..6, 0..1);
+        // Seamless wobbly/blurry gelatinous portal passes (only when portals are visible)
+        if has_portals {
+            if let Some(portal_rt) = self.portal_rt.as_ref() {
+                for (p_idx, (p_opaque, p_cutout, p_trans)) in portal_draw_sets {
+                    let p_fog = portal_views[p_idx].dst_sky_colors.2;
+                    {
+                        let mut ppass = encoder.begin_render_pass(&::wgpu::RenderPassDescriptor {
+                            label: Some("RustCraft surface portal offscreen pass"),
+                            color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
+                                view: &portal_rt.color_view,
+                                resolve_target: None,
+                                ops: ::wgpu::Operations {
+                                    load: ::wgpu::LoadOp::Clear(::wgpu::Color {
+                                        r: p_fog[0] as f64,
+                                        g: p_fog[1] as f64,
+                                        b: p_fog[2] as f64,
+                                        a: 1.0,
+                                    }),
+                                    store: ::wgpu::StoreOp::Store,
+                                },
+                            })],
+                            depth_stencil_attachment: Some(::wgpu::RenderPassDepthStencilAttachment {
+                                view: &portal_rt.depth_view,
+                                depth_ops: Some(::wgpu::Operations {
+                                    load: ::wgpu::LoadOp::Clear(1.0),
+                                    store: ::wgpu::StoreOp::Store,
+                                }),
+                                stencil_ops: None,
+                            }),
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                        });
 
-                pass.set_pipeline(&self.pipes.portal_depth_clear);
-                pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
-                pass.draw(0..3, 0..1);
+                        ppass.set_pipeline(&self.pipes.world_opaque);
+                        ppass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
+                        ppass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
+                        draw_slab_spans(
+                            &mut ppass,
+                            &self.portal_arena,
+                            &p_opaque,
+                            self.instance_capacity,
+                        );
 
-                pass.set_pipeline(&self.pipes.portal_opaque);
-                pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
-                pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
-                draw_slab_spans(&mut pass, &self.portal_arena, &p_opaque, self.instance_capacity);
+                        let (pe_s, pe_e) = ent_ranges.portal_entities[p_idx];
+                        if pe_e > pe_s {
+                            ppass.set_pipeline(&self.pipes.entity_opaque);
+                            ppass.set_bind_group(
+                                0,
+                                &self.pipes.entity_bind_group,
+                                &[((3 + p_idx) * UNIFORM_STRIDE) as u32],
+                            );
+                            ppass.set_vertex_buffer(0, self.entity_buffers.vbo.slice(..));
+                            ppass.set_index_buffer(
+                                self.entity_buffers.ibo.slice(..),
+                                ::wgpu::IndexFormat::Uint32,
+                            );
+                            ppass.draw_indexed(pe_s..pe_e, 0, 0..1);
+                        }
 
-                let (pe_s, pe_e) = ent_ranges.portal_entities[p_idx];
-                if pe_e > pe_s {
-                    pass.set_pipeline(&self.pipes.portal_entity_opaque);
-                    pass.set_bind_group(
-                        0,
-                        &self.pipes.entity_bind_group,
-                        &[((3 + p_idx) * UNIFORM_STRIDE) as u32],
-                    );
-                    pass.set_vertex_buffer(0, self.entity_buffers.vbo.slice(..));
-                    pass.set_index_buffer(
-                        self.entity_buffers.ibo.slice(..),
-                        ::wgpu::IndexFormat::Uint32,
-                    );
-                    pass.draw_indexed(pe_s..pe_e, 0, 0..1);
+                        ppass.set_pipeline(&self.pipes.world_cutout);
+                        ppass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
+                        ppass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
+                        draw_slab_spans(
+                            &mut ppass,
+                            &self.portal_arena,
+                            &p_cutout,
+                            self.instance_capacity,
+                        );
+
+                        ppass.set_pipeline(&self.pipes.world_sky);
+                        ppass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
+                        ppass.draw(0..3, 0..1);
+
+                        if !p_trans.is_empty() {
+                            ppass.set_pipeline(&self.pipes.world_trans);
+                            ppass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
+                            draw_slab_spans(
+                                &mut ppass,
+                                &self.portal_arena,
+                                &p_trans,
+                                self.instance_capacity,
+                            );
+                        }
+                    }
+
+                    {
+                        let mut cpass = encoder.begin_render_pass(&::wgpu::RenderPassDescriptor {
+                            label: Some("RustCraft surface portal jelly composite"),
+                            color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
+                                view: surface_view,
+                                resolve_target: None,
+                                ops: ::wgpu::Operations {
+                                    load: ::wgpu::LoadOp::Load,
+                                    store: ::wgpu::StoreOp::Store,
+                                },
+                            })],
+                            depth_stencil_attachment: Some(::wgpu::RenderPassDepthStencilAttachment {
+                                view: &self.depth_view,
+                                depth_ops: Some(::wgpu::Operations {
+                                    load: ::wgpu::LoadOp::Load,
+                                    store: ::wgpu::StoreOp::Store,
+                                }),
+                                stencil_ops: None,
+                            }),
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                        });
+                        cpass.set_pipeline(&self.pipes.portal_jelly);
+                        cpass.set_bind_group(0, &portal_rt.jelly_bind_group, &[]);
+                        cpass.set_vertex_buffer(0, self.pipes.portal_quad_buffers[p_idx].slice(..));
+                        cpass.draw(0..6, 0..1);
+                    }
                 }
-
-                pass.set_pipeline(&self.pipes.portal_cutout);
-                pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
-                pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
-                draw_slab_spans(&mut pass, &self.portal_arena, &p_cutout, self.instance_capacity);
-
-                pass.set_pipeline(&self.pipes.portal_sky);
-                pass.set_bind_group(0, &self.pipes.portal_bind_groups[p_idx], &[]);
-                pass.draw(0..3, 0..1);
-
-                pass.set_pipeline(&self.pipes.portal_trans);
-                pass.set_vertex_buffer(1, self.pipes.instance_buffer.slice(..));
-                draw_slab_spans(&mut pass, &self.portal_arena, &p_trans, self.instance_capacity);
-
-                // Restore portal quad hardware depth so main-dimension entities behind the portal are occluded.
-                pass.set_pipeline(&self.pipes.portal_depth_restore);
-                pass.set_bind_group(0, &self.pipes.world_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.pipes.portal_quad_buffers[p_idx].slice(..));
-                pass.draw(0..6, 0..1);
             }
 
             if !self.entity_batch.indices.is_empty() {
-                pass.set_vertex_buffer(0, self.entity_buffers.vbo.slice(..));
-                pass.set_index_buffer(
-                    self.entity_buffers.ibo.slice(..),
-                    ::wgpu::IndexFormat::Uint32,
-                );
-                let (s, e) = ent_ranges.opaque_fog;
-                if e > s {
-                    pass.set_pipeline(&self.pipes.entity_opaque);
-                    pass.set_bind_group(0, &self.pipes.entity_bind_group, &[0]);
-                    pass.draw_indexed(s..e, 0, 0..1);
-                }
-                let (s, e) = ent_ranges.opaque_nofog;
-                if e > s {
-                    pass.set_pipeline(&self.pipes.entity_opaque);
-                    pass.set_bind_group(0, &self.pipes.entity_bind_group, &[UNIFORM_STRIDE as u32]);
-                    pass.draw_indexed(s..e, 0, 0..1);
-                }
-                let (s, e) = ent_ranges.blend_fog;
-                if e > s {
-                    pass.set_pipeline(&self.pipes.entity_blend);
-                    pass.set_bind_group(0, &self.pipes.entity_bind_group, &[0]);
-                    pass.draw_indexed(s..e, 0, 0..1);
-                }
-                let (s, e) = ent_ranges.blend_nofog;
-                if e > s {
-                    pass.set_pipeline(&self.pipes.entity_blend);
-                    pass.set_bind_group(0, &self.pipes.entity_bind_group, &[UNIFORM_STRIDE as u32]);
-                    pass.draw_indexed(s..e, 0, 0..1);
-                }
+                let mut epass = encoder.begin_render_pass(&::wgpu::RenderPassDescriptor {
+                    label: Some("RustCraft surface main entities post-portal pass"),
+                    color_attachments: &[Some(::wgpu::RenderPassColorAttachment {
+                        view: surface_view,
+                        resolve_target: None,
+                        ops: ::wgpu::Operations {
+                            load: ::wgpu::LoadOp::Load,
+                            store: ::wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(::wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(::wgpu::Operations {
+                            load: ::wgpu::LoadOp::Load,
+                            store: ::wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                draw_main_entities(&mut epass, &self.pipes, &self.entity_buffers, &ent_ranges);
             }
         }
 

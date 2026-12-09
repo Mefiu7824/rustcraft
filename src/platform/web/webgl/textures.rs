@@ -85,6 +85,23 @@ pub fn create_hud_texture(gl: &GL, width: usize, height: usize) -> Result<WebGlT
     Ok(tex)
 }
 
+pub fn create_portal_copy_texture(
+    gl: &GL,
+    width: usize,
+    height: usize,
+) -> Result<WebGlTexture, String> {
+    let tex = gl
+        .create_texture()
+        .ok_or_else(|| "Failed to create WebGL2 portal copy texture".to_owned())?;
+    gl.bind_texture(GL::TEXTURE_2D, Some(&tex));
+    gl.tex_storage_2d(GL::TEXTURE_2D, 1, GL::RGBA8, width as i32, height as i32);
+    gl.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_MIN_FILTER, GL::LINEAR as i32);
+    gl.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_MAG_FILTER, GL::LINEAR as i32);
+    gl.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_WRAP_S, GL::CLAMP_TO_EDGE as i32);
+    gl.tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_WRAP_T, GL::CLAMP_TO_EDGE as i32);
+    Ok(tex)
+}
+
 pub fn upload_hud_texture(
     gl: &GL,
     tex: &WebGlTexture,

@@ -50,6 +50,7 @@ const ALL_SYNTH_SOUNDS: &[SoundId] = &[
     SoundId::AmbientRetherCrackle, SoundId::AmbientRetherWhisper,
     SoundId::Rain, SoundId::ThunderClose, SoundId::ThunderDistant,
     SoundId::ToolBreak,
+    SoundId::PortalTravel, SoundId::PortalIgnite,
 ];
 
 pub struct AudioEngine {

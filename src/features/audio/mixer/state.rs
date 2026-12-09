@@ -249,8 +249,8 @@ impl AudioMixer {
 
     #[inline]
     pub fn set_reverb(&mut self, wet: f32, decay_seconds: f32) {
-        self.target_reverb_wet = wet.clamp(0.0, 0.55);
-        self.target_reverb_decay_seconds = decay_seconds.clamp(0.35, 3.5);
+        self.target_reverb_wet = wet.clamp(0.0, 0.85);
+        self.target_reverb_decay_seconds = decay_seconds.clamp(0.35, 5.2);
     }
 
     #[inline]

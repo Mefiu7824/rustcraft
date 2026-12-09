@@ -435,6 +435,38 @@ impl WebGl2Renderer {
                 }
             }
 
+            // Apply animated wobbly/jelly blur filter strictly inside the stenciled portal opening.
+            self.gl.active_texture(GL::TEXTURE0);
+            self.gl
+                .bind_texture(GL::TEXTURE_2D, Some(&self.portal_copy_tex));
+            self.gl.copy_tex_sub_image_2d(
+                GL::TEXTURE_2D,
+                0,
+                0,
+                0,
+                0,
+                0,
+                self.width as i32,
+                self.height as i32,
+            );
+            self.gl.disable(GL::DEPTH_TEST);
+            self.gl.depth_mask(false);
+            self.gl.disable(GL::BLEND);
+            self.gl.disable(GL::CULL_FACE);
+            self.gl.use_program(Some(&self.portal_jelly_prog));
+            self.gl.uniform1i(self.portal_jelly_tex_loc.as_ref(), 0);
+            self.gl.uniform4f(
+                self.portal_jelly_params_loc.as_ref(),
+                total_time,
+                self.width as f32,
+                self.height as f32,
+                if pv.dst_is_rether { 1.0 } else { 0.0 },
+            );
+            self.gl.bind_vertex_array(Some(&self.fullscreen_vao));
+            self.gl.draw_arrays(GL::TRIANGLES, 0, 3);
+            self.gl.enable(GL::DEPTH_TEST);
+            draw_calls += 1;
+
             // DLACZEGO: Restore portal quad depth so subsequent overworld/main-dimension entities
             // behind the portal plane fail the depth test instead of shining through the portal.
             self.gl.color_mask(false, false, false, false);

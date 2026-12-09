@@ -84,6 +84,7 @@ pub struct Renderer {
     pub(super) portal_visible_keys: Vec<(i32, i32)>,
     pub(super) portal_mask: Vec<u8>,
     pub(super) portal_quad_depth: Vec<f32>,
+    pub(super) portal_fx_scratch: Vec<u32>,
     pub(super) portal_mob_tris: [Vec<Triangle>; 2],
     pub last_portal_views: Vec<crate::features::world::PortalRenderView>,
     pub(super) opaque_tris_buf: Vec<ScreenTriangle>,

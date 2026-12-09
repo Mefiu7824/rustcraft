@@ -128,7 +128,20 @@ fn generate_chest_loot<const N: usize>(
         selected[index] = true;
         let (block, min_count, max_count) = loot_table[index];
         let count = min_count + (next_rand() % (u32::from(max_count - min_count) + 1)) as u8;
-        chest.add_item(block, count);
+        let max_dur = block.max_durability();
+        if max_dur > 0 {
+            let max_allowed = ((u32::from(max_dur) * 80) / 100).max(1) as u16;
+            let min_allowed = ((u32::from(max_dur) * 25) / 100)
+                .max(1)
+                .min(u32::from(max_allowed)) as u16;
+            let span = u32::from(max_allowed - min_allowed) + 1;
+            for _ in 0..count {
+                let dur = min_allowed + (next_rand() % span) as u16;
+                chest.add_stack(ItemStack::with_durability(block, 1, dur));
+            }
+        } else {
+            chest.add_item(block, count);
+        }
     }
     chest
 }
@@ -695,6 +708,57 @@ mod tests {
         assert_eq!(
             ChestData::detect_loot_kind(IVec3::new(0, 35, 0), true, &[BlockId::BlackStone, BlockId::RetherBricks]),
             ChestLootKind::RetherCastle
+        );
+    }
+
+    #[test]
+    fn natural_chest_loot_tools_and_armor_are_worn_at_most_80_percent() {
+        let all_kinds = [
+            ChestLootKind::House,
+            ChestLootKind::Blacksmith,
+            ChestLootKind::Shipwreck,
+            ChestLootKind::Dungeon,
+            ChestLootKind::Ruin,
+            ChestLootKind::Castle,
+            ChestLootKind::FloatingIsland,
+            ChestLootKind::RetherFortress,
+            ChestLootKind::RetherCastle,
+        ];
+        let mut damageable_found = 0usize;
+        for &kind in &all_kinds {
+            for i in 0..24i32 {
+                let chest = ChestData::generate_for_kind(
+                    1337 + i as u32 * 17,
+                    IVec3::new(i * 19, 32 + (i % 7), -i * 11),
+                    kind,
+                );
+                for stack in chest.items.iter().flatten() {
+                    let max_dur = stack.block.max_durability();
+                    if max_dur > 0 {
+                        damageable_found += 1;
+                        let max_allowed = ((u32::from(max_dur) * 80) / 100).max(1) as u16;
+                        assert!(
+                            stack.durability >= 1 && stack.durability <= max_allowed,
+                            "{:?} in {:?} chest spawned with durability {}/{} (max allowed {})",
+                            stack.block,
+                            kind,
+                            stack.durability,
+                            max_dur,
+                            max_allowed
+                        );
+                        assert!(
+                            stack.durability < max_dur,
+                            "{:?} in {:?} chest must be visibly worn",
+                            stack.block,
+                            kind
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            damageable_found >= 40,
+            "expected at least 40 tools/armor across loot tables, found {damageable_found}"
         );
     }
 

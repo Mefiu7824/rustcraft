@@ -26,6 +26,14 @@ use pipelines::{OverlayUniforms, SurfacePipelines};
 use skins::GpuSkinCache;
 use super::types::{VulkanContext, TEXTURE_LAYER_COUNT};
 
+pub(super) struct PortalRenderTarget {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) color_view: ::wgpu::TextureView,
+    pub(super) depth_view: ::wgpu::TextureView,
+    pub(super) jelly_bind_group: ::wgpu::BindGroup,
+}
+
 /// Desktop direct-surface WGPU renderer (zero readback, mega-buffer arena, GPU compute culling).
 pub struct WgpuSurfaceRenderer {
     surface: ::wgpu::Surface<'static>,
@@ -37,6 +45,7 @@ pub struct WgpuSurfaceRenderer {
     atlas_texture: ::wgpu::Texture,
     hud_texture: ::wgpu::Texture,
     pub(super) depth_view: ::wgpu::TextureView,
+    pub(super) portal_rt: Option<PortalRenderTarget>,
     pub(super) overlay_bind_group: ::wgpu::BindGroup,
     pipes: SurfacePipelines,
     skin_cache: GpuSkinCache,
@@ -447,6 +456,7 @@ impl WgpuSurfaceRenderer {
             atlas_texture,
             hud_texture,
             depth_view,
+            portal_rt: None,
             overlay_bind_group,
             pipes,
             skin_cache,
@@ -518,6 +528,60 @@ impl WgpuSurfaceRenderer {
         self.surface_config.height = sh;
         self.surface.configure(&self.device, &self.surface_config);
         self.depth_view = create_depth_view(&self.device, sw, sh);
+        self.portal_rt = None;
+    }
+
+    pub(super) fn ensure_portal_rt(&mut self) {
+        let sw = self.surface_width.max(1);
+        let sh = self.surface_height.max(1);
+        let needs_alloc = match &self.portal_rt {
+            Some(rt) => rt.width != sw || rt.height != sh,
+            None => true,
+        };
+        if !needs_alloc {
+            return;
+        }
+        let color_tex = self.device.create_texture(&::wgpu::TextureDescriptor {
+            label: Some("RustCraft surface portal color RT"),
+            size: ::wgpu::Extent3d {
+                width: sw,
+                height: sh,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: ::wgpu::TextureDimension::D2,
+            format: self.surface_config.format,
+            usage: ::wgpu::TextureUsages::RENDER_ATTACHMENT | ::wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let color_view = color_tex.create_view(&::wgpu::TextureViewDescriptor::default());
+        let depth_view = create_depth_view(&self.device, sw, sh);
+        let jelly_bind_group = self.device.create_bind_group(&::wgpu::BindGroupDescriptor {
+            label: Some("RustCraft surface portal jelly BG"),
+            layout: &self.pipes.portal_jelly_bind_layout,
+            entries: &[
+                ::wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.pipes.portal_jelly_uniform_buffer.as_entire_binding(),
+                },
+                ::wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: ::wgpu::BindingResource::TextureView(&color_view),
+                },
+                ::wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: ::wgpu::BindingResource::Sampler(&self.pipes.portal_jelly_sampler),
+                },
+            ],
+        });
+        self.portal_rt = Some(PortalRenderTarget {
+            width: sw,
+            height: sh,
+            color_view,
+            depth_view,
+            jelly_bind_group,
+        });
     }
 
     pub fn set_fps_limit(&mut self, fps_limit: u32) {

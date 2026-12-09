@@ -10,13 +10,14 @@ use crate::graphics::camera::Camera;
 use super::arena::{ArenaChunkEntry, SpanAllocator, VertexSpan};
 use super::cull::{ChunkGpuMeta, CullUniforms, DrawIndirectCmd, GpuFrustumCuller};
 use super::entities::{WgpuEntityBatch, WgpuEntityVertex, NO_TEXTURE_LAYER};
-use super::pipelines::{OverlayUniforms, SurfacePipelines, UNIFORM_STRIDE};
+use super::pipelines::{OverlayUniforms, PortalJellyUniforms, SurfacePipelines, UNIFORM_STRIDE};
 
 #[test]
 fn surface_vertex_and_uniform_layouts_match_wgsl() {
     assert_eq!(size_of::<WgpuEntityVertex>(), 32);
     assert_eq!(size_of::<OverlayUniforms>(), 64);
     assert!(size_of::<OverlayUniforms>() <= UNIFORM_STRIDE);
+    assert_eq!(size_of::<PortalJellyUniforms>(), 80);
     assert_eq!(size_of::<CullUniforms>(), 128);
     assert_eq!(size_of::<ChunkGpuMeta>(), 64);
     assert_eq!(size_of::<DrawIndirectCmd>(), 16);

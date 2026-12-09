@@ -223,14 +223,8 @@ impl RustCraftApp {
             self.consume_selected_hotbar_one();
         } else if selected_item == BlockId::FlintAndSteel && targeted_block == BlockId::Obsidian {
             let ignite_pos = hit.block_pos + hit.normal;
-            let sound_pos = Vec3::new(
-                ignite_pos.x as f32 + 0.5,
-                ignite_pos.y as f32 + 0.5,
-                ignite_pos.z as f32 + 0.5,
-            );
             if self.world.detect_portal_frame(ignite_pos).is_some() {
                 self.send_session_portal_ignite(dim, ignite_pos.x, ignite_pos.y, ignite_pos.z);
-                self.play_world_sound_varied(crate::audio::SoundId::UiClick, sound_pos, 1.0);
                 self.hand_animation = 1.0;
                 if self.player.gamemode.is_survival_like() {
                     let selected = self.player.selected_hotbar_slot as usize;

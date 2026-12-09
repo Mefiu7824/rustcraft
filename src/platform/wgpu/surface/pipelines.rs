@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 
 use super::entities::{EntityGlobals, WgpuEntityVertex};
-use super::shaders::{ENTITY_SHADER, OVERLAY_SHADER, WORLD_SHADER};
+use super::shaders::{ENTITY_SHADER, OVERLAY_SHADER, PORTAL_JELLY_SHADER, WORLD_SHADER};
 use super::super::types::{Globals, GpuVertex};
 
 pub(super) const UNIFORM_STRIDE: usize = 256;
@@ -19,21 +19,21 @@ pub(super) struct OverlayUniforms {
     pub(super) hud_flags: [u32; 4],
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub(super) struct PortalJellyUniforms {
+    pub(super) view_proj: [[f32; 4]; 4],
+    pub(super) params: [f32; 4],
+}
+
 pub(super) struct SurfacePipelines {
     pub(super) world_opaque: ::wgpu::RenderPipeline,
     pub(super) world_cutout: ::wgpu::RenderPipeline,
     pub(super) world_trans: ::wgpu::RenderPipeline,
     pub(super) world_sky: ::wgpu::RenderPipeline,
-    pub(super) portal_mask: ::wgpu::RenderPipeline,
-    pub(super) portal_depth_clear: ::wgpu::RenderPipeline,
-    pub(super) portal_depth_restore: ::wgpu::RenderPipeline,
-    pub(super) portal_opaque: ::wgpu::RenderPipeline,
-    pub(super) portal_cutout: ::wgpu::RenderPipeline,
-    pub(super) portal_trans: ::wgpu::RenderPipeline,
-    pub(super) portal_sky: ::wgpu::RenderPipeline,
+    pub(super) portal_jelly: ::wgpu::RenderPipeline,
     pub(super) entity_opaque: ::wgpu::RenderPipeline,
     pub(super) entity_blend: ::wgpu::RenderPipeline,
-    pub(super) portal_entity_opaque: ::wgpu::RenderPipeline,
     pub(super) postfx: ::wgpu::RenderPipeline,
     pub(super) biome_darken: ::wgpu::RenderPipeline,
     pub(super) biome_brighten: ::wgpu::RenderPipeline,
@@ -45,6 +45,9 @@ pub(super) struct SurfacePipelines {
     pub(super) portal_globals_buffers: [::wgpu::Buffer; 2],
     pub(super) portal_bind_groups: [::wgpu::BindGroup; 2],
     pub(super) portal_quad_buffers: [::wgpu::Buffer; 2],
+    pub(super) portal_jelly_uniform_buffer: ::wgpu::Buffer,
+    pub(super) portal_jelly_bind_layout: ::wgpu::BindGroupLayout,
+    pub(super) portal_jelly_sampler: ::wgpu::Sampler,
     pub(super) instance_buffer: ::wgpu::Buffer,
     pub(super) entity_uniform_buffer: ::wgpu::Buffer,
     pub(super) entity_bind_group: ::wgpu::BindGroup,
@@ -343,33 +346,6 @@ impl SurfacePipelines {
             "Surface world",
         );
 
-        let portal_stencil = ::wgpu::StencilState {
-            front: ::wgpu::StencilFaceState {
-                compare: ::wgpu::CompareFunction::Equal,
-                fail_op: ::wgpu::StencilOperation::Keep,
-                depth_fail_op: ::wgpu::StencilOperation::Keep,
-                pass_op: ::wgpu::StencilOperation::Keep,
-            },
-            back: ::wgpu::StencilFaceState {
-                compare: ::wgpu::CompareFunction::Equal,
-                fail_op: ::wgpu::StencilOperation::Keep,
-                depth_fail_op: ::wgpu::StencilOperation::Keep,
-                pass_op: ::wgpu::StencilOperation::Keep,
-            },
-            read_mask: 0xFF,
-            write_mask: 0x00,
-        };
-        let (portal_opaque, portal_cutout, portal_trans, portal_sky) = world_pipeline_set(
-            device,
-            &world_shader,
-            &world_pl,
-            &v_layout,
-            &i_layout,
-            format,
-            portal_stencil.clone(),
-            "Surface portal",
-        );
-
         let portal_quad_layout = ::wgpu::VertexBufferLayout {
             array_stride: size_of::<[f32; 3]>() as ::wgpu::BufferAddress,
             step_mode: ::wgpu::VertexStepMode::Vertex,
@@ -379,108 +355,96 @@ impl SurfacePipelines {
                 format: ::wgpu::VertexFormat::Float32x3,
             }],
         };
-        let no_color = [Some(::wgpu::ColorTargetState {
-            format,
-            blend: None,
-            write_mask: ::wgpu::ColorWrites::empty(),
-        })];
-        let portal_mask = device.create_render_pipeline(&::wgpu::RenderPipelineDescriptor {
-            label: Some("Surface portal mask"),
-            layout: Some(&world_pl),
-            vertex: ::wgpu::VertexState {
-                module: &world_shader,
-                entry_point: "portal_quad_vertex",
-                buffers: &[portal_quad_layout.clone()],
-            },
-            fragment: Some(::wgpu::FragmentState {
-                module: &world_shader,
-                entry_point: "portal_mask_fragment",
-                targets: &no_color,
-            }),
-            primitive: ::wgpu::PrimitiveState {
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(::wgpu::DepthStencilState {
-                format: ::wgpu::TextureFormat::Depth24PlusStencil8,
-                depth_write_enabled: false,
-                depth_compare: ::wgpu::CompareFunction::LessEqual,
-                stencil: ::wgpu::StencilState {
-                    front: ::wgpu::StencilFaceState {
-                        compare: ::wgpu::CompareFunction::Always,
-                        fail_op: ::wgpu::StencilOperation::Keep,
-                        depth_fail_op: ::wgpu::StencilOperation::Keep,
-                        pass_op: ::wgpu::StencilOperation::Replace,
-                    },
-                    back: ::wgpu::StencilFaceState {
-                        compare: ::wgpu::CompareFunction::Always,
-                        fail_op: ::wgpu::StencilOperation::Keep,
-                        depth_fail_op: ::wgpu::StencilOperation::Keep,
-                        pass_op: ::wgpu::StencilOperation::Replace,
-                    },
-                    read_mask: 0xFF,
-                    write_mask: 0xFF,
-                },
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview: None,
+        let portal_jelly_sampler = device.create_sampler(&::wgpu::SamplerDescriptor {
+            label: Some("RustCraft surface portal jelly sampler"),
+            mag_filter: ::wgpu::FilterMode::Linear,
+            min_filter: ::wgpu::FilterMode::Linear,
+            address_mode_u: ::wgpu::AddressMode::ClampToEdge,
+            address_mode_v: ::wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
         });
-        let portal_depth_clear = device.create_render_pipeline(&::wgpu::RenderPipelineDescriptor {
-            label: Some("Surface portal depth clear"),
-            layout: Some(&world_pl),
+        let portal_jelly_bind_layout =
+            device.create_bind_group_layout(&::wgpu::BindGroupLayoutDescriptor {
+                label: Some("RustCraft surface portal jelly BGL"),
+                entries: &[
+                    ::wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: ::wgpu::ShaderStages::VERTEX_FRAGMENT,
+                        ty: ::wgpu::BindingType::Buffer {
+                            ty: ::wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: ::wgpu::BufferSize::new(
+                                size_of::<PortalJellyUniforms>() as u64,
+                            ),
+                        },
+                        count: None,
+                    },
+                    ::wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: ::wgpu::ShaderStages::FRAGMENT,
+                        ty: ::wgpu::BindingType::Texture {
+                            multisampled: false,
+                            view_dimension: ::wgpu::TextureViewDimension::D2,
+                            sample_type: ::wgpu::TextureSampleType::Float { filterable: true },
+                        },
+                        count: None,
+                    },
+                    ::wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: ::wgpu::ShaderStages::FRAGMENT,
+                        ty: ::wgpu::BindingType::Sampler(::wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            });
+        let portal_jelly_uniform_buffer = device.create_buffer(&::wgpu::BufferDescriptor {
+            label: Some("RustCraft surface portal jelly uniforms"),
+            size: size_of::<PortalJellyUniforms>() as u64,
+            usage: ::wgpu::BufferUsages::UNIFORM | ::wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let portal_jelly_shader = device.create_shader_module(::wgpu::ShaderModuleDescriptor {
+            label: Some("RustCraft surface portal jelly shader"),
+            source: ::wgpu::ShaderSource::Wgsl(PORTAL_JELLY_SHADER.into()),
+        });
+        let portal_jelly_pl = device.create_pipeline_layout(&::wgpu::PipelineLayoutDescriptor {
+            label: Some("RustCraft surface portal jelly PL"),
+            bind_group_layouts: &[&portal_jelly_bind_layout],
+            push_constant_ranges: &[],
+        });
+        let portal_jelly = device.create_render_pipeline(&::wgpu::RenderPipelineDescriptor {
+            label: Some("Surface portal jelly composite"),
+            layout: Some(&portal_jelly_pl),
             vertex: ::wgpu::VertexState {
-                module: &world_shader,
-                entry_point: "portal_depth_clear_vertex",
-                buffers: &[],
+                module: &portal_jelly_shader,
+                entry_point: "portal_jelly_vertex",
+                buffers: &[portal_quad_layout],
             },
             fragment: Some(::wgpu::FragmentState {
-                module: &world_shader,
-                entry_point: "portal_mask_fragment",
-                targets: &no_color,
+                module: &portal_jelly_shader,
+                entry_point: "portal_jelly_fragment",
+                targets: &[Some(::wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: ::wgpu::ColorWrites::ALL,
+                })],
             }),
             primitive: ::wgpu::PrimitiveState {
                 cull_mode: None,
                 ..Default::default()
             },
+            // DLACZEGO: Zapisujemy głębię samego quada portalu, aby moby i gracze z bieżącego
+            // wymiaru znajdujący się za ramą portalu zostali poprawnie przesłonięci.
             depth_stencil: Some(::wgpu::DepthStencilState {
                 format: ::wgpu::TextureFormat::Depth24PlusStencil8,
                 depth_write_enabled: true,
-                depth_compare: ::wgpu::CompareFunction::Always,
-                stencil: portal_stencil.clone(),
+                depth_compare: ::wgpu::CompareFunction::LessEqual,
+                stencil: ::wgpu::StencilState::default(),
                 bias: Default::default(),
             }),
             multisample: Default::default(),
             multiview: None,
         });
-        let portal_depth_restore =
-            device.create_render_pipeline(&::wgpu::RenderPipelineDescriptor {
-                label: Some("Surface portal depth restore"),
-                layout: Some(&world_pl),
-                vertex: ::wgpu::VertexState {
-                    module: &world_shader,
-                    entry_point: "portal_quad_vertex",
-                    buffers: &[portal_quad_layout],
-                },
-                fragment: Some(::wgpu::FragmentState {
-                    module: &world_shader,
-                    entry_point: "portal_mask_fragment",
-                    targets: &no_color,
-                }),
-                primitive: ::wgpu::PrimitiveState {
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: Some(::wgpu::DepthStencilState {
-                    format: ::wgpu::TextureFormat::Depth24PlusStencil8,
-                    depth_write_enabled: true,
-                    depth_compare: ::wgpu::CompareFunction::Always,
-                    stencil: portal_stencil.clone(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview: None,
-            });
 
         // Entity pipelines (dynamic uniform offset)
         let entity_bgl = device.create_bind_group_layout(&::wgpu::BindGroupLayoutDescriptor {
@@ -657,13 +621,6 @@ impl SurfacePipelines {
             ::wgpu::CompareFunction::LessEqual,
             ::wgpu::StencilState::default(),
         );
-        let portal_entity_opaque = make_entity_pipe(
-            "Surface portal entity opaque",
-            None,
-            true,
-            ::wgpu::CompareFunction::Less,
-            portal_stencil,
-        );
 
         // Overlay pipelines (post-FX, biome tint, HUD)
         let overlay_bind_layout =
@@ -783,16 +740,9 @@ impl SurfacePipelines {
             world_cutout,
             world_trans,
             world_sky,
-            portal_mask,
-            portal_depth_clear,
-            portal_depth_restore,
-            portal_opaque,
-            portal_cutout,
-            portal_trans,
-            portal_sky,
+            portal_jelly,
             entity_opaque,
             entity_blend,
-            portal_entity_opaque,
             postfx,
             biome_darken,
             biome_brighten,
@@ -803,6 +753,9 @@ impl SurfacePipelines {
             portal_globals_buffers,
             portal_bind_groups,
             portal_quad_buffers,
+            portal_jelly_uniform_buffer,
+            portal_jelly_bind_layout,
+            portal_jelly_sampler,
             instance_buffer,
             entity_uniform_buffer,
             entity_bind_group,

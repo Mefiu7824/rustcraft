@@ -5,6 +5,7 @@ mod blocks_ui;
 mod dsp;
 mod mobs_a;
 mod mobs_b;
+mod portals;
 
 pub use dsp::{BiquadFilter, FastRng, IirFilter};
 
@@ -14,6 +15,7 @@ use self::ambient_combat::*;
 use self::blocks_ui::*;
 use self::mobs_a::*;
 use self::mobs_b::*;
+use self::portals::*;
 
 fn sound_seed(id: SoundId) -> u32 {
     match id {
@@ -120,6 +122,8 @@ fn sound_seed(id: SoundId) -> u32 {
         SoundId::FallenGuardianHurt => 910,
         SoundId::FallenGuardianDeath => 911,
         SoundId::FallenGuardianAttack => 912,
+        SoundId::PortalTravel => 913,
+        SoundId::PortalIgnite => 914,
     }
 }
 
@@ -241,6 +245,8 @@ pub fn synthesize_sound(id: SoundId, sample_rate: u32) -> SoundSample {
         SoundId::FallenGuardianHurt => synth_fallen_guardian_hurt(&mut rng, sr, 0.34, 0.95),
         SoundId::FallenGuardianDeath => synth_fallen_guardian_death(&mut rng, sr, 0.98, 1.0),
         SoundId::FallenGuardianAttack => synth_fallen_guardian_attack(&mut rng, sr, 0.32, 0.95),
+        SoundId::PortalTravel => synth_portal_travel(&mut rng, sr, 2.15, 0.96),
+        SoundId::PortalIgnite => synth_portal_ignite(&mut rng, sr, 1.90, 0.95),
     };
 
     SoundSample::new(samples, sample_rate, 1)

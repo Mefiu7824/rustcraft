@@ -292,6 +292,60 @@ void main() {
 }
 "#;
 
+pub const PORTAL_JELLY_FRAG: &str = r#"#version 300 es
+precision highp float;
+
+uniform sampler2D u_portal_tex;
+uniform vec4 u_params; // (time, width, height, dst_is_rether)
+
+out vec4 frag_color;
+
+void main() {
+    // DLACZEGO: copyTexSubImage2D stores the framebuffer bottom-up, matching gl_FragCoord.xy directly.
+    vec2 size = max(u_params.yz, vec2(1.0));
+    vec2 inv_size = 1.0 / size;
+    vec2 uv = gl_FragCoord.xy * inv_size;
+    float t = u_params.x;
+
+    float amp = clamp(size.y * 0.0042, 1.8, 5.0);
+    float w1 = sin(uv.y * 17.0 + t * 2.15 + sin(uv.x * 9.0 - t * 1.35) * 1.35);
+    float w2 = cos(uv.x * 15.0 - t * 1.85 + cos(uv.y * 11.0 + t * 1.15) * 1.30);
+    float w3 = sin((uv.x + uv.y) * 23.0 + t * 2.85) * 0.45;
+    vec2 wobble_px = vec2(w1 + w3, w2 - w3) * amp;
+    vec2 margin = inv_size * 1.5;
+    vec2 max_uv = vec2(1.0) - margin;
+    vec2 base_uv = clamp(uv + wobble_px * inv_size, margin, max_uv);
+
+    float blur_scale = clamp(size.y / 360.0, 1.0, 2.6);
+    vec2 b1 = inv_size * (1.6 * blur_scale);
+    vec2 b2 = inv_size * (3.0 * blur_scale);
+
+    vec3 col = texture(u_portal_tex, base_uv).rgb * 0.28;
+    col += (
+        texture(u_portal_tex, clamp(base_uv + vec2(b1.x, 0.0), margin, max_uv)).rgb +
+        texture(u_portal_tex, clamp(base_uv - vec2(b1.x, 0.0), margin, max_uv)).rgb +
+        texture(u_portal_tex, clamp(base_uv + vec2(0.0, b1.y), margin, max_uv)).rgb +
+        texture(u_portal_tex, clamp(base_uv - vec2(0.0, b1.y), margin, max_uv)).rgb
+    ) * 0.11;
+    col += (
+        texture(u_portal_tex, clamp(base_uv + vec2(b2.x, b2.y), margin, max_uv)).rgb +
+        texture(u_portal_tex, clamp(base_uv + vec2(-b2.x, b2.y), margin, max_uv)).rgb +
+        texture(u_portal_tex, clamp(base_uv + vec2(b2.x, -b2.y), margin, max_uv)).rgb +
+        texture(u_portal_tex, clamp(base_uv + vec2(-b2.x, -b2.y), margin, max_uv)).rgb
+    ) * 0.07;
+
+    vec2 disp = wobble_px * inv_size * 0.22;
+    float cr = texture(u_portal_tex, clamp(base_uv + disp, margin, max_uv)).r;
+    float cb = texture(u_portal_tex, clamp(base_uv - disp, margin, max_uv)).b;
+    col = vec3(mix(col.r, cr, 0.28), col.g, mix(col.b, cb, 0.28));
+
+    float wave_sheen = 0.055 + 0.035 * sin(uv.x * 13.0 - uv.y * 19.0 + t * 2.4);
+    vec3 tint = (u_params.w > 0.5) ? vec3(0.76, 0.36, 0.92) : vec3(0.58, 0.48, 0.94);
+    col = mix(col, tint, wave_sheen);
+    frag_color = vec4(col, 1.0);
+}
+"#;
+
 pub const FULLSCREEN_VERT: &str = r#"#version 300 es
 precision highp float;
 out vec2 v_uv;

@@ -142,6 +142,8 @@ pub enum SoundId {
     FallenGuardianHurt,
     FallenGuardianDeath,
     FallenGuardianAttack,
+    PortalTravel,
+    PortalIgnite,
 }
 
 impl SoundId {
@@ -417,6 +419,8 @@ impl SoundId {
             "fallenguardianhurt" => SoundId::FallenGuardianHurt,
             "fallenguardiandeath" => SoundId::FallenGuardianDeath,
             "fallenguardianattack" => SoundId::FallenGuardianAttack,
+            "portaltravel" | "portal" | "portalwhoosh" => SoundId::PortalTravel,
+            "portalignite" | "portalcreate" | "portalopen" => SoundId::PortalIgnite,
             _ => SoundId::UiClick,
         }
     }

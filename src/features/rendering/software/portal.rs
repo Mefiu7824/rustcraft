@@ -275,6 +275,120 @@ fn raster_portal_triangles(
     }
 }
 
+/// Applies an animated wobbly, slightly blurred gelatinous optical filter strictly inside
+/// the active portal opening pixels (`portal_mask[idx] == mask_id`). Zero per-frame allocations.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_portal_jelly_filter(
+    color_buffer: &mut [u32],
+    scratch: &mut Vec<u32>,
+    portal_mask: &[u8],
+    mask_id: u8,
+    mask_bounds: (i32, i32, i32, i32),
+    width: usize,
+    height: usize,
+    total_time: f32,
+    dst_is_rether: bool,
+) {
+    let total_px = width.saturating_mul(height);
+    if total_px == 0 || color_buffer.len() < total_px || portal_mask.len() < total_px {
+        return;
+    }
+    let (mask_min_x, mask_max_x, mask_min_y, mask_max_y) = mask_bounds;
+    let x0 = mask_min_x.clamp(0, width as i32 - 1);
+    let x1 = mask_max_x.clamp(0, width as i32 - 1);
+    let y0 = mask_min_y.clamp(0, height as i32 - 1);
+    let y1 = mask_max_y.clamp(0, height as i32 - 1);
+    if x0 > x1 || y0 > y1 {
+        return;
+    }
+
+    if scratch.len() < total_px {
+        scratch.resize(total_px, 0);
+    }
+    let ux0 = x0 as usize;
+    let ux1 = x1 as usize;
+    for py in y0..=y1 {
+        let row = py as usize * width;
+        scratch[row + ux0..=row + ux1].copy_from_slice(&color_buffer[row + ux0..=row + ux1]);
+    }
+
+    let inv_w = 1.0 / (width.max(1) as f32);
+    let inv_h = 1.0 / (height.max(1) as f32);
+    let amp = (height as f32 * 0.0055).clamp(2.0, 6.0);
+    let blur_r = ((height as f32 / 360.0).clamp(1.0, 2.5) * 1.8).round() as i32;
+    let (tint_r, tint_g, tint_b) = if dst_is_rether {
+        (194u32, 92u32, 235u32)
+    } else {
+        (148u32, 122u32, 240u32)
+    };
+
+    let sample_portal = |sx: i32, sy: i32, fallback: u32| -> u32 {
+        let cx = sx.clamp(x0, x1);
+        let cy = sy.clamp(y0, y1);
+        let s_idx = cy as usize * width + cx as usize;
+        if portal_mask[s_idx] == mask_id {
+            scratch[s_idx]
+        } else {
+            fallback
+        }
+    };
+
+    for py in y0..=y1 {
+        let row = py as usize * width;
+        let uy = (py as f32 + 0.5) * inv_h;
+        for px in x0..=x1 {
+            let idx = row + px as usize;
+            if portal_mask[idx] != mask_id {
+                continue;
+            }
+            let ux = (px as f32 + 0.5) * inv_w;
+            let w1 = (uy * 17.0 + total_time * 2.15 + (ux * 9.0 - total_time * 1.35).sin() * 1.35)
+                .sin();
+            let w2 = (ux * 15.0 - total_time * 1.85 + (uy * 11.0 + total_time * 1.15).cos() * 1.30)
+                .cos();
+            let w3 = ((ux + uy) * 23.0 + total_time * 2.85).sin() * 0.45;
+            let bx = px + ((w1 + w3) * amp).round() as i32;
+            let by = py + ((w2 - w3) * amp).round() as i32;
+
+            let orig = scratch[idx];
+            let c = sample_portal(bx, by, orig);
+            let l = sample_portal(bx - blur_r, by, c);
+            let r = sample_portal(bx + blur_r, by, c);
+            let u = sample_portal(bx, by - blur_r, c);
+            let d = sample_portal(bx, by + blur_r, c);
+
+            let cr = (((c >> 16) & 0xFF) * 4
+                + ((l >> 16) & 0xFF)
+                + ((r >> 16) & 0xFF)
+                + ((u >> 16) & 0xFF)
+                + ((d >> 16) & 0xFF))
+                >> 3;
+            let cg = (((c >> 8) & 0xFF) * 4
+                + ((l >> 8) & 0xFF)
+                + ((r >> 8) & 0xFF)
+                + ((u >> 8) & 0xFF)
+                + ((d >> 8) & 0xFF))
+                >> 3;
+            let cb = ((c & 0xFF) * 4
+                + (l & 0xFF)
+                + (r & 0xFF)
+                + (u & 0xFF)
+                + (d & 0xFF))
+                >> 3;
+
+            let sheen = (0.055
+                + 0.035 * (ux * 13.0 - uy * 19.0 + total_time * 2.4).sin())
+            .clamp(0.0, 0.25);
+            let a = (sheen * 256.0) as u32;
+            let inv_a = 256 - a;
+            let fr = (cr * inv_a + tint_r * a) >> 8;
+            let fg = (cg * inv_a + tint_g * a) >> 8;
+            let fb = (cb * inv_a + tint_b * a) >> 8;
+            color_buffer[idx] = (fr << 16) | (fg << 8) | fb;
+        }
+    }
+}
+
 impl Renderer {
     pub fn collect_portal_views(
         &self,
@@ -657,6 +771,18 @@ impl Renderer {
                     );
                 }
             }
+
+            apply_portal_jelly_filter(
+                &mut self.color_buffer,
+                &mut self.portal_fx_scratch,
+                &self.portal_mask,
+                mask_id,
+                mask_bounds,
+                width,
+                height,
+                self.total_time,
+                pv.dst_is_rether,
+            );
         }
 
         // DLACZEGO: Po wyrenderowaniu docelowego wymiaru przywracamy głębokość samego portalu w buforze głębi,
@@ -851,5 +977,54 @@ mod tests {
         // World portal raycast finds open RetherPortal block
         let hit_dist = world.raycast_portal_distance(cam.position, Vec3::new(0.0, 0.0, -1.0), 6.0);
         assert!(hit_dist.is_some());
+    }
+
+    #[test]
+    fn portal_jelly_filter_distorts_masked_pixels_and_preserves_exterior() {
+        let (w, h) = (64usize, 64usize);
+        let exterior = 0x112233u32;
+        let mut base_buf = vec![exterior; w * h];
+        let mut mask = vec![0u8; w * h];
+
+        for y in 16..48 {
+            for x in 16..48 {
+                let idx = y * w + x;
+                mask[idx] = 1;
+                base_buf[idx] = if ((x / 4) + (y / 4)) % 2 == 0 {
+                    0xE03020
+                } else {
+                    0x20B0E0
+                };
+            }
+        }
+
+        let mut buf_t0 = base_buf.clone();
+        let mut buf_t1 = base_buf.clone();
+        let mut scratch = Vec::new();
+        let bounds = (16, 47, 16, 47);
+
+        apply_portal_jelly_filter(&mut buf_t0, &mut scratch, &mask, 1, bounds, w, h, 0.0, true);
+        apply_portal_jelly_filter(&mut buf_t1, &mut scratch, &mask, 1, bounds, w, h, 1.3, true);
+
+        let mut changed_from_base = 0usize;
+        let mut changed_over_time = 0usize;
+        for y in 0..h {
+            for x in 0..w {
+                let idx = y * w + x;
+                if mask[idx] == 0 {
+                    assert_eq!(buf_t0[idx], exterior, "exterior pixel must stay untouched");
+                    assert_eq!(buf_t1[idx], exterior, "exterior pixel must stay untouched");
+                } else {
+                    if buf_t0[idx] != base_buf[idx] {
+                        changed_from_base += 1;
+                    }
+                    if buf_t0[idx] != buf_t1[idx] {
+                        changed_over_time += 1;
+                    }
+                }
+            }
+        }
+        assert!(changed_from_base > 100, "jelly filter should visibly soften/distort portal pixels");
+        assert!(changed_over_time > 100, "jelly wobble should animate across time");
     }
 }
