@@ -1,7 +1,7 @@
 //! Courtyard wings and grand 3-story Central Keep builder for the 4x4 Overworld Grand Castle.
 //! Stamps the forge, well, guard barracks, stables, throne hall, library, and royal quarters.
 
-use crate::features::blocks::BlockId;
+use crate::features::blocks::{BlockId, STAIR_FACING_SOUTH};
 
 use super::castle::{CastlePalette, CastleStamp};
 
@@ -98,8 +98,9 @@ pub(super) fn place_central_keep(s: &mut CastleStamp<'_>, p: &CastlePalette) {
         s.set(tx, by + 24, tz, BlockId::Torch);
     }
 
-    // Grand North entrance + arched windows on all three stories
-    s.fill(31, 32, by + 1, by + 3, z0, z0, BlockId::Air);
+    // Grand North entrance + solid stone lintel directly above the double doors
+    s.fill(31, 32, by + 1, by + 2, z0, z0, BlockId::Air);
+    s.fill(30, 33, by + 3, by + 3, z0, z0, p.trim);
     s.set(31, by + 1, z0, BlockId::Door);
     s.set(31, by + 2, z0, BlockId::Door);
     s.set(32, by + 1, z0, BlockId::Door);
@@ -125,8 +126,11 @@ pub(super) fn place_central_keep(s: &mut CastleStamp<'_>, p: &CastlePalette) {
         s.fill(px, px, by + 1, by + 5, pz, pz, p.trim);
         s.set(px, by + 4, pz + if pz < 32 { 1 } else { -1 }, BlockId::Torch);
     }
-    // Raised royal dais & throne
-    s.fill(28, 35, by + 1, by + 1, 39, 41, p.stairs);
+    // Raised royal dais & throne (front steps ascend South `+Z` onto platform)
+    s.fill(28, 35, by + 1, by + 1, 40, 41, p.trim);
+    for gx in 28..=35 {
+        s.set_meta(gx, by + 1, 39, p.stairs, STAIR_FACING_SOUTH);
+    }
     s.fill(30, 33, by + 2, by + 2, 40, 41, p.accent);
     s.set(27, by + 1, 41, BlockId::Chest);
     s.set(36, by + 1, 41, BlockId::Chest);

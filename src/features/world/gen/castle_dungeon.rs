@@ -1,7 +1,7 @@
 //! Underground castle prison dungeon ("lochy") stamped beneath the 4x4 Overworld Grand Castle.
 //! Features a hidden planks-in-cobblestone entrance in the Keep, warden post, 6 iron-bar prison cells, solitary cage, and vaulted treasury.
 
-use crate::features::blocks::BlockId;
+use crate::features::blocks::{BlockId, STAIR_FACING_SOUTH};
 
 use super::castle::{CastlePalette, CastleStamp};
 
@@ -38,22 +38,22 @@ fn place_warden_room(s: &mut CastleStamp<'_>, p: &CastlePalette, floor_y: i32) {
     s.set(26, floor_y + 4, 29, BlockId::Torch);
 
     // East security partition (`gx = 28`) between Warden's room and cellblock corridor:
-    // iron-bar observation window + wooden door entry
-    s.fill(28, 28, floor_y + 2, floor_y + 4, 25, 27, BlockId::IronBars);
-    s.set(28, floor_y + 1, 29, BlockId::Door);
-    s.set(28, floor_y + 2, 29, BlockId::Door);
-    s.set(28, floor_y + 3, 29, BlockId::IronBars);
+    // framed door (`gz = 28`) + iron-bar observation window (`gz = 30`) looking into corridor
+    s.set(28, floor_y + 1, 28, BlockId::Door);
+    s.set(28, floor_y + 2, 28, BlockId::Door);
+    s.fill(28, 28, floor_y + 2, floor_y + 3, 30, 30, BlockId::IronBars);
 }
 
 fn place_solitary_cage_room(s: &mut CastleStamp<'_>, floor_y: i32) {
     // Grim solitary chamber (`gx = 15..=19, gz = 23..=32`) west of the Warden's room
     s.fill(15, 19, floor_y + 1, floor_y + 6, 23, 32, BlockId::Air);
     s.fill(15, 19, floor_y, floor_y, 23, 32, BlockId::MossyCobblestone);
-    // Doorway from Warden room flanked by Iron Bars (`gx = 20`)
+    // Framed doorway (`gz = 27`) with solid cobblestone jambs (`gz = 26, 28`) & lintel (`floor_y + 3`),
+    // flanked by iron-bar observation windows
     s.set(20, floor_y + 1, 27, BlockId::Door);
     s.set(20, floor_y + 2, 27, BlockId::Door);
-    s.fill(20, 20, floor_y + 1, floor_y + 3, 25, 26, BlockId::IronBars);
-    s.fill(20, 20, floor_y + 1, floor_y + 3, 28, 29, BlockId::IronBars);
+    s.fill(20, 20, floor_y + 2, floor_y + 3, 24, 25, BlockId::IronBars);
+    s.fill(20, 20, floor_y + 2, floor_y + 3, 29, 29, BlockId::IronBars);
 
     // Sunken pit beneath a suspended 3x3 Iron Bars hanging cage
     s.fill(16, 18, floor_y, floor_y, 26, 28, BlockId::Water);
@@ -225,8 +225,10 @@ fn place_secret_keep_entrance(s: &mut CastleStamp<'_>, p: &CastlePalette, floor_
         if step_y - 1 > floor_y {
             s.fill(24, 25, floor_y + 1, step_y - 1, gz, gz, BlockId::Cobblestone);
         }
-        s.set(24, step_y, gz, BlockId::CobblestoneStairs);
-        s.set(25, step_y, gz, BlockId::CobblestoneStairs);
+        // DLACZEGO: Stairs rise toward South (`+Z`: `gz = 29` at bottom -> `gz = 39` at Keep),
+        // so explicit `STAIR_FACING_SOUTH` metadata puts the upper step on the South half.
+        s.set_meta(24, step_y, gz, BlockId::CobblestoneStairs, STAIR_FACING_SOUTH);
+        s.set_meta(25, step_y, gz, BlockId::CobblestoneStairs, STAIR_FACING_SOUTH);
         if gz == 36 || gz == 32 {
             s.set(24, (step_y + 2).min(by - 1), gz, BlockId::Torch);
         }
@@ -256,7 +258,7 @@ fn place_secret_keep_entrance(s: &mut CastleStamp<'_>, p: &CastlePalette, floor_
 
 #[cfg(test)]
 mod tests {
-    use crate::features::blocks::BlockId;
+    use crate::features::blocks::{BlockId, STAIR_FACING_SOUTH};
     use crate::features::world::chunk::Chunk;
     use crate::features::world::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 
@@ -264,26 +266,36 @@ mod tests {
         castle_chunk_part, overworld_castle_in_region, place_overworld_castle_chunk, CastleStyle,
     };
 
-    fn stamp_full_castle(by: i32, style: CastleStyle) -> Vec<Vec<u8>> {
+    fn stamp_full_castle(by: i32, style: CastleStyle) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
         let mut chunks = Vec::with_capacity(16);
         for dz in -2..=1 {
             for dx in -2..=1 {
                 let mut blocks =
                     vec![0u8; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize];
-                place_overworld_castle_chunk(&mut blocks, dx, dz, by, style);
-                chunks.push(blocks);
+                let mut fluid_meta = None;
+                place_overworld_castle_chunk(&mut blocks, &mut fluid_meta, dx, dz, by, style);
+                chunks.push((blocks, fluid_meta));
             }
         }
         chunks
     }
 
-    fn castle_block(chunks: &[Vec<u8>], gx: i32, y: i32, gz: i32) -> BlockId {
+    fn castle_block(chunks: &[(Vec<u8>, Option<Vec<u8>>)], gx: i32, y: i32, gz: i32) -> BlockId {
         let idx_x = gx / CHUNK_SIZE_X;
         let idx_z = gz / CHUNK_SIZE_Z;
         let lx = gx % CHUNK_SIZE_X;
         let lz = gz % CHUNK_SIZE_Z;
-        let chunk = &chunks[(idx_z * 4 + idx_x) as usize];
+        let (chunk, _) = &chunks[(idx_z * 4 + idx_x) as usize];
         BlockId::from_u8(chunk[Chunk::index(lx, y, lz)])
+    }
+
+    fn castle_meta(chunks: &[(Vec<u8>, Option<Vec<u8>>)], gx: i32, y: i32, gz: i32) -> u8 {
+        let idx_x = gx / CHUNK_SIZE_X;
+        let idx_z = gz / CHUNK_SIZE_Z;
+        let lx = gx % CHUNK_SIZE_X;
+        let lz = gz % CHUNK_SIZE_Z;
+        let (_, meta) = &chunks[(idx_z * 4 + idx_x) as usize];
+        meta.as_ref().map_or(0, |fm| fm[Chunk::index(lx, y, lz)])
     }
 
     #[test]
@@ -336,11 +348,13 @@ mod tests {
         assert_eq!(castle_block(&chunks, 24, by, 38), BlockId::Planks);
         assert_eq!(castle_block(&chunks, 26, by, 38), BlockId::Cobblestone);
 
-        // Walkable 1-block-per-step cobblestone stairs from `gz = 39` (`by - 1`) down to `gz = 29` (`by - 11`)
+        // Walkable 1-block-per-step stairs oriented South (`+Z`) from `gz = 29` up to `gz = 39`
         for gz in 29..=39 {
             let step_y = by - 1 - (39 - gz);
             assert_eq!(castle_block(&chunks, 24, step_y, gz), BlockId::CobblestoneStairs);
             assert_eq!(castle_block(&chunks, 25, step_y, gz), BlockId::CobblestoneStairs);
+            assert_eq!(castle_meta(&chunks, 24, step_y, gz), STAIR_FACING_SOUTH);
+            assert_eq!(castle_meta(&chunks, 25, step_y, gz), STAIR_FACING_SOUTH);
             if gz <= 36 {
                 for clear_y in (step_y + 1)..=(step_y + 3) {
                     let b = castle_block(&chunks, 25, clear_y, gz);
@@ -348,6 +362,9 @@ mod tests {
                 }
             }
         }
+        // Keep throne dais stairs also ascend South (`+Z`)
+        assert_eq!(castle_meta(&chunks, 31, by + 1, 39), STAIR_FACING_SOUTH);
+
         // Bottom step lands 1 block above Warden's room floor (`floor_y = by - 12`)
         assert_eq!(castle_block(&chunks, 24, floor_y, 28), BlockId::MossyCobblestone);
         assert_eq!(castle_block(&chunks, 24, floor_y + 1, 28), BlockId::Air);
@@ -358,6 +375,42 @@ mod tests {
         assert_eq!(castle_block(&chunks, 16, floor_y + 3, 27), BlockId::IronBars);
         assert_eq!(castle_block(&chunks, 47, floor_y + 2, 30), BlockId::IronBars);
         assert_eq!(castle_block(&chunks, 53, floor_y + 1, 29), BlockId::Chest);
+    }
+
+    #[test]
+    fn every_castle_door_has_solid_lintel_and_wall_jambs() {
+        let by = 40;
+        let chunks = stamp_full_castle(by, CastleStyle::Medieval);
+        let is_jamb = |b: BlockId| b.is_opaque() || b == BlockId::Door;
+        let mut door_blocks = 0usize;
+
+        for gx in 1..63 {
+            for gz in 1..63 {
+                for y in (by - 12)..=(by + 20) {
+                    if castle_block(&chunks, gx, y, gz) != BlockId::Door {
+                        continue;
+                    }
+                    door_blocks += 1;
+                    let above = castle_block(&chunks, gx, y + 1, gz);
+                    if above != BlockId::Door {
+                        assert!(
+                            above.is_opaque(),
+                            "Door top at ({gx}, {y}, {gz}) must have solid lintel above, got {above:?}"
+                        );
+                    }
+                    let ew_framed = is_jamb(castle_block(&chunks, gx - 1, y, gz))
+                        && is_jamb(castle_block(&chunks, gx + 1, y, gz));
+                    let ns_framed = is_jamb(castle_block(&chunks, gx, y, gz - 1))
+                        && is_jamb(castle_block(&chunks, gx, y, gz + 1));
+                    assert!(
+                        ew_framed || ns_framed,
+                        "Door at ({gx}, {y}, {gz}) must be framed by solid jambs on both sides"
+                    );
+                }
+            }
+        }
+        // 4 corner towers + 2 barbican towers + 2 keep double doors + 2 dungeon doors = 10 doors (20 halves)
+        assert_eq!(door_blocks, 20);
     }
 }
 

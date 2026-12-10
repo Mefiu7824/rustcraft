@@ -34,6 +34,8 @@ pub use terrain::{get_biome_at, get_height_at, hash_coords};
 /// Constant Overworld cave lava level (`y <= 7`), also used as the upper bound for diamond ore.
 pub const OVERWORLD_LAVA_LEVEL: i32 = 7;
 
+use std::sync::Arc;
+
 use crate::core::noise::{fractal_noise2, fractal_noise3};
 use crate::features::blocks::BlockId;
 
@@ -65,6 +67,7 @@ use village::{is_village_biome, place_village_component, village_layout_componen
 impl Chunk {
     pub fn generate(cx: i32, cz: i32, seed: u32) -> Chunk {
         let mut blocks = vec![0u8; (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize];
+        let mut fluid_meta: Option<Vec<u8>> = None;
         let mut biomes = [Biome::Plains.to_u8(); 256];
 
         enum Decoration {
@@ -549,7 +552,9 @@ impl Chunk {
                 Structure::AbandonedMineshaft(sx, y, sz) => place_abandoned_mineshaft(&mut blocks, sx, y, sz, seed),
                 Structure::UndergroundCrypt(sx, y, sz) => place_underground_crypt(&mut blocks, sx, y, sz, seed),
                 Structure::CavernShrine(sx, y, sz) => place_cavern_shrine(&mut blocks, sx, y, sz, seed),
-                Structure::Castle(dx, y, dz, style) => place_overworld_castle_chunk(&mut blocks, dx, dz, y, style),
+                Structure::Castle(dx, y, dz, style) => {
+                    place_overworld_castle_chunk(&mut blocks, &mut fluid_meta, dx, dz, y, style)
+                }
             }
         }
 
@@ -581,7 +586,11 @@ impl Chunk {
             }
         }
 
-        Chunk::new(cx, cz, blocks, true)
+        let mut chunk = Chunk::new(cx, cz, blocks, true);
+        if let Some(fm) = fluid_meta {
+            chunk.fluid_meta = Some(Arc::new(fm));
+        }
+        chunk
     }
 
     pub fn generate_superflat(cx: i32, cz: i32) -> Chunk {

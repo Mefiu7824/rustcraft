@@ -109,12 +109,20 @@ pub(super) fn place_corner_towers(s: &mut CastleStamp<'_>, p: &CastlePalette) {
             }
         }
 
-        // Courtyard doorway & wall-walk doorways
-        let dx_door = cx + in_x * 4;
-        let dz_door = cz + in_z * 4;
-        s.fill(dx_door - 1, dx_door + 1, by + 1, by + 3, dz_door - 1, dz_door + 1, BlockId::Air);
-        s.set(dx_door, by + 1, dz_door, BlockId::Door);
-        s.set(dx_door, by + 2, dz_door, BlockId::Door);
+        // Courtyard doorway set flush in the tower wall with solid stone jambs & lintel
+        let door_x = cx + in_x * 2;
+        let door_z = cz + in_z * 5;
+        let outer_z = cz + in_z * 6;
+        s.fill(door_x - 1, door_x - 1, by + 1, by + 3, door_z, door_z, p.trim);
+        s.fill(door_x + 1, door_x + 1, by + 1, by + 3, door_z, door_z, p.trim);
+        s.fill(door_x - 1, door_x - 1, by + 1, by + 3, outer_z, outer_z, p.trim);
+        s.fill(door_x + 1, door_x + 1, by + 1, by + 3, outer_z, outer_z, p.trim);
+        s.set(door_x, by + 3, door_z, p.trim);
+        s.set(door_x, by + 3, outer_z, p.trim);
+        s.set(door_x, by + 1, outer_z, BlockId::Air);
+        s.set(door_x, by + 2, outer_z, BlockId::Air);
+        s.set(door_x, by + 1, door_z, BlockId::Door);
+        s.set(door_x, by + 2, door_z, BlockId::Door);
         // Open arches from tower onto the curtain wall rampart (`by + 10..=by + 11`)
         s.fill(cx + in_x * 5, cx + in_x * 6, by + 10, by + 11, cz - 1, cz + 1, BlockId::Air);
         s.fill(cx - 1, cx + 1, by + 10, by + 11, cz + in_z * 5, cz + in_z * 6, BlockId::Air);

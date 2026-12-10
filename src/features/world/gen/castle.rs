@@ -3,6 +3,7 @@
 
 use crate::features::blocks::BlockId;
 use crate::features::world::biome::Biome;
+use crate::features::world::chunk::{Chunk, CHUNK_BLOCKS_LEN};
 use crate::features::world::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 
 use super::castle_dungeon::place_castle_dungeon;
@@ -38,15 +39,23 @@ pub(super) struct CastlePalette {
 /// Unified `64x64` castle-space writer clipped seamlessly to the active `16x16` chunk `(dx, dz)`.
 pub(super) struct CastleStamp<'a> {
     blocks: &'a mut [u8],
+    fluid_meta: &'a mut Option<Vec<u8>>,
     gx0: i32,
     gz0: i32,
     pub by: i32,
 }
 
 impl<'a> CastleStamp<'a> {
-    pub(super) fn new(blocks: &'a mut [u8], dx: i32, dz: i32, by: i32) -> Self {
+    pub(super) fn new(
+        blocks: &'a mut [u8],
+        fluid_meta: &'a mut Option<Vec<u8>>,
+        dx: i32,
+        dz: i32,
+        by: i32,
+    ) -> Self {
         Self {
             blocks,
+            fluid_meta,
             gx0: (dx + 2) * CHUNK_SIZE_X,
             gz0: (dz + 2) * CHUNK_SIZE_Z,
             by,
@@ -57,8 +66,31 @@ impl<'a> CastleStamp<'a> {
     pub(super) fn set(&mut self, gx: i32, y: i32, gz: i32, blk: BlockId) {
         let lx = gx - self.gx0;
         let lz = gz - self.gz0;
-        if (0..CHUNK_SIZE_X).contains(&lx) && (0..CHUNK_SIZE_Z).contains(&lz) {
+        if (0..CHUNK_SIZE_X).contains(&lx)
+            && (0..CHUNK_SIZE_Y).contains(&y)
+            && (0..CHUNK_SIZE_Z).contains(&lz)
+        {
             set_blk(self.blocks, lx, y, lz, blk);
+            if let Some(fm) = self.fluid_meta.as_mut() {
+                fm[Chunk::index(lx, y, lz)] = 0;
+            }
+        }
+    }
+
+    /// Sets a block together with explicit per-voxel metadata (e.g. stair facing).
+    #[inline(always)]
+    pub(super) fn set_meta(&mut self, gx: i32, y: i32, gz: i32, blk: BlockId, meta: u8) {
+        let lx = gx - self.gx0;
+        let lz = gz - self.gz0;
+        if (0..CHUNK_SIZE_X).contains(&lx)
+            && (0..CHUNK_SIZE_Y).contains(&y)
+            && (0..CHUNK_SIZE_Z).contains(&lz)
+        {
+            set_blk(self.blocks, lx, y, lz, blk);
+            if meta != 0 || self.fluid_meta.is_some() {
+                let fm = self.fluid_meta.get_or_insert_with(|| vec![0u8; CHUNK_BLOCKS_LEN]);
+                fm[Chunk::index(lx, y, lz)] = meta;
+            }
         }
     }
 
@@ -76,15 +108,20 @@ impl<'a> CastleStamp<'a> {
         let cx1 = x1.min(self.gx0 + CHUNK_SIZE_X - 1);
         let cz0 = z0.max(self.gz0);
         let cz1 = z1.min(self.gz0 + CHUNK_SIZE_Z - 1);
-        if cx0 > cx1 || cz0 > cz1 || y0 > y1 {
+        let cy0 = y0.max(0);
+        let cy1 = y1.min(CHUNK_SIZE_Y - 1);
+        if cx0 > cx1 || cz0 > cz1 || cy0 > cy1 {
             return;
         }
         for gx in cx0..=cx1 {
             let lx = gx - self.gx0;
             for gz in cz0..=cz1 {
                 let lz = gz - self.gz0;
-                for y in y0..=y1 {
+                for y in cy0..=cy1 {
                     set_blk(self.blocks, lx, y, lz, blk);
+                    if let Some(fm) = self.fluid_meta.as_mut() {
+                        fm[Chunk::index(lx, y, lz)] = 0;
+                    }
                 }
             }
         }
@@ -273,13 +310,14 @@ pub fn castle_chunk_part(cx: i32, cz: i32, seed: u32) -> Option<(i32, i32, i32, 
 /// Stamps one chunk (`dx, dz in -2..=1`) of a 4x4 Overworld Grand Castle and its underground prison dungeon.
 pub(super) fn place_overworld_castle_chunk(
     blocks: &mut [u8],
+    fluid_meta: &mut Option<Vec<u8>>,
     dx: i32,
     dz: i32,
     by: i32,
     style: CastleStyle,
 ) {
     let p = style.palette();
-    let mut s = CastleStamp::new(blocks, dx, dz, by);
+    let mut s = CastleStamp::new(blocks, fluid_meta, dx, dz, by);
 
     place_terrace_and_clear(&mut s, &p);
     place_curtain_walls(&mut s, &p);
