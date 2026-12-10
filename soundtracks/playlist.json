@@ -97,7 +97,8 @@
         "dimension": "rether"
       },
       "tracks": [
-        { "file": "uncategorized/Where the Cavern Breathes.opus", "weight": 1.0 }
+        { "file": "uncategorized/Where the Cavern Breathes.opus", "weight": 1.0 },
+        { "file": "uncategorized/The Weight of Granite.opus", "weight": 1.0 }
       ]
     },
     {
