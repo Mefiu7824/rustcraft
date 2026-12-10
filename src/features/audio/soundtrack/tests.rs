@@ -426,14 +426,29 @@ fn shipped_playlist_isolates_where_the_cavern_breathes_to_rether_only() {
         "Where the Cavern Breathes must be marked exclusive to Rether when resolving Overworld"
     );
 
-    // W Retherze jedynym wybieranym utworem jest Where the Cavern Breathes, z przerwą 12–35 s.
+    // W Retherze pula zawiera Where the Cavern Breathes i wyłącznie utwory przypisane do Retheru, z przerwą 12–35 s.
     let (rether_pool, rether_gap) = playlist
         .resolve_pool_for_dimension(DimensionId::Rether, None, &mgr.tracks, &mgr.base_dir)
         .expect("Rether playlist must resolve a non-empty pool");
-    assert_eq!(rether_pool, vec![(cavern_idx, 1.0)]);
+    assert!(
+        rether_pool.iter().any(|&(idx, w)| idx == cavern_idx && w > 0.0),
+        "Rether pool must include Where the Cavern Breathes (got {rether_pool:?})"
+    );
+    let rether_indices: Vec<usize> = rether_pool.iter().map(|&(idx, _)| idx).collect();
+    for &idx in &rether_indices {
+        assert!(
+            playlist.is_track_exclusive_to_dimension(
+                &mgr.tracks[idx],
+                &mgr.base_dir,
+                DimensionId::Rether
+            ),
+            "Every track in Rether pool must be exclusive to Rether (got {:?})",
+            mgr.tracks[idx].file_path
+        );
+    }
     assert_eq!(rether_gap, Some((12.0, 35.0)));
 
-    // W Overworldzie (zarówno fallback None, jak i biomy) utwór Netheru nigdy nie może się pojawić.
+    // W Overworldzie (zarówno fallback None, jak i biomy) żaden utwór Retheru nigdy nie może się pojawić.
     for biome in [
         None,
         Some(Biome::Plains),
@@ -448,18 +463,22 @@ fn shipped_playlist_isolates_where_the_cavern_breathes_to_rether_only() {
             .resolve_pool_for_dimension(DimensionId::Overworld, biome, &mgr.tracks, &mgr.base_dir)
             .expect("Overworld playlist must resolve a pool");
         assert!(
-            !ow_pool.iter().any(|(idx, _)| *idx == cavern_idx),
-            "Where the Cavern Breathes must NEVER appear in Overworld pool (biome={biome:?})"
+            !ow_pool.iter().any(|(idx, _)| rether_indices.contains(idx)),
+            "Rether-only tracks must NEVER appear in Overworld pool (biome={biome:?})"
         );
     }
 
-    // Także w Menu utwór Retheru nie może zostać wylosowany.
+    // Także w Menu żaden utwór Retheru nie może zostać wylosowany.
     for seed in 1..20u32 {
         mgr.set_seed(seed * 7919);
         let picked = mgr
             .choose_next_index_for_dimension(DimensionId::Overworld, SoundtrackCategory::Menu)
             .expect("Menu must pick an Overworld track");
-        assert_ne!(picked, cavern_idx, "Menu must never pick Rether-only track");
+        assert!(
+            !rether_indices.contains(&picked),
+            "Menu must never pick a Rether-only track (picked {:?})",
+            mgr.tracks[picked].file_path
+        );
     }
 }
 
@@ -501,12 +520,22 @@ fn dimension_session_activates_rether_on_first_visit_and_resets_on_menu() {
         .rether_channel
         .current_track_idx
         .expect("First visit to Rether must start Rether music immediately");
+    let playlist = mgr
+        .playlist
+        .as_ref()
+        .expect("Shipped soundtracks/playlist.json must load");
+    let (rether_pool, _) = playlist
+        .resolve_pool_for_dimension(DimensionId::Rether, None, &mgr.tracks, &mgr.base_dir)
+        .expect("Rether playlist must resolve a non-empty pool");
     assert!(
-        mgr.tracks[rether_idx]
-            .file_path
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .contains("where the cavern breathes")
+        rether_pool.iter().any(|&(idx, _)| idx == rether_idx)
+            && playlist.is_track_exclusive_to_dimension(
+                &mgr.tracks[rether_idx],
+                &mgr.base_dir,
+                DimensionId::Rether
+            ),
+        "First Rether track must belong exclusively to the Rether playlist (got {:?})",
+        mgr.tracks[rether_idx].file_path
     );
     assert!(mgr.overworld_channel.activated, "Overworld channel remains active in background");
 
