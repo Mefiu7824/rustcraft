@@ -48,7 +48,7 @@
     "gamepad": ["Start"]
   },
   "save": {
-    "keys": ["F5"],
+    "keys": ["F6"],
     "gamepad": []
   },
   "attack_break": {

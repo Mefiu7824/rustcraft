@@ -30,7 +30,7 @@ impl ControlsConfig {
         bindings[Action::ToggleFly.index()] = ActionBinding { keys: vec![KeyCode::G], gamepad: vec![GamepadInput::R3], mouse: vec![] };
         bindings[Action::ToggleGamemode.index()] = ActionBinding { keys: vec![KeyCode::F4], gamepad: vec![], mouse: vec![] };
         bindings[Action::Pause.index()] = ActionBinding { keys: vec![KeyCode::Escape, KeyCode::P], gamepad: vec![GamepadInput::Start], mouse: vec![] };
-        bindings[Action::Save.index()] = ActionBinding { keys: vec![KeyCode::F5], gamepad: vec![], mouse: vec![] };
+        bindings[Action::Save.index()] = ActionBinding { keys: vec![KeyCode::F6], gamepad: vec![], mouse: vec![] };
         bindings[Action::AttackBreak.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::RightTrigger], mouse: vec![MouseInput::Left] };
         bindings[Action::UsePlace.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::LeftTrigger], mouse: vec![MouseInput::Right] };
         bindings[Action::HotbarPrev.index()] = ActionBinding { keys: vec![], gamepad: vec![GamepadInput::LB], mouse: vec![MouseInput::WheelUp] };
@@ -51,11 +51,27 @@ impl ControlsConfig {
         Self { bindings }
     }
 
+    /// Resolves the legacy default conflict where both `Save` and `CameraPerspective` shared `F5`,
+    /// which triggered a multi-second synchronous world save on every F5 camera perspective toggle.
+    pub fn migrate_legacy_f5_conflict(&mut self) -> bool {
+        let save_is_f5 = self.bindings[Action::Save.index()].keys.as_slice() == [KeyCode::F5];
+        let cam_is_f5 =
+            self.bindings[Action::CameraPerspective.index()].keys.as_slice() == [KeyCode::F5];
+        if save_is_f5 && cam_is_f5 {
+            self.bindings[Action::Save.index()].keys = vec![KeyCode::F6];
+            return true;
+        }
+        false
+    }
+
     /// Loads bindings from `controls.json`, falling back to embedded defaults.
     pub fn load() -> Self {
         let path = crate::platform::storage::controls_file_path();
         if let Ok(content) = crate::platform::storage::read_to_string(&path) {
-            if let Ok(cfg) = Self::from_json(&content) {
+            if let Ok(mut cfg) = Self::from_json(&content) {
+                if cfg.migrate_legacy_f5_conflict() {
+                    let _ = cfg.save();
+                }
                 return cfg;
             }
         }

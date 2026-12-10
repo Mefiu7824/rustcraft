@@ -10,6 +10,7 @@ pub mod dev_logo;
 pub mod draw;
 pub mod hud;
 pub mod inventory;
+pub mod loading_screen;
 pub mod menu;
 pub mod minimap;
 pub mod multiplayer_menu;
@@ -61,6 +62,7 @@ pub use inventory::{
     draw_inventory_screen_with_meta,
     draw_item_icon, draw_player_inventory_preview, draw_trash_icon, filter_creative_blocks,
 };
+pub use loading_screen::{draw_loading_screen, LoadingScreenParams};
 pub use menu::{
     draw_main_menu, draw_rustcraft_logo, main_menu_button_rects, main_menu_skin_preview_rect,
     main_menu_skins_button_rect,

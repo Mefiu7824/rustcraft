@@ -166,7 +166,7 @@ pub fn filter_actions(query: &str, config: &ControlsConfig, _lang: Language) -> 
                 Action::ToggleFly => q.contains("lot") || q.contains("lata") || q.contains("fly"),
                 Action::ToggleGamemode => q.contains("tryb") || q.contains("creative") || q.contains("survival") || q.contains("gamemode"),
                 Action::Pause => q.contains("pauza") || q.contains("menu") || q.contains("pause") || q.contains("esc"),
-                Action::Save => q.contains("zapis") || q.contains("save") || q.contains("f5"),
+                Action::Save => q.contains("zapis") || q.contains("save") || q.contains("f6"),
                 Action::AttackBreak => q.contains("atak") || q.contains("niszcz") || q.contains("kop") || q.contains("attack") || q.contains("break") || q.contains("hit") || q == "lpm",
                 Action::UsePlace => q.contains("uzyj") || q.contains("staw") || q.contains("buduj") || q.contains("place") || q.contains("use") || q == "ppm",
                 Action::HotbarPrev | Action::HotbarNext => q.contains("pasek") || q.contains("hotbar") || q.contains("slot") || q.contains("kolko") || q.contains("scroll"),

@@ -19,6 +19,7 @@ use super::codec_entities::{
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 use super::dimension::DimensionId;
 use super::portals::{PortalAxis, PortalFrame, PortalLink};
+use super::streaming::WorldLoadStage;
 use super::tile_entity::{ChestData, FurnaceData};
 use super::weather::{LightningStrike, WeatherType};
 use super::world_state::World;
@@ -210,7 +211,15 @@ impl World {
     }
 
     pub fn load(path: &str) -> Result<Self, String> {
+        Self::load_with_progress(path, |_| {})
+    }
+
+    pub fn load_with_progress<F>(path: &str, mut on_progress: F) -> Result<Self, String>
+    where
+        F: FnMut(WorldLoadStage),
+    {
         crate::log_info!("SAVE", "Loading world from file '{}'...", path);
+        on_progress(WorldLoadStage::ReadingSaveFile);
         let bytes = crate::platform::storage::read_file(std::path::Path::new(path))
             .map_err(|e| format!("failed to read world file: {e}"))?;
         let mut cursor = 0usize;
@@ -275,7 +284,11 @@ impl World {
 
         let chunk_count = read_u32(&mut cursor)? as usize;
         let expected_len = (CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z) as usize;
-        let mut world = Self::new_with_generator(seed, generator_type);
+        let mut world = if version >= 9 && chunk_count > 0 {
+            Self::new_empty_with_generator(seed, generator_type, player_position)
+        } else {
+            Self::new_with_generator_progress(seed, generator_type, &mut on_progress)
+        };
         world.name = name;
         world.gamemode = gamemode;
         world.generator_type = generator_type;
@@ -289,8 +302,21 @@ impl World {
             world.chest_animations.clear();
         }
 
+        if chunk_count > 0 {
+            on_progress(WorldLoadStage::DecodingChunks {
+                done: 0,
+                total: chunk_count,
+            });
+        }
+
         let mut corrupt_active_chunks: Vec<(i32, i32)> = Vec::new();
-        for _ in 0..chunk_count {
+        for chunk_idx in 0..chunk_count {
+            if chunk_idx == 0 || (chunk_idx + 1) % 4 == 0 || chunk_idx + 1 == chunk_count {
+                on_progress(WorldLoadStage::DecodingChunks {
+                    done: chunk_idx + 1,
+                    total: chunk_count,
+                });
+            }
             let (cx, cz, payload_len) = (
                 read_i32(&mut cursor)?,
                 read_i32(&mut cursor)?,

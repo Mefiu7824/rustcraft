@@ -66,6 +66,7 @@ pub use storage::{
     save_thumbnail, set_custom_save_dir, settings_file_path, soundtracks_dir, thumbnail_path,
     THUMB_SIZE,
 };
+pub use streaming::WorldLoadStage;
 pub use tile_entity::{
     fuel_burn_time, smelting_result, ChestAnimState, ChestData, ChestLootKind, FurnaceData,
     SMELT_DURATION,

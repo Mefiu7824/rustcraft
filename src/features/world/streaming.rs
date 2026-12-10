@@ -19,6 +19,21 @@ use super::dimension::{
 use super::weather::WeatherState;
 use super::world_state::{NetChunkDecodeReq, NetChunkDecodeRes, World};
 
+/// Real-time progress milestones emitted while generating or loading a world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldLoadStage {
+    /// Locating a terrain spawn point from the world seed.
+    FindingSpawn,
+    /// Generating initial spawn terrain chunks (`done` of `total`).
+    GeneratingChunks { done: usize, total: usize },
+    /// Verifying a clear spawn position on the generated terrain.
+    FinalizingSpawn,
+    /// Reading a saved world file from storage.
+    ReadingSaveFile,
+    /// Decoding saved terrain chunks (`done` of `total`).
+    DecodingChunks { done: usize, total: usize },
+}
+
 impl World {
     pub fn new_client(initial_dimension: DimensionId) -> Self {
         Self {
@@ -122,7 +137,16 @@ impl World {
     }
 
     pub fn new_with_generator(seed: u32, generator_type: WorldGeneratorType) -> Self {
-        crate::log_info!("WORLD", "Initializing world with seed {} (type: {:?})", seed, generator_type);
+        Self::new_with_generator_progress(seed, generator_type, |_| {})
+    }
+
+    /// Initializes a `World` shell with async chunk worker threads and no pregenerated chunks.
+    /// Used by `World::load_with_progress` (`version >= 9`) to avoid generating chunks that are immediately cleared.
+    pub(super) fn new_empty_with_generator(
+        seed: u32,
+        generator_type: WorldGeneratorType,
+        spawn_pos: Vec3,
+    ) -> Self {
         let num_threads = worker_thread_count(2, 6, 1);
         let (chunk_req_tx, chunk_res_rx) = if num_threads > 0 {
             let (req_tx, req_rx) =
@@ -167,30 +191,7 @@ impl World {
             (None, None)
         };
 
-        let spawn_pos = Self::find_spawn_position_for_type(seed, generator_type);
-        let (spawn_cx, spawn_cz) = ((spawn_pos.x.floor() as i32) >> 4, (spawn_pos.z.floor() as i32) >> 4);
-        crate::log_info!(
-            "WORLD",
-            "Spawn point found at ({:.1}, {:.1}, {:.1}) [chunk ({}, {})]",
-            spawn_pos.x,
-            spawn_pos.y,
-            spawn_pos.z,
-            spawn_cx,
-            spawn_cz
-        );
-
-        let radius: i32 = crate::platform::capabilities().initial_spawn_radius;
-        let total_chunks = (radius * 2 + 1) * (radius * 2 + 1);
-        crate::log_info!(
-            "WORLD",
-            "Pregenerating initial {}x{} spawn chunks around ({}, {})",
-            radius * 2 + 1,
-            radius * 2 + 1,
-            spawn_cx,
-            spawn_cz
-        );
-
-        let mut world = World {
+        World {
             name: "New World".to_string(),
             gamemode: GameMode::Survival,
             generator_type,
@@ -234,20 +235,65 @@ impl World {
             last_stream_regions: Vec::new(),
             chunk_unload_version: 0,
             is_remote_world: false,
-        };
+        }
+    }
 
+    pub fn new_with_generator_progress<F>(
+        seed: u32,
+        generator_type: WorldGeneratorType,
+        mut on_progress: F,
+    ) -> Self
+    where
+        F: FnMut(WorldLoadStage),
+    {
+        crate::log_info!("WORLD", "Initializing world with seed {} (type: {:?})", seed, generator_type);
+        on_progress(WorldLoadStage::FindingSpawn);
+        let spawn_pos = Self::find_spawn_position_for_type(seed, generator_type);
+        let (spawn_cx, spawn_cz) = ((spawn_pos.x.floor() as i32) >> 4, (spawn_pos.z.floor() as i32) >> 4);
+        crate::log_info!(
+            "WORLD",
+            "Spawn point found at ({:.1}, {:.1}, {:.1}) [chunk ({}, {})]",
+            spawn_pos.x,
+            spawn_pos.y,
+            spawn_pos.z,
+            spawn_cx,
+            spawn_cz
+        );
+
+        let radius: i32 = crate::platform::capabilities().initial_spawn_radius;
+        let total_chunks = ((radius * 2 + 1) * (radius * 2 + 1)) as usize;
+        crate::log_info!(
+            "WORLD",
+            "Pregenerating initial {}x{} spawn chunks around ({}, {})",
+            radius * 2 + 1,
+            radius * 2 + 1,
+            spawn_cx,
+            spawn_cz
+        );
+
+        let mut world = Self::new_empty_with_generator(seed, generator_type, spawn_pos);
+
+        on_progress(WorldLoadStage::GeneratingChunks {
+            done: 0,
+            total: total_chunks,
+        });
         for dz in -radius..=radius {
             for dx in -radius..=radius {
                 let (cx, cz) = (spawn_cx + dx, spawn_cz + dz);
                 let chunk = Chunk::generate_with_type(cx, cz, seed, generator_type);
                 world.index_chunk_lights(&chunk);
                 world.chunks.insert((cx, cz), chunk);
+                let done = world.chunks.len();
+                on_progress(WorldLoadStage::GeneratingChunks {
+                    done,
+                    total: total_chunks,
+                });
                 crate::log_info!(
                     "WORLD",
                     "Spawn chunk ({}, {}) ready [{}/{}]",
                     cx,
                     cz,
-                    world.chunks.len(),
+                    done,
                     total_chunks
                 );
             }
@@ -257,6 +303,7 @@ impl World {
             "Pregeneration completed ({} chunks loaded in memory)",
             world.chunks.len()
         );
+        on_progress(WorldLoadStage::FinalizingSpawn);
         if let Some(safe_spawn) = world.find_clear_spawn_position(world.player_position) {
             if safe_spawn.x != world.player_position.x || safe_spawn.z != world.player_position.z {
                 crate::log_warn!(

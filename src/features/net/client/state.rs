@@ -339,6 +339,15 @@ impl NetworkClient {
         op_password: &str,
     ) -> Result<Self, String> {
         let stream = NetStream::connect(server_addr_str)?;
+        Self::from_stream_with_op_password(stream, nickname, op_password)
+    }
+
+    /// Initializes a `NetworkClient` from an already-opened non-blocking `NetStream` and queues the initial handshake.
+    pub fn from_stream_with_op_password(
+        stream: NetStream,
+        nickname: &str,
+        op_password: &str,
+    ) -> Result<Self, String> {
         let now = monotonic_seconds();
 
         let mut client = Self {

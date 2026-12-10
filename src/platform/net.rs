@@ -84,3 +84,49 @@ impl Write for NetStream {
         self.inner.flush()
     }
 }
+
+/// Non-blocking connection handle that resolves DNS/TCP/relay off the UI thread on native targets
+/// and delegates directly to browser WebSocket creation on `wasm32`.
+pub struct PendingNetConnect {
+    #[cfg(not(target_arch = "wasm32"))]
+    rx: std::sync::mpsc::Receiver<Result<NetStream, String>>,
+    #[cfg(target_arch = "wasm32")]
+    immediate: Option<Result<NetStream, String>>,
+}
+
+impl PendingNetConnect {
+    pub fn start(addr_str: String) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(NetStream::connect(&addr_str));
+            });
+            Self { rx }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Self {
+                immediate: Some(NetStream::connect(&addr_str)),
+            }
+        }
+    }
+
+    /// Returns `None` while the transport connection is still in progress.
+    pub fn try_poll(&mut self) -> Option<Result<NetStream, String>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            match self.rx.try_recv() {
+                Ok(res) => Some(res),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("Connection worker terminated unexpectedly".to_string()))
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.immediate.take()
+        }
+    }
+}

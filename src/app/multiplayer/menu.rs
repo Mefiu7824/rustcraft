@@ -200,17 +200,103 @@ impl RustCraftApp {
     pub(crate) fn update_and_render_multiplayer_connecting(
         &mut self,
         dt: f32,
-        _input: &InputState,
+        input: &InputState,
         out: &mut AppOutput,
     ) {
-        let (server_addr, start_time_secs) = match &self.state {
+        const INITIAL_CHUNKS_TARGET: usize = 4;
+        const INITIAL_CHUNKS_MAX_WAIT_SECS: f64 = 1.5;
+        const CONNECT_TIMEOUT_SECS: f64 = 12.0;
+
+        let now = crate::platform::system::monotonic_seconds();
+        let cancel_pressed = (input.key_escape && !self.prev_escape_down)
+            || input.gp_east_just_pressed;
+        if cancel_pressed {
+            let was_hosting = self.is_hosting_multiplayer;
+            if let Some(client) = &mut self.net_client {
+                client.disconnect();
+            }
+            self.net_client = None;
+            self.is_multiplayer = false;
+            self.multiplayer_is_connecting = false;
+            self.pending_network_events.clear();
+            self.stop_host_multiplayer();
+            self.state = if was_hosting {
+                GameState::Paused
+            } else {
+                GameState::MultiplayerMenu
+            };
+            crate::log_info!("NETWORK", "Cancelled server connection from loading screen");
+            return;
+        }
+
+        // Phase 1: poll non-blocking transport dial (DNS / TCP / relay).
+        let polled_transport = match &mut self.state {
+            GameState::MultiplayerConnecting {
+                pending_connect, ..
+            } => pending_connect.as_mut().and_then(|p| p.try_poll()),
+            _ => unreachable!(),
+        };
+        if let Some(connect_res) = polled_transport {
+            if let GameState::MultiplayerConnecting {
+                pending_connect, ..
+            } = &mut self.state
+            {
+                *pending_connect = None;
+            }
+            match connect_res.and_then(|stream| {
+                crate::features::net::NetworkClient::from_stream_with_op_password(
+                    stream,
+                    &self.settings.nickname,
+                    &self.settings.op_password,
+                )
+            }) {
+                Ok(client) => {
+                    self.net_client = Some(client);
+                    if let GameState::MultiplayerConnecting {
+                        stage_label,
+                        progress,
+                        ..
+                    } = &mut self.state
+                    {
+                        *stage_label =
+                            crate::core::i18n::t("loading.stage_handshake").to_string();
+                        *progress = Some(0.45);
+                    }
+                }
+                Err(err) => {
+                    let was_hosting = self.is_hosting_multiplayer;
+                    crate::log_warn!("NETWORK", "Connection failed: {}", err);
+                    self.multiplayer_status = Some(err.clone());
+                    self.multiplayer_is_connecting = false;
+                    self.net_client = None;
+                    self.pending_network_events.clear();
+                    self.stop_host_multiplayer();
+                    self.show_multiplayer_toast(err, true);
+                    self.state = if was_hosting {
+                        GameState::Paused
+                    } else {
+                        GameState::MultiplayerMenu
+                    };
+                    return;
+                }
+            }
+        }
+
+        let (server_addr, start_time_secs, awaiting_since) = match &self.state {
             GameState::MultiplayerConnecting {
                 server_addr,
                 start_time_secs,
-            } => (server_addr.clone(), *start_time_secs),
-            _ => unreachable!(),
+                awaiting_initial_chunks_since,
+                ..
+            } => (
+                server_addr.clone(),
+                *start_time_secs,
+                *awaiting_initial_chunks_since,
+            ),
+            _ => return,
         };
-        if (crate::platform::system::monotonic_seconds() - start_time_secs) > 10.0 {
+
+        if awaiting_since.is_none() && (now - start_time_secs) > CONNECT_TIMEOUT_SECS {
             let was_hosting = self.is_hosting_multiplayer;
             let error = "Connection timed out (no response from server)";
             self.multiplayer_status = Some(error.to_string());
@@ -225,7 +311,33 @@ impl RustCraftApp {
                 GameState::MultiplayerMenu
             };
             crate::log_warn!("NETWORK", "Connection to {} timed out", server_addr);
+            return;
+        }
+
+        if let Some(since) = awaiting_since {
+            // Phase 3: stream and decode initial terrain chunks around spawn before entering Playing.
+            self.poll_playing_network_incoming(dt, out);
+            if !matches!(self.state, GameState::MultiplayerConnecting { .. }) {
+                return;
+            }
+            self.world.update_with_simulation_centers(
+                self.camera.position,
+                self.settings.render_distance,
+                &[],
+            );
+            let loaded = self.world.chunks.len();
+            if loaded >= INITIAL_CHUNKS_TARGET || (now - since) >= INITIAL_CHUNKS_MAX_WAIT_SECS {
+                self.state = GameState::Playing;
+                out.request_capture_mouse = true;
+                return;
+            }
+            if let GameState::MultiplayerConnecting { progress, .. } = &mut self.state {
+                let frac = (loaded.min(INITIAL_CHUNKS_TARGET) as f32)
+                    / (INITIAL_CHUNKS_TARGET as f32);
+                *progress = Some(0.80 + frac * 0.20);
+            }
         } else if let Some(client) = &mut self.net_client {
+            // Phase 2: handshake, mod sync, and initial world/player setup.
             let events = client.update(dt);
             let mut connected_result = None;
             let mut disconnected_err = None;
@@ -277,6 +389,16 @@ impl RustCraftApp {
                     "Synchronized {} mod(s) from server...",
                     downloaded
                 ));
+                if let GameState::MultiplayerConnecting {
+                    stage_label,
+                    progress,
+                    ..
+                } = &mut self.state
+                {
+                    *stage_label =
+                        crate::core::i18n::t("loading.stage_syncing_mods").to_string();
+                    *progress = Some(0.65);
+                }
             }
 
             if let Some((
@@ -375,8 +497,27 @@ impl RustCraftApp {
                         crate::ui::pack_color(0.35, 0.9, 1.0),
                     );
                 }
-                self.state = GameState::Playing;
-                out.request_capture_mouse = true;
+                if self.is_hosting_multiplayer {
+                    self.state = GameState::Playing;
+                    out.request_capture_mouse = true;
+                    return;
+                }
+                if let GameState::MultiplayerConnecting {
+                    stage_label,
+                    progress,
+                    awaiting_initial_chunks_since,
+                    ..
+                } = &mut self.state
+                {
+                    *stage_label =
+                        crate::core::i18n::t("loading.stage_loading_terrain").to_string();
+                    *progress = Some(0.80);
+                    *awaiting_initial_chunks_since = Some(now);
+                }
+                self.poll_playing_network_incoming(0.0, out);
+                if !matches!(self.state, GameState::MultiplayerConnecting { .. }) {
+                    return;
+                }
             } else if let Some(err) = disconnected_err {
                 let was_hosting = self.is_hosting_multiplayer;
                 crate::log_warn!("NETWORK", "Disconnected while connecting: {}", err);
@@ -391,20 +532,41 @@ impl RustCraftApp {
                 } else {
                     GameState::MultiplayerMenu
                 };
+                return;
             }
         }
 
-        self.renderer.draw_multiplayer_menu(
-            &self.settings.nickname,
-            &self.settings.op_password,
-            &self.multiplayer_server_addr,
-            self.multiplayer_focus,
-            None,
-            Some("Connecting to server..."),
-            true,
-            &self.lan_discovery.servers,
-            self.selected_lan_server,
-            false,
-        );
+        if let GameState::MultiplayerConnecting {
+            server_addr,
+            start_time_secs,
+            stage_label,
+            progress,
+            awaiting_initial_chunks_since,
+            ..
+        } = &self.state
+        {
+            let title = if self.is_hosting_multiplayer {
+                crate::core::i18n::t("loading.title_host")
+            } else {
+                crate::core::i18n::t("loading.title_server")
+            };
+            let detail = if awaiting_initial_chunks_since.is_some() {
+                let loaded_s = self.world.chunks.len().min(INITIAL_CHUNKS_TARGET).to_string();
+                let target_s = INITIAL_CHUNKS_TARGET.to_string();
+                crate::core::i18n::t_fmt("loading.detail_chunks", &[&loaded_s, &target_s])
+            } else {
+                let elapsed_s = ((now - *start_time_secs).max(0.0) as u32).to_string();
+                crate::core::i18n::t_fmt("loading.detail_elapsed", &[&elapsed_s])
+            };
+            self.renderer.draw_loading_screen(&crate::ui::LoadingScreenParams {
+                title,
+                subtitle: server_addr,
+                stage: stage_label,
+                detail: &detail,
+                progress: *progress,
+                time_sec: self.total_time,
+                cancellable: true,
+            });
+        }
     }
 }

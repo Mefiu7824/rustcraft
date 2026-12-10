@@ -175,7 +175,7 @@ impl World {
 }
 
 fn mark_portal_frame_chunks(
-    chunks: &mut std::collections::HashMap<(i32, i32), crate::features::world::Chunk>,
+    chunks: &mut HashMap<(i32, i32), Chunk>,
     frame: &super::portals::PortalFrame,
 ) {
     for pos in frame.perimeter_positions() {

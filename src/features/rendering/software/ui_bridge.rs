@@ -50,6 +50,10 @@ impl Renderer {
         logo.draw(&mut self.color_buffer, self.width, self.height, fade);
     }
 
+    pub fn draw_loading_screen(&mut self, params: &crate::ui::LoadingScreenParams<'_>) {
+        crate::ui::draw_loading_screen(&mut self.color_buffer, self.width, self.height, params);
+    }
+
     #[inline(always)]
     pub fn nickname_dialog_rects(&self) -> [(i32, i32, i32, i32); 5] {
         crate::ui::nickname_dialog_rects(self.width, self.height)

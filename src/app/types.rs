@@ -45,8 +45,87 @@ pub enum PreviousMenu {
     MultiplayerMenu,
 }
 
+/// Live stage & progress snapshot displayed on the fullscreen loading screen.
+#[derive(Clone, Debug, Default)]
+pub struct LoadingProgressSnapshot {
+    pub title: String,
+    pub subtitle: String,
+    pub stage: String,
+    pub detail: String,
+    pub progress: Option<f32>,
+}
+
+/// Thread-safe handle allowing background world/server loaders to publish real-time UI stages.
+#[derive(Clone)]
+pub struct LoadingProgressTracker {
+    inner: std::sync::Arc<std::sync::Mutex<LoadingProgressSnapshot>>,
+}
+
+impl LoadingProgressTracker {
+    pub fn new(
+        title: impl Into<String>,
+        subtitle: impl Into<String>,
+        stage: impl Into<String>,
+        detail: impl Into<String>,
+        progress: Option<f32>,
+    ) -> Self {
+        Self {
+            inner: std::sync::Arc::new(std::sync::Mutex::new(LoadingProgressSnapshot {
+                title: title.into(),
+                subtitle: subtitle.into(),
+                stage: stage.into(),
+                detail: detail.into(),
+                progress,
+            })),
+        }
+    }
+
+    pub fn set_stage(&self, stage: impl Into<String>, progress: Option<f32>) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.stage = stage.into();
+            guard.progress = progress;
+        }
+    }
+
+    pub fn set_stage_with_detail(
+        &self,
+        stage: impl Into<String>,
+        detail: impl Into<String>,
+        progress: Option<f32>,
+    ) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.stage = stage.into();
+            guard.detail = detail.into();
+            guard.progress = progress;
+        }
+    }
+
+    pub fn snapshot(&self) -> LoadingProgressSnapshot {
+        self.inner
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// Active background singleplayer world generation/loading job with live progress reporting.
+pub struct WorldLoadTask {
+    pub rx: mpsc::Receiver<WorldLoadResult>,
+    pub progress: LoadingProgressTracker,
+}
+
 /// Result of asynchronous background world loading.
 pub enum WorldLoadResult {
+    /// Fully prepared singleplayer `LocalServerSession` ready for zero-freeze transition into `Playing`.
+    PreparedLocal {
+        session: Box<crate::features::server::LocalServerSession>,
+        thin_world: World,
+        player: crate::features::player::Player,
+        start_pos: Vec3,
+        achievements: crate::features::player::AchievementProgress,
+        quests: crate::features::player::QuestProgress,
+        waypoints: Vec<crate::ui::minimap::Waypoint>,
+    },
     /// Successfully loaded world instance and optional player position.
     Success(World, Option<Vec3>),
     /// Error description if world loading failed.
@@ -81,7 +160,7 @@ pub enum GameState {
     /// Change nickname modal dialogue.
     EditNickname(PreviousMenu),
     /// Asynchronous or synchronous world generation / loading screen.
-    Loading(Option<mpsc::Receiver<WorldLoadResult>>),
+    Loading(Option<WorldLoadTask>),
     /// Active 3D gameplay.
     Playing,
     /// In-game pause menu overlay.
@@ -106,6 +185,10 @@ pub enum GameState {
     MultiplayerConnecting {
         server_addr: String,
         start_time_secs: f64,
+        pending_connect: Option<crate::platform::net::PendingNetConnect>,
+        stage_label: String,
+        progress: Option<f32>,
+        awaiting_initial_chunks_since: Option<f64>,
     },
     /// Interactive fullscreen WorldMap viewer.
     WorldMap,

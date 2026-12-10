@@ -4,10 +4,17 @@ use std::sync::mpsc;
 use std::thread;
 
 use super::find_hovered_rect;
-use crate::app::{AppOutput, GameState, InputState, RustCraftApp, WorldLoadResult};
+use crate::app::{
+    AppOutput, GameState, InputState, LoadingProgressTracker, RustCraftApp, WorldLoadResult,
+    WorldLoadTask,
+};
 use crate::cli::generate_random_seed;
-use crate::features::player::GameMode;
-use crate::features::world::{World, WorldGeneratorType};
+use crate::core::i18n::{t, t_fmt};
+use crate::features::player::{AchievementProgress, GameMode, Player, QuestProgress};
+use crate::features::server::LocalServerSession;
+use crate::features::world::{
+    save_achievement_progress, save_quest_progress, World, WorldGeneratorType, WorldLoadStage,
+};
 
 impl RustCraftApp {
     pub(crate) fn update_and_render_create_world(
@@ -225,11 +232,9 @@ impl RustCraftApp {
 
             let gamemode = self.create_world_gamemode;
             let generator_type = self.create_world_generator_type;
+            let quests_enabled = self.create_world_quests_enabled;
             self.save_slot = self.create_world_slot;
             self.seed = seed;
-            self.player.reset(gamemode);
-            self.reset_achievements_for_slot(self.save_slot);
-            self.reset_quests_for_slot(self.save_slot, self.create_world_quests_enabled);
             crate::log_info!(
                 "MENU",
                 "Creating new world '{}' (seed: {}, mode: {:?}, type: {:?}) in slot {}",
@@ -242,18 +247,106 @@ impl RustCraftApp {
 
             if crate::platform::capabilities().supports_async_world_load {
                 let (tx, rx) = mpsc::channel();
+                let seed_str = seed.to_string();
+                let seed_detail = t_fmt("loading.detail_seed", &[&seed_str]);
+                let tracker = LoadingProgressTracker::new(
+                    t("loading.title_create"),
+                    name.clone(),
+                    t("loading.stage_rolling_seed"),
+                    seed_detail,
+                    Some(0.08),
+                );
+                let worker_tracker = tracker.clone();
                 let thread_seed = self.seed;
                 let thread_name = name;
                 let thread_gamemode = gamemode;
                 let thread_gen_type = generator_type;
+                let thread_slot = self.save_slot;
+                let thread_nickname = self.settings.nickname.clone();
+                let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
+                let thread_view_distance = self.settings.render_distance.clamp(2, max_vd) as u8;
+
                 thread::spawn(move || {
-                    let mut new_world = World::new_with_generator(thread_seed, thread_gen_type);
+                    let mut new_world = World::new_with_generator_progress(
+                        thread_seed,
+                        thread_gen_type,
+                        |stage| match stage {
+                            WorldLoadStage::FindingSpawn => {
+                                worker_tracker
+                                    .set_stage(t("loading.stage_finding_spawn"), Some(0.16));
+                            }
+                            WorldLoadStage::GeneratingChunks { done, total } => {
+                                let frac = if total > 0 {
+                                    done as f32 / total as f32
+                                } else {
+                                    0.0
+                                };
+                                let done_s = done.to_string();
+                                let total_s = total.to_string();
+                                worker_tracker.set_stage(
+                                    t_fmt("loading.stage_generating_chunks", &[&done_s, &total_s]),
+                                    Some(0.20 + frac * 0.52),
+                                );
+                            }
+                            WorldLoadStage::FinalizingSpawn => {
+                                worker_tracker
+                                    .set_stage(t("loading.stage_finalizing_spawn"), Some(0.76));
+                            }
+                            WorldLoadStage::ReadingSaveFile
+                            | WorldLoadStage::DecodingChunks { .. } => {}
+                        },
+                    );
                     new_world.name = thread_name;
                     new_world.gamemode = thread_gamemode;
-                    let _ = tx.send(WorldLoadResult::Success(new_world, None));
+                    let start_pos = new_world.player_position;
+
+                    worker_tracker.set_stage(t("loading.stage_starting_server"), Some(0.84));
+                    let player = Player::new_with_gamemode(thread_gamemode);
+                    let initial_inv = RustCraftApp::snapshot_from_inventory(
+                        &player.inventory,
+                        player.selected_hotbar_slot,
+                    );
+                    let (session, thin_world) = LocalServerSession::from_world(
+                        thread_slot,
+                        new_world,
+                        start_pos,
+                        thread_nickname,
+                        thread_view_distance,
+                        initial_inv,
+                    );
+
+                    worker_tracker.set_stage(t("loading.stage_loading_resources"), Some(0.94));
+                    let achievements = AchievementProgress::default();
+                    if let Err(error) = save_achievement_progress(thread_slot, &achievements) {
+                        crate::log_error!("ACHIEVEMENT", "{}", error);
+                    }
+                    let mut quests = QuestProgress::default();
+                    quests.enabled = quests_enabled;
+                    if let Err(error) = save_quest_progress(thread_slot, &quests) {
+                        crate::log_error!("QUEST", "{}", error);
+                    }
+                    let waypoints =
+                        crate::ui::minimap::load_waypoints(thread_slot, thin_world.seed);
+                    worker_tracker.set_stage(t("loading.stage_ready"), Some(1.0));
+
+                    let _ = tx.send(WorldLoadResult::PreparedLocal {
+                        session: Box::new(session),
+                        thin_world,
+                        player,
+                        start_pos,
+                        achievements,
+                        quests,
+                        waypoints,
+                    });
                 });
-                self.state = GameState::Loading(Some(rx));
+                self.state = GameState::Loading(Some(WorldLoadTask {
+                    rx,
+                    progress: tracker,
+                }));
             } else {
+                self.player.reset(gamemode);
+                self.reset_achievements_for_slot(self.save_slot);
+                self.reset_quests_for_slot(self.save_slot, quests_enabled);
                 let mut new_world = World::new_with_generator(self.seed, generator_type);
                 new_world.name = name;
                 new_world.gamemode = gamemode;

@@ -4,10 +4,18 @@ use std::sync::mpsc;
 use std::thread;
 
 use super::find_hovered_rect;
-use crate::app::{AppOutput, GameState, InputState, RustCraftApp, WorldLoadResult, MAX_SAVE_SLOTS};
-use crate::features::player::GameMode;
+use crate::app::{
+    AppOutput, GameState, InputState, LoadingProgressTracker, RustCraftApp, WorldLoadResult,
+    WorldLoadTask, MAX_SAVE_SLOTS,
+};
+use crate::core::i18n::{t, t_fmt};
+use crate::features::player::{GameMode, Player};
+use crate::features::server::LocalServerSession;
 use crate::features::ui::VISIBLE_SAVE_ROWS;
-use crate::features::world::{delete_save, get_save_metadata, save_path, World, WorldGeneratorType};
+use crate::features::world::{
+    delete_save, get_save_metadata, load_achievement_progress, load_quest_progress, save_path,
+    World, WorldGeneratorType, WorldLoadStage,
+};
 
 impl RustCraftApp {
     pub(crate) fn update_and_render_save_select(
@@ -171,18 +179,138 @@ impl RustCraftApp {
                     meta.name,
                     meta.seed
                 );
+                let meta_name = meta.name.clone();
+                let meta_seed = meta.seed;
                 if crate::platform::capabilities().supports_async_world_load {
                     let (tx, rx) = mpsc::channel();
-                    thread::spawn(move || match World::load(&path) {
-                        Ok(loaded_world) => {
-                            let pos = loaded_world.player_position;
-                            let _ = tx.send(WorldLoadResult::Success(loaded_world, Some(pos)));
-                        }
-                        Err(error) => {
-                            let _ = tx.send(WorldLoadResult::Error(error.to_string()));
+                    let seed_detail = if meta_seed != 0 {
+                        let seed_s = meta_seed.to_string();
+                        t_fmt("loading.detail_seed", &[&seed_s])
+                    } else {
+                        String::new()
+                    };
+                    let tracker = LoadingProgressTracker::new(
+                        t("loading.title_load"),
+                        meta_name,
+                        t("loading.stage_reading_save"),
+                        seed_detail,
+                        Some(0.10),
+                    );
+                    let worker_tracker = tracker.clone();
+                    let thread_slot = self.save_slot;
+                    let thread_nickname = self.settings.nickname.clone();
+                    let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
+                    let thread_view_distance = self.settings.render_distance.clamp(2, max_vd) as u8;
+
+                    thread::spawn(move || {
+                        match World::load_with_progress(&path, |stage| match stage {
+                            WorldLoadStage::ReadingSaveFile => {
+                                worker_tracker
+                                    .set_stage(t("loading.stage_reading_save"), Some(0.14));
+                            }
+                            WorldLoadStage::FindingSpawn => {
+                                worker_tracker
+                                    .set_stage(t("loading.stage_finding_spawn"), Some(0.18));
+                            }
+                            WorldLoadStage::GeneratingChunks { done, total } => {
+                                let frac = if total > 0 {
+                                    done as f32 / total as f32
+                                } else {
+                                    0.0
+                                };
+                                let done_s = done.to_string();
+                                let total_s = total.to_string();
+                                worker_tracker.set_stage(
+                                    t_fmt("loading.stage_generating_chunks", &[&done_s, &total_s]),
+                                    Some(0.20 + frac * 0.48),
+                                );
+                            }
+                            WorldLoadStage::DecodingChunks { done, total } => {
+                                let frac = if total > 0 {
+                                    done as f32 / total as f32
+                                } else {
+                                    0.0
+                                };
+                                let done_s = done.to_string();
+                                let total_s = total.to_string();
+                                worker_tracker.set_stage(
+                                    t_fmt("loading.stage_decoding_chunks", &[&done_s, &total_s]),
+                                    Some(0.20 + frac * 0.52),
+                                );
+                            }
+                            WorldLoadStage::FinalizingSpawn => {
+                                worker_tracker
+                                    .set_stage(t("loading.stage_finalizing_spawn"), Some(0.75));
+                            }
+                        }) {
+                            Ok(loaded_world) => {
+                                let start_pos = loaded_world.player_position;
+                                let seed_s = loaded_world.seed.to_string();
+                                let seed_detail = t_fmt("loading.detail_seed", &[&seed_s]);
+                                worker_tracker.set_stage_with_detail(
+                                    t("loading.stage_starting_server"),
+                                    seed_detail,
+                                    Some(0.82),
+                                );
+
+                                let mut player = Player::new_with_gamemode(loaded_world.gamemode);
+                                if let Some(ref saved) = loaded_world.saved_player {
+                                    player.apply_saved_state(saved);
+                                }
+                                let initial_inv = RustCraftApp::snapshot_from_inventory(
+                                    &player.inventory,
+                                    player.selected_hotbar_slot,
+                                );
+                                let (session, thin_world) = LocalServerSession::from_world(
+                                    thread_slot,
+                                    loaded_world,
+                                    start_pos,
+                                    thread_nickname,
+                                    thread_view_distance,
+                                    initial_inv,
+                                );
+
+                                worker_tracker
+                                    .set_stage(t("loading.stage_loading_resources"), Some(0.93));
+                                let achievements = match load_achievement_progress(thread_slot) {
+                                    Ok(progress) => progress,
+                                    Err(error) => {
+                                        crate::log_error!("ACHIEVEMENT", "{}", error);
+                                        Default::default()
+                                    }
+                                };
+                                let quests = match load_quest_progress(thread_slot) {
+                                    Ok(progress) => progress,
+                                    Err(error) => {
+                                        crate::log_error!("QUEST", "{}", error);
+                                        Default::default()
+                                    }
+                                };
+                                let waypoints = crate::ui::minimap::load_waypoints(
+                                    thread_slot,
+                                    thin_world.seed,
+                                );
+                                worker_tracker.set_stage(t("loading.stage_ready"), Some(1.0));
+
+                                let _ = tx.send(WorldLoadResult::PreparedLocal {
+                                    session: Box::new(session),
+                                    thin_world,
+                                    player,
+                                    start_pos,
+                                    achievements,
+                                    quests,
+                                    waypoints,
+                                });
+                            }
+                            Err(error) => {
+                                let _ = tx.send(WorldLoadResult::Error(error.to_string()));
+                            }
                         }
                     });
-                    self.state = GameState::Loading(Some(rx));
+                    self.state = GameState::Loading(Some(WorldLoadTask {
+                        rx,
+                        progress: tracker,
+                    }));
                 } else {
                     match World::load(&path) {
                         Ok(loaded_world) => {

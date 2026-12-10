@@ -129,7 +129,7 @@ impl RustCraftApp {
         }
     }
 
-    pub(super) fn poll_playing_network_incoming(&mut self, dt: f32, out: &mut AppOutput) {
+    pub(crate) fn poll_playing_network_incoming(&mut self, dt: f32, out: &mut AppOutput) {
         let active_dim = self.world.active_dimension.to_u8();
         if self.net_client.is_some() {
             let mut events = std::mem::take(&mut self.pending_network_events);

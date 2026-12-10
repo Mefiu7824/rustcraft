@@ -254,7 +254,7 @@ mod tests {
                 cfg.bindings[Action::CameraPerspective.index()].keys,
                 vec![KeyCode::F5]
             );
-            assert_eq!(cfg.bindings[Action::Save.index()].keys, vec![KeyCode::F5]);
+            assert_eq!(cfg.bindings[Action::Save.index()].keys, vec![KeyCode::F6]);
             assert_eq!(
                 cfg.bindings[Action::ToggleHud.index()].keys,
                 vec![KeyCode::F1]
@@ -286,6 +286,31 @@ mod tests {
         ] {
             assert!(Action::ALL.contains(&action));
         }
+    }
+
+    #[test]
+    fn test_migrate_legacy_f5_conflict_moves_save_to_f6_and_preserves_custom_rebinds() {
+        let legacy_json = r#"{
+            "save": { "keys": ["F5"], "gamepad": [] },
+            "camera_perspective": { "keys": ["F5"], "gamepad": ["DpadUp"] }
+        }"#;
+        let mut legacy = ControlsConfig::from_json(legacy_json).expect("legacy json should parse");
+        assert!(legacy.migrate_legacy_f5_conflict());
+        assert_eq!(legacy.bindings[Action::Save.index()].keys, vec![KeyCode::F6]);
+        assert_eq!(
+            legacy.bindings[Action::CameraPerspective.index()].keys,
+            vec![KeyCode::F5]
+        );
+        assert!(!legacy.migrate_legacy_f5_conflict());
+
+        // Intentional non-colliding custom rebind must remain untouched.
+        let custom_json = r#"{
+            "save": { "keys": ["F5"], "gamepad": [] },
+            "camera_perspective": { "keys": ["V"], "gamepad": [] }
+        }"#;
+        let mut custom = ControlsConfig::from_json(custom_json).expect("custom json should parse");
+        assert!(!custom.migrate_legacy_f5_conflict());
+        assert_eq!(custom.bindings[Action::Save.index()].keys, vec![KeyCode::F5]);
     }
 }
 

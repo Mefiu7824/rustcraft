@@ -1,8 +1,12 @@
 //! Ekran pauzy i ekran ładowania świata (`update_and_render_loading`, `update_and_render_paused`).
 
 use super::find_hovered_rect;
-use crate::app::{AppOutput, GameState, InputState, PreviousMenu, RustCraftApp, WorldLoadResult};
+use crate::app::{
+    AppOutput, GameState, InputState, LoadingProgressSnapshot, PreviousMenu, RustCraftApp,
+    WorldLoadResult,
+};
 use crate::core::controls::Action;
+use crate::core::i18n::t;
 use crate::core::profiler::FrameProfiler;
 use crate::features::world::get_save_metadata;
 
@@ -55,33 +59,80 @@ impl RustCraftApp {
         &mut self,
         result: Option<WorldLoadResult>,
         is_sync: bool,
+        snapshot: Option<LoadingProgressSnapshot>,
+        out: &mut AppOutput,
     ) {
-        let splash_text = crate::ui::splashes::splash_text(self.splash_index);
-        let preview = crate::ui::SkinPreview3DParams::simple(
-            self.local_skin.as_ref(),
-            self.settings.skin_slim,
-            self.skin_preview_yaw,
-            self.skin_preview_pitch,
-            self.total_time as f32,
-        );
-        self.renderer.draw_main_menu(
-            None,
-            &self.settings.nickname,
-            false,
-            false,
-            self.is_gamepad_active,
-            splash_text,
-            self.total_time,
-            Some(preview),
-        );
+        let fallback_title = t("loading.title_load");
+        let fallback_stage = t("loading.stage_generating_world");
+        let (title, subtitle, stage, detail, progress) = if let Some(ref snap) = snapshot {
+            (
+                if snap.title.is_empty() {
+                    fallback_title
+                } else {
+                    snap.title.as_str()
+                },
+                snap.subtitle.as_str(),
+                if snap.stage.is_empty() {
+                    fallback_stage
+                } else {
+                    snap.stage.as_str()
+                },
+                snap.detail.as_str(),
+                snap.progress,
+            )
+        } else {
+            (fallback_title, "", fallback_stage, "", None)
+        };
+        self.renderer.draw_loading_screen(&crate::ui::LoadingScreenParams {
+            title,
+            subtitle,
+            stage,
+            detail,
+            progress,
+            time_sec: self.total_time,
+            cancellable: false,
+        });
 
         if is_sync {
             self.state = GameState::Playing;
+            out.request_capture_mouse = true;
             return;
         }
 
         if let Some(result) = result {
             match result {
+                WorldLoadResult::PreparedLocal {
+                    session,
+                    thin_world,
+                    player,
+                    start_pos,
+                    achievements,
+                    quests,
+                    waypoints,
+                } => {
+                    self.player = player;
+                    self.achievements = achievements;
+                    self.achievement_toast = None;
+                    self.pending_achievement_toasts.clear();
+                    self.quests = quests;
+                    self.quest_toast = None;
+                    self.pending_quest_toasts.clear();
+                    self.seed = thin_world.seed;
+                    self.minimap.waypoints = waypoints;
+                    self.install_prepared_local_session(*session, thin_world, start_pos);
+                    self.state = GameState::Playing;
+                    out.request_capture_mouse = true;
+                    crate::log_info!(
+                        "STATE",
+                        "Entered world '{}' (seed: {}, mode: {:?}) at position ({:.1}, {:.1}, {:.1})",
+                        self.world.name,
+                        self.world.seed,
+                        self.player.gamemode,
+                        start_pos.x,
+                        start_pos.y,
+                        start_pos.z
+                    );
+                }
                 WorldLoadResult::Success(loaded_world, loaded_pos) => {
                     self.load_achievements_for_slot(self.save_slot);
                     self.load_quests_for_slot(self.save_slot);
@@ -99,6 +150,7 @@ impl RustCraftApp {
                     self.minimap.waypoints =
                         crate::ui::minimap::load_waypoints(self.save_slot, self.world.seed);
                     self.state = GameState::Playing;
+                    out.request_capture_mouse = true;
                     crate::log_info!(
                         "STATE",
                         "Entered world '{}' (seed: {}, mode: {:?}) at position ({:.1}, {:.1}, {:.1})",
@@ -117,6 +169,7 @@ impl RustCraftApp {
                         "Failed to load world: {}, returning to Main Menu",
                         e
                     );
+                    self.show_multiplayer_toast(format!("Failed to load world: {e}"), true);
                     self.state = GameState::MainMenu;
                 }
             }

@@ -241,10 +241,11 @@ impl RustCraftApp {
                 GameState::ControlsRebind(prev) => {
                     self.update_and_render_controls_rebind(prev, dt, input, mouse_moved, &mut out)
                 }
-                GameState::Loading(ref rx_opt) => {
-                    let is_sync = rx_opt.is_none();
-                    let res = rx_opt.as_ref().and_then(|rx| rx.try_recv().ok());
-                    self.update_and_render_loading(res, is_sync);
+                GameState::Loading(ref task_opt) => {
+                    let is_sync = task_opt.is_none();
+                    let snapshot = task_opt.as_ref().map(|task| task.progress.snapshot());
+                    let res = task_opt.as_ref().and_then(|task| task.rx.try_recv().ok());
+                    self.update_and_render_loading(res, is_sync, snapshot, &mut out);
                 }
                 GameState::Playing => self.update_and_render_playing(dt, input, &mut out),
                 GameState::Paused => {
@@ -474,7 +475,7 @@ impl RustCraftApp {
                     | GameState::VillagerTrade { .. }
                     | GameState::DeathScreen
                     | GameState::ScriptModal
-                    | GameState::Settings(super::PreviousMenu::Paused)
+                    | GameState::Settings(PreviousMenu::Paused)
             )
     }
 

@@ -64,35 +64,31 @@ impl RustCraftApp {
 
     pub fn start_multiplayer_connect(&mut self) {
         self.pending_network_events.clear();
-        self.multiplayer_status = Some("Connecting to server...".to_string());
+        let stage_connecting = crate::core::i18n::t("loading.stage_connecting").to_string();
+        self.multiplayer_status = Some(stage_connecting.clone());
         self.multiplayer_is_connecting = true;
+        let _ = self.settings.save();
         let display_addr = redact_invite_address(&self.multiplayer_server_addr);
-        match NetworkClient::connect_with_op_password(
-            &self.multiplayer_server_addr,
-            &self.settings.nickname,
-            &self.settings.op_password,
-        ) {
-            Ok(client) => {
-                let _ = self.settings.save();
-                self.net_client = Some(client);
-                self.state = GameState::MultiplayerConnecting {
-                    server_addr: display_addr.clone(),
-                    start_time_secs: crate::platform::system::monotonic_seconds(),
-                };
-                crate::log_info!(
-                    "NETWORK",
-                    "Connecting to {} as '{}'...",
-                    display_addr,
-                    self.settings.nickname
-                );
-            }
-            Err(err) => {
-                crate::log_warn!("NETWORK", "Connection failed: {}", err);
-                self.multiplayer_status = Some(err.clone());
-                self.multiplayer_is_connecting = false;
-                self.show_multiplayer_toast(err, true);
-            }
-        }
+        // DLACZEGO: TCP/DNS/relay dial can block up to 4 seconds; offloading via `PendingNetConnect`
+        // lets the fullscreen loading screen render immediately with zero UI freeze.
+        let pending = crate::platform::net::PendingNetConnect::start(
+            self.multiplayer_server_addr.clone(),
+        );
+        self.net_client = None;
+        self.state = GameState::MultiplayerConnecting {
+            server_addr: display_addr.clone(),
+            start_time_secs: crate::platform::system::monotonic_seconds(),
+            pending_connect: Some(pending),
+            stage_label: stage_connecting,
+            progress: Some(0.18),
+            awaiting_initial_chunks_since: None,
+        };
+        crate::log_info!(
+            "NETWORK",
+            "Connecting to {} as '{}'...",
+            display_addr,
+            self.settings.nickname
+        );
     }
 
     pub(crate) fn show_multiplayer_toast(&mut self, message: impl Into<String>, is_error: bool) {
@@ -235,6 +231,10 @@ impl RustCraftApp {
         self.state = GameState::MultiplayerConnecting {
             server_addr,
             start_time_secs: crate::platform::system::monotonic_seconds(),
+            pending_connect: None,
+            stage_label: crate::core::i18n::t("loading.stage_handshake").to_string(),
+            progress: Some(0.45),
+            awaiting_initial_chunks_since: None,
         };
         Ok(())
     }

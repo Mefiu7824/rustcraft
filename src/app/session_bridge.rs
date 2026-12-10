@@ -116,7 +116,7 @@ impl RustCraftApp {
         let max_vd = crate::core::settings::max_render_distance().min(128).max(2);
         let view_distance = self.settings.render_distance.clamp(2, max_vd) as u8;
         let initial_inv = self.inventory_snapshot_from_player();
-        let (mut session, thin_world) = LocalServerSession::from_world(
+        let (session, thin_world) = LocalServerSession::from_world(
             self.save_slot,
             loaded_world,
             start_pos,
@@ -124,10 +124,22 @@ impl RustCraftApp {
             view_distance,
             initial_inv,
         );
+        self.install_prepared_local_session(session, thin_world, start_pos);
+    }
+
+    /// Installs a `LocalServerSession` and thin client `World` (typically prepared off the UI thread)
+    /// into `RustCraftApp` without running blocking terrain/server initialization on the main thread.
+    pub(crate) fn install_prepared_local_session(
+        &mut self,
+        mut session: LocalServerSession,
+        thin_world: World,
+        start_pos: Vec3,
+    ) {
         session.set_quest_progress(self.quests.clone());
         session.set_achievement_progress(self.achievements.clone());
         let initial_events = session.drain_pending();
         self.world = thin_world;
+        self.renderer.clear_mesh_cache();
         self.worldmap.tile_cache.clear();
         self.worldmap.invalidate_cache();
         self.worldmap.max_zoom_out = 4;

@@ -191,8 +191,10 @@ impl RustCraftApp {
                 }
                 Err(error) => eprintln!("{error}"),
             }
-            self.save_metadata_cache =
-                std::array::from_fn(|idx| get_save_metadata(idx as u8 + 1));
+            let idx = self.save_slot.saturating_sub(1) as usize;
+            if idx < self.save_metadata_cache.len() {
+                self.save_metadata_cache[idx] = get_save_metadata(self.save_slot);
+            }
         }
 
         if !self.chat.is_open && !chat_was_open && self.controls.is_just_pressed(Action::Pause) {
