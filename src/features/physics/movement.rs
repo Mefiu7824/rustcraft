@@ -103,7 +103,8 @@ pub fn resolve_block_penetration(
                 for y in y0..=y1 {
                     let b = chunk.get_local(lx, y, lz);
                     let is_door = matches!(b, BlockId::Door | BlockId::DoorOpen);
-                    if !is_door && !b.is_solid() {
+                    let is_bars = b == BlockId::IronBars;
+                    if !is_door && !is_bars && !b.is_solid() {
                         continue;
                     }
                     let (bx_min, bx_max, by_max, bz_min, bz_max) = if is_door {
@@ -118,6 +119,17 @@ pub fn resolve_block_penetration(
                             continue;
                         }
                         (dmin.x, dmax.x, dmax.y, dmin.z, dmax.z)
+                    } else if is_bars {
+                        let (bmin, bmax) = crate::features::blocks::iron_bars_aabb(
+                            x,
+                            y,
+                            z,
+                            |qx, qy, qz| world.get_block(IVec3::new(qx, qy, qz)),
+                        );
+                        if !super::aabb::aabb_overlaps(p_min, p_max, bmin, bmax) {
+                            continue;
+                        }
+                        (bmin.x, bmax.x, bmax.y, bmin.z, bmax.z)
                     } else {
                         (
                             x as f32,

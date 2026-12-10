@@ -1,7 +1,10 @@
 //! Unit tests for procedural atlas textures and 256-layer WGPU texture array invariants.
 
-use super::blocks_containers::ladder;
-use super::{TextureAtlas, TextureId, BUILTIN_TEXTURE_COUNT, CUSTOM_TEXTURE_LAYERS, TEX_SIZE};
+use super::blocks_containers::{iron_bars, ladder};
+use super::{
+    TextureAtlas, TextureId, TextureRenderPass, BUILTIN_TEXTURE_COUNT, CUSTOM_TEXTURE_LAYERS,
+    TEX_SIZE,
+};
 
 #[test]
 fn ladder_texture_background_is_transparent() {
@@ -9,6 +12,16 @@ fn ladder_texture_background_is_transparent() {
 
     assert!(texture.sample(0.0, 0.0)[0] < 0.0);
     assert!(texture.sample(0.1875, 0.1875)[0] >= 0.0);
+}
+
+#[test]
+fn iron_bars_texture_has_transparent_gaps_and_metallic_bars() {
+    let texture = iron_bars();
+    // Gap between vertical bars must be transparent cutout (`r < 0.0`).
+    assert!(texture.sample(0.0, 0.5)[0] < 0.0);
+    // Center vertical bar (`x = 7..=8`, `u = 0.5`) must be opaque metallic.
+    assert!(texture.sample(0.5, 0.5)[0] >= 0.0);
+    assert_eq!(TextureId::IronBars.render_pass(), TextureRenderPass::Cutout);
 }
 
 #[test]

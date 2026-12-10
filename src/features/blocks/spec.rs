@@ -107,6 +107,7 @@ const fn set_transparent_and_flags(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT])
         B::SpruceLeaves, B::SpruceSapling, B::SpruceStairs, B::SpruceSlab,
         B::JungleLeaves, B::JungleSapling, B::JungleStairs, B::JungleSlab,
         B::BirchLeaves, B::BirchSapling, B::BirchStairs, B::BirchSlab,
+        B::IronBars,
     ];
     let mut i = 0;
     while i < transparent.len() {
@@ -247,9 +248,10 @@ const fn set_break_and_mining(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
     specs[B::SmoothStone.to_u8() as usize].break_time = 2.0;
     specs[B::Obsidian.to_u8() as usize].break_time = 50.0;
     specs[B::Bookshelf.to_u8() as usize].break_time = 1.5;
+    specs[B::IronBars.to_u8() as usize].break_time = 5.0;
 
     assign_field!(required_pickaxe_tier = Some(0); [
-        B::Stone, B::Cobblestone, B::CoalOre, B::RetherQuartzOre,
+        B::Stone, B::Cobblestone, B::CoalOre, B::RetherQuartzOre, B::IronBars,
         B::DarkStone, B::DarkCobblestone, B::DarkStoneStairs, B::DarkStoneSlab,
         B::DarkCobblestoneStairs, B::DarkCobblestoneSlab,
         B::BlackStone, B::BlackCobblestone, B::BlackStoneStairs, B::BlackStoneSlab,
@@ -262,6 +264,7 @@ const fn set_break_and_mining(specs: &mut [BlockSpec; VANILLA_BLOCK_COUNT]) {
 
     assign_field!(mining_category = M::PickaxeTier0; [
         B::Stone, B::CoalOre, B::IronOre, B::Ice, B::Furnace, B::FurnaceLit, B::IronBlock, B::GoldBlock, B::GoldOre,
+        B::IronBars,
         B::CoalBlock, B::StoneSlab, B::StoneStairs, B::RustStoneOre, B::RustStoneBlock, B::RustStoneLamp, B::RustStoneLampLit,
         B::Cobblestone, B::MossyCobblestone, B::CobblestoneStairs, B::CobblestoneSlab, B::Bricks, B::BrickStairs, B::BrickSlab,
         B::Sandstone, B::SandstoneStairs, B::SandstoneSlab, B::SmoothStone,
@@ -595,4 +598,47 @@ pub fn bed_halves_are_paired(meta_a: u8, offset_a_to_b: (i32, i32), meta_b: u8) 
         return false;
     };
     fa == fb && ha != hb && bed_mate_offset(fa, ha) == offset_a_to_b
+}
+
+/// Returns whether a neighbor block connects to an adjacent `BlockId::IronBars` pane.
+#[inline]
+pub fn iron_bars_connects_to(neighbor: BlockId) -> bool {
+    matches!(neighbor, BlockId::IronBars | BlockId::Glass) || neighbor.is_opaque()
+}
+
+/// Returns `(north, south, west, east)` connection flags for `BlockId::IronBars` at `(wx, wy, wz)`.
+#[inline]
+pub fn iron_bars_connections(
+    wx: i32,
+    wy: i32,
+    wz: i32,
+    get_block: impl Fn(i32, i32, i32) -> BlockId,
+) -> (bool, bool, bool, bool) {
+    (
+        iron_bars_connects_to(get_block(wx, wy, wz - 1)),
+        iron_bars_connects_to(get_block(wx, wy, wz + 1)),
+        iron_bars_connects_to(get_block(wx - 1, wy, wz)),
+        iron_bars_connects_to(get_block(wx + 1, wy, wz)),
+    )
+}
+
+/// Computes the world-space thin AABB `(min, max)` for `BlockId::IronBars`, shared across physics & raycasting.
+pub fn iron_bars_aabb(
+    wx: i32,
+    wy: i32,
+    wz: i32,
+    get_block: impl Fn(i32, i32, i32) -> BlockId,
+) -> (crate::core::math::Vec3, crate::core::math::Vec3) {
+    let (north, south, west, east) = iron_bars_connections(wx, wy, wz, get_block);
+    let x = wx as f32;
+    let y = wy as f32;
+    let z = wz as f32;
+    let x0 = if west { x } else { x + 0.375 };
+    let x1 = if east { x + 1.0 } else { x + 0.625 };
+    let z0 = if north { z } else { z + 0.375 };
+    let z1 = if south { z + 1.0 } else { z + 0.625 };
+    (
+        crate::core::math::Vec3::new(x0, y, z0),
+        crate::core::math::Vec3::new(x1, y + 1.0, z1),
+    )
 }

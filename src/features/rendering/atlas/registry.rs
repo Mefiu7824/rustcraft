@@ -8,7 +8,7 @@ use super::foliage::{autumn_leaves, cactus_side, cactus_top, cherry_leaves, kelp
 use super::woods::{birch_leaves, birch_planks, birch_sapling, birch_wood_side, birch_wood_top, jungle_leaves, jungle_planks, jungle_sapling, jungle_wood_side, jungle_wood_top, spruce_leaves, spruce_planks, spruce_sapling, spruce_wood_side, spruce_wood_top};
 use super::ores_blocks::{brick_item, bricks, clay_ball, coal_block, coal_ore, diamond, diamond_block, diamond_ore, emerald, emerald_block, emerald_ore, flint, gold_block, gold_ore, iron_block, iron_ore};
 use super::blocks_craft::{bookshelf_side, crafting_table_front, crafting_table_side, crafting_table_top, door_bottom, door_top, glass, planks, tnt_side, tnt_top};
-use super::blocks_containers::{bed_side, bed_top, chest_front, chest_side, chest_top, destroy_stage, entity_shadow, furnace_front, furnace_front_lit, furnace_side, furnace_top, ladder, torch};
+use super::blocks_containers::{bed_side, bed_top, chest_front, chest_side, chest_top, destroy_stage, entity_shadow, furnace_front, furnace_front_lit, furnace_side, furnace_top, iron_bars, ladder, torch};
 use super::ruststone::{button_texture, lever_texture, pressure_plate_texture, ruststone_block, ruststone_dust, ruststone_lamp, ruststone_ore, ruststone_wire, wool_texture};
 use super::farming::{baked_potato, bone_meal, bread, carrot, carrot_crop, farmland, farmland_side, farmland_wet, potato, potato_crop, wheat, wheat_crop, wheat_seeds};
 use super::items_food::{apple, cooked_beef, cooked_chicken, cooked_cod_texture, cooked_porkchop, cooked_salmon_texture, dried_kelp_texture, pufferfish_texture, raw_beef, raw_chicken, raw_cod_texture, raw_porkchop, raw_salmon_texture, tropical_fish_texture};
@@ -321,7 +321,9 @@ define_builtin_textures! {
     (209, SmoothStone, smooth_stone()),
     (210, Obsidian, obsidian()),
     (211, BookshelfSide, bookshelf_side()),
-    (212, BookshelfTop, planks()),
+    // DLACZEGO: Layer 212 previously duplicated Planks as BookshelfTop; reusing it for IronBars
+    // keeps BUILTIN_TEXTURE_COUNT (251) + CUSTOM_TEXTURE_LAYERS (5) == 256 for WGPU Vulkan limits.
+    (212, IronBars, iron_bars()),
     (213, SpiderSkin, spider_skin()),
     (214, SpiderFace, spider_face()),
     (215, SpiderSpawnEgg, spider_spawn_egg()),
@@ -380,6 +382,7 @@ impl TextureId {
             | Self::DoorTop
             | Self::Torch
             | Self::Ladder
+            | Self::IronBars
             | Self::RustStoneWire
             | Self::RustStoneWireLit
             | Self::Lever

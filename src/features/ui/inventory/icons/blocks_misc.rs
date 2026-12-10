@@ -313,6 +313,25 @@ pub(super) fn draw_block_or_misc_icon(g: &mut IconGrid<'_>, block: BlockId) {
                 }
             }
         }
+        BlockId::IronBars => {
+            let (bar_hi, bar_mid, bar_dark, rivet) = (
+                pack_color(0.72, 0.75, 0.80),
+                pack_color(0.48, 0.50, 0.54),
+                pack_color(0.24, 0.26, 0.30),
+                pack_color(0.15, 0.16, 0.19),
+            );
+            for ly in 1..=14 {
+                g.pts(bar_hi, &[(2, ly), (7, ly), (12, ly)]);
+                g.pts(bar_dark, &[(3, ly), (8, ly), (13, ly)]);
+            }
+            for &ry in &[3, 8, 13] {
+                for lx in 1..=14 {
+                    let is_joint = matches!(lx, 2 | 3 | 7 | 8 | 12 | 13);
+                    g.px(lx, ry, if is_joint { rivet } else { bar_mid });
+                    g.px(lx, ry + 1, bar_dark);
+                }
+            }
+        }
         BlockId::Torch => {
             let (wood_light, wood_mid, wood_dark, coal, flame_core, flame_gold, flame_orange) = (
                 pack_color(0.68, 0.48, 0.26),

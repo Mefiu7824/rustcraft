@@ -91,6 +91,48 @@ pub(super) fn ladder() -> Texture {
     Texture { texels }
 }
 
+pub(super) fn iron_bars() -> Texture {
+    let mut texels = vec![[-0.001, 0.0, 0.0]; TEX_SIZE * TEX_SIZE];
+    let iron_hi = [0.68, 0.71, 0.76];
+    let iron_mid = [0.44, 0.46, 0.50];
+    let iron_dark = [0.24, 0.25, 0.29];
+    let rivet = [0.16, 0.17, 0.20];
+
+    for y in 0..TEX_SIZE {
+        for x in 0..TEX_SIZE {
+            // Vertical iron bars at x = 2..=3, 7..=8, 12..=13
+            let is_vert_hi = x == 2 || x == 7 || x == 12;
+            let is_vert_sh = x == 3 || x == 8 || x == 13;
+            // Horizontal forged crossbars near top, middle, and bottom
+            let is_horiz_hi = y == 2 || y == 7 || y == 13;
+            let is_horiz_sh = y == 3 || y == 8 || y == 14;
+            let is_joint = (is_vert_hi || is_vert_sh) && (is_horiz_hi || is_horiz_sh);
+            let n = (rand_at(x, y, 713) - 0.5) * 0.08;
+
+            let base = if is_joint {
+                if is_vert_sh && is_horiz_sh { rivet } else { iron_dark }
+            } else if is_vert_hi {
+                iron_hi
+            } else if is_vert_sh {
+                iron_dark
+            } else if is_horiz_hi {
+                iron_mid
+            } else if is_horiz_sh {
+                iron_dark
+            } else {
+                continue;
+            };
+
+            texels[y * TEX_SIZE + x] = [
+                (base[0] + n).clamp(0.0, 1.0),
+                (base[1] + n).clamp(0.0, 1.0),
+                (base[2] + n).clamp(0.0, 1.0),
+            ];
+        }
+    }
+    Texture { texels }
+}
+
 pub(super) fn chest_top() -> Texture {
     let mut texels = vec![[0.0; 3]; TEX_SIZE * TEX_SIZE];
     let wood_base = [0.58, 0.40, 0.22];

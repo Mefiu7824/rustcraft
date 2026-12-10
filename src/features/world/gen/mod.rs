@@ -2,6 +2,9 @@
 //! Orchestrates base height/biome generation, structure selection, and vegetation stamping.
 
 mod castle;
+mod castle_dungeon;
+mod castle_keep;
+mod castle_outer;
 mod floating_island;
 pub mod locate;
 mod rether;

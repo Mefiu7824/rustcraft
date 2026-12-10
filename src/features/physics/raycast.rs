@@ -2,7 +2,7 @@
 //! Shared between player block targeting, third-person camera collision, and audio occlusion.
 
 use crate::core::math::{IVec3, Vec3};
-use crate::features::blocks::{door_aabb, BlockId};
+use crate::features::blocks::{door_aabb, iron_bars_aabb, BlockId};
 use crate::features::world::World;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -129,6 +129,18 @@ pub fn raycast_world(world: &World, origin: Vec3, dir: Vec3, max_dist: f32) -> O
                     distance: t,
                 });
         }
+        if b == BlockId::IronBars {
+            let (bmin, bmax) = iron_bars_aabb(pos.x, pos.y, pos.z, |qx, qy, qz| {
+                world.get_block(IVec3::new(qx, qy, qz))
+            });
+            return ray_aabb_intersect_with_normal(origin, dir, bmin, bmax)
+                .filter(|&(t, _)| t <= max_dist)
+                .map(|(t, n)| RaycastHit {
+                    block_pos: pos,
+                    normal: n,
+                    distance: t,
+                });
+        }
         b.is_targetable()
             .then_some(RaycastHit { block_pos: pos, normal, distance })
     })
@@ -147,6 +159,14 @@ pub fn raycast_camera_collision(world: &World, origin: Vec3, dir: Vec3, max_dist
                 world.get_block(IVec3::new(qx, qy, qz))
             });
             return ray_aabb_intersect_with_normal(origin, dir, dmin, dmax)
+                .filter(|&(t, _)| t <= max_dist)
+                .map(|(t, _)| (t - 0.25).max(0.25));
+        }
+        if b == BlockId::IronBars {
+            let (bmin, bmax) = iron_bars_aabb(pos.x, pos.y, pos.z, |qx, qy, qz| {
+                world.get_block(IVec3::new(qx, qy, qz))
+            });
+            return ray_aabb_intersect_with_normal(origin, dir, bmin, bmax)
                 .filter(|&(t, _)| t <= max_dist)
                 .map(|(t, _)| (t - 0.25).max(0.25));
         }

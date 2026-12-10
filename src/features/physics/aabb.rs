@@ -3,7 +3,7 @@
 
 use crate::core::math::{IVec3, Vec3};
 use crate::features::blocks::{
-    door_aabb, BlockId, STAIR_FACING_EAST, STAIR_FACING_SOUTH, STAIR_FACING_WEST,
+    door_aabb, iron_bars_aabb, BlockId, STAIR_FACING_EAST, STAIR_FACING_SOUTH, STAIR_FACING_WEST,
 };
 use crate::features::world::{World, CHUNK_SIZE_Y};
 
@@ -93,6 +93,11 @@ pub fn block_bounds(world: &World, pos: IVec3) -> (Vec3, Vec3) {
             world.get_block(IVec3::new(qx, qy, qz))
         });
     }
+    if b == BlockId::IronBars {
+        return iron_bars_aabb(pos.x, pos.y, pos.z, |qx, qy, qz| {
+            world.get_block(IVec3::new(qx, qy, qz))
+        });
+    }
     let min = Vec3::new(pos.x as f32, pos.y as f32, pos.z as f32);
     let max_y = if b.is_half_block() {
         pos.y as f32 + 0.5
@@ -129,6 +134,15 @@ pub fn box_collides(world: &World, min: Vec3, max: Vec3) -> bool {
                                 world.get_block(IVec3::new(qx, qy, qz))
                             });
                         if aabb_overlaps(min, max, dmin, dmax) {
+                            return true;
+                        }
+                        continue;
+                    }
+                    if b == BlockId::IronBars {
+                        let (bmin, bmax) = iron_bars_aabb(x, y, z, |qx, qy, qz| {
+                            world.get_block(IVec3::new(qx, qy, qz))
+                        });
+                        if aabb_overlaps(min, max, bmin, bmax) {
                             return true;
                         }
                         continue;

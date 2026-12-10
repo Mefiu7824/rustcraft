@@ -192,6 +192,7 @@ impl SoundId {
             | BlockId::Furnace
             | BlockId::FurnaceLit
             | BlockId::IronBlock
+            | BlockId::IronBars
             | BlockId::GoldBlock
             | BlockId::CoalBlock => SoundId::StepStone,
             BlockId::CraftingTable

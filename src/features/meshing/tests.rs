@@ -702,4 +702,57 @@ fn bed_uv_orientation_matches_all_facings_and_halves() {
     }
 }
 
+#[test]
+fn iron_bars_mesh_connects_horizontally_with_thin_ccw_pane() {
+    let mut world = empty_superflat_world();
+    let mut chunk = empty_chunk(0, 0);
+    // E-W row: Cobblestone - IronBars - IronBars
+    chunk.set_local(4, 10, 6, BlockId::Cobblestone);
+    chunk.set_local(5, 10, 6, BlockId::IronBars);
+    chunk.set_local(6, 10, 6, BlockId::IronBars);
+    world.chunks.insert((0, 0), chunk);
+
+    let mesh = build_chunk_mesh(world.chunks.get(&(0, 0)).unwrap(), &world);
+    let bar_tris: Vec<&Triangle> = mesh
+        .iter()
+        .filter(|t| {
+            t.texture == TextureId::IronBars
+                && (t.v0.pos.x + t.v1.pos.x + t.v2.pos.x) / 3.0 >= 5.0
+                && (t.v0.pos.x + t.v1.pos.x + t.v2.pos.x) / 3.0 <= 6.0
+        })
+        .collect();
+    // Connected on both West (Cobblestone) and East (IronBars): 4 quads (top, bottom, north, south) = 8 tris
+    assert_eq!(bar_tris.len(), 8);
+
+    let min_x = bar_tris.iter().flat_map(|t| [t.v0.pos.x, t.v1.pos.x, t.v2.pos.x]).fold(f32::MAX, f32::min);
+    let max_x = bar_tris.iter().flat_map(|t| [t.v0.pos.x, t.v1.pos.x, t.v2.pos.x]).fold(f32::MIN, f32::max);
+    let min_z = bar_tris.iter().flat_map(|t| [t.v0.pos.z, t.v1.pos.z, t.v2.pos.z]).fold(f32::MAX, f32::min);
+    let max_z = bar_tris.iter().flat_map(|t| [t.v0.pos.z, t.v1.pos.z, t.v2.pos.z]).fold(f32::MIN, f32::max);
+    assert!((min_x - 5.0).abs() < 1e-4 && (max_x - 6.0).abs() < 1e-4);
+    assert!((min_z - 6.4375).abs() < 1e-4 && (max_z - 6.5625).abs() < 1e-4);
+
+    // Verify CCW outward normal on the South face (`z == 6.5625`, normal must point `+Z`)
+    let south_tri = bar_tris
+        .iter()
+        .find(|t| {
+            (t.v0.pos.z - 6.5625).abs() < 1e-4
+                && (t.v1.pos.z - 6.5625).abs() < 1e-4
+                && (t.v2.pos.z - 6.5625).abs() < 1e-4
+        })
+        .expect("expected south face on E-W IronBars pane");
+    let ab = Vec3::new(
+        south_tri.v1.pos.x - south_tri.v0.pos.x,
+        south_tri.v1.pos.y - south_tri.v0.pos.y,
+        south_tri.v1.pos.z - south_tri.v0.pos.z,
+    );
+    let ac = Vec3::new(
+        south_tri.v2.pos.x - south_tri.v0.pos.x,
+        south_tri.v2.pos.y - south_tri.v0.pos.y,
+        south_tri.v2.pos.z - south_tri.v0.pos.z,
+    );
+    let normal_z = ab.x * ac.y - ab.y * ac.x;
+    assert!(normal_z > 0.0, "IronBars south face must use outward +Z CCW winding");
+}
+
+
 

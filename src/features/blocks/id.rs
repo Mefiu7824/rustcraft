@@ -1,5 +1,5 @@
 //! Core block/item enum (`BlockId`), armor slots (`ArmorSlot`), face alias (`Face`), and wool helpers.
-//! Defines numeric `0..=225` vanilla IDs, `Custom(u8)` mod IDs, and i18n display names.
+//! Defines numeric `0..=226` vanilla IDs, `Custom(u8)` mod IDs, and i18n display names.
 
 use super::constants::CUSTOM_BLOCK_ID_START;
 
@@ -10,12 +10,12 @@ macro_rules! define_blocks {
         #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
         pub enum BlockId {
             $($variant,)*
-            /// Custom modded block or item (`ID 226..=255`).
+            /// Custom modded block or item (`ID 227..=255`).
             Custom(u8),
         }
 
         impl BlockId {
-            pub const VANILLA_ALL: [BlockId; 226] = [$(Self::$variant),*];
+            pub const VANILLA_ALL: [BlockId; 227] = [$(Self::$variant),*];
 
             #[inline(always)]
             pub const fn from_u8(v: u8) -> BlockId {
@@ -286,6 +286,7 @@ define_blocks! {
     (223, BirchStairs, "schody brzozowe", "Birch Stairs"),
     (224, BirchSlab, "polblok brzozowy", "Birch Slab"),
     (225, FallenGuardianSpawnEgg, "jajo upadlego straznika", "Fallen Guardian Spawn Egg"),
+    (226, IronBars, "zelazne kraty", "Iron Bars"),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

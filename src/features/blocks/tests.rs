@@ -3,8 +3,8 @@
 
 use crate::features::rendering::atlas::TextureId;
 
-use super::constants::VANILLA_BLOCK_COUNT;
-use super::{ArmorSlot, BlockId, BlockRegistry, Face};
+use super::constants::{CUSTOM_BLOCK_ID_START, VANILLA_BLOCK_COUNT};
+use super::{iron_bars_aabb, iron_bars_connections, ArmorSlot, BlockId, BlockRegistry, Face};
 
 #[test]
 fn test_meat_properties_and_textures() {
@@ -33,15 +33,15 @@ fn test_meat_properties_and_textures() {
 #[test]
 fn test_new_blocks_and_tools() {
     assert_eq!(BlockId::VANILLA_ALL.len(), VANILLA_BLOCK_COUNT);
-    for id in 0..=192u8 {
+    for id in 0..CUSTOM_BLOCK_ID_START {
         let block = BlockId::from_u8(id);
         assert_eq!(block.to_u8(), id);
         assert_eq!(block.is_opaque(), block.is_solid() && !block.is_transparent());
     }
 
-    let custom = BlockId::from_u8(193);
-    assert_eq!(custom, BlockId::Custom(193));
-    assert_eq!(custom.to_u8(), 193);
+    let custom = BlockId::from_u8(CUSTOM_BLOCK_ID_START);
+    assert_eq!(custom, BlockId::Custom(CUSTOM_BLOCK_ID_START));
+    assert_eq!(custom.to_u8(), CUSTOM_BLOCK_ID_START);
 
     assert_eq!(BlockId::DiamondChestplate.armor_defense(), 8.0);
     assert_eq!(BlockId::DiamondChestplate.armor_slot(), Some(ArmorSlot::Chestplate));
@@ -229,3 +229,40 @@ fn test_ruststone_properties() {
 
     crate::core::i18n::set_language(crate::core::i18n::Language::English);
 }
+
+#[test]
+fn test_iron_bars_properties_and_connections() {
+    assert!(BlockId::IronBars.is_solid());
+    assert!(BlockId::IronBars.is_transparent());
+    assert!(!BlockId::IronBars.is_opaque());
+    assert!(BlockId::IronBars.is_placeable());
+    assert!(BlockId::IronBars.is_targetable());
+    assert_eq!(BlockId::IronBars.break_time(), 5.0);
+    assert!(!BlockId::IronBars.can_harvest_with_tool(None));
+    assert!(BlockId::IronBars.can_harvest_with_tool(Some(BlockId::WoodenPickaxe)));
+    assert_eq!(BlockId::IronBars.texture_id(Face::North), TextureId::IronBars);
+    assert_eq!(BlockId::IronBars.name(), "zelazne kraty");
+    assert_eq!(BlockId::IronBars.name_en(), "Iron Bars");
+
+    let conn = iron_bars_connections(5, 10, 5, |x, _y, z| {
+        if x == 6 && z == 5 {
+            BlockId::IronBars
+        } else if x == 4 && z == 5 {
+            BlockId::Cobblestone
+        } else {
+            BlockId::Air
+        }
+    });
+    assert_eq!(conn, (false, false, true, true));
+
+    let (bmin, bmax) = iron_bars_aabb(5, 10, 5, |x, _y, z| {
+        if (x == 4 || x == 6) && z == 5 {
+            BlockId::IronBars
+        } else {
+            BlockId::Air
+        }
+    });
+    assert!((bmin.x - 5.0).abs() < 1e-4 && (bmax.x - 6.0).abs() < 1e-4);
+    assert!((bmin.z - 5.375).abs() < 1e-4 && (bmax.z - 5.625).abs() < 1e-4);
+}
+

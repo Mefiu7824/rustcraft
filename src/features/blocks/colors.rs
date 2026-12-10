@@ -275,6 +275,7 @@ const fn build_face_colors() -> [FaceColorPattern; VANILLA_BLOCK_COUNT] {
     set!(B::BirchLeaves, Uniform([0.35, 0.60, 0.24]));
     set!(B::BirchSapling, Uniform([0.38, 0.65, 0.25]));
     set!(B::FallenGuardianSpawnEgg, Uniform([0.22, 0.14, 0.14]));
+    set!(B::IronBars, Uniform([0.46, 0.48, 0.52]));
 
     t
 }

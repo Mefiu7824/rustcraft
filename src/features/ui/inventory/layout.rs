@@ -82,7 +82,7 @@ pub fn creative_tab_blocks(tab: usize) -> &'static [BlockId] {
                 MossyCobblestone, MossyCobblestoneStairs, MossyCobblestoneSlab,
                 CobblestoneStairs, CobblestoneSlab, DarkCobblestoneStairs, DarkCobblestoneSlab,
                 BlackCobblestoneStairs, BlackCobblestoneSlab, Bricks, Sandstone, SandstoneStairs, SandstoneSlab, SmoothStone,
-                Clay, Gravel, Obsidian, Bookshelf, Ladder, Door, CraftingTable, Furnace,
+                Clay, Gravel, Obsidian, Bookshelf, Ladder, IronBars, Door, CraftingTable, Furnace,
                 Retherrack, RetherBricks, Glowstone, SoulSand, RetherQuartzOre,
                 FurnaceLit, Chest, Bed, Tnt, Torch, RustStone, RustStoneLamp, RustStoneLampLit,
                 Lever, Button, PressurePlate, PigSpawnEgg, CowSpawnEgg, ChickenSpawnEgg, SheepSpawnEgg, VillagerSpawnEgg,
@@ -104,7 +104,7 @@ pub fn creative_tab_blocks(tab: usize) -> &'static [BlockId] {
                 Carrot, Potato, BakedPotato, RawPorkchop, CookedPorkchop, RawBeef, CookedBeef, RawChicken,
                 CookedChicken, PigSpawnEgg, CowSpawnEgg, ChickenSpawnEgg, SheepSpawnEgg, VillagerSpawnEgg, IronGolemSpawnEgg, DolphinSpawnEgg,
                 FishSpawnEgg, SpiderSpawnEgg, FallenGuardianSpawnEgg, SpiderEye, FishingRod, RawCod, CookedCod, RawSalmon, CookedSalmon,
-                Pufferfish, TropicalFish, DriedKelp, Sapling, SpruceSapling, JungleSapling, BirchSapling, Water, Lava, Door, Bed,
+                Pufferfish, TropicalFish, DriedKelp, Sapling, SpruceSapling, JungleSapling, BirchSapling, Water, Lava, Door, IronBars, Bed,
                 Ladder, CraftingTable, Chest, Furnace, Tnt,
             ],
             2 => blk_vec![

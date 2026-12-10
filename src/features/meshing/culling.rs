@@ -9,9 +9,9 @@ use super::cache::ChunkNeighborCache;
 use super::constants::{NUM_SUBCHUNKS, SUBCHUNK_SIZE};
 use super::emit::emit_face;
 use super::shapes::{
-    emit_bed, emit_button, emit_chest_base, emit_crop, emit_cross, emit_door, emit_ladder,
-    emit_lever, emit_pressure_plate, emit_ruststone_wire, emit_slab, emit_stairs, emit_torch,
-    emit_waterlogged_faces,
+    emit_bed, emit_button, emit_chest_base, emit_crop, emit_cross, emit_door, emit_iron_bars,
+    emit_ladder, emit_lever, emit_pressure_plate, emit_ruststone_wire, emit_slab, emit_stairs,
+    emit_torch, emit_waterlogged_faces,
 };
 use super::types::{ChunkMeshJob, Triangle};
 
@@ -77,6 +77,10 @@ pub fn build_subchunk_mesh_from_cache(
                 }
                 if block == BlockId::Ladder {
                     emit_ladder(&mut solid_tris, wx, wy, wz, cache);
+                    continue;
+                }
+                if block == BlockId::IronBars {
+                    emit_iron_bars(&mut solid_tris, wx, wy, wz, cache);
                     continue;
                 }
                 if block == BlockId::RustStone || block == BlockId::RustStoneWireLit {

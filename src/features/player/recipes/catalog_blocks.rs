@@ -128,6 +128,7 @@ pub(super) fn register_building_and_mechanic_recipes(book: &mut RecipeBook) {
     book.add(recipe!(1, 2, [Cobblestone, Leaves] => MossyCobblestone * 1));
     book.add(recipe!(2, 1, [Cobblestone, Leaves] => MossyCobblestone * 1));
     book.add(recipe!(3, 3, [Stick, _, Stick, Stick, Stick, Stick, Stick, _, Stick] => Ladder * 3));
+    book.add(recipe!(3, 2, [IronIngot, IronIngot, IronIngot, IronIngot, IronIngot, IronIngot] => IronBars * 16));
     book.add(recipe!(2, 2, [Sand, Dirt, Dirt, Sand] => Tnt * 1));
     book.add(recipe!(2, 2, [Gunpowder, Sand, Sand, Gunpowder] => Tnt * 1));
 

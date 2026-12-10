@@ -236,7 +236,7 @@ const fn build_face_textures() -> [FaceTexturePattern; VANILLA_BLOCK_COUNT] {
     set!(B::SandstoneSlab, TopBottomSides(T::SandstoneTop, T::SandstoneBottom, T::SandstoneSide));
     set!(B::SmoothStone, Uniform(T::SmoothStone));
     set!(B::Obsidian, Uniform(T::Obsidian));
-    set!(B::Bookshelf, TopBottomCap(T::BookshelfTop, T::BookshelfSide));
+    set!(B::Bookshelf, TopBottomCap(T::Planks, T::BookshelfSide));
     set!(B::Retherrack, Uniform(T::Retherrack));
     set!(B::RetherBricks, Uniform(T::RetherBricks));
     set!(B::Glowstone, Uniform(T::Glowstone));
@@ -277,6 +277,7 @@ const fn build_face_textures() -> [FaceTexturePattern; VANILLA_BLOCK_COUNT] {
     set!(B::BirchLeaves, Uniform(T::BirchLeaves));
     set!(B::BirchSapling, Uniform(T::BirchSapling));
     set!(B::FallenGuardianSpawnEgg, Uniform(T::FallenGuardianSpawnEgg));
+    set!(B::IronBars, Uniform(T::IronBars));
 
     t
 }

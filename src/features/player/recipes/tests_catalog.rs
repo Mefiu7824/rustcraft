@@ -178,3 +178,24 @@ fn test_combat_and_armor_recipes() {
     ];
     assert_eq!(book.match_grid(&helmet_grid, 3, 2), Some(ItemStack::new(BlockId::DiamondHelmet, 1)));
 }
+
+#[test]
+fn test_iron_bars_recipe() {
+    let book = RecipeBook::new();
+    let ingot = Some(ItemStack::new(BlockId::IronIngot, 1));
+    // Top 2 rows of a 3x3 crafting table
+    let top_rows = [
+        ingot, ingot, ingot,
+        ingot, ingot, ingot,
+        None, None, None,
+    ];
+    assert_eq!(book.match_grid(&top_rows, 3, 3), Some(ItemStack::new(BlockId::IronBars, 16)));
+    // Bottom 2 rows of a 3x3 crafting table
+    let bottom_rows = [
+        None, None, None,
+        ingot, ingot, ingot,
+        ingot, ingot, ingot,
+    ];
+    assert_eq!(book.match_grid(&bottom_rows, 3, 3), Some(ItemStack::new(BlockId::IronBars, 16)));
+}
+

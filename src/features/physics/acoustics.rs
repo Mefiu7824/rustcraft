@@ -29,6 +29,7 @@ pub fn calculate_acoustic_occlusion(world: &World, listener: Vec3, emitter: Vec3
             let block = world.get_block(pos);
             if block != BlockId::Air {
                 occlusion_accum += match block {
+                    BlockId::IronBars => 0.08,
                     BlockId::Glass => 0.15,
                     BlockId::Water => 0.25,
                     BlockId::Leaves | BlockId::CherryLeaves | BlockId::AutumnLeaves | BlockId::SnowLeaves => 0.12,

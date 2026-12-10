@@ -388,11 +388,12 @@ impl ChestData {
         if has(BlockId::Furnace) || has(BlockId::FurnaceLit) || has(BlockId::StoneSlab) || has(BlockId::Lava) {
             return ChestLootKind::Blacksmith;
         }
-        if pos.y <= 18
-            && (has(BlockId::Stone)
-                || has(BlockId::DarkStone)
-                || has(BlockId::DarkCobblestone)
-                || has(BlockId::MossyCobblestone))
+        if has(BlockId::IronBars)
+            || (pos.y <= 18
+                && (has(BlockId::Stone)
+                    || has(BlockId::DarkStone)
+                    || has(BlockId::DarkCobblestone)
+                    || has(BlockId::MossyCobblestone)))
         {
             return ChestLootKind::Dungeon;
         }
