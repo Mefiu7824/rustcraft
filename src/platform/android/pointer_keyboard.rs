@@ -43,6 +43,7 @@ pub struct AndroidMouseKeyboardState {
 
 impl AndroidMouseKeyboardState {
     pub fn set_connected_devices(&mut self, has_mouse: bool, has_keyboard: bool) {
+        let was_keyboard_connected = self.keyboard_connected;
         self.mouse_connected = has_mouse;
         self.keyboard_connected = has_keyboard;
         if !has_mouse {
@@ -51,7 +52,10 @@ impl AndroidMouseKeyboardState {
             self.buttons_down = 0;
             self.last_abs_view_pos = None;
         }
-        if !has_keyboard {
+        // DLACZEGO: Only release held keys when an OS-enumerated physical keyboard actually disconnects;
+        // virtual/non-alphabetic keyboards (DeX, scrcpy, gaming keypads) report `has_keyboard = false`
+        // during unrelated InputDevice updates and must not have active key state wiped.
+        if was_keyboard_connected && !has_keyboard {
             self.keyboard_active = false;
             self.keys_down.clear();
         }
@@ -149,7 +153,6 @@ impl AndroidMouseKeyboardState {
     pub fn handle_key_event(&mut self, android_key_code: i32, down: bool) -> Option<KeyCode> {
         let kc = map_android_keycode(android_key_code)?;
         self.keyboard_active = true;
-        self.keyboard_connected = true;
 
         let apply = |set: &mut HashSet<KeyCode>, pulse: &mut HashSet<KeyCode>, code: KeyCode| {
             if down {
@@ -285,6 +288,7 @@ pub fn map_android_keycode(key_code: i32) -> Option<KeyCode> {
         74 => Some(KeyCode::Semicolon),
         75 => Some(KeyCode::Apostrophe),
         76 => Some(KeyCode::Slash),
+        81 => Some(KeyCode::Equal),
         92 => Some(KeyCode::PageUp),
         93 => Some(KeyCode::PageDown),
         111 => Some(KeyCode::Escape),
@@ -400,5 +404,35 @@ mod tests {
         st.on_touch_takeover();
         assert!(!st.mouse_active);
         assert!(!st.keyboard_active);
+    }
+
+    #[test]
+    fn android_keyboard_wasd_modifiers_and_device_sync_preserve_virtual_keyboard() {
+        let mut st = AndroidMouseKeyboardState::default();
+        assert_eq!(st.handle_key_event(51, true), Some(KeyCode::W));
+        assert_eq!(st.handle_key_event(59, true), Some(KeyCode::LeftShift));
+        assert_eq!(st.handle_key_event(60, true), Some(KeyCode::RightShift));
+        assert_eq!(st.handle_key_event(81, true), Some(KeyCode::Equal));
+
+        // Unrelated InputDevice sync (no alphabetic physical keyboard enumerated) must not wipe active virtual keyboard keys.
+        st.set_connected_devices(true, false);
+        assert!(st.keyboard_active);
+        assert!(st.is_key_active(KeyCode::W));
+        assert!(st.is_key_active(KeyCode::Shift));
+
+        // Releasing one Shift keeps generic Shift down until both are released.
+        assert_eq!(st.handle_key_event(59, false), Some(KeyCode::LeftShift));
+        st.end_frame();
+        assert!(st.is_key_active(KeyCode::Shift));
+        assert_eq!(st.handle_key_event(60, false), Some(KeyCode::RightShift));
+        st.end_frame();
+        assert!(!st.is_key_active(KeyCode::Shift));
+
+        // Unplugging a physically enumerated keyboard clears held keys cleanly.
+        st.set_connected_devices(true, true);
+        assert_eq!(st.handle_key_event(51, true), Some(KeyCode::W));
+        st.set_connected_devices(true, false);
+        assert!(!st.keyboard_active);
+        assert!(!st.keys_down.contains(&KeyCode::W));
     }
 }

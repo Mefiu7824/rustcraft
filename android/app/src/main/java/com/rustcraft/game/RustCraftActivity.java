@@ -939,13 +939,21 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
     }
 
     private boolean handleGamepadKeyEvent(int keyCode, KeyEvent event) {
+        if (isSystemPassThroughKey(keyCode)) {
+            return false;
+        }
         InputDevice dev = event.getDevice();
         boolean physGamepad = isPhysicalGamepadDevice(dev);
         int src = event.getSource();
-        boolean fromGamepad = ((src & (InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK)) != 0)
-                || KeyEvent.isGamepadButton(keyCode)
-                || (isDpadKey(keyCode) && physGamepad)
-                || (keyCode == KeyEvent.KEYCODE_BACK && physGamepad);
+        // DLACZEGO: Android SOURCE_GAMEPAD (0x401) and SOURCE_KEYBOARD (0x101) both set SOURCE_CLASS_BUTTON (0x1);
+        // `(src & (SOURCE_GAMEPAD | SOURCE_JOYSTICK)) != 0` falsely matched every keyboard KeyEvent and swallowed it.
+        // Require exact source bitmasks and only consume actual gamepad buttons, gamepad D-Pad, or gamepad Back.
+        boolean srcGamepad = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+        boolean gamepadDeviceOnly = physGamepad && !isPhysicalKeyboardDevice(dev);
+        boolean fromGamepad = KeyEvent.isGamepadButton(keyCode)
+                || (isDpadKey(keyCode) && (srcGamepad || gamepadDeviceOnly))
+                || (keyCode == KeyEvent.KEYCODE_BACK && (srcGamepad || gamepadDeviceOnly));
         if (!fromGamepad) {
             return false;
         }
@@ -999,6 +1007,58 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
             case KeyEvent.KEYCODE_BRIGHTNESS_UP:
             case KeyEvent.KEYCODE_BRIGHTNESS_DOWN:
+            case KeyEvent.KEYCODE_CAMERA:
+            case KeyEvent.KEYCODE_ASSIST:
+            case KeyEvent.KEYCODE_VOICE_ASSIST:
+            case KeyEvent.KEYCODE_SLEEP:
+            case KeyEvent.KEYCODE_WAKEUP:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static boolean isHardwareKeyboardKey(int keyCode) {
+        if ((keyCode >= KeyEvent.KEYCODE_0 && keyCode <= KeyEvent.KEYCODE_9)
+                || (keyCode >= KeyEvent.KEYCODE_DPAD_UP && keyCode <= KeyEvent.KEYCODE_DPAD_RIGHT)
+                || (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z)
+                || (keyCode >= KeyEvent.KEYCODE_F1 && keyCode <= KeyEvent.KEYCODE_F12)
+                || (keyCode >= KeyEvent.KEYCODE_NUMPAD_0 && keyCode <= KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            return true;
+        }
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_COMMA:
+            case KeyEvent.KEYCODE_PERIOD:
+            case KeyEvent.KEYCODE_ALT_LEFT:
+            case KeyEvent.KEYCODE_ALT_RIGHT:
+            case KeyEvent.KEYCODE_SHIFT_LEFT:
+            case KeyEvent.KEYCODE_SHIFT_RIGHT:
+            case KeyEvent.KEYCODE_TAB:
+            case KeyEvent.KEYCODE_SPACE:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_DEL:
+            case KeyEvent.KEYCODE_GRAVE:
+            case KeyEvent.KEYCODE_MINUS:
+            case KeyEvent.KEYCODE_EQUALS:
+            case KeyEvent.KEYCODE_PLUS:
+            case KeyEvent.KEYCODE_LEFT_BRACKET:
+            case KeyEvent.KEYCODE_RIGHT_BRACKET:
+            case KeyEvent.KEYCODE_BACKSLASH:
+            case KeyEvent.KEYCODE_SEMICOLON:
+            case KeyEvent.KEYCODE_APOSTROPHE:
+            case KeyEvent.KEYCODE_SLASH:
+            case KeyEvent.KEYCODE_PAGE_UP:
+            case KeyEvent.KEYCODE_PAGE_DOWN:
+            case KeyEvent.KEYCODE_ESCAPE:
+            case KeyEvent.KEYCODE_FORWARD_DEL:
+            case KeyEvent.KEYCODE_CTRL_LEFT:
+            case KeyEvent.KEYCODE_CTRL_RIGHT:
+            case KeyEvent.KEYCODE_CAPS_LOCK:
+            case KeyEvent.KEYCODE_SCROLL_LOCK:
+            case KeyEvent.KEYCODE_MOVE_HOME:
+            case KeyEvent.KEYCODE_MOVE_END:
+            case KeyEvent.KEYCODE_INSERT:
+            case KeyEvent.KEYCODE_NUM_LOCK:
                 return true;
             default:
                 return false;
@@ -1020,11 +1080,27 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
             return true;
         }
 
-        if (!isPhysicalKeyboardDevice(event.getDevice())) {
+        // Never treat soft on-screen IME synthetic key events as a physical keyboard.
+        if ((event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) != 0) {
             return false;
         }
 
+        final InputDevice dev = event.getDevice();
+        final boolean physKeyboard = isPhysicalKeyboardDevice(dev);
+        final int src = event.getSource();
+        final boolean keyboardSource = (src & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
+                || src == InputDevice.SOURCE_UNKNOWN;
         final int action = event.getAction();
+        // DLACZEGO: Accept physical alphabetic keyboards unconditionally, plus non-alphabetic/virtual
+        // external keyboards (BT/USB docks, gaming keypads, DeX, Chromebook, scrcpy, emulators) for mapped PC keys,
+        // while leaving non-physical KEYCODE_BACK for Android's system Back / IME-dismiss handler.
+        final boolean externalMappedKey = keyboardSource
+                && ((keyCode != KeyEvent.KEYCODE_BACK && isHardwareKeyboardKey(keyCode))
+                    || (action == KeyEvent.ACTION_MULTIPLE && event.getCharacters() != null));
+        if (!physKeyboard && !externalMappedKey) {
+            return false;
+        }
+
         if (!isEngineInitialized) {
             if (action == KeyEvent.ACTION_DOWN
                     && (keyCode == KeyEvent.KEYCODE_ESCAPE
@@ -1288,8 +1364,21 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
         }
 
         @Override
+        public boolean dispatchKeyEventPreIme(KeyEvent event) {
+            if (event != null) {
+                if (handleGamepadKeyEvent(event.getKeyCode(), event)) {
+                    return true;
+                }
+                if (handlePhysicalKeyboardEvent(event)) {
+                    return true;
+                }
+            }
+            return super.dispatchKeyEventPreIme(event);
+        }
+
+        @Override
         public boolean onCheckIsTextEditor() {
-            return true;
+            return isKeyboardVisible;
         }
 
         @Override
@@ -1382,18 +1471,23 @@ public class RustCraftActivity extends Activity implements SurfaceHolder.Callbac
 
                 @Override
                 public boolean sendKeyEvent(KeyEvent event) {
-                    if (isEngineInitialized && event.getAction() == KeyEvent.ACTION_DOWN) {
-                        if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                                || event.getKeyCode() == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                            activeComposing = "";
-                            RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, true);
-                            RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, false);
-                            setKeyboardVisible(false);
+                    if (isEngineInitialized && event != null) {
+                        int code = event.getKeyCode();
+                        if (code == KeyEvent.KEYCODE_ENTER
+                                || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                                activeComposing = "";
+                                RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, true);
+                                RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_ENTER, false);
+                                setKeyboardVisible(false);
+                            }
                             return true;
-                        } else if (event.getKeyCode() == KeyEvent.KEYCODE_DEL) {
-                            activeComposing = "";
-                            RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, true);
-                            RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, false);
+                        } else if (code == KeyEvent.KEYCODE_DEL) {
+                            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                                activeComposing = "";
+                                RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, true);
+                                RustCraftNative.nativeKeyEvent(KeyEvent.KEYCODE_DEL, false);
+                            }
                             return true;
                         }
                     }
