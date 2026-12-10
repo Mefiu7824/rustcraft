@@ -126,6 +126,10 @@ pub enum WorldLoadResult {
         quests: crate::features::player::QuestProgress,
         waypoints: Vec<crate::ui::minimap::Waypoint>,
     },
+    /// Completed background world save & server shutdown before returning to Main Menu.
+    ReturnedToMainMenu {
+        updated_slot: Option<(u8, crate::features::world::SaveMetadata)>,
+    },
     /// Successfully loaded world instance and optional player position.
     Success(World, Option<Vec3>),
     /// Error description if world loading failed.

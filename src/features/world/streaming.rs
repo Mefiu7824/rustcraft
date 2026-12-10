@@ -34,6 +34,17 @@ pub enum WorldLoadStage {
     DecodingChunks { done: usize, total: usize },
 }
 
+/// Real-time progress milestones emitted while saving a world to storage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldSaveStage {
+    /// Compressing and serializing terrain chunks (`done` of `total`).
+    SavingChunks { done: usize, total: usize },
+    /// Serializing tile entities, entities, portals, weather, and player data.
+    SerializingData,
+    /// Writing the serialized save payload to storage.
+    WritingFile,
+}
+
 impl World {
     pub fn new_client(initial_dimension: DimensionId) -> Self {
         Self {

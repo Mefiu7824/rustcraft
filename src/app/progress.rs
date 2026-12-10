@@ -1,14 +1,22 @@
 //! Zarządzanie postępem gracza (osiągnięcia, questy, zapis świata), tło menu oraz implementacja `EngineApp`.
 
+use std::sync::mpsc;
+use std::thread;
+
 use crate::core::controls::Action;
+use crate::core::i18n::{t, t_fmt};
 use crate::features::blocks::BlockId;
-use crate::features::player::{AchievementId, AchievementProgress, QuestProgress};
+use crate::features::player::{AchievementId, AchievementProgress, Player, QuestProgress};
 use crate::features::world::{
-    load_achievement_progress, load_quest_progress, save_achievement_progress, save_current_world,
-    save_quest_progress,
+    get_save_metadata, load_achievement_progress, load_quest_progress, save_achievement_progress,
+    save_current_world, save_current_world_with_progress, save_quest_progress, DimensionId, World,
+    WorldSaveStage,
 };
 
-use super::{AppOutput, InputState, RustCraftApp};
+use super::{
+    AppOutput, GameState, InputState, LoadingProgressTracker, RustCraftApp, WorldLoadResult,
+    WorldLoadTask,
+};
 
 impl RustCraftApp {
     pub(crate) fn render_menu_world_backdrop(&mut self) {
@@ -38,7 +46,7 @@ impl RustCraftApp {
                         .draw_remote_player_with_skin(rp, skin, &overlay_cam, &overlay_vp);
                 }
             }
-            if self.world.active_dimension == crate::world::DimensionId::Overworld {
+            if self.world.active_dimension == DimensionId::Overworld {
                 self.renderer.draw_precipitation(
                     &self.world,
                     &overlay_cam,
@@ -214,22 +222,242 @@ impl RustCraftApp {
         result
     }
 
+    /// Begins leaving the active world to the Main Menu.
+    /// Offloads server teardown, chunk compression/saving, and progress persistence off the UI thread
+    /// while rendering live status updates on the fullscreen loading screen.
+    pub(crate) fn begin_exit_to_main_menu(&mut self, from_death_screen: bool, out: &mut AppOutput) {
+        let was_multiplayer = self.is_multiplayer;
+        let was_hosting = self.is_hosting_multiplayer;
+        let was_remote_mp = was_multiplayer && !was_hosting;
+
+        if self.is_multiplayer {
+            if let Some(client) = &mut self.net_client {
+                client.disconnect();
+            }
+            self.net_client = None;
+            self.is_multiplayer = false;
+            self.is_hosting_multiplayer = false;
+            self.multiplayer_invite = None;
+            self.multiplayer_is_connecting = false;
+            self.server_pause_should_stop_player = false;
+            self.server_enable_villager_trading = true;
+            self.server_spawn_protection = 0;
+            self.server_world_spawn_xz = (8, 8);
+            self.server_world_border = crate::core::WorldBorder::default();
+            self.server_nametag_distance = 100.0;
+            self.server_show_player_health = false;
+            self.permission_level = 4;
+            self.allow_fly = false;
+            self.pending_network_events.clear();
+            self.remote_break_progress.clear();
+            self.remote_player_skins.clear();
+        }
+
+        let embedded_server = self.embedded_server.take();
+        let relay_host = self.relay_host.take();
+        let local_session = self.local_session.take();
+        let should_save =
+            !was_remote_mp && (local_session.is_some() || !self.world.is_remote_world);
+
+        if from_death_screen {
+            self.player.reset(self.player.gamemode);
+            self.death_message_sent = false;
+            if !was_remote_mp {
+                self.camera.position = self.world.player_position;
+            }
+        }
+
+        let world_name = self.world.name.clone();
+        let world_seed = self.world.seed;
+        let placeholder_world = World::new_client(DimensionId::Overworld);
+        let mut world = std::mem::replace(&mut self.world, placeholder_world);
+        let mut player = std::mem::replace(&mut self.player, Player::new());
+        self.renderer.clear_mesh_cache();
+        self.worldmap.tile_cache.clear();
+        self.reset_script_client_state();
+        out.request_release_mouse = true;
+
+        if !should_save
+            && embedded_server.is_none()
+            && relay_host.is_none()
+            && local_session.is_none()
+        {
+            self.state = GameState::MainMenu;
+            crate::log_info!(
+                "STATE",
+                "Disconnected from multiplayer session and returned to Main Menu"
+            );
+            return;
+        }
+
+        let save_slot = self.save_slot;
+        let camera = self.camera.clone();
+        let achievements = self.achievements.clone();
+        let quests = self.quests.clone();
+        let waypoints = self.minimap.waypoints.clone();
+        let thumbnail = self.last_clean_thumbnail.take();
+
+        if crate::platform::capabilities().supports_async_world_load {
+            let (tx, rx) = mpsc::channel();
+            let seed_detail = if should_save && world_seed != 0 {
+                let seed_s = world_seed.to_string();
+                t_fmt("loading.detail_seed", &[&seed_s])
+            } else {
+                String::new()
+            };
+            let tracker = LoadingProgressTracker::new(
+                t("loading.title_leaving"),
+                world_name,
+                t("loading.stage_closing_server"),
+                seed_detail,
+                Some(0.08),
+            );
+            let initial_snap = tracker.snapshot();
+            self.renderer.draw_loading_screen(&crate::ui::LoadingScreenParams {
+                title: &initial_snap.title,
+                subtitle: &initial_snap.subtitle,
+                stage: &initial_snap.stage,
+                detail: &initial_snap.detail,
+                progress: initial_snap.progress,
+                time_sec: self.total_time,
+                cancellable: false,
+            });
+            let worker_tracker = tracker.clone();
+
+            thread::spawn(move || {
+                if let Some(mut session) = local_session {
+                    if should_save {
+                        session.sync_into_world_for_save(&mut world);
+                        if !from_death_screen {
+                            session.sync_player_for_save(&mut player);
+                        }
+                    }
+                    if let Err(err) = session.save_script_stores() {
+                        crate::log_warn!(
+                            "SCRIPT",
+                            "Failed to save singleplayer script store: {}",
+                            err
+                        );
+                    }
+                    drop(session);
+                }
+                drop(relay_host);
+                drop(embedded_server);
+
+                let updated_slot = if should_save {
+                    worker_tracker.set_stage(t("loading.stage_saving_world"), Some(0.18));
+                    let world_result = save_current_world_with_progress(
+                        &mut world,
+                        &camera,
+                        &player,
+                        save_slot,
+                        thumbnail.as_deref(),
+                        |stage| match stage {
+                            WorldSaveStage::SavingChunks { done, total } => {
+                                let frac = if total > 0 {
+                                    done as f32 / total as f32
+                                } else {
+                                    1.0
+                                };
+                                let done_s = done.to_string();
+                                let total_s = total.to_string();
+                                worker_tracker.set_stage(
+                                    t_fmt("loading.stage_saving_chunks", &[&done_s, &total_s]),
+                                    Some(0.20 + frac * 0.56),
+                                );
+                            }
+                            WorldSaveStage::SerializingData => {
+                                worker_tracker
+                                    .set_stage(t("loading.stage_saving_data"), Some(0.80));
+                            }
+                            WorldSaveStage::WritingFile => {
+                                worker_tracker
+                                    .set_stage(t("loading.stage_writing_save"), Some(0.86));
+                            }
+                        },
+                    );
+                    worker_tracker.set_stage(t("loading.stage_saving_progress"), Some(0.92));
+                    let ach_res = save_achievement_progress(save_slot, &achievements);
+                    let quest_res = save_quest_progress(save_slot, &quests);
+                    if let Err(error) = world_result.and(ach_res).and(quest_res) {
+                        crate::log_error!("SAVE", "Failed to save world progress: {}", error);
+                    }
+                    crate::ui::minimap::save_waypoints(save_slot, world.seed, &waypoints);
+                    Some((save_slot, get_save_metadata(save_slot)))
+                } else {
+                    None
+                };
+
+                drop(world);
+                worker_tracker.set_stage(t("loading.stage_returning_menu"), Some(1.0));
+                let _ = tx.send(WorldLoadResult::ReturnedToMainMenu { updated_slot });
+            });
+
+            self.state = GameState::Loading(Some(WorldLoadTask {
+                rx,
+                progress: tracker,
+            }));
+            crate::log_info!("STATE", "Started asynchronous world save & exit to Main Menu");
+        } else {
+            if let Some(mut session) = local_session {
+                if should_save {
+                    session.sync_into_world_for_save(&mut world);
+                    if !from_death_screen {
+                        session.sync_player_for_save(&mut player);
+                    }
+                }
+                if let Err(err) = session.save_script_stores() {
+                    crate::log_warn!(
+                        "SCRIPT",
+                        "Failed to save singleplayer script store: {}",
+                        err
+                    );
+                }
+                drop(session);
+            }
+            drop(relay_host);
+            drop(embedded_server);
+
+            if should_save {
+                let world_result = save_current_world(
+                    &mut world,
+                    &camera,
+                    &player,
+                    save_slot,
+                    thumbnail.as_deref(),
+                );
+                let ach_res = save_achievement_progress(save_slot, &achievements);
+                let quest_res = save_quest_progress(save_slot, &quests);
+                if let Err(error) = world_result.and(ach_res).and(quest_res) {
+                    crate::log_error!("SAVE", "Failed to save world progress: {}", error);
+                }
+                crate::ui::minimap::save_waypoints(save_slot, world.seed, &waypoints);
+                let idx = save_slot.saturating_sub(1) as usize;
+                if idx < self.save_metadata_cache.len() {
+                    self.save_metadata_cache[idx] = get_save_metadata(save_slot);
+                }
+            }
+            self.state = GameState::MainMenu;
+            crate::log_info!("STATE", "Saved world and returned to Main Menu");
+        }
+    }
+
     /// Returns true if a singleplayer or multiplayer world session is currently active.
     pub fn has_active_world_session(&self) -> bool {
         self.local_session.is_some()
             || self.is_multiplayer
             || matches!(
                 self.state,
-                super::GameState::Playing
-                    | super::GameState::Paused
-                    | super::GameState::AchievementTree
-                    | super::GameState::Questbook
-                    | super::GameState::Inventory
-                    | super::GameState::Chest { .. }
-                    | super::GameState::Furnace { .. }
-                    | super::GameState::VillagerTrade { .. }
-                    | super::GameState::DeathScreen
-                    | super::GameState::WorldMap
+                GameState::Playing
+                    | GameState::Paused
+                    | GameState::AchievementTree
+                    | GameState::Questbook
+                    | GameState::Inventory
+                    | GameState::Chest { .. }
+                    | GameState::Furnace { .. }
+                    | GameState::VillagerTrade { .. }
+                    | GameState::DeathScreen
+                    | GameState::WorldMap
             )
     }
 

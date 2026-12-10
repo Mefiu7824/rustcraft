@@ -19,7 +19,7 @@ use super::codec_entities::{
 use super::constants::{CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z};
 use super::dimension::DimensionId;
 use super::portals::{PortalAxis, PortalFrame, PortalLink};
-use super::streaming::WorldLoadStage;
+use super::streaming::{WorldLoadStage, WorldSaveStage};
 use super::tile_entity::{ChestData, FurnaceData};
 use super::weather::{LightningStrike, WeatherType};
 use super::world_state::World;
@@ -28,7 +28,22 @@ const WEATHER_SAVE_MAGIC: &[u8; 4] = b"WTH1";
 
 impl World {
     pub fn save(&self, path: &str) -> Result<(), String> {
+        self.save_with_progress(path, |_| {})
+    }
+
+    pub fn save_with_progress<F>(&self, path: &str, mut on_progress: F) -> Result<(), String>
+    where
+        F: FnMut(WorldSaveStage),
+    {
         crate::log_info!("SAVE", "Serializing world '{}' (seed: {}, mode: {:?}, type: {:?}, dim: {:?}, chunks: {}, portals: {}) to '{}'", self.name, self.seed, self.gamemode, self.generator_type, self.active_dimension, self.chunks.len(), self.portals.len(), path);
+        let total_chunks = self.chunks.len() + self.other_dim.chunks.len();
+        let mut encoded_chunks = 0usize;
+        if total_chunks > 0 {
+            on_progress(WorldSaveStage::SavingChunks {
+                done: 0,
+                total: total_chunks,
+            });
+        }
         let mut bytes = Vec::with_capacity(64 + self.chunks.len() * 512);
         bytes.extend_from_slice(b"RUSTCRAFT11");
         bytes.extend_from_slice(&self.seed.to_le_bytes());
@@ -55,6 +70,13 @@ impl World {
             bytes.extend_from_slice(&chunk.cz.to_le_bytes());
             bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
             bytes.extend_from_slice(&payload);
+            encoded_chunks += 1;
+            if encoded_chunks == 1 || encoded_chunks % 4 == 0 || encoded_chunks == total_chunks {
+                on_progress(WorldSaveStage::SavingChunks {
+                    done: encoded_chunks,
+                    total: total_chunks,
+                });
+            }
         }
 
         let push_pos = |b: &mut Vec<u8>, pos: &IVec3| {
@@ -128,7 +150,16 @@ impl World {
             bytes.extend_from_slice(&chunk.cz.to_le_bytes());
             bytes.extend_from_slice(&(payload.len() as u32).to_le_bytes());
             bytes.extend_from_slice(&payload);
+            encoded_chunks += 1;
+            if encoded_chunks == 1 || encoded_chunks % 4 == 0 || encoded_chunks == total_chunks {
+                on_progress(WorldSaveStage::SavingChunks {
+                    done: encoded_chunks,
+                    total: total_chunks,
+                });
+            }
         }
+
+        on_progress(WorldSaveStage::SerializingData);
 
         // Fluid metadata is persisted inside compressed chunk payloads in RUSTCRAFT11.
         bytes.extend_from_slice(&0u32.to_le_bytes());
@@ -206,6 +237,7 @@ impl World {
             bytes.extend_from_slice(&spawn.z.to_le_bytes());
         }
 
+        on_progress(WorldSaveStage::WritingFile);
         crate::platform::storage::write_file(std::path::Path::new(path), &bytes)
             .map_err(|e| format!("failed to save world: {e}"))
     }

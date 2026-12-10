@@ -169,6 +169,21 @@ pub fn save_current_world(
     slot: u8,
     thumbnail: Option<&[u32]>,
 ) -> Result<(), String> {
+    save_current_world_with_progress(world, camera, player, slot, thumbnail, |_| {})
+}
+
+/// Saves the active world state to `slot`, emitting live `WorldSaveStage` updates.
+pub fn save_current_world_with_progress<F>(
+    world: &mut World,
+    camera: &Camera,
+    player: &Player,
+    slot: u8,
+    thumbnail: Option<&[u32]>,
+    on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(super::streaming::WorldSaveStage),
+{
     crate::log_info!(
         "SAVE",
         "Saving current world state to slot {} ('{}', mode: {:?}, pos: {:.1}, {:.1}, {:.1})",
@@ -187,5 +202,5 @@ pub fn save_current_world(
         crate::log_debug!("SAVE", "Saved world thumbnail image for slot {}", slot);
     }
     let path = save_path(slot);
-    world.save(&path)
+    world.save_with_progress(&path, on_progress)
 }

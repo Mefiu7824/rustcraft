@@ -8,7 +8,6 @@ use crate::app::{
 use crate::core::controls::Action;
 use crate::core::i18n::t;
 use crate::core::profiler::FrameProfiler;
-use crate::features::world::get_save_metadata;
 
 impl RustCraftApp {
     /// Releases held gameplay toggles/actions (sprint, crouch, shield block, mining) so they
@@ -132,6 +131,17 @@ impl RustCraftApp {
                         start_pos.y,
                         start_pos.z
                     );
+                }
+                WorldLoadResult::ReturnedToMainMenu { updated_slot } => {
+                    if let Some((slot, meta)) = updated_slot {
+                        let idx = slot.saturating_sub(1) as usize;
+                        if idx < self.save_metadata_cache.len() {
+                            self.save_metadata_cache[idx] = meta;
+                        }
+                    }
+                    self.state = GameState::MainMenu;
+                    out.request_release_mouse = true;
+                    crate::log_info!("STATE", "Finished saving world and returned to Main Menu");
                 }
                 WorldLoadResult::Success(loaded_world, loaded_pos) => {
                     self.load_achievements_for_slot(self.save_slot);
@@ -317,39 +327,7 @@ impl RustCraftApp {
                     crate::log_info!("MENU", "Opened Achievement Tree from Pause Menu");
                 }
                 5 => {
-                    if self.is_multiplayer {
-                        if let Some(client) = &mut self.net_client {
-                            client.disconnect();
-                        }
-                        self.net_client = None;
-                        self.is_multiplayer = false;
-                        self.server_pause_should_stop_player = false;
-                        self.server_enable_villager_trading = true;
-                        self.server_spawn_protection = 0;
-                        self.server_world_spawn_xz = (8, 8);
-                        self.server_world_border = crate::core::WorldBorder::default();
-                        self.server_nametag_distance = 100.0;
-                        self.server_show_player_health = false;
-                        self.permission_level = 4;
-                        self.allow_fly = false;
-                        self.stop_host_multiplayer();
-                        self.pending_network_events.clear();
-                        self.remote_break_progress.clear();
-                        self.remote_player_skins.clear();
-                    }
-                    let _ = self.save_world_progress();
-                    self.local_session = None;
-                    self.reset_script_client_state();
-                    crate::ui::minimap::save_waypoints(
-                        self.save_slot,
-                        self.world.seed,
-                        &self.minimap.waypoints,
-                    );
-                    self.save_metadata_cache =
-                        std::array::from_fn(|idx| get_save_metadata(idx as u8 + 1));
-                    self.state = GameState::MainMenu;
-                    out.request_release_mouse = true;
-                    crate::log_info!("STATE", "Saved world and returned to Main Menu");
+                    self.begin_exit_to_main_menu(false, out);
                 }
                 6 => {
                     // DLACZEGO: On WASM, the browser shows a quit confirmation modal first;
@@ -401,50 +379,21 @@ impl RustCraftApp {
             }
         }
         if m_down && !self.prev_m_down {
-            if self.is_multiplayer {
-                if let Some(client) = &mut self.net_client {
-                    client.disconnect();
-                }
-                self.net_client = None;
-                self.is_multiplayer = false;
-                self.server_pause_should_stop_player = false;
-                self.server_enable_villager_trading = true;
-                self.server_spawn_protection = 0;
-                self.server_world_spawn_xz = (8, 8);
-                self.server_world_border = crate::core::WorldBorder::default();
-                self.server_nametag_distance = 100.0;
-                self.server_show_player_health = false;
-                self.permission_level = 4;
-                self.allow_fly = false;
-                self.stop_host_multiplayer();
-                self.pending_network_events.clear();
-                self.remote_break_progress.clear();
-                self.remote_player_skins.clear();
-            }
-            let _ = self.save_world_progress();
-            self.local_session = None;
-            self.reset_script_client_state();
-            crate::ui::minimap::save_waypoints(
-                self.save_slot,
-                self.world.seed,
-                &self.minimap.waypoints,
-            );
-            self.save_metadata_cache = std::array::from_fn(|idx| get_save_metadata(idx as u8 + 1));
-            self.state = GameState::MainMenu;
-            out.request_release_mouse = true;
-            crate::log_info!("STATE", "Saved and returned to Main Menu via shortcut");
+            self.begin_exit_to_main_menu(false, out);
         }
 
-        self.renderer.fog_enabled = self.settings.fog;
-        self.render_menu_world_backdrop();
-        self.renderer.draw_pause_menu(
-            self.fly_mode,
-            hovered_idx,
-            self.is_gamepad_active,
-            !self.is_multiplayer || self.is_hosting_multiplayer,
-            self.is_hosting_multiplayer,
-            self.multiplayer_status.as_deref(),
-        );
+        if matches!(self.state, GameState::Paused) {
+            self.renderer.fog_enabled = self.settings.fog;
+            self.render_menu_world_backdrop();
+            self.renderer.draw_pause_menu(
+                self.fly_mode,
+                hovered_idx,
+                self.is_gamepad_active,
+                !self.is_multiplayer || self.is_hosting_multiplayer,
+                self.is_hosting_multiplayer,
+                self.multiplayer_status.as_deref(),
+            );
+        }
 
         if !crate::platform::capabilities().uses_hardware_gxm {
             if let Some(ref server) = self.profiler_server {

@@ -7,7 +7,7 @@ use crate::core::math::Vec3;
 use crate::features::blocks::BlockId;
 use crate::features::physics::STANDING_EYE_OFFSET;
 use crate::features::player::{quests_in_category, QuestCategory};
-use crate::features::world::{get_save_metadata, save_quest_progress, DimensionId};
+use crate::features::world::{save_quest_progress, DimensionId};
 
 impl RustCraftApp {
     pub(crate) fn update_and_render_achievement_tree(
@@ -364,49 +364,14 @@ impl RustCraftApp {
             self.leave_death_screen_to_main_menu(out);
         }
 
-        self.renderer.fog_enabled = self.settings.fog;
-        self.render_menu_world_backdrop();
-        self.renderer.draw_death_screen(hovered_idx);
+        if matches!(self.state, GameState::DeathScreen) {
+            self.renderer.fog_enabled = self.settings.fog;
+            self.render_menu_world_backdrop();
+            self.renderer.draw_death_screen(hovered_idx);
+        }
     }
 
     fn leave_death_screen_to_main_menu(&mut self, out: &mut AppOutput) {
-        let was_remote_mp = self.is_multiplayer && !self.is_hosting_multiplayer;
-        if self.is_multiplayer {
-            if let Some(client) = &mut self.net_client {
-                client.disconnect();
-            }
-            self.net_client = None;
-            self.is_multiplayer = false;
-            self.permission_level = 4;
-            self.allow_fly = false;
-            self.pending_network_events.clear();
-            self.stop_host_multiplayer();
-        }
-        self.player.reset(self.player.gamemode);
-        self.death_message_sent = false;
-        if !was_remote_mp {
-            self.camera.position = self.world.player_position;
-            let _ = self.save_world_progress();
-            crate::ui::minimap::save_waypoints(
-                self.save_slot,
-                self.world.seed,
-                &self.minimap.waypoints,
-            );
-            self.save_metadata_cache =
-                std::array::from_fn(|idx| get_save_metadata(idx as u8 + 1));
-            crate::log_info!(
-                "STATE",
-                "Player chose Title Screen from Death Screen, game saved"
-            );
-        } else {
-            crate::log_info!(
-                "STATE",
-                "Disconnected from multiplayer session from Death Screen"
-            );
-        }
-        self.local_session = None;
-        self.reset_script_client_state();
-        self.state = GameState::MainMenu;
-        out.request_release_mouse = true;
+        self.begin_exit_to_main_menu(true, out);
     }
 }
