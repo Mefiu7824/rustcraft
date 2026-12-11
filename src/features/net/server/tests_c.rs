@@ -389,9 +389,9 @@ fn test_rustcraft_seed_and_safe_spawn() {
 
 #[test]
 fn test_server_config_parses_relay_bridge_fields() {
+    let sample_code = crate::features::net::relay::generate_room_code().unwrap();
     let props = format!(
-        "server-port=26655\nrelay-address=relay.rustcraft.dsh.yt:26657\nrelay-code={}\n",
-        crate::features::net::discovery::ANARCHY_S1_RELAY_CODE
+        "server-port=26655\nrelay-address=relay.rustcraft.dsh.yt:26657\nrelay-code={sample_code}\n",
     );
     let config_path = std::env::temp_dir().join(format!(
         "test_relay_bridge_props_{}.properties",
@@ -403,10 +403,7 @@ fn test_server_config_parses_relay_bridge_fields() {
         loaded.relay_address.as_deref(),
         Some("relay.rustcraft.dsh.yt:26657")
     );
-    assert_eq!(
-        loaded.relay_code.as_deref(),
-        Some(crate::features::net::discovery::ANARCHY_S1_RELAY_CODE)
-    );
+    assert_eq!(loaded.relay_code.as_deref(), Some(sample_code.as_str()));
     let _ = std::fs::remove_file(&config_path);
 }
 

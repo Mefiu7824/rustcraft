@@ -3,22 +3,60 @@
 
 use sha2::{Digest, Sha256};
 
-const KEY_DOMAIN: &[u8] = b"rustcraft-op-v1:";
+const KEY_DOMAIN: &[u8] = b"rustcraft-op-v2:";
 const PROOF_DOMAIN: &[u8] = b"rustcraft-op-proof-v1:";
+const KDF_ITERATIONS: u32 = 100_000;
 
-/// Derives a 32-byte per-server, per-nickname operator key from a plaintext password.
+fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut key_block = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = Sha256::digest(key);
+        key_block[..32].copy_from_slice(&hashed);
+    } else {
+        key_block[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5Cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= key_block[i];
+        opad[i] ^= key_block[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(data);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    outer.finalize().into()
+}
+
+/// Derives a 32-byte per-server, per-nickname operator key from a plaintext password
+/// using PBKDF2-HMAC-SHA256 (100,000 iterations).
 ///
 /// The server's unique 16-byte `server_id` and lowercased `nickname` act as domain/salt
 /// so reusing the same OP password across different servers produces unrelated keys.
 pub fn derive_op_key(server_id: &[u8; 16], nickname: &str, password: &str) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(KEY_DOMAIN);
-    hasher.update(server_id);
-    hasher.update(b":");
-    hasher.update(nickname.trim().to_ascii_lowercase().as_bytes());
-    hasher.update(b":");
-    hasher.update(password.as_bytes());
-    hasher.finalize().into()
+    let lower_nick = nickname.trim().to_ascii_lowercase();
+    let mut salt = Vec::with_capacity(KEY_DOMAIN.len() + server_id.len() + 1 + lower_nick.len() + 4);
+    salt.extend_from_slice(KEY_DOMAIN);
+    salt.extend_from_slice(server_id);
+    salt.push(b':');
+    salt.extend_from_slice(lower_nick.as_bytes());
+    // PBKDF2 block index 1 (big-endian u32)
+    salt.extend_from_slice(&1u32.to_be_bytes());
+
+    let pw = password.as_bytes();
+    let mut u = hmac_sha256(pw, &salt);
+    let mut out = u;
+    for _ in 1..KDF_ITERATIONS {
+        u = hmac_sha256(pw, &u);
+        for i in 0..32 {
+            out[i] ^= u[i];
+        }
+    }
+    out
 }
 
 /// Computes a one-time challenge-response proof bound to a connection `nonce`.
@@ -46,17 +84,11 @@ pub fn constant_time_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 }
 
 /// Generates 16 cryptographically random bytes for `server_id` or connection `nonce`.
+/// Fails closed if the OS CSPRNG is unavailable instead of falling back to predictable clocks.
 pub fn random_bytes_16() -> [u8; 16] {
     let mut buf = [0u8; 16];
-    if getrandom::getrandom(&mut buf).is_err() {
-        // Fallback entropy if OS RNG is unavailable on an exotic target.
-        let seed = crate::platform::system::monotonic_seconds().to_bits();
-        let mut h = Sha256::new();
-        h.update(b"rustcraft-op-fallback:");
-        h.update(seed.to_le_bytes());
-        let digest = h.finalize();
-        buf.copy_from_slice(&digest[..16]);
-    }
+    getrandom::getrandom(&mut buf)
+        .expect("OS cryptographic random number generator is unavailable");
     buf
 }
 

@@ -1429,10 +1429,15 @@ async function start() {
 
     requestAnimationFrame(frameLoop);
   } catch (err) {
-    loadingOverlay.innerHTML = `
-      <h2 style="color: #ef4444;">Błąd inicjalizacji WebAssembly</h2>
-      <p style="color: #fca5a5; max-width: 520px; text-align: center;">${err}</p>
-    `;
+    const heading = document.createElement('h2');
+    heading.style.color = '#ef4444';
+    heading.textContent = 'Błąd inicjalizacji WebAssembly';
+    const message = document.createElement('p');
+    message.style.color = '#fca5a5';
+    message.style.maxWidth = '520px';
+    message.style.textAlign = 'center';
+    message.textContent = String(err);
+    loadingOverlay.replaceChildren(heading, message);
     console.error('WASM initialization failed:', err);
   }
 }

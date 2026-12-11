@@ -19,21 +19,28 @@ pub fn pattern_find(
     init: usize,
     plain: bool,
 ) -> Result<Option<PatternMatch>, String> {
-    let start_pos = init.min(text.len());
+    let t = text.as_bytes();
+    let p = pattern.as_bytes();
+    let start_pos = init.min(t.len());
     if plain {
-        if let Some(rel) = text[start_pos..].find(pattern) {
+        if p.is_empty() {
+            return Ok(Some(PatternMatch {
+                start: start_pos,
+                end: start_pos,
+                captures: Vec::new(),
+            }));
+        }
+        if let Some(rel) = t[start_pos..].windows(p.len()).position(|w| w == p) {
             let s = start_pos + rel;
             return Ok(Some(PatternMatch {
                 start: s,
-                end: s + pattern.len(),
+                end: s + p.len(),
                 captures: Vec::new(),
             }));
         }
         return Ok(None);
     }
 
-    let t = text.as_bytes();
-    let p = pattern.as_bytes();
     let anchored = p.first() == Some(&b'^');
     let p_start = usize::from(anchored);
     let mut steps = 0usize;
@@ -67,29 +74,36 @@ pub fn pattern_gsub(
     repl: &str,
     limit: Option<usize>,
 ) -> Result<(String, usize), String> {
+    let bytes = text.as_bytes();
     let max_n = limit.unwrap_or(usize::MAX);
-    let mut out = String::with_capacity(text.len());
+    let mut out = String::with_capacity(bytes.len());
     let mut count = 0usize;
     let mut cursor = 0usize;
     let anchored = pattern.starts_with('^');
 
-    while count < max_n && cursor <= text.len() {
+    while count < max_n && cursor <= bytes.len() {
         let Some(m) = pattern_find(text, pattern, cursor, false)? else {
             break;
         };
         if anchored && m.start > 0 {
             break;
         }
-        out.push_str(&text[cursor..m.start]);
-        expand_replacement(repl, &text[m.start..m.end], &m.captures, &mut out);
+        out.push_str(&String::from_utf8_lossy(&bytes[cursor..m.start]));
+        let full_match = String::from_utf8_lossy(&bytes[m.start..m.end]);
+        expand_replacement(repl, &full_match, &m.captures, &mut out);
         count += 1;
         if m.end == m.start {
-            if m.end < text.len() {
-                let ch_len = text[m.end..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
-                out.push_str(&text[m.end..m.end + ch_len]);
-                cursor = m.end + ch_len;
+            if m.end < bytes.len() {
+                if let Some(tail) = text.get(m.end..) {
+                    let ch_len = tail.chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+                    out.push_str(&tail[..ch_len]);
+                    cursor = m.end + ch_len;
+                } else {
+                    out.push_str(&String::from_utf8_lossy(&bytes[m.end..m.end + 1]));
+                    cursor = m.end + 1;
+                }
             } else {
-                cursor = text.len() + 1;
+                cursor = bytes.len() + 1;
                 break;
             }
         } else {
@@ -99,24 +113,27 @@ pub fn pattern_gsub(
             break;
         }
     }
-    if cursor <= text.len() {
-        out.push_str(&text[cursor..]);
+    if cursor <= bytes.len() {
+        out.push_str(&String::from_utf8_lossy(&bytes[cursor..]));
     }
     Ok((out, count))
 }
 
 /// Zbiera wszystkie dopasowania dla `string.gmatch`.
 pub fn pattern_gmatch_all(text: &str, pattern: &str) -> Result<Vec<Vec<String>>, String> {
+    let bytes = text.as_bytes();
     let mut results = Vec::new();
     let mut cursor = 0usize;
     let pat = pattern.strip_prefix('^').unwrap_or(pattern);
 
-    while cursor <= text.len() {
+    while cursor <= bytes.len() {
         let Some(m) = pattern_find(text, pat, cursor, false)? else {
             break;
         };
         if m.captures.is_empty() {
-            results.push(vec![text[m.start..m.end].to_string()]);
+            results.push(vec![
+                String::from_utf8_lossy(&bytes[m.start..m.end]).into_owned()
+            ]);
         } else {
             results.push(m.captures);
         }
@@ -376,4 +393,17 @@ fn match_bracket_class(ch: u8, inner: &[u8]) -> bool {
         }
     }
     if negated { !matched } else { matched }
+}
+
+#[cfg(test)]
+mod utf8_safety_tests {
+    use super::*;
+
+    #[test]
+    fn multibyte_utf8_never_panics_on_byte_offsets() {
+        let text = "zażółć gęślą 🚀";
+        assert!(pattern_find(text, "gę", 3, true).is_ok());
+        assert!(pattern_gsub(text, ".", "x", Some(10)).is_ok());
+        assert!(pattern_gmatch_all(text, ".").is_ok());
+    }
 }

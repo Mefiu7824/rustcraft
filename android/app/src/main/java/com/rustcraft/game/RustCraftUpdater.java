@@ -23,6 +23,8 @@ import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -44,6 +46,9 @@ public final class RustCraftUpdater {
     public static final int OTA_HTTP_PORT = 26658;
     private static final String PING_PAYLOAD = "RUSTCRAFT_OTA_PING:android";
     private static final String SERVER_PREFIX = "RUSTCRAFT_OTA_SERVER";
+    private static final int MAX_ZIP_ENTRIES = 4096;
+    private static final long MAX_ZIP_ENTRY_BYTES = 32L * 1024L * 1024L;
+    private static final long MAX_ZIP_TOTAL_BYTES = 128L * 1024L * 1024L;
 
     public interface Listener {
         void onStatus(String stageTitle, String metaLine, String statsLine, int progressPercent);
@@ -63,8 +68,10 @@ public final class RustCraftUpdater {
     }
 
     private static final class Config {
-        boolean enabled = true;
-        boolean lanDiscovery = true;
+        boolean enabled = false;
+        boolean lanDiscovery = false;
+        boolean allowInsecureHttp = false;
+        String signingKey = null;
         String customUrl = null;
         int lanTimeoutMs = 450;
     }
@@ -108,7 +115,10 @@ public final class RustCraftUpdater {
 
         File existingPatchedSo = resolveInstalledPatchSo(metaDir, codeOtaDir);
         Config cfg = loadConfig(context);
-        if (!cfg.enabled || listener.isCancelled()) {
+        if (!cfg.enabled || cfg.signingKey == null || cfg.signingKey.isEmpty() || listener.isCancelled()) {
+            if (cfg.enabled && (cfg.signingKey == null || cfg.signingKey.isEmpty())) {
+                Log.w(TAG, "OTA skipped: signing_key must be configured in updater.txt");
+            }
             return new Result(existingPatchedSo, false, null);
         }
 
@@ -138,9 +148,17 @@ public final class RustCraftUpdater {
             if (listener.isCancelled()) {
                 return new Result(existingPatchedSo, false, null);
             }
+            if (!isAllowedOtaUrl(base, cfg.allowInsecureHttp)) {
+                Log.w(TAG, "OTA rejected insecure URL (HTTPS required): " + base);
+                continue;
+            }
             int timeoutMs = base.equals(cfg.customUrl) ? 2400 : 900;
             String text = fetchText(joinUrl(base, "manifest.txt"), timeoutMs);
             if (text != null) {
+                if (!verifyManifestHmac(text, cfg.signingKey)) {
+                    Log.w(TAG, "OTA rejected unsigned or tampered manifest from " + base);
+                    continue;
+                }
                 Map<String, String> parsed = parseKeyValues(text);
                 if (!parsed.isEmpty()) {
                     activeBaseUrl = base;
@@ -167,8 +185,9 @@ public final class RustCraftUpdater {
                 File tmpZip = new File(metaDir, "assets_patch.zip");
                 String assetsMeta = "Paczka modow / zasobow  •  SHA " + remoteAssetsSha.substring(0, 8);
                 listener.onStatus("Pobieranie zasobow (mods / soundtracks)...", assetsMeta, "Laczenie z serwerem OTA...", -1);
-                if (downloadVerified(
-                        joinUrl(activeBaseUrl, remoteAssetsUrl),
+                String resolvedAssetsUrl = joinUrl(activeBaseUrl, remoteAssetsUrl);
+                if (isAllowedOtaUrl(resolvedAssetsUrl, cfg.allowInsecureHttp) && downloadVerified(
+                        resolvedAssetsUrl,
                         tmpZip,
                         remoteAssetsSize,
                         remoteAssetsSha,
@@ -211,8 +230,9 @@ public final class RustCraftUpdater {
             tmpSo.delete();
         }
 
-        if (!downloadVerified(
-                joinUrl(activeBaseUrl, remoteSoUrl),
+        String resolvedSoUrl = joinUrl(activeBaseUrl, remoteSoUrl);
+        if (!isAllowedOtaUrl(resolvedSoUrl, cfg.allowInsecureHttp) || !downloadVerified(
+                resolvedSoUrl,
                 tmpSo,
                 remoteSoSize,
                 remoteSoSha,
@@ -396,7 +416,7 @@ public final class RustCraftUpdater {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(4000);
-            conn.setInstanceFollowRedirects(true);
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("User-Agent", "RustCraft-Android-OTA/1.0");
             if (conn.getResponseCode() != 200) {
                 return null;
@@ -433,7 +453,7 @@ public final class RustCraftUpdater {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
             conn.setConnectTimeout(3000);
             conn.setReadTimeout(15000);
-            conn.setInstanceFollowRedirects(true);
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("User-Agent", "RustCraft-Android-OTA/1.0");
             if (conn.getResponseCode() != 200) {
                 return false;
@@ -495,7 +515,14 @@ public final class RustCraftUpdater {
             try (ZipInputStream zis = new ZipInputStream(new FileInputStream(zipFile))) {
                 byte[] buf = new byte[16384];
                 ZipEntry entry;
+                int entryCount = 0;
+                long totalBytes = 0L;
                 while ((entry = zis.getNextEntry()) != null) {
+                    entryCount++;
+                    if (entryCount > MAX_ZIP_ENTRIES) {
+                        Log.e(TAG, "Rejected OTA zip: too many entries");
+                        return false;
+                    }
                     if (entry.isDirectory()) {
                         continue;
                     }
@@ -509,9 +536,18 @@ public final class RustCraftUpdater {
                         parent.mkdirs();
                     }
                     File tmpOut = new File(outFile.getAbsolutePath() + ".ota_tmp");
+                    long entryBytes = 0L;
                     try (FileOutputStream fos = new FileOutputStream(tmpOut)) {
                         int n;
                         while ((n = zis.read(buf)) > 0) {
+                            entryBytes += n;
+                            totalBytes += n;
+                            if (entryBytes > MAX_ZIP_ENTRY_BYTES || totalBytes > MAX_ZIP_TOTAL_BYTES) {
+                                Log.e(TAG, "Rejected OTA zip: uncompressed size limit exceeded");
+                                fos.close();
+                                tmpOut.delete();
+                                return false;
+                            }
                             fos.write(buf, 0, n);
                         }
                     }
@@ -577,6 +613,12 @@ public final class RustCraftUpdater {
                 try {
                     cfg.lanTimeoutMs = Math.max(100, Math.min(10000, Integer.parseInt(v)));
                 } catch (NumberFormatException ignored) {}
+            } else if ("signing_key".equals(k) || "secret".equals(k) || "ota_secret".equals(k)) {
+                if (!v.isEmpty()) {
+                    cfg.signingKey = v;
+                }
+            } else if ("allow_insecure_http".equals(k)) {
+                cfg.allowInsecureHttp = "true".equalsIgnoreCase(v) || "1".equals(v) || "yes".equalsIgnoreCase(v) || "on".equalsIgnoreCase(v);
             }
         }
         return cfg;
@@ -590,10 +632,12 @@ public final class RustCraftUpdater {
                 File example = new File(extDir, "updater.txt.example");
                 if (!example.exists()) {
                     writeSmallFile(example,
-                            "# Rename to updater.txt to customize RustCraft OTA updates\n"
-                                    + "enabled=true\n"
-                                    + "lan_discovery=true\n"
-                                    + "# url=http://192.168.1.50:26658\n");
+                            "# Rename to updater.txt to enable authenticated RustCraft OTA updates\n"
+                                    + "enabled=false\n"
+                                    + "lan_discovery=false\n"
+                                    + "allow_insecure_http=false\n"
+                                    + "# signing_key=replace-with-shared-secret\n"
+                                    + "# url=https://updates.example.com\n");
                 }
             }
         } catch (Throwable ignored) {}
@@ -616,6 +660,58 @@ public final class RustCraftUpdater {
                 f.setWritable(true, true);
                 f.delete();
             } catch (Throwable ignored) {}
+        }
+    }
+
+    private static boolean isAllowedOtaUrl(String url, boolean allowInsecureHttp) {
+        if (url == null) {
+            return false;
+        }
+        String trimmed = url.trim();
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c <= 0x20 || c == 0x7F) {
+                return false;
+            }
+        }
+        return trimmed.startsWith("https://") || (allowInsecureHttp && trimmed.startsWith("http://"));
+    }
+
+    private static boolean verifyManifestHmac(String text, String signingKey) {
+        if (signingKey == null || signingKey.isEmpty() || text == null) {
+            return false;
+        }
+        String provided = null;
+        StringBuilder canonical = new StringBuilder();
+        for (String rawLine : text.split("\n")) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            int eq = line.indexOf('=');
+            if (eq > 0 && "manifest_hmac_sha256".equals(line.substring(0, eq).trim())) {
+                provided = line.substring(eq + 1).trim().toLowerCase(Locale.ROOT);
+                continue;
+            }
+            if (canonical.length() > 0) {
+                canonical.append('\n');
+            }
+            canonical.append(line);
+        }
+        if (provided == null || provided.length() != 64) {
+            return false;
+        }
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(signingKey.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            String expected = toHex(mac.doFinal(canonical.toString().getBytes(StandardCharsets.UTF_8)));
+            return MessageDigest.isEqual(
+                    expected.getBytes(StandardCharsets.US_ASCII),
+                    provided.getBytes(StandardCharsets.US_ASCII)
+            );
+        } catch (Throwable t) {
+            Log.e(TAG, "HMAC verification failed", t);
+            return false;
         }
     }
 

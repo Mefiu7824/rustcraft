@@ -110,14 +110,18 @@ fn set_system_clipboard(text: &str) {
 #[cfg(all(not(test), target_os = "windows"))]
 fn set_system_clipboard(text: &str) {
     let _guard = SYSTEM_CLIPBOARD_LOCK.lock().ok();
-    if !write_to_command(&mut std::process::Command::new("clip"), text) {
-        let escaped = text.replace('\'', "''");
-        if let Err(error) = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &format!("Set-Clipboard -Value '{}'", escaped)])
-            .output()
-        {
-            crate::log_warn!("Clipboard", "Could not access system clipboard: {}", error);
-        }
+    if !write_to_command(&mut std::process::Command::new("clip"), text)
+        && !write_to_command(
+            std::process::Command::new("powershell").args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "[Console]::In.ReadToEnd() | Set-Clipboard",
+            ]),
+            text,
+        )
+    {
+        crate::log_warn!("Clipboard", "Could not access system clipboard");
     }
 }
 

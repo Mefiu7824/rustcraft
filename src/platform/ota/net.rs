@@ -194,11 +194,22 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
+fn validate_url_component(value: &str, label: &str) -> Result<(), String> {
+    if value
+        .bytes()
+        .any(|b| b <= 0x20 || b == 0x7F)
+    {
+        return Err(format!("Invalid control or whitespace character in HTTP {label}"));
+    }
+    Ok(())
+}
+
 fn parse_http_url(url: &str) -> Result<(String, u16, String), String> {
-    let rest = url
-        .trim()
+    let trimmed = url.trim();
+    validate_url_component(trimmed, "URL")?;
+    let rest = trimmed
         .strip_prefix("http://")
-        .ok_or_else(|| format!("Only plain http:// URLs are supported without TLS: {url}"))?;
+        .ok_or_else(|| format!("Only plain http:// URLs are supported without TLS: {trimmed}"))?;
     let (host_port, path) = match rest.find('/') {
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, "/"),
@@ -206,14 +217,16 @@ fn parse_http_url(url: &str) -> Result<(String, u16, String), String> {
     let (host, port) = if let Some((h, p)) = host_port.rsplit_once(':') {
         let port = p
             .parse::<u16>()
-            .map_err(|_| format!("Invalid port in URL: {url}"))?;
+            .map_err(|_| format!("Invalid port in URL: {trimmed}"))?;
         (h.to_string(), port)
     } else {
         (host_port.to_string(), 80)
     };
     if host.is_empty() {
-        return Err(format!("Empty host in URL: {url}"));
+        return Err(format!("Empty host in URL: {trimmed}"));
     }
+    validate_url_component(&host, "host")?;
+    validate_url_component(path, "path")?;
     Ok((host, port, path.to_string()))
 }
 
@@ -289,6 +302,7 @@ fn open_http_get(
 
     if matches!(status_code, 301 | 302 | 303 | 307 | 308) {
         if let Some(loc) = location {
+            validate_url_component(&loc, "redirect location")?;
             let next_url = if loc.starts_with("http://") {
                 loc
             } else {
@@ -380,5 +394,12 @@ mod tests {
         assert!(res.is_err(), "truncated download must fail");
         assert!(!tmp_path.exists(), "partial temp file must be deleted on error");
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_parse_http_url_rejects_crlf_and_whitespace() {
+        assert!(parse_http_url("http://127.0.0.1:26658/a\r\nX-Injected: 1").is_err());
+        assert!(parse_http_url("http://127.0.0.1:26658/a\nGET /evil HTTP/1.0").is_err());
+        assert!(parse_http_url("http://127.0.0.1:26658/path with space").is_err());
     }
 }

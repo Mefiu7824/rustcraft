@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crate::core::build_info::BUILD_INFO;
 use crate::platform::ota::{
     discover_lan_server, extract_assets_zip, http_download_verified, http_get_text, join_ota_url,
-    sha256_file, OtaConfig, OtaManifest,
+    sha256_file, verify_manifest_hmac, OtaConfig, OtaManifest,
 };
 
 use super::ffi::*;
@@ -40,6 +40,10 @@ pub fn check_and_apply_vita_update() {
         crate::vita_log!("OTA disabled in updater.txt.");
         return;
     }
+    let Some(ref signing_key) = cfg.signing_key else {
+        crate::vita_log!("OTA skipped: signing_key is required in updater.txt.");
+        return;
+    };
 
     let mut candidates: Vec<(String, Duration)> = Vec::new();
     if cfg.lan_discovery {
@@ -73,6 +77,10 @@ pub fn check_and_apply_vita_update() {
         let manifest_url = join_ota_url(&base_url, "manifest.txt");
         match http_get_text(&manifest_url, timeout) {
             Ok(text) => {
+                if !verify_manifest_hmac(&text, signing_key) {
+                    crate::vita_log!("OTA rejected unsigned or invalid manifest from {}", manifest_url);
+                    continue;
+                }
                 if let Some(manifest) = OtaManifest::parse(&text) {
                     resolved = Some((base_url, manifest));
                     break;

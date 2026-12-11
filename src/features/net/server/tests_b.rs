@@ -387,7 +387,7 @@ fn op_password_challenge_response_authenticates_rejects_wrong_and_resets_on_deop
 }
 
 #[test]
-fn op_password_required_kicks_unbound_op_without_password_and_binds_on_first_login() {
+fn op_password_required_rejects_remote_claiming_of_unprovisioned_op() {
     use crate::features::net::protocol::{extract_packets, ClientPacket, ServerPacket, PROTOCOL_VERSION};
     use crate::features::server::op_auth::derive_op_key;
     use crate::features::server::PermissionLevel;
@@ -401,34 +401,11 @@ fn op_password_required_kicks_unbound_op_without_password_and_binds_on_first_log
     core.ops.set_level("NewOp", PermissionLevel::Admin);
     assert!(core.ops.op_key_for("NewOp").is_none());
 
-    // Without password -> kicked with clear instruction
-    let (mut client_empty, mut sender_empty) = io_test_client_pair(1);
-    client_empty.authenticated = false;
-    let mut clients = HashMap::from([(1, client_empty)]);
-    let mut host = None;
-    sender_empty
-        .write_all(
-            &ClientPacket::Handshake {
-                protocol_version: PROTOCOL_VERSION,
-                nickname: "NewOp".to_string(),
-                platform: "linux".to_string(),
-                client_version: "abc1234".to_string(),
-                connection_type: "tcp".to_string(),
-            }
-            .serialize(),
-        )
-        .unwrap();
-    let _ = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
-    sender_empty
-        .write_all(&ClientPacket::OpAuthResponse { has_password: false, payload: [0u8; 32] }.serialize())
-        .unwrap();
-    let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
-    assert_eq!(inputs.disconnected_clients, vec![(1, "Player password required".to_string())]);
-
-    // With password -> registers op_key and completes login
+    // Challenge must not expose register=true (prevents OP enumeration and remote first-come claiming)
     let (mut client_reg, mut sender_reg) = io_test_client_pair(2);
     client_reg.authenticated = false;
     let mut clients = HashMap::from([(2, client_reg)]);
+    let mut host = None;
     sender_reg
         .write_all(
             &ClientPacket::Handshake {
@@ -445,17 +422,20 @@ fn op_password_required_kicks_unbound_op_without_password_and_binds_on_first_log
     let mut challenge_buf = clients.get(&2).unwrap().tx_buffer.clone();
     let pkts = extract_packets(&mut challenge_buf).unwrap();
     let server_id = match ServerPacket::deserialize(&pkts[0]).unwrap() {
-        ServerPacket::OpAuthChallenge { server_id, register: true, .. } => server_id,
-        other => panic!("expected register OpAuthChallenge, got {other:?}"),
+        ServerPacket::OpAuthChallenge { server_id, register: false, .. } => server_id,
+        other => panic!("expected non-register OpAuthChallenge, got {other:?}"),
     };
     let key = derive_op_key(&server_id, "NewOp", "firstpass");
     sender_reg
         .write_all(&ClientPacket::OpAuthResponse { has_password: true, payload: key }.serialize())
         .unwrap();
     let inputs = super::client_io::read_client_packets(&mut clients, &mut core, &config, false, &mut host, &[]);
-    assert!(inputs.disconnected_clients.is_empty());
-    assert!(clients[&2].authenticated);
-    assert_eq!(core.ops.op_key_for("NewOp"), Some(key));
+    assert_eq!(
+        inputs.disconnected_clients,
+        vec![(2, "Operator key not provisioned".to_string())]
+    );
+    assert!(!clients[&2].authenticated);
+    assert!(core.ops.op_key_for("NewOp").is_none());
 }
 
 #[test]

@@ -252,10 +252,29 @@ impl RustCraftApp {
     }
 
     pub fn sync_server_mods(&mut self, mods: Vec<ModSyncEntry>) -> usize {
+        const MAX_SYNCED_MOD_BYTES: usize = 1024 * 1024;
         let mut installed_count = 0;
         let mods_dir = std::path::Path::new("mods");
 
         for m in &mods {
+            if !is_safe_mod_id(&m.mod_id) {
+                crate::log_warn!(
+                    "MODS",
+                    "Rejected unsafe server mod ID {:?} (must be 1..=64 ASCII alphanumeric, '-', or '_')",
+                    m.mod_id
+                );
+                continue;
+            }
+            if m.content.len() > MAX_SYNCED_MOD_BYTES {
+                crate::log_warn!(
+                    "MODS",
+                    "Rejected oversized server mod '{}' ({} bytes > {} byte limit)",
+                    m.mod_id,
+                    m.content.len(),
+                    MAX_SYNCED_MOD_BYTES
+                );
+                continue;
+            }
             let mod_dir = mods_dir.join(&m.mod_id);
             let manifest_path = mod_dir.join("mod.json");
 
@@ -391,4 +410,28 @@ fn snapshot_world_changes(world: &World) -> Vec<(i32, i32, i32, u8)> {
         .block_overrides()
         .map(|(pos, block)| (pos.x, pos.y, pos.z, block))
         .collect()
+}
+
+pub(crate) fn is_safe_mod_id(mod_id: &str) -> bool {
+    !mod_id.is_empty()
+        && mod_id.len() <= 64
+        && mod_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+#[cfg(test)]
+mod mod_sync_security_tests {
+    use super::is_safe_mod_id;
+
+    #[test]
+    fn rejects_traversal_and_unsafe_mod_ids() {
+        assert!(is_safe_mod_id("my_mod-1"));
+        assert!(!is_safe_mod_id(""));
+        assert!(!is_safe_mod_id(".."));
+        assert!(!is_safe_mod_id("../escape"));
+        assert!(!is_safe_mod_id("a/b"));
+        assert!(!is_safe_mod_id("a\\b"));
+        assert!(!is_safe_mod_id(&"a".repeat(65)));
+    }
 }

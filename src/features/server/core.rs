@@ -336,6 +336,7 @@ pub struct ServerCore {
     pub api: super::api::ServerApiState,
     pub scripts: Option<Box<crate::features::scripting::ScriptHost>>,
     pub(super) api_call_depth: u8,
+    pub auth_failures: HashMap<String, (u32, f64)>,
     auto_save_accum: f32,
     outgoing: Vec<ServerOutgoing>,
 }
@@ -415,6 +416,7 @@ impl ServerCore {
                 script_data_dir,
             ))),
             api_call_depth: 0,
+            auth_failures: HashMap::new(),
             auto_save_accum: 0.0,
             outgoing: Vec::new(),
         }

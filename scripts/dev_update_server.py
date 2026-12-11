@@ -12,6 +12,7 @@ RustCraft Over-The-Air (OTA) Development Update Server for PS Vita & Android.
 import argparse
 import datetime
 import hashlib
+import hmac
 import os
 import shutil
 import socket
@@ -72,11 +73,13 @@ class ArtifactState:
         explicit_android: Path | None,
         include_assets: bool,
         include_soundtracks: bool = False,
+        signing_key: str = "",
     ):
         self.explicit_vita = explicit_vita
         self.explicit_android = explicit_android
         self.include_assets = include_assets
         self.include_soundtracks = include_soundtracks
+        self.signing_key = signing_key
         self.lock = threading.Lock()
 
         self._file_cache: dict[str, tuple[int, int, str, str]] = {}
@@ -245,6 +248,10 @@ class ArtifactState:
                 "android_assets_url=assets.zip",
             ])
 
+        if self.signing_key:
+            canonical = "\n".join(lines).encode("utf-8")
+            mac = hmac.new(self.signing_key.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
+            lines.append(f"manifest_hmac_sha256={mac}")
         return "\n".join(lines) + "\n"
 
 
@@ -415,6 +422,12 @@ def main() -> None:
         help="Also include soundtracks/ (~43 MB) in the OTA assets.zip bundle",
     )
     parser.add_argument("--export-dir", type=Path, default=None, help="Export static OTA directory and exit")
+    parser.add_argument(
+        "--signing-key",
+        type=str,
+        default=os.environ.get("RUSTCRAFT_OTA_SIGNING_KEY", ""),
+        help="HMAC-SHA256 secret key used to sign /manifest.txt (or set RUSTCRAFT_OTA_SIGNING_KEY)",
+    )
     args = parser.parse_args()
 
     state = ArtifactState(
@@ -422,6 +435,7 @@ def main() -> None:
         args.android_so,
         include_assets=not args.no_assets,
         include_soundtracks=args.with_soundtracks,
+        signing_key=args.signing_key,
     )
 
     if args.export_dir is not None:

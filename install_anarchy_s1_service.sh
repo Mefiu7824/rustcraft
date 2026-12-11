@@ -18,15 +18,17 @@ SPAWN_Y="28.1"
 SPAWN_Z="8.5"
 MOTD="rustcraft-anarchy-s1"
 RELAY_ADDRESS="relay.rustcraft.dsh.yt:26657"
-RELAY_CODE="727573746372616674616e6172636879.73317075626c696372656c617962726964676532303236727573746372616674"
+RELAY_CODE="${RUSTCRAFT_RELAY_CODE:-}"
 
 URL="${RUSTCRAFT_SERVER_URL:-$DEFAULT_URL}"
+EXPECTED_SHA256="${RUSTCRAFT_ARCHIVE_SHA256:-}"
+ALLOW_UNVERIFIED=0
 PORT="$DEFAULT_PORT"
 FORCE_CONFIG=0
 
 usage() {
     cat <<EOF
-Usage: sudo $0 [--url URL] [--port PORT] [--force-config]
+Usage: sudo $0 [--url URL] [--sha256 HEX] [--relay-code CODE] [--port PORT] [--force-config]
 
 Download rustcraft-server from CDN and install it as a systemd/OpenRC service
 ($SERVICE_NAME) suitable for Ubuntu 24.04 Proxmox LXC containers.
@@ -40,9 +42,12 @@ Defaults:
   Data dir:    $DATA_DIR
 
 Options:
-  --url URL       Override download URL (or set RUSTCRAFT_SERVER_URL)
-  --port PORT     Override TCP server port (default: $DEFAULT_PORT)
-  --force-config  Overwrite existing $DATA_DIR/server.properties
+  --url URL          Override HTTPS download URL (or set RUSTCRAFT_SERVER_URL)
+  --sha256 HEX       Expected SHA-256 checksum of archive (or set RUSTCRAFT_ARCHIVE_SHA256)
+  --allow-unverified Skip SHA-256 verification (NOT recommended)
+  --relay-code CODE  Set relay-code (or set RUSTCRAFT_RELAY_CODE)
+  --port PORT        Override TCP server port (default: $DEFAULT_PORT)
+  --force-config     Overwrite existing $DATA_DIR/server.properties
   -h, --help      Show this help message
 EOF
 }
@@ -52,6 +57,20 @@ while [[ "$#" -gt 0 ]]; do
         --url)
             [[ "$#" -ge 2 ]] || { echo "Error: --url requires a value." >&2; exit 2; }
             URL="$2"
+            shift 2
+            ;;
+        --sha256)
+            [[ "$#" -ge 2 ]] || { echo "Error: --sha256 requires a 64-char hex digest." >&2; exit 2; }
+            EXPECTED_SHA256="$2"
+            shift 2
+            ;;
+        --allow-unverified)
+            ALLOW_UNVERIFIED=1
+            shift
+            ;;
+        --relay-code)
+            [[ "$#" -ge 2 ]] || { echo "Error: --relay-code requires a value." >&2; exit 2; }
+            RELAY_CODE="$2"
             shift 2
             ;;
         --port)
@@ -78,6 +97,18 @@ done
 if [[ ! "$PORT" =~ ^[0-9]{1,5}$ ]] || ((10#$PORT < 1 || 10#$PORT > 65535)); then
     echo "Error: port must be a number from 1 to 65535." >&2
     exit 2
+fi
+
+if [[ "$URL" != https://* ]]; then
+    echo "Error: download URL must use https://." >&2
+    exit 2
+fi
+
+if [[ "$ALLOW_UNVERIFIED" -ne 1 ]]; then
+    if [[ ! "$EXPECTED_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+        echo "Error: pass --sha256 <64-hex-digest> (or set RUSTCRAFT_ARCHIVE_SHA256) to verify the download, or pass --allow-unverified to bypass." >&2
+        exit 2
+    fi
 fi
 
 if ((EUID != 0)); then
@@ -157,6 +188,22 @@ fi
 if [[ ! -s "$ARCHIVE_PATH" ]]; then
     echo "Error: downloaded archive is empty: $ARCHIVE_PATH" >&2
     exit 1
+fi
+
+if [[ "$ALLOW_UNVERIFIED" -ne 1 ]]; then
+    echo "==> Verifying archive SHA-256 checksum..."
+    if command -v sha256sum >/dev/null 2>&1; then
+        ACTUAL_SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
+    elif command -v shasum >/dev/null 2>&1; then
+        ACTUAL_SHA256="$(shasum -a 256 "$ARCHIVE_PATH" | awk '{print $1}')"
+    else
+        echo "Error: neither sha256sum nor shasum is available to verify archive integrity." >&2
+        exit 1
+    fi
+    if [[ "${ACTUAL_SHA256,,}" != "${EXPECTED_SHA256,,}" ]]; then
+        echo "Error: SHA-256 mismatch! Expected ${EXPECTED_SHA256,,}, got ${ACTUAL_SHA256,,}" >&2
+        exit 1
+    fi
 fi
 
 echo "==> Extracting server package..."

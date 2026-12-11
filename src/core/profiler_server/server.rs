@@ -18,6 +18,7 @@ pub struct ProfilerServer {
     history_buffer: Arc<Mutex<Vec<ProfilerSnapshot>>>,
     latest_screenshot: Arc<RwLock<Option<ScreenshotData>>>,
     server_handle: Option<JoinHandle<()>>,
+    auth_token: String,
     pub port: u16,
     pub ip_address: String,
 }
@@ -38,10 +39,16 @@ impl ProfilerServer {
         let history_buffer = Arc::new(Mutex::new(Vec::with_capacity(1200)));
         let latest_screenshot = Arc::new(RwLock::new(None));
 
-        let listener = TcpListener::bind(format!("0.0.0.0:{port}"))
-            .map_err(|e| format!("Failed to bind profiler server on port {port}: {e}"))?;
+        let bind_host = std::env::var("RUSTCRAFT_PROFILER_BIND")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+        let listener = TcpListener::bind(format!("{bind_host}:{port}"))
+            .map_err(|e| format!("Failed to bind profiler server on {bind_host}:{port}: {e}"))?;
         let _ = listener.set_nonblocking(true);
 
+        let auth_token = generate_profiler_token()?;
+        let token_clone = auth_token.clone();
         let running_clone = running.clone();
         let snapshot_clone = latest_snapshot.clone();
         let history_clone = history_buffer.clone();
@@ -62,6 +69,7 @@ impl ProfilerServer {
                         let _ = stream.set_write_timeout(Some(Duration::from_millis(15_000)));
                         Self::handle_connection(
                             stream,
+                            &token_clone,
                             &snapshot_clone,
                             &history_clone,
                             &shot_req_clone,
@@ -79,7 +87,11 @@ impl ProfilerServer {
             }
         });
 
-        let ip_address = Self::detect_local_ip();
+        let ip_address = if bind_host == "127.0.0.1" {
+            "127.0.0.1".to_string()
+        } else {
+            Self::detect_local_ip()
+        };
         Ok(Self {
             running,
             screenshot_requested,
@@ -88,9 +100,14 @@ impl ProfilerServer {
             history_buffer,
             latest_screenshot,
             server_handle: Some(server_handle),
+            auth_token,
             port,
             ip_address,
         })
+    }
+
+    pub fn auth_token(&self) -> &str {
+        &self.auth_token
     }
 
     pub fn is_screenshot_requested(&self) -> bool {
@@ -134,6 +151,7 @@ impl ProfilerServer {
 
     fn handle_connection(
         mut stream: TcpStream,
+        auth_token: &str,
         snapshot: &Arc<RwLock<ProfilerSnapshot>>,
         history: &Arc<Mutex<Vec<ProfilerSnapshot>>>,
         screenshot_req: &Arc<AtomicBool>,
@@ -149,16 +167,29 @@ impl ProfilerServer {
         let request = String::from_utf8_lossy(&buffer[..bytes_read]);
         let mut parts = request.lines().next().unwrap_or("").split_whitespace();
         let method = parts.next().unwrap_or("");
-        let path = parts.next().unwrap_or("/");
+        let full_path = parts.next().unwrap_or("/");
+        let (path, query) = full_path.split_once('?').unwrap_or((full_path, ""));
 
-        if method == "OPTIONS" {
-            let response = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Expose-Headers: *\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+        if method != "GET" {
+            let response = "HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
             let _ = write_all_reliable(&mut stream, response.as_bytes());
             finish_stream(&mut stream);
             return;
         }
 
-        if path == "/api/stats" || path.starts_with("/api/stats?") {
+        if path.starts_with("/api/") && !is_authorized_request(&request, query, auth_token) {
+            let err_json = "{\"error\":\"Unauthorized\"}";
+            let response = format!(
+                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                err_json.len(),
+                err_json
+            );
+            let _ = write_all_reliable(&mut stream, response.as_bytes());
+            finish_stream(&mut stream);
+            return;
+        }
+
+        if path == "/api/stats" {
             let json = snapshot.read().map(|lock| lock.to_json()).unwrap_or_else(|_| "{}".to_string());
             write_response(&mut stream, "application/json; charset=utf-8", None, &json);
         } else if path == "/api/export.json" {
@@ -186,9 +217,8 @@ impl ProfilerServer {
                 &csv,
             );
         } else if path == "/api/screenshot"
-            || path.starts_with("/api/screenshot?")
             || path == "/api/screenshot.bmp"
-            || path.starts_with("/api/screenshot/take")
+            || path == "/api/screenshot/take"
         {
             serve_screenshot(&mut stream, screenshot_req, screenshot_counter, latest_screenshot);
         } else if path == "/api/screenshot.json" || path == "/api/screenshot/info" {
@@ -198,12 +228,13 @@ impl ProfilerServer {
                 .unwrap_or_else(|_| "{\"status\":\"error\"}".to_string());
             write_response(&mut stream, "application/json; charset=utf-8", None, &json);
         } else {
+            let body = DASHBOARD_HTML.replace("__PROFILER_TOKEN__", auth_token);
             let header = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
-                DASHBOARD_HTML.len()
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+                body.len()
             );
             if write_all_reliable(&mut stream, header.as_bytes()).is_ok() {
-                let _ = write_all_reliable(&mut stream, DASHBOARD_HTML.as_bytes());
+                let _ = write_all_reliable(&mut stream, body.as_bytes());
             }
             finish_stream(&mut stream);
         }
@@ -251,12 +282,58 @@ fn finish_stream(stream: &mut TcpStream) {
     let _ = stream.shutdown(Shutdown::Write);
 }
 
+fn generate_profiler_token() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| format!("Failed to generate profiler auth token: {e}"))?;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(32);
+    for b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0F) as usize] as char);
+    }
+    Ok(out)
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for i in 0..ab.len() {
+        diff |= ab[i] ^ bb[i];
+    }
+    diff == 0
+}
+
+fn is_authorized_request(request: &str, query: &str, expected_token: &str) -> bool {
+    for line in request.lines().skip(1) {
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("x-profiler-token")
+                && constant_time_eq(v.trim(), expected_token)
+            {
+                return true;
+            }
+        }
+    }
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == "token" && constant_time_eq(v, expected_token) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn write_response(stream: &mut TcpStream, content_type: &str, disposition: Option<&str>, body: &str) {
     let disp_hdr = disposition
         .map(|d| format!("Content-Disposition: {d}\r\n"))
         .unwrap_or_default();
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\n{disp_hdr}Access-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: *\r\nCache-Control: no-cache, no-store, must-revalidate\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\n{disp_hdr}Cache-Control: no-cache, no-store, must-revalidate\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
         body.len()
     );
     if write_all_reliable(stream, header.as_bytes()).is_ok() {
@@ -287,7 +364,7 @@ fn serve_screenshot(
         if let Ok(lock) = latest_screenshot.read() {
             if let Some(ref data) = *lock {
                 let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: image/bmp\r\nContent-Disposition: inline; filename=\"rustcraft_screenshot_{}.bmp\"\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: *\r\nCache-Control: no-cache, no-store, must-revalidate\r\nConnection: close\r\nX-Rustcraft-Width: {}\r\nX-Rustcraft-Height: {}\r\nX-Rustcraft-Timestamp: {}\r\nX-Rustcraft-FPS: {}\r\nX-Rustcraft-Biome: {}\r\nX-Rustcraft-State: {}\r\nX-Rustcraft-Gamemode: {}\r\nX-Rustcraft-Player: {:.1},{:.1},{:.1}\r\nContent-Length: {}\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/bmp\r\nContent-Disposition: inline; filename=\"rustcraft_screenshot_{}.bmp\"\r\nCache-Control: no-cache, no-store, must-revalidate\r\nConnection: close\r\nX-Rustcraft-Width: {}\r\nX-Rustcraft-Height: {}\r\nX-Rustcraft-Timestamp: {}\r\nX-Rustcraft-FPS: {}\r\nX-Rustcraft-Biome: {}\r\nX-Rustcraft-State: {}\r\nX-Rustcraft-Gamemode: {}\r\nX-Rustcraft-Player: {:.1},{:.1},{:.1}\r\nContent-Length: {}\r\n\r\n",
                     data.timestamp_ms,
                     data.width,
                     data.height,
@@ -312,7 +389,7 @@ fn serve_screenshot(
 
     let err_json = "{\"error\":\"Screenshot capture timed out. Ensure a renderable frame is running.\"}";
     let response = format!(
-        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: *\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
         err_json.len(),
         err_json
     );

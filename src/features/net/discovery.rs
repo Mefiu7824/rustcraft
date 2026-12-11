@@ -15,9 +15,8 @@ pub const LAN_DISCOVERY_PORT: u16 = 26655;
 pub const LAN_SERVER_PREFIX: &str = "RUSTCRAFT_LAN_SERVER";
 pub const LAN_PING_PREFIX: &str = "RUSTCRAFT_LAN_PING";
 
-/// Static public relay invitation code used by browser/WASM builds to bridge to `rustcraft-anarchy-s1`.
-pub const ANARCHY_S1_RELAY_CODE: &str =
-    "727573746372616674616e6172636879.73317075626c696372656c617962726964676532303236727573746372616674";
+/// Optional build-time relay invitation code for `rustcraft-anarchy-s1` (never hardcoded in source).
+pub const ANARCHY_S1_RELAY_CODE: Option<&str> = option_env!("RUSTCRAFT_ANARCHY_S1_RELAY_CODE");
 
 /// Static public/featured server entry displayed at the top of the multiplayer server list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,9 +41,7 @@ pub const DEFAULT_SERVERS: &[FeaturedServer] = &[FeaturedServer {
     port: 26655,
     tag: "PUBLIC",
     description: "Anarchy / Survival",
-    web_relay_addr: Some(
-        "relay://relay.rustcraft.dsh.yt:26657/727573746372616674616e6172636879.73317075626c696372656c617962726964676532303236727573746372616674",
-    ),
+    web_relay_addr: option_env!("RUSTCRAFT_ANARCHY_S1_WEB_RELAY_ADDR"),
 }];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -436,7 +433,8 @@ mod tests {
         assert!(!DEFAULT_SERVERS.is_empty());
         assert_eq!(DEFAULT_SERVERS[0].name, "rustcraft-anarchy-s1");
         assert_eq!(DEFAULT_SERVERS[0].addr(), "s1.rustcraft.dsh.yt:26655");
-        assert!(DEFAULT_SERVERS[0].web_relay_addr.is_some());
-        assert!(crate::features::net::relay::parse_invite_code(ANARCHY_S1_RELAY_CODE).is_ok());
+        if let Some(code) = ANARCHY_S1_RELAY_CODE {
+            assert!(crate::features::net::relay::parse_invite_code(code).is_ok());
+        }
     }
 }

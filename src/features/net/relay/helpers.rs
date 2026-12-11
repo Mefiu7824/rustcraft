@@ -10,6 +10,8 @@ pub(super) const MAX_INVITE_CODE_LEN: usize = ROOM_ID_LEN + 1 + ROOM_SECRET_LEN;
 pub(super) const MAX_CONTROL_LINE: usize = 128;
 pub(super) const MAX_GUESTS_PER_ROOM: usize = 32;
 pub(super) const MAX_RELAY_CONNECTIONS: usize = 256;
+pub(super) const MAX_RELAY_CONNECTIONS_PER_IP: usize = 16;
+pub(super) const HOST_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 pub(super) const PAIR_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn invite_address(relay_addr: &str, room_code: &str) -> Result<String, String> {
@@ -54,6 +56,39 @@ pub fn generate_room_code() -> Result<String, String> {
         encode_hex(&bytes[..16]),
         encode_hex(&bytes[16..])
     ))
+}
+
+pub(super) fn generate_host_token() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| format!("Could not generate relay host token: {e}"))?;
+    Ok(encode_hex(&bytes))
+}
+
+pub(super) fn generate_session_id() -> Result<u64, String> {
+    for _ in 0..8 {
+        let mut bytes = [0u8; 8];
+        getrandom::getrandom(&mut bytes)
+            .map_err(|e| format!("Could not generate relay session ID: {e}"))?;
+        let id = u64::from_be_bytes(bytes);
+        if id != 0 {
+            return Ok(id);
+        }
+    }
+    Err("Could not generate non-zero relay session ID".to_string())
+}
+
+pub(super) fn constant_time_eq_str(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for i in 0..ab.len() {
+        diff |= ab[i] ^ bb[i];
+    }
+    diff == 0
 }
 
 pub(super) fn validate_room_id(room_id: &str) -> Result<(), String> {

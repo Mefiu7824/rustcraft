@@ -6,7 +6,10 @@ mod manifest;
 mod net;
 mod zip_extract;
 
-pub use manifest::{join_ota_url, normalize_base_url, OtaConfig, OtaManifest, PlatformPatchEntry};
+pub use manifest::{
+    compute_manifest_hmac, join_ota_url, normalize_base_url, verify_manifest_hmac, OtaConfig,
+    OtaManifest, PlatformPatchEntry,
+};
 pub use net::{
     discover_lan_server, http_download_verified, http_get_text, sha256_bytes, sha256_file,
 };

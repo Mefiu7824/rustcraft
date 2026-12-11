@@ -178,3 +178,28 @@ fn relay_responds_to_http_health_head_and_ping() {
 
     drop(relay);
 }
+
+#[test]
+fn relay_rejects_unauthenticated_data_hijack() {
+    let relay = RelayServer::bind("127.0.0.1:0").unwrap();
+    let addr = relay.local_addr();
+    let room_code = generate_room_code().unwrap();
+    let (room_id, _) = parse_invite_code(&room_code).unwrap();
+    let host_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host_addr = host_listener.local_addr().unwrap();
+    let tunnel = ReverseTunnelHost::connect(&addr.to_string(), room_code, host_addr).unwrap();
+
+    let mut attacker = TcpStream::connect(addr).unwrap();
+    attacker
+        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    attacker
+        .write_all(format!("DATA {room_id} 1 00000000000000000000000000000000\n").as_bytes())
+        .unwrap();
+    let mut resp = String::new();
+    let _ = attacker.read_to_string(&mut resp);
+    assert!(resp.contains("ERR unauthorized host"), "unexpected response: {resp}");
+
+    drop(tunnel);
+    drop(relay);
+}

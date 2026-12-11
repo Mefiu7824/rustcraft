@@ -348,10 +348,21 @@ fn run_server(
         let frame_start = Instant::now();
 
         while let Ok((stream, addr)) = listener.accept() {
-            if per_ip_connection_limit_reached(
-                clients.values().map(|client| client.addr.ip()),
-                addr.ip(),
-            ) {
+            let is_relay_loopback =
+                !embedded && config.relay_address.is_some() && addr.ip().is_loopback();
+            let ip_limit_exceeded = if is_relay_loopback {
+                clients
+                    .values()
+                    .filter(|client| client.addr.ip().is_loopback())
+                    .count()
+                    >= config.max_players.saturating_add(16)
+            } else {
+                per_ip_connection_limit_reached(
+                    clients.values().map(|client| client.addr.ip()),
+                    addr.ip(),
+                )
+            };
+            if ip_limit_exceeded {
                 crate::server_warn!(
                     "[SERVER] Rejected connection from {}: per-IP connection limit reached",
                     addr
@@ -447,14 +458,14 @@ fn run_server(
         );
 
         for packet in &inputs.broadcast_packets {
-            for client in clients.values_mut() {
+            for client in clients.values_mut().filter(|c| c.authenticated) {
                 let _ = client.send_packet(packet);
             }
         }
 
         let pos_updates = core.take_pending_pos_updates();
         if !pos_updates.is_empty() && clients.len() > 1 {
-            for client in clients.values_mut() {
+            for client in clients.values_mut().filter(|c| c.authenticated) {
                 let filtered = core.filter_player_pos_updates_for_viewer(client.id, &pos_updates);
                 if !filtered.is_empty() {
                     let _ = client.send_packet(&ServerPacket::PlayerPositions { updates: filtered });

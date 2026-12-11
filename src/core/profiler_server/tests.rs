@@ -158,6 +158,22 @@ fn test_profiler_server_http_full_bmp_transfer() {
         .find_map(|port| ProfilerServer::start(port).ok())
         .expect("Failed to bind test profiler server for HTTP BMP transfer");
     let port = server.port;
+    let token = server.auth_token().to_string();
+
+    // Unauthenticated API requests must be rejected with 401
+    {
+        let mut unauth = TcpStream::connect(("127.0.0.1", port)).expect("connect failed");
+        unauth
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        unauth
+            .write_all(b"GET /api/stats HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        let mut resp = String::new();
+        unauth.read_to_string(&mut resp).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 401 Unauthorized"));
+        assert!(!resp.contains("Access-Control-Allow-Origin: *"));
+    }
 
     let width = 960;
     let height = 544;
@@ -168,9 +184,10 @@ fn test_profiler_server_http_full_bmp_transfer() {
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
-        stream
-            .write_all(b"GET /api/screenshot/take HTTP/1.1\r\nHost: localhost\r\n\r\n")
-            .unwrap();
+        let req = format!(
+            "GET /api/screenshot/take HTTP/1.1\r\nHost: localhost\r\nX-Profiler-Token: {token}\r\n\r\n"
+        );
+        stream.write_all(req.as_bytes()).unwrap();
         let mut raw = Vec::with_capacity(expected_bmp_len + 1024);
         stream.read_to_end(&mut raw).expect("read_to_end failed");
         raw

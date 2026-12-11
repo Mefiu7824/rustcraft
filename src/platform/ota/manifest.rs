@@ -3,6 +3,8 @@
 
 use std::net::SocketAddr;
 
+use sha2::{Digest, Sha256};
+
 use super::{OTA_HTTP_PORT, OTA_SERVER_PREFIX};
 
 /// Optional client-side configuration loaded from `updater.txt`.
@@ -12,15 +14,19 @@ pub struct OtaConfig {
     pub lan_discovery: bool,
     pub custom_url: Option<String>,
     pub lan_timeout_ms: u64,
+    pub signing_key: Option<String>,
+    pub allow_insecure_http: bool,
 }
 
 impl Default for OtaConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
-            lan_discovery: true,
+            enabled: false,
+            lan_discovery: false,
             custom_url: None,
             lan_timeout_ms: 450,
+            signing_key: None,
+            allow_insecure_http: false,
         }
     }
 }
@@ -57,6 +63,14 @@ impl OtaConfig {
                         cfg.lan_timeout_ms = ms.clamp(100, 10_000);
                     }
                 }
+                "signing_key" | "secret" | "ota_secret" => {
+                    if !val.is_empty() {
+                        cfg.signing_key = Some(val.to_string());
+                    }
+                }
+                "allow_insecure_http" => {
+                    cfg.allow_insecure_http = parse_bool(val, false);
+                }
                 _ => {}
             }
         }
@@ -90,6 +104,7 @@ impl PlatformPatchEntry {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OtaManifest {
     pub format: u32,
+    pub hmac_sha256: String,
     pub vita: PlatformPatchEntry,
     pub android: PlatformPatchEntry,
 }
@@ -116,6 +131,7 @@ impl OtaManifest {
 
             match key {
                 "format" => manifest.format = val.parse().unwrap_or(1),
+                "manifest_hmac_sha256" => manifest.hmac_sha256 = val.to_ascii_lowercase(),
                 "vita_sha256" => manifest.vita.sha256 = val.to_ascii_lowercase(),
                 "vita_size" => manifest.vita.size = val.parse().unwrap_or(0),
                 "vita_version" => manifest.vita.version = val.to_string(),
@@ -183,6 +199,86 @@ pub fn normalize_base_url(url: &str) -> String {
     }
 }
 
+/// Builds the canonical manifest payload covered by `manifest_hmac_sha256`.
+fn canonical_manifest_body(text: &str) -> String {
+    let mut lines = Vec::new();
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some((k, _)) = line.split_once('=') {
+            if k.trim() == "manifest_hmac_sha256" {
+                continue;
+            }
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+/// Computes lowercase hex HMAC-SHA256 over the canonical manifest body (RFC 2104).
+pub fn compute_manifest_hmac(text: &str, key: &str) -> String {
+    let key_bytes = key.as_bytes();
+    let mut key_block = [0u8; 64];
+    if key_bytes.len() > 64 {
+        let hashed = Sha256::digest(key_bytes);
+        key_block[..32].copy_from_slice(&hashed);
+    } else {
+        key_block[..key_bytes.len()].copy_from_slice(key_bytes);
+    }
+
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5Cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= key_block[i];
+        opad[i] ^= key_block[i];
+    }
+
+    let body = canonical_manifest_body(text);
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(body.as_bytes());
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    let mac = outer.finalize();
+
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for b in mac {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0F) as usize] as char);
+    }
+    out
+}
+
+/// Verifies `manifest_hmac_sha256` in constant time against `signing_key`.
+pub fn verify_manifest_hmac(text: &str, signing_key: &str) -> bool {
+    if signing_key.is_empty() {
+        return false;
+    }
+    let Some(manifest) = OtaManifest::parse(text) else {
+        return false;
+    };
+    if manifest.hmac_sha256.len() != 64 {
+        return false;
+    }
+    let expected = compute_manifest_hmac(text, signing_key);
+    let a = expected.as_bytes();
+    let b = manifest.hmac_sha256.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for i in 0..a.len() {
+        diff |= a[i] ^ b[i];
+    }
+    diff == 0
+}
+
 fn parse_bool(val: &str, default: bool) -> bool {
     match val.to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => true,
@@ -230,5 +326,23 @@ mod tests {
             parse_server_announcement("RUSTCRAFT_OTA_SERVER:26658", addr).as_deref(),
             Some("http://192.168.1.77:26658")
         );
+    }
+
+    #[test]
+    fn test_ota_defaults_disabled_and_manifest_hmac_verified() {
+        let defaults = OtaConfig::default();
+        assert!(!defaults.enabled);
+        assert!(!defaults.lan_discovery);
+        assert!(!defaults.allow_insecure_http);
+        assert!(defaults.signing_key.is_none());
+
+        let body = format!("format=1\nvita_sha256={}\nvita_size=128\nvita_url=vita/eboot.bin\n", "a".repeat(64));
+        let mac = compute_manifest_hmac(&body, "test-secret");
+        let signed = format!("{body}manifest_hmac_sha256={mac}\n");
+        assert!(verify_manifest_hmac(&signed, "test-secret"));
+        assert!(!verify_manifest_hmac(&signed, "wrong-secret"));
+        assert!(!verify_manifest_hmac(&body, "test-secret"));
+        let tampered = signed.replace("vita_size=128", "vita_size=129");
+        assert!(!verify_manifest_hmac(&tampered, "test-secret"));
     }
 }

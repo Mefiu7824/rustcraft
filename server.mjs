@@ -416,7 +416,8 @@ cargo check --target aarch64-linux-android --lib
 
 function serveStaticFile(filePath, res) {
   const resolved = path.resolve(filePath);
-  if (!resolved.startsWith(WEB_DIR)) {
+  const webDirPrefix = WEB_DIR.endsWith(path.sep) ? WEB_DIR : WEB_DIR + path.sep;
+  if (resolved !== WEB_DIR && !resolved.startsWith(webDirPrefix)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
@@ -437,8 +438,15 @@ function serveStaticFile(filePath, res) {
 }
 
 const server = http.createServer((req, res) => {
-  const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  const pathname = decodeURIComponent(reqUrl.pathname);
+  let pathname;
+  try {
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    pathname = decodeURIComponent(reqUrl.pathname);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
 
   if (pathname === '/api/roadmap') {
     const body = JSON.stringify({ meta: readPackageMeta(), wasmReady: hasWasmBuild(), roadmap: parseRoadmap() });
@@ -467,6 +475,7 @@ const server = http.createServer((req, res) => {
   serveStaticFile(path.join(WEB_DIR, pathname.replace(/^\/+/, '')), res);
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`RustCraft dev server listening on http://0.0.0.0:${PORT}`);
+const HOST = process.env.HOST || '127.0.0.1';
+server.listen(PORT, HOST, () => {
+  console.log(`RustCraft dev server listening on http://${HOST}:${PORT}`);
 });

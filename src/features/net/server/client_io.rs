@@ -14,6 +14,39 @@ use super::config::{
 };
 
 const MAX_READ_BYTES_PER_TICK: usize = 256 * 1024;
+const AUTH_MAX_FAILURES: u32 = 5;
+const AUTH_LOCKOUT_SECS: f64 = 60.0;
+
+fn auth_rate_limit_key(ip: std::net::IpAddr, nickname: &str, relay_loopback: bool) -> String {
+    let nick = nickname.trim().to_ascii_lowercase();
+    if relay_loopback {
+        format!("nick:{nick}")
+    } else {
+        format!("ip:{ip}:{nick}")
+    }
+}
+
+fn is_auth_rate_limited(core: &mut ServerCore, key: &str) -> bool {
+    let now = crate::platform::system::monotonic_seconds();
+    if let Some(&(count, window_start)) = core.auth_failures.get(key) {
+        if now - window_start >= AUTH_LOCKOUT_SECS {
+            core.auth_failures.remove(key);
+            return false;
+        }
+        return count >= AUTH_MAX_FAILURES;
+    }
+    false
+}
+
+fn record_auth_failure(core: &mut ServerCore, key: String) {
+    let now = crate::platform::system::monotonic_seconds();
+    let entry = core.auth_failures.entry(key).or_insert((0, now));
+    if now - entry.1 >= AUTH_LOCKOUT_SECS {
+        *entry = (1, now);
+    } else {
+        entry.0 = entry.0.saturating_add(1);
+    }
+}
 
 pub(super) struct TickClientInputs {
     pub(super) disconnected_clients: Vec<(u32, String)>,
@@ -383,14 +416,17 @@ fn handle_handshake(
         );
     }
     let nickname = nickname.trim().to_string();
+    let relay_loopback = !embedded && config.relay_address.is_some() && client.addr.ip().is_loopback();
     let ip_str = client.addr.ip().to_string();
-    if let Some(reason) = core.bans.is_ip_banned(&ip_str) {
-        let msg = if reason.is_empty() {
-            "Your IP address is banned from this server.".to_string()
-        } else {
-            format!("Your IP address is banned: {reason}")
-        };
-        return reject(client, out, msg, "IP banned");
+    if !relay_loopback {
+        if let Some(reason) = core.bans.is_ip_banned(&ip_str) {
+            let msg = if reason.is_empty() {
+                "Your IP address is banned from this server.".to_string()
+            } else {
+                format!("Your IP address is banned: {reason}")
+            };
+            return reject(client, out, msg, "IP banned");
+        }
     }
     if let Some(reason) = core.bans.is_banned(&nickname) {
         let msg = if reason.is_empty() {
@@ -429,13 +465,24 @@ fn handle_handshake(
     }
 
     if !embedded && (config.op_password_required || config.enforce_passwords) {
+        let rl_key = auth_rate_limit_key(client.addr.ip(), &nickname, relay_loopback);
+        if is_auth_rate_limited(core, &rl_key) {
+            return reject(
+                client,
+                out,
+                "Too many failed authentication attempts. Please wait a minute and try again.".to_string(),
+                "Auth rate limited",
+            );
+        }
         let is_op = core.ops.level_for(&nickname) >= PermissionLevel::Moderator;
         let has_stored_key = if config.enforce_passwords {
             core.ops.player_key_for(&nickname).is_some()
         } else {
             is_op && core.ops.op_key_for(&nickname).is_some()
         };
-        let register = !has_stored_key;
+        // Avoid leaking OP status via `register` and block remote claiming of unbound OPs
+        // when `enforce_passwords` is disabled.
+        let register = config.enforce_passwords && !has_stored_key;
         let nonce = random_bytes_16();
         let server_id = core.ops.server_id();
         client.pending_op_auth = Some(PendingOpAuth {
@@ -533,6 +580,8 @@ fn handle_op_auth_response(
         );
     }
 
+    let relay_loopback = !embedded && config.relay_address.is_some() && client.addr.ip().is_loopback();
+    let rl_key = auth_rate_limit_key(client.addr.ip(), &pending.nickname, relay_loopback);
     let must_have_password =
         config.enforce_passwords || (config.op_password_required && pending.is_op);
     let bound_key = if !pending.register && must_have_password {
@@ -545,11 +594,12 @@ fn handle_op_auth_response(
             return reject(
                 client,
                 out,
-                "Player password key state changed; please reconnect.".to_string(),
-                "Player password key missing",
+                "Operator key is not provisioned on the server. Provision the OP key via server configuration before logging in.".to_string(),
+                "Operator key not provisioned",
             );
         };
         if !has_password {
+            record_auth_failure(core, rl_key);
             return reject(
                 client,
                 out,
@@ -558,6 +608,7 @@ fn handle_op_auth_response(
             );
         }
         if !verify_op_proof(&pending.nonce, &stored_key, &payload) {
+            record_auth_failure(core, rl_key);
             return reject(
                 client,
                 out,
@@ -565,6 +616,7 @@ fn handle_op_auth_response(
                 "Invalid player password",
             );
         }
+        core.auth_failures.remove(&rl_key);
         Some(stored_key)
     } else if pending.register && must_have_password {
         if !has_password {
@@ -575,11 +627,8 @@ fn handle_op_auth_response(
                 "Player password required",
             );
         }
-        if config.enforce_passwords {
-            core.ops.set_player_key(&pending.nickname, payload);
-        } else {
-            core.ops.set_op_key(&pending.nickname, payload);
-        }
+        core.ops.set_player_key(&pending.nickname, payload);
+        core.auth_failures.remove(&rl_key);
         crate::server_info!(
             "[SERVER] Bound initial player password key for '{}'",
             pending.nickname

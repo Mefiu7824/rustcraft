@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="profiler-token" content="__PROFILER_TOKEN__">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RustCraft Live Engine Profiler & Diagnostics</title>
   <style>
@@ -486,10 +487,13 @@
     window.addEventListener('resize', resizeCanvases);
     resizeCanvases();
 
+    const PROFILER_TOKEN = (document.querySelector('meta[name="profiler-token"]')?.content || '').trim();
+    const AUTH_HEADERS = PROFILER_TOKEN ? { 'X-Profiler-Token': PROFILER_TOKEN } : {};
+
     async function fetchStats() {
       if (isPaused) return;
       try {
-        const res = await fetch('/api/stats');
+        const res = await fetch('/api/stats', { headers: AUTH_HEADERS });
         if (!res.ok) throw new Error('Status ' + res.status);
         const data = await res.json();
         updateUI(data);
@@ -506,12 +510,26 @@
 
       const isPausedGame = data.game && data.game.is_paused;
       const stateBadge = document.getElementById('pause-status-badge');
+      stateBadge.replaceChildren();
       if (isPausedGame) {
-        stateBadge.innerHTML = '⏸ <span style="font-weight:700; color:var(--accent-amber);">PAUSED</span>';
+        stateBadge.append(document.createTextNode('⏸ '));
+        const pausedSpan = document.createElement('span');
+        pausedSpan.style.fontWeight = '700';
+        pausedSpan.style.color = 'var(--accent-amber)';
+        pausedSpan.textContent = 'PAUSED';
+        stateBadge.append(pausedSpan);
         stateBadge.style.borderColor = 'rgba(210, 153, 34, 0.4)';
         stateBadge.style.background = 'rgba(210, 153, 34, 0.15)';
       } else {
-        stateBadge.innerHTML = `▶ <span style="font-weight:700; color:var(--accent-green);">${data.game ? data.game.state : 'PLAYING'}</span> <span style="opacity:0.8">(${data.game ? data.game.gamemode : 'Survival'})</span>`;
+        stateBadge.append(document.createTextNode('▶ '));
+        const stateSpan = document.createElement('span');
+        stateSpan.style.fontWeight = '700';
+        stateSpan.style.color = 'var(--accent-green)';
+        stateSpan.textContent = String(data.game ? data.game.state : 'PLAYING');
+        const modeSpan = document.createElement('span');
+        modeSpan.style.opacity = '0.8';
+        modeSpan.textContent = ` (${data.game ? data.game.gamemode : 'Survival'})`;
+        stateBadge.append(stateSpan, modeSpan);
         stateBadge.style.borderColor = 'rgba(63, 185, 80, 0.3)';
         stateBadge.style.background = 'rgba(63, 185, 80, 0.15)';
       }
@@ -530,9 +548,13 @@
 
       if (data.settings) {
         const s = data.settings;
-        document.getElementById('tbl-gamestate').innerHTML = isPausedGame 
-          ? `<span style="color:var(--accent-amber); font-weight:700;">PAUSED</span> (${data.game ? data.game.gamemode : 'Survival'})`
-          : `<span style="color:var(--accent-green); font-weight:700;">${data.game ? data.game.state : 'Playing'}</span> (${data.game ? data.game.gamemode : 'Survival'})`;
+        const tblState = document.getElementById('tbl-gamestate');
+        tblState.replaceChildren();
+        const tblBadge = document.createElement('span');
+        tblBadge.style.fontWeight = '700';
+        tblBadge.style.color = isPausedGame ? 'var(--accent-amber)' : 'var(--accent-green)';
+        tblBadge.textContent = isPausedGame ? 'PAUSED' : String(data.game ? data.game.state : 'Playing');
+        tblState.append(tblBadge, document.createTextNode(` (${data.game ? data.game.gamemode : 'Survival'})`));
         document.getElementById('tbl-render-dist').textContent = `${s.render_distance} chunks (${s.render_distance * 16}m)`;
         document.getElementById('tbl-fov').textContent = `${s.fov_deg.toFixed(0)}°`;
         document.getElementById('tbl-msaa').textContent = s.msaa <= 1 ? 'Off' : `${s.msaa}x MSAA`;
@@ -785,7 +807,7 @@
 
       const startTime = performance.now();
       try {
-        const res = await fetch('/api/screenshot/take?t=' + Date.now());
+        const res = await fetch('/api/screenshot/take?t=' + Date.now(), { headers: AUTH_HEADERS });
         if (!res.ok) {
           throw new Error('Server returned HTTP ' + res.status);
         }
@@ -962,10 +984,10 @@
     });
 
     document.getElementById('export-json-btn').addEventListener('click', () => {
-      window.location.href = '/api/export.json';
+      window.location.href = '/api/export.json?token=' + encodeURIComponent(PROFILER_TOKEN);
     });
     document.getElementById('export-csv-btn').addEventListener('click', () => {
-      window.location.href = '/api/export.csv';
+      window.location.href = '/api/export.csv?token=' + encodeURIComponent(PROFILER_TOKEN);
     });
 
     fetchStats();
