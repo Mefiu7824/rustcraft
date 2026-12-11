@@ -403,15 +403,22 @@ mod tests {
 
         assert!(resolve_web_connect_target("127.0.0.1:26656", true).is_err());
 
-        let s1_https = resolve_web_connect_target("s1.rustcraft.dsh.yt:26655", true).unwrap();
-        assert_eq!(s1_https.ws_url, "wss://relay.rustcraft.dsh.yt");
-        assert!(s1_https.relay_auth.is_some());
-        assert_eq!(web_connection_type(&s1_https), "wss-relay");
+        assert_eq!(web_connection_type(&https_target), "wss-relay");
+        assert_eq!(web_connection_type(&local_target), "ws-relay");
 
-        let s1_http = resolve_web_connect_target("s1.rustcraft.dsh.yt:26655", false).unwrap();
-        assert_eq!(s1_http.ws_url, "ws://relay.rustcraft.dsh.yt:26657");
-        assert!(s1_http.relay_auth.is_some());
-        assert_eq!(web_connection_type(&s1_http), "ws-relay");
+        if crate::features::net::DEFAULT_SERVERS[0].web_relay_addr.is_some() {
+            let s1_https = resolve_web_connect_target("s1.rustcraft.dsh.yt:26655", true).unwrap();
+            assert_eq!(s1_https.ws_url, "wss://relay.rustcraft.dsh.yt");
+            assert!(s1_https.relay_auth.is_some());
+            assert_eq!(web_connection_type(&s1_https), "wss-relay");
+
+            let s1_http = resolve_web_connect_target("s1.rustcraft.dsh.yt:26655", false).unwrap();
+            assert_eq!(s1_http.ws_url, "ws://relay.rustcraft.dsh.yt:26657");
+            assert!(s1_http.relay_auth.is_some());
+            assert_eq!(web_connection_type(&s1_http), "ws-relay");
+        } else {
+            assert!(resolve_web_connect_target("s1.rustcraft.dsh.yt:26655", true).is_err());
+        }
         assert_eq!(web_connection_type(&direct), "wss");
 
         let direct_ws = resolve_web_connect_target("ws://127.0.0.1:26657/ws", false).unwrap();
